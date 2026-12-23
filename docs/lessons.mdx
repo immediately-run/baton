@@ -1068,6 +1068,15 @@ What changed: nothing in the code; no ticket yet. Neither guess in the earlier e
 
 **When a follow-up must wait for its predecessor, check the Markdown reader's child blocks as well as the declared dependencies.** With both declarations the two tickets waited on each other. [#981](https://github.com/immediately-run/baton/pull/981) kept only the prerequisite. Both the local reader and the [accepted sync](https://github.com/immediately-run/baton/actions/runs/50806084902) confirmed the result: B-574 could reconcile and B-590 still waited. [Review #985](https://github.com/immediately-run/baton/pull/985) also covers cases where a closed ticket's file still appears in the source.
 
+## 2026-12-22 — A ready board row can have an unmet prerequisite
+
+`tickets check B-577 --claimable` reported ready while `ticket show baton:B-577` reported
+`state: blocked`, `detail.ref: baton:B-576@done` and no holder. The [layout PR](https://github.com/immediately-run/baton/pull/992)
+was still open. The [claimability check](https://github.com/immediately-run/baton/blob/35be46958/src/defaults/tickets.ts#L183-L185)
+uses the ready row in a coordinated store. **Check the selected leg's live blocks before
+taking a ready row as permission to start.** The graph changes were kept separate for
+review and the live ticket stayed at its recorded station.
+
 ## 2026-12-22 — A renewed runner lease can outlast the leg's key
 
 **Check the executor's initial key lifetime against the longest keyed leg.** [Fieldhouse #158](https://github.com/immediately-run/fieldhouse/pull/158) bounds the key by the original authorization. With [#1013](https://github.com/immediately-run/baton/pull/1013) the 900-second default leaves at most 660 seconds after the safety margin. An implementation leg can take 10,800 seconds. [#1020](https://github.com/immediately-run/baton/pull/1020) exposes the lease setting and accepts newly approved builds without restarting the supervisor. The owner selected 11,400 seconds, accepting a longer wait to recover a lost host.

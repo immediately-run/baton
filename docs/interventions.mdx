@@ -4408,6 +4408,13 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** Merged the log branch `44aa784d0` into the runner branch `f915bdbe6`, retaining both histories and ordering the entries by date. This lets one merge to `main` carry both PRs. The [scheduler deployment](https://github.com/immediately-run/baton/actions/runs/51288336926) completed at 09:18 UTC.
 - **Autonomous handling:** No ticket yet for combining concurrent additions to this log before a landing.
 
+## 2026-12-23 14:41–14:48 UTC — Reconcile course map changes with intake recovery
+
+- **Host:** bering. **Tickets:** B-576, B-577.
+- **Why:** The owner requested both [#992](https://github.com/immediately-run/baton/pull/992) and [#1015](https://github.com/immediately-run/baton/pull/1015) once ready. B-576 was held after two checks failed on `7aec50323`. The new recovery panel also conflicted with the ranked map in five files.
+- **Resolution:** Confirmed the concurrent update `5c4a1b189` included `af1e95f00`, which fixed both failures. The two suites and three layout and UI suites passed locally (57 tests). Combined the concurrent graph update `1c3c36656` with `a6198d138` at `5d6b3d89d`. Preserved the recovery controls, held counts, blocked-leg priority and deadlock links. Integrated the layout and [#1020](https://github.com/immediately-run/baton/pull/1020) heads for testing, keeping both additions to the lessons page. No runner claim or ticket hold was changed.
+- **Autonomous handling:** No ticket yet for recognizing a fix on the default branch after an unrelated test failure leaves a ticket held.
+
 ## 2026-12-23 15:14 UTC — Land the ranked course layout
 
 - **Host:** bering. **Tickets:** B-576, B-577.
