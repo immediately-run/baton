@@ -79,7 +79,7 @@ export function Throughput({ flows }: { flows: Flow[] }) {
         columns={[
           { head: 'Hour', rowHeader: true, cell: p => <Text value={utcClock(p.hour)} /> },
           ...series.map(s => ({ head: s.label, cell: (p: FlowPoint) => p[s.key] ?? '—' })),
-          { head: 'Finished', cell: p => p.finished },
+          { head: 'Changed station', cell: p => p.moved },
           { head: 'Returns', cell: p => p.returns ?? '—' },
           { head: 'Depth', cell: p => p.depth ?? '—' },
         ]} />

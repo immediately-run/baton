@@ -61,7 +61,8 @@ function CurrentOffer({ repository, focus }: { repository: string; focus: QueueF
         if (!Array.isArray(ticket.eligible_runners)) return <Empty>No current offer explanation was reported.</Empty>;
         if (ticket.eligible_runners.length) return <p>Eligible runners are available now.</p>;
         return <>
-          {ticket.capacity ? <Capacity capacity={ticket.capacity} repository={repository} /> : <p>{reasonOf(ticket, repository, false)}</p>}
+          <p>{ticket.capacity && 'One reported check · '}{reasonOf(ticket, repository, false)}</p>
+          {ticket.capacity && <Capacity capacity={ticket.capacity} repository={repository} />}
           {ticket.failed_rule === 'intake' ? <IntakeEvidence repository={repository} course={ticket.course ?? ticket.course_id ?? null} /> : null}
           {ticket.failed_rule ? <details><summary>Technical reason</summary><Text mono value={ticket.failed_rule} /></details> : null}
         </>;

@@ -9,7 +9,7 @@
 //   5. an unchanged poll is `304` by its ETag (B-205).
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ORIGIN, advance, claimItem, register, rows, setClock, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
+import { ORIGIN, advance, claimItem, register, rows, setClock, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { courseFixture, type CourseFixture } from '../lib/courseFixture';
 import { call as hostCall } from '#host';
@@ -34,6 +34,7 @@ beforeEach(async () => {
 
 describe('S-BTN-289 the course summary and the course read’s refusals (B-197)', () => {
   it('explains a mixed fleet without taking a claim or calling a full runner compatible on declaration alone', async () => {
+    const paused = await register('vm-b', { session_name: 'paused', concurrency: 0 });
     const old = await register('vm-b', { session_name: 'old', courses: [{ repository: 'docs', course: 'roadmap-pr', version: 2 }] });
     const protocol = await register('mac', { protocol: { leg_kinds: [], output_schemas: [] } });
     const before = await rows('SELECT id FROM claims ORDER BY id');
@@ -42,6 +43,7 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const group = capacity.groups.find((g: Json) => g.tickets.includes('docs:B1'));
     expect(group.sessions).toEqual(expect.arrayContaining([
       expect.objectContaining({ runner_id: f.running.runner, code: 'max-claims', full: true }),
+      expect.objectContaining({ runner_id: paused.id, code: 'paused', full: false }),
       expect.objectContaining({ runner_id: old.id, code: 'stale-skills', version: 2 }),
       expect.objectContaining({ runner_id: protocol.id, code: 'runner-protocol', missing: ['leg kind runner'] }),
     ]));
@@ -55,6 +57,37 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     expect((await get('roadmap-pr?until=2026-11-20T11:00:00Z')).json.metrics).toBeUndefined();
     expect((await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json.metrics).toBeUndefined();
     expect(await rows('SELECT id FROM claims ORDER BY id')).toEqual(before);
+  });
+
+  it('explains mixed permission, protocol and execution gaps without changing the claim gate', async () => {
+    const runner = await register('vm-b', { session_name: 'mixed', capabilities: ['human-operator'] });
+    // Another session covers every requirement, keeping the ticket ready.
+    await register('mac', { capabilities: ['human-operator', 'llm-call', 'runner:leg-trees'] });
+    f.git.tickets.get('B1')!.requires = ['human-operator', 'llm-call', 'runner:leg-trees'];
+    expect((await f.git.post()).status).toBe(200);
+    const page = (await get('roadmap-pr')).json;
+    const checks = page.metrics.capacity.groups.find((g: Json) => g.tickets.includes('docs:B1')).sessions;
+    expect(checks.find((s: Json) => s.runner_id === runner.id)).toMatchObject({
+      code: 'missing-multiple', gaps: ['permission', 'execution', 'protocol'],
+      missing: ['human-operator', 'llm-call', 'runner:leg-trees'],
+    });
+    const result = await claimItem('vm-b', runner.secret, { ticket_id: 'docs:B1' });
+    expect(result.json).toMatchObject({ code: 'not-eligible', rule: 4, rule_code: 'missing-capability', reason: 'capability-not-granted' });
+  });
+
+  it('keeps stall evidence across cursors and explicit windows even below the limit', async () => {
+    const now = T0 + 3 * 3_600_000;
+    await setClock(now);
+    await setRunnerLastSeen(f.running.runner, now);
+    await rows('UPDATE leg_queues SET max_queue = 500');
+    const page = (await get('roadmap-pr')).json;
+    expect(page.legs[0].queue.over).toBe(false);
+    expect(page.metrics.stalled).toBe(1);
+    const cursor = (await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json;
+    const window = (await get('roadmap-pr?until=2026-11-20T14:00:00Z')).json;
+    for (const result of [page, cursor, window]) {
+      expect(result.legs[0].runs.find((r: Json) => r.claim === f.running.claim_id).stalled).toBe(true);
+    }
   });
 
   it('separates queue changes from finished legs and omits unknown hours and speculative estimates', async () => {
@@ -73,11 +106,36 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const hour = 3_600_000;
     const points = [18, 16, 14, 14].map((depth, i) =>
       ({ hour: T0 + i * hour, depth, arrivals: 2, departures: 4, returns: 1, finished: 1, moved: 1 }));
-    expect(drainEstimate(points, 3)).toBe(1.5 * hour);
-    expect(drainEstimate(points.slice(1), 3)).toBeNull();
-    expect(drainEstimate([{ ...points[0], finished: 0, moved: 0 }, ...points.slice(1)], 3)).toBeNull();
-    expect(drainEstimate([{ ...points[0], arrivals: null }, ...points.slice(1)], 3)).toBeNull();
-    expect(drainEstimate([...points.slice(0, 3), { ...points[3], depth: 15 }], 3)).toBeNull();
+    expect(drainEstimate(points, 11, 11)).toBe(1.5 * hour);
+    expect(drainEstimate(points, 11, 12)).toBeNull();
+    expect(drainEstimate(points.slice(1), 11, 0)).toBeNull();
+    expect(drainEstimate([{ ...points[0], finished: 0, moved: 0 }, ...points.slice(1)], 11, 0)).toBeNull();
+    expect(drainEstimate([{ ...points[0], arrivals: null }, ...points.slice(1)], 11, 0)).toBeNull();
+    expect(drainEstimate([...points.slice(0, 3), { ...points[3], depth: 15 }], 11, 0)).toBeNull();
+  });
+
+  it('orders a claim, start, transition and renewed hold at the retry timestamp', async () => {
+    const ticket = 'docs:A1';
+    const reason = 'non-retryable:blocked';
+    const runner = await register('vm-b', { session_name: 'retry' });
+    await withCore(c => {
+      c.claims.setOverride('owner', ticket, { hold: true });
+      c.claims.setOverride('owner', ticket, { hold: false });
+      c.conditions.raiseCore('baton.retries', { ticket, reason });
+      c.claims.resolveCondition('owner', ticket, { restart: 'retry' });
+    });
+    const latest = async () => (await get('roadmap-pr')).json.metrics.interventions[0];
+    expect((await latest()).tickets[0]).toMatchObject({ held_again: false, claimed: false });
+    const claim = await claimItem('vm-b', runner.secret, { ticket_id: ticket });
+    expect(claim.status).toBe(200);
+    expect((await latest()).tickets[0]).toMatchObject({ claimed: true, started: false });
+    expect((await advance('vm-b', runner.secret, claim.json.claim_id, { leg: 'implement' })).status).toBe(200);
+    expect((await advance('vm-b', runner.secret, claim.json.claim_id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+    await withCore(c => c.claims.setOverride('owner', ticket, { hold: true }));
+    await setClock(T0 + 65_000);
+    const result = await latest();
+    expect(result.tickets[0]).toMatchObject({ claimed: true, started: true, moved: true, held_again: true });
+    expect(result.comparison).toEqual({ duration: 65_000, before: 0, after: 1 });
   });
 
   it('confirms exact decisions atomically, rejects stale selections and keeps lifted tickets in the queue', async () => {

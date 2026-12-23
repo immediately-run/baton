@@ -7,6 +7,7 @@ export interface OfferCheck {
   key_full: boolean;
   code: string;
   missing?: string[];
+  gaps?: ('execution' | 'protocol' | 'permission')[];
 }
 export interface CapacityGroup {
   leg: string;

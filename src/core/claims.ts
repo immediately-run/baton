@@ -1738,7 +1738,7 @@ export class Claims {
         const w = this.runner(id);
         const version = w.courses.find(c => c.repository === repo && c.course === course)?.version ?? null;
         const facts = { runner_id: id, version, busy_elsewhere: !!elsewhere,
-          full: w.held >= w.concurrency, key_full: w.keyHeld >= (w.grants?.[repo]?.max_claims ?? 1) };
+          full: w.concurrency > 0 && w.held >= w.concurrency, key_full: w.keyHeld >= (w.grants?.[repo]?.max_claims ?? 1) };
         return { w, facts };
       });
       const frozen = this.frozenAt() != null;
@@ -1754,11 +1754,19 @@ export class Claims {
           if (facts.version == null) return { ...facts, code: 'undeclared' };
           let missing: string[] = [];
           const refusal = this.offerGates(w, item, leg, names => { missing = names; });
-          if (!refusal) return { ...facts, code: this.claimRoom(w, repo) > 0 ? 'available' : 'max-claims' };
+          if (!refusal) {
+            if (w.concurrency === 0) return { ...facts, code: 'paused' };
+            return { ...facts, code: this.claimRoom(w, repo) > 0 ? 'available' : 'max-claims' };
+          }
           if (refusal.code === 'missing-capability') {
-            const code = refusal.reason === 'capability-not-granted' ? refusal.reason
-              : missing.every(n => n.startsWith('runner:')) ? 'missing-protocol' : refusal.code;
-            return { ...facts, code, missing: missing.slice(0, 16) };
+            // Rule 4 reports the first refusal, but the callback lists every gap.
+            // A missing requirement already held by this runner lacks permission.
+            const held = this.holdingsIn(w, repo);
+            const gaps = [...new Set(missing.map(n => held.has(n) ? 'permission' as const
+              : n.startsWith('runner:') ? 'protocol' as const : 'execution' as const))];
+            const code = gaps.length > 1 ? 'missing-multiple' : gaps[0] === 'permission' ? 'capability-not-granted'
+              : gaps[0] === 'protocol' ? 'missing-protocol' : refusal.code;
+            return { ...facts, code, gaps, missing: missing.slice(0, 16) };
           }
           if (refusal.code === 'runner-protocol') return { ...facts, code: refusal.code, missing: refusal.missingProtocol?.slice(0, 16) };
           return { ...facts, code: refusal.code };

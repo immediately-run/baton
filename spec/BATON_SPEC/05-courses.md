@@ -521,12 +521,16 @@ Designs for this section that are not built are on the proposal page
   - **Operational measurements (S-BTN-289).** Count entries into and exits from each
     queue with membership changes. Count an entry after a recorded run of that leg on
     that ticket and course as a return. A claim can remove a ticket without starting
-    or finishing a run. Show finished runs and their most frequent recorded next legs separately. Reconstruct hourly depth from
+    or finishing a run. Show finished runs and their most frequent recorded next legs
+    separately. Reconstruct hourly depth from
     the current count and recorded deltas only within observed history. Estimate the
     time to the limit only for a single over-limit legacy queue after three complete
-    hours of net drainage with finishes in each and no subsequent growth.
+    hours of net drainage with finishes in each and no subsequent growth. Withhold
+    the estimate when the held tickets alone exceed the limit.
     Explain sampled offers per visible live runner using the claim gates, checking
-    compatibility independently of runner and key ceilings. Preserve the representative
+    compatibility independently of runner and key ceilings. Distinguish zero
+    concurrency from occupied slots and show mixed capability, protocol and
+    permission gaps together. Preserve the representative
     refusal on the ticket read. Show recent retry and park decisions with later
     claims, runs, station changes, renewed holds, reconciliation and closure. Compare
     finishes on those tickets over equal periods without attributing causation.

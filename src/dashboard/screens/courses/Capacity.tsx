@@ -1,12 +1,12 @@
 import { count } from '../../lib/format';
-import type { CapacityGroup, CourseMetrics } from '../../../shared/courseMetrics';
+import type { CapacityGroup, CourseMetrics, OfferCheck } from '../../../shared/courseMetrics';
 import { Text } from '../../lib/Text';
 import { Table } from '../../lib/ui';
 import { READY_RULE_TEXT, RunnerLink, TicketLink } from '../tickets/parts';
 import './factory.css';
 
 const labels = new Map([
-  ['available', 'available'], ['max-claims', 'compatible at capacity'], ['undeclared', 'without this course'],
+  ['paused', 'compatible but paused'], ['available', 'available'], ['max-claims', 'compatible at capacity'], ['undeclared', 'without this course'],
   ['missing-protocol', 'missing protocol capabilities'], ['runner-protocol', 'missing protocol support'],
   ['missing-capability', 'missing execution capabilities'], ['capability-not-granted', 'missing permission'],
   ['stale-skills', 'below the course version floor'], ['intake', 'excluded by intake'],
@@ -14,11 +14,16 @@ const labels = new Map([
   ['station-pressure', 'waiting for station space'], ['person', 'waiting for a person'],
 ]);
 
+function offerLabel(s: OfferCheck) {
+  if (s.code === 'missing-multiple' && s.gaps) return 'missing requirements (' + s.gaps.join(', ') + ')';
+  return labels.get(s.code) ?? (Object.hasOwn(READY_RULE_TEXT, s.code) ? READY_RULE_TEXT[s.code] : 'other constraints');
+}
+
 export function breakdown(group: CapacityGroup) {
   if (!group.sessions.length) return 'No live sessions visible';
   const counts = new Map<string, number>();
   for (const s of group.sessions) {
-    const label = labels.get(s.code) ?? 'other constraints';
+    const label = offerLabel(s);
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts].map(([label, n]) => `${n} ${label}`).join(' · ');
@@ -40,10 +45,10 @@ export function Capacity({ capacity, repository, minimum }: {
           { head: 'Session', rowHeader: true, cell: s => <RunnerLink repository={repository} runner={s} /> },
           { head: 'Version', cell: s => s.version ?? 'Not declared' },
           { head: 'Offer check', cell: s => <>
-            <Text value={labels.get(s.code) ?? (Object.hasOwn(READY_RULE_TEXT, s.code) ? READY_RULE_TEXT[s.code] : s.code)} />
+            <Text value={offerLabel(s)} />
             {s.missing?.length ? <div className="mut"><Text value={s.missing.join(', ')} /></div> : null}
           </> },
-          { head: 'Other facts', cell: s => [s.full && 'Session full', s.key_full && 'Key limit reached', s.busy_elsewhere && 'Busy in another repository'].filter(Boolean).join(' · ') || '—' },
+          { head: 'Other facts', cell: s => [s.code === 'paused' && 'Concurrency set to zero', s.full && 'Session full', s.key_full && 'Key limit reached', s.busy_elsewhere && 'Busy in another repository'].filter(Boolean).join(' · ') || '—' },
         ]} />
     </details>)}
   </details>;

@@ -46,7 +46,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
       ]} />
       {!finished ? <div className="tp-reasons">
         {person ? <p><Link to={decision}>Answer the outstanding decision</Link>{next ? <> for <Text mono value={next} /></> : null}</p> : null}
-        {why && !t.capacity && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? 'Offer delay: ' : null}{why}</p> : null}
+        {why && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? (t.capacity ? 'One reported check · ' : 'Offer delay: ') : null}{why}</p> : null}
         {t.capacity && <Capacity capacity={t.capacity} repository={repository} />}
         {hold && t.state !== 'held' ? <p>{reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'held', detail: hold }, repository)}</p> : null}
         {states.includes('awaiting-sync') && t.state !== 'awaiting-sync' ? <p>Waiting for a sync after the last claim ended.</p> : null}

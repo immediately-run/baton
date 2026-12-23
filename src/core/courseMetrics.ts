@@ -7,7 +7,7 @@ import { liveRunnerSql } from './runnerLiveness';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-type Leg = { leg: string; queue: { depth: number; over: boolean; max_queue: number | null }; state: { ready: number }; window: { finished: number } | null };
+type Leg = { leg: string; queue: { depth: number; over: boolean; max_queue: number | null }; state: { ready: number; held?: number }; window: { finished: number } | null };
 
 export function offerCapacity(c: ViewCtx, repo: string, course: string, ready: string[], now: number) {
   const fleet = c.sql<{ id: number; elsewhere: number; live: number }>(
@@ -24,13 +24,15 @@ export function offerCapacity(c: ViewCtx, repo: string, course: string, ready: s
 
 // A pace, not a deadline. Use three complete hours with consistent net
 // drainage and finishes, only when one legacy queue determines reopening.
-export function drainEstimate(points: FlowPoint[], excess: number): number | null {
+export function drainEstimate(points: FlowPoint[], limit: number, held: number): number | null {
+  const depth = points.at(-1)?.depth;
+  if (depth == null || held > limit) return null;
+  const excess = depth - limit;
   const hours = points.slice(-4, -1);
   if (excess <= 0 || hours.length !== 3 || hours.some(h => h.arrivals == null || h.departures == null ||
     h.depth == null || h.departures <= h.arrivals || !h.finished)) return null;
   const pace = hours.reduce((n, h) => n + h.departures! - h.arrivals!, 0) / hours.length;
-  const latest = points.at(-1)!;
-  return latest.depth != null && latest.depth <= hours[2].depth! ? Math.ceil(excess / pace * HOUR) : null;
+  return depth <= hours[2].depth! ? Math.ceil(excess / pace * HOUR) : null;
 }
 
 function flow(c: ViewCtx, repo: string, course: string, leg: Leg, now: number, legacyLimit: number | null) {
@@ -68,7 +70,7 @@ function flow(c: ViewCtx, repo: string, course: string, leg: Leg, now: number, l
      WHERE h.repository_id = ? AND h.kind = 'leg-finished' AND h.leg = ? AND h.at BETWEEN ? AND ?
        AND h.next_leg IS NOT NULL AND k.course_id = ?
      GROUP BY h.next_leg ORDER BY runs DESC, h.next_leg LIMIT 5`, repo, leg.leg, from, now, course);
-  return { leg: leg.leg, points, routes, estimate_ms: legacyLimit == null ? null : drainEstimate(points, leg.queue.depth - legacyLimit) };
+  return { leg: leg.leg, points, routes, estimate_ms: legacyLimit == null ? null : drainEstimate(points, legacyLimit, leg.state.held ?? 0) };
 }
 
 function outcomes(c: ViewCtx, repo: string, course: string, now: number, ready: Set<string>) {
@@ -88,7 +90,7 @@ function outcomes(c: ViewCtx, repo: string, course: string, now: number, ready: 
        AND h.detail_json ->> 'restart' IN ('retry','park') AND COALESCE(t.course_id, d.course_id) = ?
      ORDER BY h.at DESC, h.id DESC LIMIT 101`, repo, now - 7 * DAY, now, course);
   const groups = new Map<number, Intervention>();
-  const boundaries = new Map<Intervention, [string, number][]>();
+  const boundaries = new Map<Intervention, number[]>();
   for (const row of rows.slice(0, 100)) {
     const key = row.batch ?? row.id;
     if (!groups.has(key) && groups.size === 3) break;
@@ -99,22 +101,32 @@ function outcomes(c: ViewCtx, repo: string, course: string, now: number, ready: 
     group.tickets.push({ ticket_id: row.ticket_id, state, leg: row.current ?? row.leg,
       claimed: false, started: false, moved: false, reconciled: false, held_again: false });
     if (!boundaries.has(group)) boundaries.set(group, []);
-    boundaries.get(group)!.push([row.ticket_id, row.id]);
+    boundaries.get(group)!.push(row.id);
     groups.set(key, group);
   }
   for (const group of groups.values()) {
     const ids = JSON.stringify(boundaries.get(group));
     const duration = Math.min(HOUR, now - group.at);
     const data = c.sql<{ id: string; claimed: number; started: number; moved: number; reconciled: number; held_again: number; prior: number; later: number }>(
-      `WITH cohort AS (SELECT value ->> 0 AS id, value ->> 1 AS boundary FROM json_each(?))
-       SELECT a.id, MAX(k.claimed_at > ?) AS claimed, MAX(l.started_at > ?) AS started,
-         MAX(l.finished_at > ? AND l.to_station <> l.from_station) AS moved,
-         EXISTS (SELECT 1 FROM ticket_history h WHERE h.ticket_id = a.id AND h.kind = 'reconcile-queued' AND h.id > a.boundary) AS reconciled,
-         EXISTS (SELECT 1 FROM events e WHERE e.ticket_id = a.id AND e.kind = 'held' AND e.at > ?) AS held_again,
-         SUM(l.finished_at > ? AND l.finished_at <= ?) AS prior, SUM(l.finished_at > ? AND l.finished_at <= ?) AS later
-       FROM cohort a LEFT JOIN claims k ON k.ticket_id = a.id AND k.course_id = ?
-       LEFT JOIN claim_legs l ON l.claim_id = k.id GROUP BY a.id`,
-      ids, group.at, group.at, group.at, group.at, group.at - duration, group.at, group.at, group.at + duration, course);
+      `WITH cohort AS (
+         SELECT ticket_id, id, at, detail_json ->> 'last_claim' AS last_claim, detail_json ->> 'last_hold' AS last_hold
+         FROM ticket_history WHERE id IN (SELECT value FROM json_each(?))
+       ), runs AS (
+         SELECT a.*, k.claimed_at, l.started_at, l.finished_at, l.to_station <> l.from_station AS moved,
+           COALESCE(k.id > a.last_claim, 0) AS new_claim
+         FROM cohort a LEFT JOIN claims k ON k.ticket_id = a.ticket_id AND k.course_id = ?
+         LEFT JOIN claim_legs l ON l.claim_id = k.id
+       )
+       SELECT a.ticket_id AS id, MAX(claimed_at > at OR new_claim) AS claimed,
+         MAX(started_at > at OR (started_at = at AND new_claim)) AS started,
+         MAX(moved AND (finished_at > at OR (finished_at = at AND new_claim))) AS moved,
+         EXISTS (SELECT 1 FROM ticket_history h WHERE h.ticket_id = a.ticket_id AND h.kind = 'reconcile-queued' AND h.id > a.id) AS reconciled,
+         EXISTS (SELECT 1 FROM events e WHERE e.ticket_id = a.ticket_id AND e.kind = 'held'
+           AND (e.at > a.at OR (e.at = a.at AND e.seq > a.last_hold))) AS held_again,
+         SUM(finished_at > at - ? AND (finished_at < at OR (finished_at = at AND NOT new_claim))) AS prior,
+         SUM((finished_at > at OR (finished_at = at AND new_claim)) AND finished_at <= at + ?) AS later
+       FROM runs a GROUP BY a.ticket_id`,
+      ids, course, duration, duration);
     const byId = new Map(data.map(r => [r.id, r]));
     for (const t of group.tickets) {
       const row = byId.get(t.ticket_id)!;

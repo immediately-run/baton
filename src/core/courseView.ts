@@ -172,7 +172,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   const diagnosis = c.core.flow.diagnose(repo);
   const deadlocks = diagnosis.groups.filter((group) => group.tickets.some((id) => byId.has(id)));
   const measure = !!row && !opts.summary && !opts.after && opts.current;
-  const stalls = measure || [...queues.values()].some(q => q.max_queue != null && q.depth > q.max_queue)
+  const stalls = !opts.summary || [...queues.values()].some(q => q.max_queue != null && q.depth > q.max_queue)
     ? stalledRuns(c.core.store, repo, course, now) : [];
   const stats = c.core.stats.of(repo, opts.since, now, opts.until);
   const courseStats = stats.courses[course] ?? null;

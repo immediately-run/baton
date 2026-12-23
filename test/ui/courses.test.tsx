@@ -376,6 +376,11 @@ describe('the course page (B-223)', () => {
     fireEvent.click(within(summary).getByText(/2 tickets · 1 compatible/));
     expect(within(summary).getByText('runner:check')).toBeDefined();
     expect(screen.getByRole('region', { name: 'Queue throughput' }).textContent).toContain('0 changed station');
+    fireEvent.click(screen.getByText(/Hourly figures/));
+    const hourly = screen.getByRole('table', { name: 'Queue changes by hour' });
+    expect(within(hourly).getAllByRole('columnheader').map(h => h.textContent))
+      .toEqual(['Hour', 'Entered', 'Left queue', 'Leg finished', 'Changed station', 'Returns', 'Depth']);
+    expect(within(hourly).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['—', '—', '1', '0', '—', '4']);
     expect(screen.getByText(/Top next legs/).textContent).toContain('1 to ' + LEGS[2]);
     const attention = screen.getByRole('region', { name: 'Operator attention' });
     expect(attention.textContent).toContain('Waiting for a person · 1');
@@ -383,6 +388,22 @@ describe('the course page (B-223)', () => {
     fireEvent.click(within(attention).getByText('Ticket outcomes'));
     expect(within(attention).getByText('docs:T-1').closest('a')?.getAttribute('href')).toBe('/repositories/docs/tickets/T-1');
     expect(screen.getByRole('table', { name: 'Active leg executions' }).textContent).toContain('(n=4)');
+  });
+
+  it('S-BTN-289: distinguishes paused sessions from claims that can finish', async () => {
+    const c = course({ metrics: {
+      capacity: { live: 1, sampled: 1, groups: [{ leg: LEGS[0], tickets: ['docs:T-1'], sessions: [
+        { runner_id: 1, code: 'paused', full: false, version: 7, busy_elsewhere: false, key_full: false },
+      ] }] },
+      flows: [], decisions: [], decision_count: 0, question_count: 0, questions: [],
+      stalled: 0, truncated: false, interventions: [],
+    } });
+    mockFetch({ [base]: c });
+    goTo('/repositories/docs/courses/course-a');
+    renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    const summary = await screen.findByRole('region', { name: 'Factory health' });
+    expect(summary.textContent).toContain('Check why compatible runner sessions are paused');
+    expect(summary.textContent).not.toContain('will free up');
   });
 
   it('S-BTN-457: names paused entries, links the deadlock and shows the release threshold and slots', async () => {

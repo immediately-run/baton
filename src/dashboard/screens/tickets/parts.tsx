@@ -13,7 +13,7 @@ export { TicketLink } from '../../lib/TicketLabel';
 import { Text } from '../../lib/Text';
 import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
 import { queueHealthPath } from '../queueHealth/filters';
-import type { RunnerName, TicketRow, TicketsAnswer } from './types';
+import type { RunnerName, TicketRow, TicketShow, TicketsAnswer } from './types';
 
 export function Expedite({ row }: { row: TicketRow }) {
   const from = row.inherited?.expedite;
@@ -124,13 +124,14 @@ export const READY_RULE_TEXT: Record<string, string> = {
 };
 
 const readyTone = (rule: TicketRow['failed_rule']) => rule === 'max-claims' || rule === 'capacity-full' ? 'mut' : 'warn';
-type ReadyDiagnosis = Pick<TicketRow, 'ticket_id' | 'position' | 'failed_rule'> & { course?: string | null };
+type ReadyDiagnosis = Pick<TicketShow, 'ticket_id' | 'position' | 'failed_rule' | 'capacity'> & { course?: string | null };
 
 /** Explain the server's current offer result, not a record of attempted claims. */
 export function readyRefusal(row: ReadyDiagnosis, repository: string, link = true): { label: ReactNode; tone: 'warn' | 'mut' } {
   const rule = row.failed_rule;
   const known = rule && Object.hasOwn(READY_RULE_TEXT, rule);
-  const explanation = known ? READY_RULE_TEXT[rule] : 'No eligible offer; reason unavailable';
+  const explanation = row.capacity && rule === 'max-claims' ? 'Claim limit reached'
+    : known ? READY_RULE_TEXT[rule] : 'No eligible offer; reason unavailable';
   const tone = readyTone(rule);
   const gate = known && tone === 'warn' && rule !== 'intake' && rule !== 'no-runner';
   const text = gate ? `Claim gate: ${explanation}` : explanation;

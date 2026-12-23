@@ -99,6 +99,7 @@ export function FactoryHealth({ course, repository }: Props) {
   const group = metrics?.capacity.groups.find(g => g.leg === lead?.leg);
   const sampled = metrics && metrics.capacity.sampled < metrics.capacity.live;
   const unavailable = group && !sampled && !group.sessions.some(s => s.code === 'available');
+  const runnerPaused = unavailable && group.sessions.some(s => s.code === 'paused');
   const saturated = unavailable && group.sessions.some(s => s.code === 'max-claims');
   const active = legs.filter(l => l.state.running);
   const running = active.reduce((n, l) => n + l.state.running, 0);
@@ -108,16 +109,20 @@ export function FactoryHealth({ course, repository }: Props) {
   const issue = deadlock ? 'Deadlock detected' : paused.length ? 'Station pressure' : pressure ? 'Queue over limit'
     : closed ? 'Intake paused' : stalled ? 'Stalled claims' : unavailable ? 'Ready work waiting'
       : metrics?.decision_count || metrics?.question_count || held ? 'Work needs attention' : course.refused ? 'Course file refused' : null;
-  const action = deadlock ? 'Inspect the deadlock and its prerequisites.'
-    : stalled ? 'Check stalled claims and runner activity before retrying.'
-      : paused.length ? 'Check which work can leave the paused stations.'
-        : pressure && pressure.state.held === pressure.queue.depth ? 'Check the holds and resolve the underlying failure first.'
-          : saturated ? 'Check when compatible sessions will free up before lifting more holds.'
-            : unavailable ? 'Inspect the offer checks for affected tickets.'
-              : pressure ? 'Watch queue departures and inspect waits before retrying.'
-                : metrics?.decision_count ? 'Open the highest priority condition.'
-                  : metrics?.question_count ? 'Check the questions waiting for a person in the inbox.'
-                    : held ? 'Check the reasons for the holds with their owner.' : null;
+  function nextStep() {
+    if (deadlock) return 'Inspect the deadlock and its prerequisites.';
+    if (stalled) return 'Check stalled claims and runner activity before retrying.';
+    if (paused.length) return 'Check which work can leave the paused stations.';
+    if (pressure && (pressure.state.held ?? 0) > pressure.queue.max_queue!) return 'Review holds. Held tickets alone exceed the queue limit.';
+    if (runnerPaused) return 'Check why compatible runner sessions are paused.';
+    if (saturated) return 'Check when compatible sessions will free up before lifting more holds.';
+    if (unavailable) return 'Inspect the offer checks for affected tickets.';
+    if (pressure) return 'Watch queue departures and inspect waits before retrying.';
+    if (metrics?.decision_count) return 'Open the highest priority condition.';
+    if (metrics?.question_count) return 'Check the questions waiting for a person in the inbox.';
+    return held ? 'Check the reasons for the holds with their owner.' : null;
+  }
+  const action = nextStep();
   return <>
     <section className="factory-summary" aria-label="Factory health">
       <div className="factory-row">
