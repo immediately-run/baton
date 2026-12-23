@@ -30,7 +30,13 @@ const accepts = (value: unknown, id: string, flags = 'u') => {
 };
 
 type Examples = { valid: unknown[]; invalid: unknown[]; in_process?: string };
-const fixtures: Record<string, Examples> = messages;
+const fixtures: Record<string, Examples> = {
+  ...messages,
+  'ctx:met_person_needs@1': {
+    valid: [[], [{ text: 'Proceed?' }], [{ text: 'Proceed?', posted_by: { leg: 'review', run_id: 'r_1' } }]],
+    invalid: [[{ text: false }], [{ text: 'Proceed?', posted_by: { leg: 'review' } }]],
+  },
+};
 const graph = graphOf({ start: 'filed', end: ['closed'], stations: { filed: {}, 'pr-open': {}, closed: {} }, legs: {
   implement: { from: ['filed'], to: 'pr-open' }, review: { from: ['pr-open'], to: 'closed' },
 } });
