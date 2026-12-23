@@ -1,48 +1,43 @@
-// BoardScreen.tsx — `/repositories/{r}/board` (B-209 item 1): the repository as it stands. Two
-// sections, each one filtered `repo.tickets` read followed to its end by cursor: Ready — in
-// Baton's matching order (R-BTN-61), each row its requirements, the eligible live runners by
-// name, and for a ticket none can take why it waits — and Running — the live claims
-// as holders: runner, leg, running for, the lease as a bar with now marked, `stalled` and the
-// condition a leg waits on, as the read says them. Above Ready, `GET …/board`'s
-// The capabilities the read names as granted. No control
-// (a ticket's are on its page), no order and no state computed here. Rows are cards at 375 px.
+// BoardScreen.tsx — S-BTN-463: shared offer advice, attention and the arena's live work.
 import { Controls } from '../../app/controls/Controls';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { RUNNING_SECTION, titleOf } from '../../app/nav';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
 import { ExtLink } from '../../lib/links';
 import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
-import { Empty, ErrorNote, Loading, PageHeader, RelTime, Section, StatusMark, useClock } from '../../lib/ui';
+import { Empty, Loading, PageHeader, RelTime, Section, StatusMark, useClock } from '../../lib/ui';
+import type { NeedsYou } from '../conditions/types';
 import type { ScreenProps } from '../contract';
-import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages, type Pages } from '../tickets/parts';
+import { Chips, Expedite, LeaseBar, OfferRunnerPicker, Rank, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages } from '../tickets/parts';
+import { queueHealthPath } from '../queueHealth/filters';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import { SoakPanel } from './SoakReport';
-import { IntakeOverview } from '../courses/Recovery';
+import { AttentionSummary, BoardReadError, OfferIssues, TicketSummary, visibleData } from './BoardOverview';
 import '../tickets/tickets.css';
+import './board.css';
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 function TicketCell({ row, repository }: { row: TicketRow; repository: string }) {
-  return (
-    <TicketLink id={row.ticket_id} repository={repository}>
-      <Text mono value={row.ticket_id} />
-      {row.title != null ? <span className="tk-title"> <Text value={row.title} /></span> : null}
-    </TicketLink>
-  );
+  return <TicketLink id={row.ticket_id} title={row.title} repository={repository} />;
 }
 
-function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {
+function ReadyRow({ row, repository, runner, sharedIntake }: { row: TicketRow; repository: string; runner: string; sharedIntake: boolean }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
-  const refusal = runners?.length === 0 ? readyRefusal(row.failed_rule, repository, row.course) : null;
+  const intake = sharedIntake && row.failed_rule === 'intake';
+  const report = intake && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
+  const refusal = runners?.length === 0 && !intake ? readyRefusal(row, repository) : null;
   return (
     <tr className="tk-row">
-      <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>
-      <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner ? ' · no offer position' : null}</td>
+      <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} /><Expedite row={row} /></th>
+      <td data-label="Rank"><Rank row={row} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner ? ' · no offer position' : null}</td>
       <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       <td data-label="Who can take it">
-        {runners === null ? <span className="mut">—</span>
+        {intake ? <StatusMark tone="warn" label={<><a href="#offer-issues">See shared offer pause</a>{report && <> · <Link to={report}>Queue health</Link></>}</>} />
+          : runners === null ? <span className="mut">—</span>
           : refusal ? <StatusMark {...refusal} />
             : runners.map((w, i) => <span key={w.runner_id}>{i ? ', ' : ''}<RunnerLink runner={w} repository={repository} /></span>)}
         {row.protocol_refusals?.map((w) => <div key={w.runner_id}>
@@ -62,7 +57,7 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} /></th>
-      <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} /></td>
+      <td data-label="Rank"><Rank row={row} /></td>
       <td data-label="Runner"><RunnerLink runner={{ runner_id: d.runner_id as number, hostname: d.hostname as string, session_name: d.session_name as string }} repository={repository} /></td>
       <td data-label="Leg">{d.leg != null ? <Text mono value={d.leg} /> : <span className="mut">—</span>}</td>
       <td data-label="Leg page">{d.session_url
@@ -78,10 +73,6 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
       </td>
     </tr>
   );
-}
-
-function Gate({ pages, children }: { pages: Pages; children: (first: TicketsAnswer) => ReactNode }) {
-  return <ReadGate<TicketsAnswer> read={pages.first} entity="ticket list">{children}</ReadGate>;
 }
 
 function HostFlaky({ report, repository }: { report: NonNullable<BoardAnswer['host_flaky']>; repository: string }) {
@@ -103,32 +94,61 @@ export function BoardScreen({ params }: ScreenProps) {
   const [selection, select] = useState({ repo, runner: '' });
   const runner = selection.repo === repo ? selection.runner : '';
   const board = useRead<BoardAnswer>(`${base}/board`);
-  const ready = useTicketPages(`${base}/tickets?state=ready${runner ? `&offer_runner=${encodeURIComponent(runner)}` : ''}`, true);
+  const needs = useRead<NeedsYou>(`${base}/needs-you`);
+  const ready = useRead<TicketsAnswer>(`${base}/tickets?state=ready${runner ? `&offer_runner=${encodeURIComponent(runner)}` : ''}`);
   const running = useTicketPages(`${base}/tickets?state=running`, true);
-  const granted = board.data?.granted_capabilities;
-  const adoptions = board.data?.running_diagnostics?.adoptions ?? null;
+  const closed = useRead<TicketsAnswer>(`${base}/tickets?state=closed-today`);
+  // Each response has arena-wide counts, regardless of its row filter.
+  const counts = [running.first, ready, closed].find((read) => !read.error && read.data) ?? running.first;
+  const readyData = visibleData(ready);
+  const readyRows = Array.isArray(readyData?.tickets) ? readyData.tickets : [];
+  const currentConditions = !needs.error && Array.isArray(needs.data?.conditions) ? needs.data.conditions : [];
+  const boardData = visibleData(board);
+  const granted = boardData?.granted_capabilities;
+  const adoptions = boardData?.running_diagnostics?.adoptions;
+  const ticketsPath = pathOrNull('repository/tickets', { repository: repo });
+  const queueQuery = new URLSearchParams({ state: 'ready', ...(runner ? { offer_runner: runner } : {}) });
+  const queueHealth = pathOrNull('repository/queue-health', { repository: repo });
+  const readyPending = (ready.data === undefined && !ready.error) || needs.loading;
+  const wasReadyPending = useRef(readyPending);
+  useLayoutEffect(() => {
+    // Shared issues are above the anchor. Their first response can push Running out of view.
+    if (wasReadyPending.current && !readyPending && window.location.hash === `#${RUNNING_SECTION}`) {
+      const heading = document.getElementById(RUNNING_SECTION);
+      if (heading && document.activeElement === heading) heading.scrollIntoView?.();
+    }
+    wasReadyPending.current = readyPending;
+  }, [readyPending]);
+  useEffect(() => {
+    let frame = 0;
+    const followRunning = () => {
+      window.cancelAnimationFrame(frame);
+      if (window.location.hash !== `#${RUNNING_SECTION}`) return;
+      // The shell or the board may not have been mounted when the browser first saw the hash.
+      frame = window.requestAnimationFrame(() => {
+        const heading = document.getElementById(RUNNING_SECTION);
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView?.();
+      });
+    };
+    followRunning();
+    window.addEventListener('popstate', followRunning);
+    window.addEventListener('hashchange', followRunning);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('popstate', followRunning);
+      window.removeEventListener('hashchange', followRunning);
+    };
+  }, []);
   return (
     <>
-      <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
-      <IntakeOverview repository={repo} />
-      <SoakPanel key={repo} base={base} />
-      <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
-        <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
-        {board.error && !board.data ? <ErrorNote error={board.error} what="The board read" /> : null}
-        <Gate pages={ready}>
-          {() => (ready.rows.length === 0 ? <Empty>No ticket is ready.</Empty> : (
-            <div className="table-wrap tk-wrap">
-              <table className="table tk-table bd-ready" aria-label="Ready tickets">
-                <thead><tr><th scope="col">Ticket</th><th scope="col">Rank</th><th scope="col">Requires</th><th scope="col">Who can take it</th></tr></thead>
-                <tbody>{ready.rows.map((row) => <ReadyRow key={row.ticket_id} row={row} repository={repo} runner={ready.first.data?.offer_view === 'unavailable' ? '' : runner} />)}</tbody>
-              </table>
-            </div>
-          ))}
-        </Gate>
-        {ready.loading ? <Loading what="more ready tickets" /> : null}
-      </Section>
-      <Section title="Running" count={running.first.data ? running.rows.length : undefined} hint="Live claims and their holders">
-        <Gate pages={running}>
+      <PageHeader title={titleOf('repository/board')} sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
+      <OfferIssues repository={repo} conditions={currentConditions} ready={ready.error ? [] : readyRows} />
+      <TicketSummary repository={repo} countRead={counts} closed={closed} />
+      <AttentionSummary repository={repo} read={needs} />
+      <Section title="Active claims" anchor={RUNNING_SECTION}>
+        {visibleData(running.first) ? <BoardReadError read={running.first} label="Running claims" /> : null}
+        <ReadGate read={running.first} entity="running claims">
           {() => (running.rows.length === 0 ? <Empty>No ticket is claimed.</Empty> : (
             <div className="table-wrap tk-wrap">
               <table className="table tk-table bd-running" aria-label="Running tickets">
@@ -137,23 +157,24 @@ export function BoardScreen({ params }: ScreenProps) {
               </table>
             </div>
           ))}
-        </Gate>
+        </ReadGate>
         {running.loading ? <Loading what="more claims" /> : null}
-        {board.data?.running_diagnostics?.fence_pending.length ? <ul aria-label="Pending fences">
-          {board.data.running_diagnostics.fence_pending.map((f) => <li key={f.id}>
+        {running.laterError ? <BoardReadError read={running.laterError} label="More running claims" /> : null}
+        {boardData?.running_diagnostics?.fence_pending.length ? <ul aria-label="Pending fences">
+          {boardData.running_diagnostics.fence_pending.map((f) => <li key={f.id}>
             <TicketLink id={f.ticket_id} repository={repo} />: fence pending on <Text value={f.hostname} />
             {f.fence_deadline != null ? <> · reap deadline <RelTime at={f.fence_deadline} /></> : null}
           </li>)}
         </ul> : null}
-        {board.data?.running_diagnostics?.unacknowledged_releases.length ? <ul aria-label="Unacknowledged releases">
-          {board.data.running_diagnostics.unacknowledged_releases.map((r) => <li key={r.id}>
+        {boardData?.running_diagnostics?.unacknowledged_releases.length ? <ul aria-label="Unacknowledged releases">
+          {boardData.running_diagnostics.unacknowledged_releases.map((r) => <li key={r.id}>
             <TicketLink id={r.ticket_id} repository={repo} />: release not acknowledged by runner <Text value={r.to_runner_id} /> · sent <RelTime at={r.sent_at} />
             {r.reap_deadline != null ? <> · reap deadline <RelTime at={r.reap_deadline} /></> : null}
           </li>)}
         </ul> : null}
-      {adoptions !== null ? (
-        <Section title="Adoptions" count={adoptions.length} tone={adoptions.length ? 'warn' : 'mut'} hint="A session asks to take over a claim made in git.">
-          {adoptions.length === 0 ? <Empty>No adoption is asked for.</Empty> : (
+      </Section>
+      {adoptions?.length ? (
+        <Section title="Adoptions" count={adoptions.length} tone="warn" hint="A session asks to take over a claim made in git.">
             <ul className="needs-list">
               {adoptions.map((a, i) => (
                 <li className="needs-row" key={`${textOf(a.ticket_id)} ${i}`}>
@@ -172,16 +193,31 @@ export function BoardScreen({ params }: ScreenProps) {
                 </li>
               ))}
             </ul>
-          )}
         </Section>
       ) : null}
+      <Section title="Up next" hint={offerViewLabel(readyData?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
+        {queueHealth ? <p><Link to={queueHealth}>{titleOf('repository/queue-health')}</Link></p> : null}
+        <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
+        {readyData ? <BoardReadError read={ready} label="Ready queue" /> : null}
+        <ReadGate read={ready} entity="ready queue">
+          {() => readyRows.length === 0 ? <Empty>No ticket is ready.</Empty> : (
+            <div className="table-wrap tk-wrap">
+              <table className="table tk-table bd-ready" aria-label="Ready tickets">
+                <thead><tr><th scope="col">Ticket</th><th scope="col">Rank</th><th scope="col">Requires</th><th scope="col">Who can take it</th></tr></thead>
+                <tbody>{readyRows.slice(0, 8).map((row) => <ReadyRow key={row.ticket_id} row={row} repository={repo} runner={readyData?.offer_view === 'unavailable' ? '' : runner} sharedIntake={!ready.error} />)}</tbody>
+              </table>
+            </div>
+          )}
+        </ReadGate>
+        {ticketsPath ? <p><Link to={`${ticketsPath}?${queueQuery}`}>Open full ready queue</Link></p> : null}
       </Section>
-      {board.data?.host_flaky ? <HostFlaky report={board.data.host_flaky} repository={repo} /> : null}
-      <Section title="Granted capabilities" hint="As the board read names them for its caller">
-        {Array.isArray(granted)
-          ? <Chips names={granted} empty="none" />
-          : <Empty>The board read names a grant’s capabilities to the granted runner’s own key, and none to a dashboard session. Each runner’s grant is on its page.</Empty>}
-      </Section>
+      <BoardReadError read={board} label="Board diagnostics" />
+      <details className="section bd-diagnostics">
+        <summary>Diagnostics{boardData?.host_flaky ? ' - tests passed on rerun' : ''}</summary>
+        <SoakPanel key={repo} base={base} />
+        {boardData?.host_flaky ? <HostFlaky report={boardData.host_flaky} repository={repo} /> : null}
+        {granted?.length ? <Section title="Granted capabilities"><Chips names={granted} /></Section> : null}
+      </details>
     </>
   );
 }

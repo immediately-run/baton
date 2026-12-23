@@ -12,10 +12,10 @@ export const REPOSITORY_REFUSED = 'This repository is not yours or does not exis
 
 /** The repository refusal (`forbidden` on a repository read, or a repository `repo.list` does
  *  not carry). */
-export function RepositoryRefusal({ id }: { id?: string }) {
+export function RepositoryRefusal({ id, heading: Heading = 'h1' }: { id?: string; heading?: 'h1' | 'h2' }) {
   return (
     <div className="refusal" role="alert">
-      <h1>{REPOSITORY_REFUSED}</h1>
+      <Heading>{REPOSITORY_REFUSED}</Heading>
       {id ? <p className="mono">{id}</p> : null}
       <p><Link to="/">Your repositories</Link></p>
     </div>

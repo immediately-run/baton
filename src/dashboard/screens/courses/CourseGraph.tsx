@@ -1,6 +1,6 @@
 // S-BTN-457: only the arrows are SVG. Each selection is a native button,
 // with the same counts in text for the table, tooltip and accessible name.
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { CHIP_BOX, courseMapLayout, STATION_BOX } from '../../lib/courseMapLayout';
 import { textOf } from '../../lib/Text';
 import type { CourseLeg, CourseStation } from './types';
@@ -8,17 +8,17 @@ import type { CourseLeg, CourseStation } from './types';
 export type Picked = { kind: 'leg'; id: string } | { kind: 'station'; id: string };
 const marks = ['blocked', 'held', 'running', 'backing-off', 'ready', 'waiting'] as const;
 export type LegMark = typeof marks[number] | 'quiet';
-export const LEG_GLYPH = { blocked: '▲', held: '‖', running: '●', 'backing-off': '◷', ready: '○', waiting: '◌', quiet: '·' };
-export const LEG_WORD = { blocked: 'blocked', held: 'held', running: 'running', 'backing-off': 'backing off', ready: 'ready', waiting: 'waiting', quiet: 'idle' };
+export const LEG_GLYPH = { held: '‖', blocked: '▲', running: '●', 'backing-off': '◷', ready: '○', waiting: '◌', quiet: '·' };
+export const LEG_WORD = { held: 'held', blocked: 'blocked', running: 'running', 'backing-off': 'backing off', ready: 'ready', waiting: 'waiting', quiet: 'idle' };
 
 function counts(leg?: CourseLeg, station?: string) {
   const state = leg?.state;
   const local = station === undefined ? undefined : state?.at?.[station];
   const queued = station === undefined ? state : local;
   return {
-    blocked: station === undefined ? state?.blocked?.reduce((n, b) => n + b.count, 0) ?? 0 : local?.blocked ?? 0,
     held: queued?.held ?? 0,
-    running: station === undefined ? state?.running ?? 0 : 0,
+    blocked: station === undefined ? state?.blocked?.reduce((n, b) => n + b.count, 0) ?? 0 : local?.blocked ?? 0,
+    running: station === undefined ? state?.running ?? 0 : local?.running ?? (leg?.from.length === 1 && leg.from[0] === station ? state?.running ?? 0 : 0),
     ready: queued?.ready ?? 0, 'backing-off': queued?.backing_off ?? 0, waiting: queued?.waiting ?? 0,
   };
 }
@@ -77,6 +77,28 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
   picked?: Picked | null; onPick?: (p: Picked) => void; faded?: (kind: Picked['kind'], id: string) => boolean; label: string;
 }) {
   const map = courseMapLayout(file);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  const entry = map.stations.find(s => s.start)?.x;
+  const center = picked ? picked.kind === 'station' ? map.stations.find(s => s.id === picked.id)?.x :
+    map.chips.find(c => c.leg === picked.id)?.x ?? map.tags.find(t => t.leg === picked.id)?.x : entry;
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const resize = () => {
+      setWide(el.clientWidth > 0 && el.scrollWidth > el.clientWidth);
+      if (center != null) el.scrollLeft = center - el.clientWidth / 2;
+    };
+    resize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [center, map.width]);
+  function pan(direction: number) {
+    const el = viewport.current;
+    if (el) el.scrollLeft += direction * el.clientWidth * .7;
+  }
   const arrow = useId();
   const legOf = new Map(legs.map((l) => [l.leg, l]));
   const stationOf = new Map(stations.map((s) => [s.station, s]));
@@ -88,7 +110,12 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
   });
   const actual = stations.some((s) => s.high_watermark != null);
   return <div className="cg-box" role="group" aria-label={label}>
-    <div className="cg-scroll">
+    {wide && <div className="cg-pan">
+      <button type="button" className="btn" aria-label="Scroll map left" onClick={() => pan(-1)}>←</button>
+      <span>Scroll across the map</span>
+      <button type="button" className="btn" aria-label="Scroll map right" onClick={() => pan(1)}>→</button>
+    </div>}
+    <div className="cg-scroll" ref={viewport}>
       <div className="cg-map" style={{ width: map.width, height: map.height }}>
         <svg width={map.width} height={map.height} aria-hidden="true">
           <defs>{[...marks, 'quiet' as const].map((m) =>
@@ -127,7 +154,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
         {map.tags.map((t, i) => {
           const l = legOf.get(t.leg);
           const check = t.kind === 'check';
-          const where = check ? `the ticket stays at ${t.station}` : `rework sends the ticket to ${t.target}`;
+          const where = check ? `the ticket can stay at ${t.station}` : `rework sends the ticket to ${t.target}`;
           const name = `${textOf(t.leg)} runs at ${textOf(t.station)}; ${where}; ${legWords(l, t.station).join(', ') || 'idle'}`;
           return <button key={i} {...button('leg', t.leg, name)} className={`cg-tag cg-${t.kind} cg-${legMark(l, t.station)}`}
             data-leg={t.leg} style={{ left: t.x, top: t.y, width: t.width, height: t.height }}>
@@ -139,9 +166,8 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
     </div>
     {map.unplaced.length > 0 && <p className="course-line">Other legs in the table: {map.unplaced.join(', ')}</p>}
     <ul className="cg-legend" aria-label="Legend">
-      <li>Arrows: forward legs, top to bottom</li><li>↻ check: runs, ticket stays</li><li>↩ rework: sends the ticket back</li>
-      {legs.some(l => l.state?.held) && <li className="cg-held">{LEG_GLYPH.held} held</li>}
-      {(['blocked', 'running', 'ready', 'waiting', 'backing-off'] as const).map((m) =>
+      <li>Arrows: forward legs, top to bottom</li><li>↻ check: ticket can stay</li><li>↩ rework: sends the ticket back</li>
+      {marks.map((m) =>
         <li key={m} className={`cg-${m}`}>{LEG_GLYPH[m]} {LEG_WORD[m]}</li>)}
       <li>Station number: tickets resting there</li>
       <li>{actual ? 'Admitted / high watermark · Ⅱ producers paused' : 'Busiest outgoing queue'}</li>
