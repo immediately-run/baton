@@ -24,7 +24,7 @@ export function RefusedNotice({ course }: { course: CourseAnswer }) {
 
 function Progress({ course: c }: { course: CourseAnswer }) {
   const parts = courseParts(c.course.file);
-  const ranks = stationRanks(parts);
+  const ranks = stationRanks(parts, { includeCheckOutcomes: true });
   const line = [...parts.stations].sort((a, b) => ranks.get(a)! - ranks.get(b)!);
   const ends = c.stations.filter(s => s.end);
   const end = line.find(s => parts.end.has(s));

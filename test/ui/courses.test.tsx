@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { SCREENS } from '../../src/core/screens';
 import { actionsFor } from '../../src/core/actions';
+import { validateCourse } from '../../src/core/course';
 import { PAGES, screenRoutes } from './screenFixtures';
 import { CourseGraph, legMark, type Picked } from '../../src/dashboard/screens/courses/CourseGraph';
 import { CoursePage } from '../../src/dashboard/screens/courses/CoursePage';
@@ -217,6 +218,34 @@ describe('CourseGraph (B-212 item 2)', () => {
 });
 
 describe('the Courses list (B-212 item 3)', () => {
+  it('S-BTN-457: ranks a station reached only by an advancing check outcome before the end', async () => {
+    const file = {
+      start: 'entry', start_leg: 'begin', end: ['finish'],
+      stations: { entry: {}, work: {}, finish: {}, side: {} },
+      legs: {
+        begin: { from: ['entry'], to: ['work'] },
+        check: { from: ['work'], to: ['work', 'side'], drawn_as: 'check', max_runs: 3 },
+        complete: { from: ['side'], to: ['finish'] },
+      },
+    };
+    expect(validateCourse(file)).toEqual([]);
+    const c = course({
+      summary: true, intake: 'open',
+      course: { id: 'course-a', version: 7, file, min_runner_version: null },
+      legs: Object.entries(file.legs).map(([name, { from, to }]) => ({ ...leg(0, 0, 1), leg: name, from, to })),
+      stations: Object.keys(file.stations).map(station => ({
+        station, start: station === file.start, end: file.end.includes(station), resting: 0, claimed: 0, arrived_today: 0,
+      })),
+    });
+    mockFetch({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }] },
+      '/v1/repositories/docs/courses/course-a?summary=1': c,
+    });
+    renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
+    const card = await screen.findByRole('link', { name: /course-a v7/ });
+    expect(card.querySelector('.course-line')?.textContent).toBe('entry → work → side → finish');
+  });
+
   it('S-BTN-457: elides long progress lines and separates a station pause from multiple queue warnings', async () => {
     const c = course({ summary: true, intake: 'open' });
     c.course.file = { ...FILE, stations: { ...FILE.stations, extra: {}, another: {} } };

@@ -24,9 +24,12 @@ export function courseParts(file: unknown) {
   return { start, end: new Set(names(f.end)), stations: [...stations], legs };
 }
 
-export function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>) {
+export function stationRanks(
+  { start, stations, legs }: ReturnType<typeof courseParts>,
+  { includeCheckOutcomes = false } = {},
+) {
   const out = new Map(stations.map((id) => [id, new Set<string>()]));
-  for (const leg of legs) if (leg.drawnAs !== 'check') {
+  for (const leg of legs) if (includeCheckOutcomes || leg.drawnAs !== 'check') {
     for (const from of leg.from) for (const to of leg.to) if (from !== to) out.get(from)!.add(to);
   }
 
