@@ -2,7 +2,7 @@
 // historical run windows and the (possibly different) leg that last failed.
 import { claimIsStalled } from './claims';
 import { isClaimLeaseLive } from './runnerLiveness';
-import { OVER_SQL } from './queues';
+import { largestExcesses } from './queues';
 import type { Incident, Investigation, Observer, Store } from './ports';
 
 type Hold = {
@@ -105,11 +105,10 @@ export class Recovery {
     this.next = now + 60_000;
     try {
       const repo = observer.repository;
-      const queues = store.exec<{ course_id: string; leg: string; depth: number; max_queue: number }>(
-        `SELECT course_id, leg, depth, max_queue FROM leg_queues WHERE repository_id = ? AND ${OVER_SQL}
-         ORDER BY depth - max_queue DESC, course_id, leg LIMIT 9`, repo).toArray();
+      const limit = 8;
+      const queues = largestExcesses(store, repo, limit);
       const stalls = new Map<string, ReturnType<typeof stalledRuns>>();
-      const packets = queues.slice(0, 8).map(q => {
+      const packets = queues.slice(0, limit).map(q => {
         const runs = stalls.get(q.course_id) ?? stalledRuns(store, repo, q.course_id, now);
         stalls.set(q.course_id, runs);
         return incident(q.course_id, q.leg, q.depth, q.max_queue, queueEvidence(store, repo, q.course_id, q.leg), runs);
