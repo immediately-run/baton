@@ -9,3 +9,7 @@ groups R-BTN-163 entries by urgency, kind and available action and keeps filtere
 separate from repository-wide decisions (S-BTN-455). Section 14 gives the override
 stream its own history cursor (S-BTN-465). The operator screens retain the existing
 authorization and claim rules.
+
+R-BTN-79 limits model advice to checks supported by the incident and scopes
+reviewed diagnoses, interventions and outcomes to their arena, course and leg.
+S-BTN-289 covers missing evidence, unsupported choices and withdrawn cases.

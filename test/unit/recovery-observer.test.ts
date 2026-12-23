@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 import { analyst, observerServer, status } from '../../scripts/recovery-observer.mjs';
+import { casebook } from '../../scripts/lib/recoveryCases.mjs';
 import { recoveryObserver } from '../../src/shell/recoveryObserver';
 import type { Incident } from '../../src/core/ports';
 
@@ -17,10 +18,56 @@ const config = { repository: 'docs', model: 'pinned-release', lessons: [lesson],
 const suggestion = { hypothesis: 'External wait', check: 'Check the runner', uncertainty: 'Unconfirmed', sources: ['queue', 'check-waits'] };
 
 describe('S-BTN-289 independent recovery observer', () => {
+  it('retains reviewed outcomes, confines retrieval and invalidates withdrawn evidence', async () => {
+    const db = new DatabaseSync(':memory:');
+    const item = { repository: 'docs', id: 'release', course: 'change', leg: 'test',
+      diagnosis: 'Waiting on a check', intervention: 'Read the job log', outcome: 'Job timed out',
+      verdict: 'disproved', source: 'review:2', outcomeSource: 'job:10', reviewer: 'private-reviewer',
+      verifiedAt: 900, expires: 2000 };
+    const book = casebook(db, 'docs');
+    expect(() => book.record({ ...item, repository: 'foreign' }, 1000)).toThrow();
+    expect(() => book.record({ ...item, outcomeSource: '' }, 1000)).toThrow();
+    expect(() => book.record({ ...item, raw: 'private' }, 1000)).toThrow();
+    book.record(item, 1000);
+    expect(() => book.record(item, 1000)).toThrow();
+    expect(casebook(db, 'other').matches(incident, 1000)).toEqual([]);
+    expect(book.matches({ ...incident, leg: 'other' }, 1000)).toEqual([]);
+    expect(book.matches(incident, 2000)).toEqual([]);
+    const infer = vi.fn(async (_model: string, messages: unknown[]) => {
+      expect(JSON.stringify(messages)).not.toContain('private-reviewer');
+      return { choice: 'blocked', sources: ['queue', 'case:release'] };
+    });
+    const run = analyst(db, { ...config, lessons: [] }, infer, () => 1000);
+    expect(await run(request)).toMatchObject({ expires: 2000, sources: ['queue', 'R-BTN-79', 'release: review:2 / job:10'] });
+    casebook(db, 'docs').withdraw('release', 1100);
+    expect(await run(request)).toBeNull();
+    expect(book.history()).toEqual([{ ...item, withdrawn: 1100 }]);
+    expect(infer).toHaveBeenCalledTimes(2);
+    db.close();
+  });
+
+  it('discards an in-flight answer if the operator withdraws a case, and abstains above the retrieval limit', async () => {
+    const db = new DatabaseSync(':memory:');
+    const book = casebook(db, 'docs');
+    for (let i = 0; i < 6; i++) book.record({ repository: 'docs', id: `case-${i}`, course: 'change', leg: 'test',
+      diagnosis: 'Capacity', intervention: 'Read activity', outcome: 'No activity', verdict: 'inconclusive',
+      source: 'review', outcomeSource: 'job', reviewer: 'person', verifiedAt: 900, expires: 2000 }, 1000);
+    const infer = vi.fn(async () => {
+      book.withdraw('case-1', 1000);
+      return { choice: 'blocked', sources: ['queue'] };
+    });
+    const run = analyst(db, { ...config, lessons: [] }, infer, () => 1000);
+    expect(await run(request)).toBeNull();
+    expect(infer).not.toHaveBeenCalled();
+    book.withdraw('case-0', 1000);
+    expect(await run(request)).toBeNull();
+    expect(infer).toHaveBeenCalledTimes(1);
+    db.close();
+  });
   it('uses the loopback protocol, reports a missing feed, and reuses a durable assessment after a restart', async () => {
     const db = new DatabaseSync(':memory:');
     let now = 1000;
-    const infer = vi.fn(async () => ({ ...suggestion, action: 'retry' }));
+    const infer = vi.fn(async () => ({ choice: 'stalls', sources: suggestion.sources, action: 'retry', hypothesis: 'untrusted' }));
     const start = () => analyst(db, config, infer, () => now);
     const server = observerServer(start()).listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -34,7 +81,9 @@ describe('S-BTN-289 independent recovery observer', () => {
       expect(status(db, 'docs', now)).toMatchObject({ stale: false, packets: [incident] });
       expect(status(db, 'docs', now + 180_000).stale).toBe(true);
       const result = await observer.diagnose(incident);
-      expect(result).toEqual({ ...suggestion, sources: ['queue', lesson.source], created: now, expires: 5000 });
+      expect(result).toMatchObject({ sources: ['queue', 'R-BTN-72', lesson.source], created: now, expires: 5000 });
+      expect(result?.hypothesis).toContain('3 stalled claims share one host');
+      expect(result).not.toHaveProperty('action');
       expect(await start()(request)).toMatchObject(result!);
       expect(infer).toHaveBeenCalledTimes(1);
       now = 5000;
@@ -75,7 +124,7 @@ describe('S-BTN-289 independent recovery observer', () => {
   it('reserves the daily budget before concurrent requests and rejects an invented citation', async () => {
     const db = new DatabaseSync(':memory:');
     let now = 1000;
-    const infer = vi.fn(async () => ({ ...suggestion, sources: ['queue', 'invented'] }));
+    const infer = vi.fn(async () => ({ choice: 'blocked', sources: ['queue', 'invented'] }));
     const run = analyst(db, { ...config, dailyLimit: 1 }, infer, () => now);
     const other = { ...request, incident: { ...incident, depth: 29 } };
     expect(await Promise.all([run(request), run(request), run(other)])).toEqual([null, null, null]);
@@ -83,6 +132,16 @@ describe('S-BTN-289 independent recovery observer', () => {
     now += 86_400_000;
     expect(await run(other)).toBeNull();
     expect(infer).toHaveBeenCalledTimes(2);
+    db.close();
+  });
+
+  it('rejects a claim about a different previous leg without supporting attempts', async () => {
+    const db = new DatabaseSync(':memory:');
+    const infer = vi.fn(async () => ({ choice: 'previous', sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => 1000);
+    const groups = incident.groups.map(g => ({ ...g, other_leg: 0 }));
+    expect(await run({ ...request, incident: { ...incident, groups } })).toBeNull();
+    expect(await run(request)).toMatchObject({ hypothesis: expect.stringContaining('different leg') });
     db.close();
   });
 
