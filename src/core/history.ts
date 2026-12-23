@@ -5,6 +5,7 @@
 // running record for people and for replay, never an event-sourced log: nothing is rebuilt from
 // it, and git stays the truth. Rows hold names, ids, versions and pointers, never content (R-BTN-33).
 import { logEvent } from './db';
+import { lineageOf } from './attempts';
 import { adjustCounts } from './capacity';
 import { repositoryOf } from './validate';
 import type { Store } from './ports';
@@ -115,6 +116,23 @@ export class History {
       id: r.id, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)), detail: detail_json ? JSON.parse(detail_json) : null,
       ...(rationale_json == null ? {} : { rationale: JSON.parse(rationale_json) }),
     }));
+    return { rows: page, ...(rows.length > limit ? { next_before: page[page.length - 1].id } : {}) };
+  }
+
+  /** Operator and automatic overrides live in the event log, not in course history. Keep
+   *  their sequence and cursor separate from the history's row ids. */
+  overrides(ticket: string, before: number | null, limit: number) {
+    type Override = { id: number; at: number; kind: string; actor: string; claim_id: number | null; detail_json: string | null };
+    const rows: Override[] = [];
+    for (const { id, from, to } of lineageOf(this.c.store, ticket).reverse()) {
+      if (before != null && before <= from) continue;
+      rows.push(...this.rows<Override>(
+        `SELECT seq AS id, at, kind, actor, claim_id, detail_json FROM events
+         WHERE ticket_id = ? AND kind = 'override' AND seq > ? AND seq <= ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
+        id, from, to, before ?? Number.MAX_SAFE_INTEGER, limit + 1 - rows.length));
+      if (rows.length > limit) break;
+    }
+    const page = rows.slice(0, limit).map(({ detail_json, ...row }) => ({ ...row, detail: detail_json ? JSON.parse(detail_json) : null }));
     return { rows: page, ...(rows.length > limit ? { next_before: page[page.length - 1].id } : {}) };
   }
 

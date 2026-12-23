@@ -1,7 +1,7 @@
 // courses.test.tsx — B-212 and B-223: the Courses screens on B-197's `course.show`.
 // `CourseGraph` marks a blocked leg as an edge and draws no station for it (R-BTN-126), marks a
-// leg over `max_queue` with its intake as text, and gives every group a name; the list's cards
-// draw ranked stations, ticket and arrival counts, and the refused notice; the
+// leg over `max_queue` with its intake as text, and gives every group a name; the list's card
+// draws the header line, the table's p50 figures from the read and the refused notice; the
 // course page's edge panel lists the leg's runs with the log directory as text and an unlisted
 // session link as text, its station panel the resting tickets, its tickets table a second page
 // by cursor; `?since=` round-trips; hostile strings stay text; and the fixture's station and leg
@@ -112,19 +112,6 @@ describe('CourseGraph (B-212 item 2)', () => {
     expect(picks).toEqual([{ kind: 'leg', id: LEGS[1] }, { kind: 'station', id: STATIONS[0] }]);
   });
 
-  it('S-BTN-457: held work contributes to local pressure and an over-limit queue can have open intake', () => {
-    const c = course({ intake: 'open' });
-    const first = c.legs[0];
-    first.queue.intake = 'open';
-    first.state = { ...first.state, held: 4, ready: 0,
-      at: { [STATIONS[0]]: { held: 4, ready: 0, blocked: 0, backing_off: 0, waiting: 0 } } };
-    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} label="map" />);
-    expect(screen.getByRole('button', { name: `Leg ${LEGS[0]}: 4 held; queue 4 of 2 · over limit` }).textContent).toContain('‖ 4');
-    expect(document.querySelector('.cg-node')!.textContent).toContain('4/2');
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('‖ held');
-    expect(screen.queryByText('intake closed')).toBeNull();
-  });
-
   it('S-BTN-457: distinguishes pressure, queue warnings and resting work as a legacy queue drains', () => {
     const c = course();
     const first = c.legs[0];
@@ -158,6 +145,32 @@ describe('CourseGraph (B-212 item 2)', () => {
     const node = document.querySelector('.cg-node')!;
     expect(node.getAttribute('aria-label')).toContain('Admitted: 5 of 10, below 80%, producers paused until 3');
     expect(node.textContent).toContain('Ⅱ 5/10');
+  });
+
+  it('S-BTN-457: identifies held work even with open intake and an over-limit queue', () => {
+    const c = course({ intake: 'open' });
+    const first = c.legs[0];
+    first.queue.intake = 'open';
+    first.state = { ...first.state, held: 4, ready: 0,
+      at: { [STATIONS[0]]: { held: 4, ready: 0, blocked: 0, backing_off: 0, waiting: 0 } } };
+    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} label="map" />);
+    expect(screen.getByRole('button', { name: `Leg ${LEGS[0]}: 4 held; queue 4 of 2 · over limit` }).textContent).toContain('‖ 4');
+    expect(document.querySelector('.cg-node')!.textContent).toContain('4/2');
+    expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByText('‖ held')).toHaveLength(1);
+    expect(screen.queryByText('intake closed')).toBeNull();
+  });
+
+  it('S-BTN-457: running checks and rework are visible only at the station with the running claim', () => {
+    const c = course();
+    const file = { ...FILE, legs: { ...FILE.legs,
+      audit: { from: STATIONS.slice(0, 2), to: STATIONS.slice(0, 2), drawn_as: 'check' } } };
+    const active = { waiting: 0, ready: 0, backing_off: 0, blocked: 0, running: 1 };
+    const check = { ...leg(0, 0, 1), leg: 'audit', from: STATIONS.slice(0, 2), to: STATIONS.slice(0, 2) };
+    Object.assign(check.state, { running: 1, at: { [STATIONS[1]]: active } });
+    Object.assign(c.legs[2].state, { running: 1, backing_off: 0, at: { [STATIONS[2]]: active } });
+    renderWithShell(<CourseGraph file={file} stations={c.stations} legs={[...c.legs, check]} label="map" />);
+    expect([...document.querySelectorAll('.cg-check .cg-words')].map(e => e.textContent)).toEqual(['idle', '● 1']);
+    expect(document.querySelector('.cg-rework')?.getAttribute('aria-label')).toContain('1 running');
   });
 
   it('S-BTN-457: checks carry only local counts and rework names its target', () => {
@@ -203,50 +216,76 @@ describe('CourseGraph (B-212 item 2)', () => {
   });
 });
 
-describe('the Courses list (S-BTN-289)', () => {
-  it('links one card per course with ranked stations, counts and refused files rendered as text', async () => {
-    const short = course({
-      refused: { version: 8, reason: `oneOf is ${HOSTILE}` },
-      course: { id: 'course-a', version: 7, min_runner_version: 7, file: {
-        ...FILE, stations: Object.fromEntries([...STATIONS].reverse().map(s => [s, {}])),
-      } },
+describe('the Courses list (B-212 item 3)', () => {
+  it('S-BTN-457: elides long progress lines and separates a station pause from multiple queue warnings', async () => {
+    const c = course({ summary: true, intake: 'open' });
+    c.course.file = { ...FILE, stations: { ...FILE.stations, extra: {}, another: {} } };
+    Object.assign(c.stations[1], { paused: true });
+    c.legs[1].queue = { depth: 8, max_queue: 4, over: true, intake: 'open' };
+    mockFetch({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }] },
+      '/v1/repositories/docs/courses/course-a?summary=1': c,
     });
+    renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
+    const card = await screen.findByRole('link', { name: /6 stations/ });
+    expect(card.textContent).toContain(`${STATIONS[0]} → … → ${STATIONS[3]} · 6 stations · 4 legs`);
+    expect(card.textContent).toContain(`Station pause: ${STATIONS[1]}`);
+    expect(card.textContent).toContain('1 more over limit');
+    expect(card.textContent).not.toContain('Intake closed');
+  });
+
+  it('S-BTN-457: makes each course a single link with progress, pressure and refusal', async () => {
+    const short = course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } });
+    short.course.file = { ...FILE, stations: Object.fromEntries([...STATIONS].reverse().map(s => [s, {}])) };
+    const { calls } = mockFetch({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
+      '/v1/repositories/docs/courses/course-a?summary=1': short,
+      '/v1/repositories/docs/courses/course-b?summary=1': course({ summary: true, course: { id: 'course-b', version: null, file: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
+    });
+    renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
+    await screen.findByRole('heading', { name: 'Courses' });
+    await screen.findByText(/stays in force/);
+    const cards = [...document.querySelectorAll('.course-card')] as HTMLElement[];
+    expect(cards.length).toBe(2);
+    expect(within(screen.getByRole('list', { name: 'Courses' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Courses' })).getAllByRole('link')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: /course-a v7/ }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    expect(cards[0].querySelector('.course-line')!.textContent).toBe(STATIONS.join(' → '));
+    expect(cards[0].textContent).toContain(`239 tickets on it · 18 ${STATIONS[3]} / 24 h`);
+    expect(cards[0].textContent).toContain('Intake closed');
+    expect(cards[0].textContent).toContain(`${LEGS[0]} · 4 queued, limit 2`);
+    expect(cards[0].querySelector('table, button, a')).toBeNull();
+    // The refused notice names the version kept; its reason is text.
+    expect(cards[0].querySelector('.band')!.textContent).toContain(`version 8, was refused: oneOf is ${HOSTILE}`);
+    expect(document.querySelector('img')).toBeNull();
+    expect(cards[0].querySelector('.cg-map')).toBeNull();
+    // A course whose only file was refused.
+    expect(cards[1].textContent).toContain('No file of this course was ever accepted.');
+    expect(cards[1].textContent).toContain('No version is in force.');
+    // The summary read only: no full course read, no ticket page.
+    expect(calls.map((c) => c.path).sort()).toEqual(['/v1/repositories/docs/courses', '/v1/repositories/docs/courses/course-a?summary=1', '/v1/repositories/docs/courses/course-b?summary=1']);
+  });
+
+  it('S-BTN-457: names both end counts in the card link and renders hostile station names as text', async () => {
     const names = ['entry', 'step-one', 'step-two', 'step-three', HOSTILE, 'other-end'];
-    const long = course({
-      intake: 'open', counts: { tickets: 1 },
+    const c = course({
+      summary: true, intake: 'open', counts: { tickets: 1 },
       course: { id: 'course-b', version: 2, min_runner_version: null, file: {
         start: names[0], end: names.slice(-2), stations: Object.fromEntries([...names.slice(-2), ...names.slice(0, 4).reverse()].map(s => [s, {}])),
         legs: Object.fromEntries(names.slice(1).map((s, i) => [`leg-${i}`, { from: names[Math.min(i, 3)], to: s }])),
       } },
+      legs: Array.from({ length: 5 }, (_, i) => ({ ...course().legs[0], leg: `leg-${i}` })),
       stations: names.map((station, i) => ({ station, start: i === 0, end: i >= 4, resting: 0, claimed: 0, arrived_today: i })),
     });
-    const refused = course({ course: { id: 'course-c', version: null, file: null, min_runner_version: null },
-      intake: null, legs: [], stations: [], counts: { tickets: 0 }, refused: { version: 1, reason: 'no start' } });
-    const base = '/v1/repositories/docs/courses';
-    const { calls } = mockFetch({
-      [base]: { courses: [short.course, long.course, refused.course] },
-      [`${base}/course-a?summary=1`]: short,
-      [`${base}/course-b?summary=1`]: long,
-      [`${base}/course-c?summary=1`]: refused,
+    mockFetch({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-b', version: 2 }] },
+      '/v1/repositories/docs/courses/course-b?summary=1': c,
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
-    const list = within(await screen.findByRole('list', { name: 'Courses' }));
-    const a = await list.findByRole('link', { name: /course-a v7 .*239 tickets on it/ });
-    const b = await list.findByRole('link', { name: /course-b v2 .*1 ticket on it/ });
-    const c = await list.findByRole('link', { name: /course-c .*No version is in force/ });
-    expect(list.getAllByRole('listitem')).toHaveLength(3);
-    expect(list.getAllByRole('link')).toEqual([a, b, c]);
-    expect([a, b, c].map(link => link.getAttribute('href'))).toEqual(['course-a', 'course-b', 'course-c'].map(id => `/repositories/docs/courses/${id}`));
-    expect(within(a).getByText(STATIONS.join(' → '))).toBeDefined();
-    expect(a.textContent).toContain(`239 tickets on it · 18 ${STATIONS[3]} / 24 h`);
-    expect(a.textContent).toContain(`version 8, was refused: oneOf is ${HOSTILE}. Version 7 stays in force.`);
-    expect(within(b).getByText(`entry → … → ${HOSTILE} · 6 stations · 5 legs`)).toBeDefined();
-    expect(b.textContent).toContain(`1 ticket on it · 4 ${HOSTILE} / 24 h · 5 other-end / 24 h`);
-    expect(c.textContent).toContain('No file of this course was ever accepted.');
-    expect(c.textContent).toContain('version 1, was refused: no start. No version is in force.');
-    expect(document.querySelector('img')).toBeNull();
-    expect(document.querySelector('.cg-map, table, details')).toBeNull();
-    expect(calls.map((call) => call.path).sort()).toEqual([base, ...[short, long, refused].map(c => `${base}/${c.course.id}?summary=1`)]);
+    const card = await screen.findByRole('link', { name: /course-b v2 .*1 ticket on it.*5 other-end/ });
+    expect(card.querySelector('.course-line')?.textContent).toBe(`entry → … → ${HOSTILE} · 6 stations · 5 legs`);
+    expect(card.textContent).toContain(`1 ticket on it · 4 ${HOSTILE} / 24 h · 5 other-end / 24 h`);
+    expect(card.querySelector('img')).toBeNull();
   });
 
   it('says so when the repository has no course', async () => {
@@ -286,6 +325,11 @@ describe('the course page (B-223)', () => {
     expect(screen.getByText('2 fewer needed')).toBeDefined();
     expect(screen.getByText('13 fewer needed')).toBeDefined();
     expect(screen.getByText('All 28 held')).toBeDefined();
+    c.legs[1].queue.recovery!.investigation = { created: NOW - 1000, expires: NOW, hypothesis: 'Expired idea',
+      check: 'Check activity', uncertainty: 'Unconfirmed', sources: ['queue'] };
+    view.rerender(plan(false));
+    expect(screen.queryByText('Expired idea')).toBeNull();
+    expect(screen.getByText(/No current model assessment/)).toBeDefined();
     expect(screen.queryByRole('checkbox')).toBeNull();
     view.rerender(plan(true));
     expect(screen.queryByRole('region')).toBeNull();
@@ -339,13 +383,30 @@ describe('the course page (B-223)', () => {
     mockFetch({ [base]: c });
     goTo('/repositories/docs/courses/course-a');
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
-    const members = await screen.findByText(/Deadlock members/);
-    fireEvent.click(members);
-    expect(within(members.closest('details')!).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/T-7');
-    expect(screen.getByText(/4 pending/).textContent).toContain(`waiting for ${STATIONS[1]}`);
+    const warning = await screen.findByText(/owner action needed/);
+    expect(within(warning).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/T-7');
+    expect(screen.getByText(/4 pending · paused by/).textContent).toContain(`paused by ${STATIONS[1]}`);
     expect(screen.getByText(/1\/2 slots held/)).toBeDefined();
     fireEvent.click(document.querySelectorAll('.cg-node')[1]);
-    expect(within(screen.getByRole('region', { name: 'The chosen station' })).getByText(/4 admitted/).textContent).toContain('resume at 2');
+    expect(screen.getByText(/4 admitted · pause at/).textContent).toContain('resume at 2');
+  });
+
+  it('S-BTN-457: restores rework focus, shows the real destination and clears a second pick or Show all', async () => {
+    mockFetch({ [base]: course() });
+    goTo(`/repositories/docs/courses/course-a?focus=leg%3A${LEGS[2]}`);
+    renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    const aside = await screen.findByRole('complementary', { name: 'Map details' });
+    expect(aside.textContent).toContain(`Possible destinations: ${STATIONS[1]}`);
+    const tag = document.querySelector(`.cg-rework[data-leg="${LEGS[2]}"]`)!;
+    expect(tag.getAttribute('aria-pressed')).toBe('true');
+    expect(tag.getAttribute('aria-label')).toContain(`rework sends the ticket to ${STATIONS[1]}`);
+    fireEvent.click(tag);
+    expect(location.search).toBe('');
+    expect(tag.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(tag);
+    fireEvent.click(within(aside).getByRole('button', { name: 'Show all' }));
+    expect(location.search).toBe('');
+    expect(document.querySelector('[data-faded="true"]')).toBeNull();
   });
 
   it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {
@@ -357,11 +418,10 @@ describe('the course page (B-223)', () => {
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'Course course-a' });
     expect(document.querySelector('.cg-map')).not.toBeNull();
-    const legs = screen.getByRole('table', { name: 'The course’s legs' });
-    const rows = within(legs).getAllByRole('row');
+    const rows = within(screen.getByRole('table', { name: 'The course’s legs' })).getAllByRole('row');
     expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
-    expect([...rows[1].children].map((cell) => cell.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ over limit', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
-    expect([...rows[2].children].map((cell) => cell.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
+    expect([...rows[1].children].map((c) => c.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ intake closed', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
+    expect([...rows[2].children].map((c) => c.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
     expect(rows[2].children[9].textContent).toBe('1 d');
 
     // The blocked edge: its panel.
@@ -369,6 +429,9 @@ describe('the course page (B-223)', () => {
     fireEvent.click(edge);
     const panel = screen.getByRole('region', { name: 'The chosen leg' });
     expect(edge.getAttribute('aria-pressed')).toBe('true');
+    expect(new URLSearchParams(location.search).get('focus')).toBe(`leg:${LEGS[1]}`);
+    expect(document.querySelectorAll('.cg-node[data-faded="true"]')).toHaveLength(2);
+    expect(screen.getByRole('complementary', { name: 'Map details' }).textContent).toContain('Forward leg');
     expect(panel.textContent).toContain('kindperson');
     const blocked = within(panel).getByRole('table', { name: 'Blocked tickets of the leg, by kind and when found' });
     expect(within(blocked).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['▲ capabilityduring a run2docs:T-7, docs:T-8', '▲ ticketbefore a start1docs:T-9']);
@@ -447,7 +510,7 @@ describe('the course page (B-223)', () => {
 describe('course-agnostic (B-212 item 4, B-223 item 3)', () => {
   it('no station, leg or course name of a course is a word of the screens’ source', () => {
     const root = resolve(import.meta.dirname, '../../src/dashboard');
-    const files = ['courseLayout', 'courseMapLayout', 'courseParts', 'timeline'].map((f) => join(root, 'lib', `${f}.ts`)).concat(
+    const files = ['courseMapLayout', 'courseParts', 'timeline'].map((f) => join(root, 'lib', `${f}.ts`)).concat(
       ['courses', 'runners'].flatMap((d) => readdirSync(join(root, 'screens', d)).map((f) => join(root, 'screens', d, f))));
     expect(files.length).toBeGreaterThan(8);
     // The fixture's own names, and the names of the courses this repository ships and tests with.

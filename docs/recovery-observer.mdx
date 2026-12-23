@@ -5,7 +5,7 @@ description: Diagnose a queue over its limit, confirm a scoped retry, and option
 
 ## Reopening intake
 
-Open **Courses → Review recovery plan**. Where station watermarks govern intake,
+Open **Courses** and select the affected course. Where station watermarks govern intake,
 check the paused destinations for each entry leg. A station resumes when its admitted
 count reaches the low watermark. Direct claims and expedite cannot bypass this pause.
 Queue warnings on these courses are independent of intake. On other courses, bringing
@@ -20,7 +20,7 @@ Park leaves the ticket queued. If any selected decision, hold reason, queue memb
 or warning changed, refresh and review the selection again. Owner holds and input
 contract decisions have their own ticket and condition pages. Each group shows up to
 50 examples with open decisions first, oldest first within each set. The batch on
-**Conditions** can include other courses.
+**Inbox** can include other courses.
 
 ## Optional observer
 
@@ -52,8 +52,12 @@ queue snapshots and detect gaps without inference.
 
 Only include reviewed, administrator-visible excerpts with an exact course, leg,
 source revision and expiry in Unix milliseconds. Restart the observer after changes.
-Expired lessons are excluded; more than five matches causes abstention. Suggestions
-are unverified text. A citation identifies an input and does not prove a diagnosis.
+Expired lessons are excluded; more than five combined matches causes abstention.
+The model ranks read-only checks supported by the current snapshot. Its answer has
+the form `{"choice":"blocked","sources":["queue"]}`. The observer supplies the
+display text, including counts and uncertainty. Unsupported choices and unknown
+sources produce no suggestion. A citation identifies an input and does not prove a
+diagnosis.
 
 ```sh
 node scripts/recovery-observer.mjs settings.json journal.sqlite
@@ -85,3 +89,41 @@ configuration; deleting it discards that budget history.
 
 Remove the enrollment from the host to stop delivery. The observer has no write route
 into Baton. See [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4).
+
+## Reviewed cases
+
+The private journal can keep the diagnosis, intervention and measured result together.
+An operator reviews the two evidence references, removes private details and records
+the outcome on the isolated observer host. The process trusts that operator's local
+file access. It cannot authenticate a name in a JSON file or verify an external source.
+Never import model suggestions as verified outcomes.
+
+Example shape using fictional data and Unix milliseconds:
+
+```json
+{
+  "repository": "docs", "course": "change", "leg": "test", "id": "test-wait-1",
+  "diagnosis": "The last check was still running when the session fell silent.",
+  "intervention": "Compared the final job log with the session activity timestamps.",
+  "outcome": "The job completed during the silence. The cause remains unknown.",
+  "verdict": "inconclusive",
+  "source": "Operations review 5, revision 2", "outcomeSource": "Job 123, attempt 1",
+  "reviewer": "operator", "verifiedAt": 1798034400000, "expires": 1800712800000
+}
+```
+
+```sh
+node scripts/recovery-observer.mjs settings.json journal.sqlite --record-review case.json
+node scripts/recovery-observer.mjs settings.json journal.sqlite --history
+node scripts/recovery-observer.mjs settings.json journal.sqlite --withdraw test-wait-1
+```
+
+Use `confirmed`, `disproved` or `inconclusive` for the diagnosis. Correct a case by
+withdrawing its id and recording a new id. History retains the original entry and
+withdrawal time. Matching requires the exact repository, course and leg, and a
+current review. Only the verdict and the three reviewed excerpts accompany the case
+id in the model input. The reviewer stays private. Cited source references appear
+in administrator advice. A changed set of reviews invalidates cached inference and
+in-flight answers. Baton caches delivered answers for up to three minutes, bounded
+by expiry. The UI drops expired advice on its next clock tick. Withdrawal reaches
+an open page through the next refresh after the server invalidates its copy.

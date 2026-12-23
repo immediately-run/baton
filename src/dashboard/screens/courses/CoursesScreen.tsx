@@ -1,11 +1,11 @@
-// S-BTN-289: `repo.courses` names the cards and `course.show?summary=1` fills them.
+// S-BTN-457: `repo.courses` names the cards and `course.show?summary=1` fills them.
 // The linked course page holds the detailed graph, statistics and recovery controls.
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
-import { courseParts, stationRanks } from '../../lib/courseParts';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Band, CliLine, Empty, ErrorNote, Loading, PageHeader } from '../../lib/ui';
+import { courseParts, stationRanks } from '../../lib/courseParts';
 import type { ScreenProps } from '../contract';
 import type { CourseAnswer, CoursesAnswer } from './types';
 import './courses.css';
@@ -22,39 +22,39 @@ export function RefusedNotice({ course }: { course: CourseAnswer }) {
   );
 }
 
-function stationLine(file: unknown) {
-  const parts = courseParts(file);
+function Progress({ course: c }: { course: CourseAnswer }) {
+  const parts = courseParts(c.course.file);
   const ranks = stationRanks(parts);
-  const stations = parts.stations.sort((a, b) => ranks.get(a)! - ranks.get(b)!);
-  const end = stations.find((id) => parts.end.has(id));
-  return stations.length > 5 && end !== undefined
-    ? `${parts.start} → … → ${end} · ${stations.length} stations · ${parts.legs.length} legs`
-    : stations.join(' → ');
+  const line = [...parts.stations].sort((a, b) => ranks.get(a)! - ranks.get(b)!);
+  const ends = c.stations.filter(s => s.end);
+  const end = line.find(s => parts.end.has(s));
+  const paused = c.stations.filter(s => s.paused);
+  const over = c.legs.filter(l => l.queue?.max_queue != null && l.queue.depth > l.queue.max_queue);
+  const first = over[0];
+  return <>
+    <p className="course-line">{line.length > 5 && end
+      ? <><Text value={line[0]} /> → … → <Text value={end} /> · {line.length} stations · {c.legs.length} legs</>
+      : <Text value={line.join(' → ')} />}</p>
+    <p>{c.counts.tickets} {c.counts.tickets === 1 ? 'ticket' : 'tickets'} on it{ends.map(s => <span key={s.station}> · {s.arrived_today} <Text mono value={s.station} /> / 24 h</span>)}</p>
+    {c.intake === 'closed' && <strong className="tone-warn">Intake closed{!first && !paused.length && ' · cause unavailable'}</strong>}
+    {paused.length > 0 && <span className="tone-warn">Station pause: <Text value={paused.map(s => s.station).join(', ')} /></span>}
+    {first && <span className="tone-warn">Queue warning: <Text mono value={first.leg} /> · {first.queue.depth} queued, limit {first.queue.max_queue}
+      {over.length > 1 && <> · {over.length - 1} more over limit</>}</span>}
+    {!!c.deadlocks?.length && <span className="tone-warn">{c.deadlocks.length} closed wait group(s)</span>}
+  </>;
 }
 
 function CourseCard({ repository, id, read }: { repository: string; id: string; read: Read<CourseAnswer> }) {
   const to = pathOrNull('repository/courses/{course}', { repository, course: id });
-  const c = read.data;
-  const version = c?.course.version;
-  const ends = c?.stations.filter((s) => s.end) ?? [];
-  const content = <>
-    <p className="course-card-title mono"><Text value={id} />{version != null ? <> v<Text value={version} /></> : c ? ' · no version in force' : null}</p>
-    {c && <>
-      {c.course.file != null
-        ? <p className="mono mut"><Text value={stationLine(c.course.file)} /></p>
-        : <p className="mut">No file of this course was ever accepted.</p>}
-      <p className="mut">
-        {c.counts.tickets} {c.counts.tickets === 1 ? 'ticket' : 'tickets'} on it
-        {ends.map((s) => <span key={s.station}> · {s.arrived_today} <Text value={s.station} /> / 24 h</span>)}
-      </p>
-      {c.intake === 'closed' && <p className="tone-warn">▲ Intake closed</p>}
+  const c = read.error ? undefined : read.data;
+  const body = <>
+    <strong><Text mono value={id} /> {c?.course.version != null && <span className="mut">v<Text value={c.course.version} /></span>}</strong>
+    {c ? <>
+      {c.course.file != null ? <Progress course={c} /> : <p>No file of this course was ever accepted.</p>}
       <RefusedNotice course={c} />
-    </>}
-    {read.error ? <ErrorNote error={read.error} /> : !c && <Loading />}
+    </> : read.error ? <ErrorNote error={read.error} /> : <Loading />}
   </>;
-  return (
-    <li>{to ? <Link to={to} className="course-card">{content}</Link> : <div className="course-card">{content}</div>}</li>
-  );
+  return <li>{to ? <Link className="course-card" to={to}>{body}</Link> : <div className="course-card">{body}</div>}</li>;
 }
 
 export function CoursesScreen({ params }: ScreenProps) {
@@ -65,7 +65,7 @@ export function CoursesScreen({ params }: ScreenProps) {
   const summaries = useReads(ids.map((id) => `${base}/${encodeURIComponent(id)}?summary=1`)) as Read<CourseAnswer>[];
   return (
     <>
-      <PageHeader title="Courses" sub="See the tickets and 24-hour arrivals for each course. Open a course for its queues and recovery plan." />
+      <PageHeader title="Courses" sub="Check which queues are slowing new work and what will reopen them." />
       <ReadGate read={list} entity="repository" id={repository}>
         {() => (ids.length === 0
           ? <Empty>This repository has no course. Its sync posts them from <CliLine>.baton/</CliLine>.</Empty>
@@ -73,7 +73,7 @@ export function CoursesScreen({ params }: ScreenProps) {
             .sort((a, b) => Number(b.read.data?.intake === 'closed') - Number(a.read.data?.intake === 'closed'))
             .map(({ id, read }) => <CourseCard key={id} repository={repository} id={id} read={read} />)}</ul>)}
       </ReadGate>
-      <p className="mut course-foot">Read-only: a course changes by a commit to its file.</p>
+      <p className="mut course-foot">Open a course for its recovery plan, map and leg statistics.</p>
     </>
   );
 }

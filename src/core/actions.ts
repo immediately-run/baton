@@ -230,6 +230,7 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: {
       before: { type: 'string', description: 'The next_before a page gave.' },
       limit: { type: 'string', description: 'Rows a page, 50 unless given.' },
+      stream: { type: 'string', const: 'overrides', description: 'Read recorded override events instead of course history.' },
     } },
   },
   {

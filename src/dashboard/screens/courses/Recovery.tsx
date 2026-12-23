@@ -4,7 +4,7 @@ import { useShell } from '../../app/shell';
 import { Link, pathOrNull } from '../../app/router';
 import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
-import { RelTime } from '../../lib/ui';
+import { RelTime, useClock } from '../../lib/ui';
 import { TicketLink } from '../tickets/parts';
 import type { CourseAnswer, QueueRecovery } from './types';
 import './courses.css';
@@ -90,7 +90,9 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
 }
 
 function Advice({ recovery }: { recovery: QueueRecovery }) {
-  const advice = recovery.investigation;
+  const now = useClock();
+  const suggestion = recovery.investigation;
+  const advice = suggestion?.expires != null && suggestion.expires <= now ? null : suggestion;
   if (!advice) return advice === null ? <p className="mut">No current model assessment. Showing recorded evidence only.</p> : null;
   return <div className="recovery-advice">
     <strong>Model suggestion · unverified</strong> · <RelTime at={advice.created} />
@@ -127,19 +129,15 @@ export function RecoveryPlan({ repository, course, compact = false, stale }: {
       <p>Check work leaving these stations first. A paused station defers new work targeting it, including expedited and direct claims. Running work still counts until it moves.</p>
       {stations.map(s => <p key={s.station}><Text mono value={s.station} /> · {s.occupancy} admitted · pauses at {s.high_watermark} · resumes at {s.low_watermark}
         {s.occupancy != null && s.low_watermark != null && <> · <strong>{s.occupancy - s.low_watermark} fewer needed</strong></>}</p>)}
-      {course.entries?.filter(e => e.paused.length).map(e => <p key={e.leg}><Text mono value={e.leg} /> · {e.pending} pending · waiting for <Text value={e.paused.join(', ')} /></p>)}
       {board && <Link to={board}>Inspect running work</Link>}
     </>}
+    {course.entries?.filter(e => e.paused.length).map(e => <p key={e.leg}><Text mono value={e.leg} /> · {e.pending} pending · paused by <Text value={e.paused.join(', ')} /></p>)}
     {course.detection_incomplete && <p>Deadlock check incomplete. Review ticket prerequisites and station occupancy.</p>}
-    {course.deadlocks?.map(g => <div key={g.tickets.join(',')}><p>Deadlock · {g.tickets.length} tickets. {g.recovery
+    {course.deadlocks?.map(g => <p key={g.tickets.join(',')}>Deadlock · {g.tickets.length} tickets
+      {g.stations.length > 0 && <> · waiting on <Text value={g.stations.join(', ')} /></>}. {g.recovery
       ? <>Check <TicketLink repository={repository} id={g.recovery} /> first. Baton allows this ticket past the station pause; other checks still apply.</>
-      : <>Check for a station still draining, then inspect ticket prerequisites.
-        {compact && g.tickets.slice(0, 5).map(id => <span key={id}> <TicketLink repository={repository} id={id} /></span>)}</>}</p>
-      {!compact && <details>
-        <summary>Deadlock members{g.stations.length ? ` · waiting on ${g.stations.join(', ')}` : ''}</summary>
-        <ul>{g.tickets.map(id => <li key={id}><TicketLink repository={repository} id={id} /></li>)}</ul>
-      </details>}
-    </div>)}
+      : <>Possible owner action needed. Check for a station still draining, then inspect prerequisites.</>}
+      {' '}{g.tickets.filter(id => id !== g.recovery).map(id => <span key={id}><TicketLink repository={repository} id={id} /> </span>)}</p>)}
     {full.map(l => <p key={l.leg}><Text mono value={l.leg} /> · {l.slots_held} of {l.max_concurrency} slots in use. Check current assignments before starting more work.</p>)}
     {result && <p role="status">{result}</p>}
     {closed && !feedback && !over.length && <p>Queue details unavailable. {health && <Link to={health}>Check queue health</Link>}</p>}
