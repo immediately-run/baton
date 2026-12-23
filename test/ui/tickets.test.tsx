@@ -62,10 +62,13 @@ function serve(routes: Record<string, Route> = {}) {
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
 
-it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue from a failed gate', async (page) => {
+it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-462: %s distinguishes capacity waits, claim gates, paused intake and unknown reasons', async (page) => {
   const ready = [
     row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),
+    row('SEATS', 'ready', { eligible_runners: [], failed_rule: 'capacity-full' }),
     row('GATE', 'ready', { eligible_runners: [], failed_rule: 'missing-capability' }),
+    row('INTAKE', 'ready', { eligible_runners: [], failed_rule: 'intake' }),
+    row('UNKNOWN', 'ready', { eligible_runners: [], failed_rule: HOSTILE }),
   ];
   const isBoard = page === 'board';
   serve({
@@ -80,11 +83,15 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
 
   expect(labelOf('FULL').textContent).toBe('Waiting for a free slot');
   expect(messageOf('FULL').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
-  expect(labelOf('GATE').textContent).toBe('Nobody can take it — Runners lack a required capability (missing-capability)');
-  expect(within(labelOf('GATE') as HTMLElement).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href'))
-    .toBe('/repositories/docs/queue-health');
-  expect(labelOf('GATE').querySelector('.mono')?.textContent).toBe('missing-capability');
+  expect(labelOf('SEATS').textContent).toBe('All seats for a required capability are occupied');
+  expect(messageOf('SEATS').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
+  const gate = within(labelOf('GATE') as HTMLElement).getByRole('link', { name: 'Claim gate: Runners lack a required capability' });
+  expect(gate.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AGATE&leg=leg-a');
+  expect(gate.title).toBe('missing-capability');
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
+  expect(labelOf('INTAKE').textContent).toBe('Automatic offers paused · Review recovery plan');
+  expect(labelOf('UNKNOWN').textContent).toBe('No eligible offer; reason unavailable');
+  expect(labelOf('UNKNOWN').querySelector('a')?.title).toBe(HOSTILE);
 });
 
 it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
@@ -135,7 +142,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     }
     expect(rowOf('READY').querySelector('a')!.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
     expect(rowOf('READY').classList.contains('tk-has-band')).toBe(false);
-    expect(bandOf('STUCK').textContent).toContain('Nobody can take it');
+    expect(bandOf('STUCK').textContent).toContain('Claim gate: Runners lack a required capability');
     expect(bandOf('UNCONF').textContent).toMatch(/^host-two reported it done 1 h ago; no snapshot has confirmed it yet$/);
     expect(bandOf('RUN').textContent).toMatch(/^Stalled — no activity since 3 h ago · Waits on condition 31$/);
     expect(within(bandOf('RUN')).getByRole('link', { name: 'condition 31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
@@ -315,7 +322,7 @@ describe('the Board (B-209 item 1)', () => {
     expect(first.querySelector('[data-label="Who can take it"]')!.textContent).toContain('CLI does not declare support for std:owner-question@1');
     expect(first.querySelector('[data-label="Requires"]')!.textContent).toBe('cap-a');
     const stuck = table.querySelectorAll('tbody tr')[1] as HTMLElement;
-    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Nobody can take it');
+    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Claim gate: Runners lack a required capability');
     // No control on the Board.
     expect(document.querySelector('.controls')).toBeNull();
     expect(screen.getByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeDefined();

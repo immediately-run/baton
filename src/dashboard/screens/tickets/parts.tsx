@@ -10,6 +10,7 @@ import { span } from '../../lib/format';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
+import { queueHealthPath } from '../queueHealth/filters';
 import type { RunnerName, TicketRow, TicketsAnswer } from './types';
 
 export function offerViewLabel(view: TicketsAnswer['offer_view']): string | undefined {
@@ -114,21 +115,28 @@ export const READY_RULE_TEXT: Record<string, string> = {
   'capacity-full': 'All seats for a required capability are occupied',
   'max-claims': 'Waiting for a free slot',
   'awaiting-sync': 'Baton has not synced since the last claim ended',
-  intake: 'The course has paused new offers',
+  intake: 'Automatic offers paused',
+  'station-pressure': 'Station paused',
+  'leg-full': 'All leg slots in use',
   'floor-broken': 'A required policy guarantee is not met',
 };
 
-/** A ready row with no eligible runner: reaching the claim ceiling is a wait, not a warning (R-BTN-4). */
-export function readyRefusal(rule: TicketRow['failed_rule'], repository?: string, course?: string | null): { label: ReactNode; tone: 'warn' | 'mut' } {
-  if (rule === 'intake' || rule === 'station-pressure' || rule === 'leg-full') {
-    const to = repository && (course ? pathOrNull('repository/courses/{course}', { repository, course }) : pathOrNull('repository/courses', { repository }));
-    const why = rule === 'intake' ? 'Automatic offers paused' : rule === 'leg-full' ? 'All leg slots in use' : 'Station paused';
-    return { label: <>{why}{to && <> · <Link to={to}>Review recovery plan</Link></>}</>, tone: 'warn' };
-  }
-  if (rule === 'max-claims') return { label: READY_RULE_TEXT[rule], tone: 'mut' };
-  const explanation = rule && Object.hasOwn(READY_RULE_TEXT, rule) ? READY_RULE_TEXT[rule] : 'Baton did not explain why';
-  const report = repository && pathOrNull('repository/queue-health', { repository });
-  return { label: <>{report ? <Link to={report}>Nobody can take it</Link> : 'Nobody can take it'} — {explanation}{rule ? <> (<Text mono value={rule} />)</> : null}</>, tone: 'warn' };
+const readyTone = (rule: TicketRow['failed_rule']) => rule === 'max-claims' || rule === 'capacity-full' ? 'mut' : 'warn';
+type ReadyDiagnosis = Pick<TicketRow, 'ticket_id' | 'position' | 'failed_rule'> & { course?: string | null };
+
+/** Explain the server's current offer result, not a record of attempted claims. */
+export function readyRefusal(row: ReadyDiagnosis, repository: string, link = true): { label: ReactNode; tone: 'warn' | 'mut' } {
+  const rule = row.failed_rule;
+  const known = rule && Object.hasOwn(READY_RULE_TEXT, rule);
+  const explanation = known ? READY_RULE_TEXT[rule] : 'No eligible offer; reason unavailable';
+  const tone = readyTone(rule);
+  const gate = known && tone === 'warn' && rule !== 'intake' && rule !== 'no-runner';
+  const text = gate ? `Claim gate: ${explanation}` : explanation;
+  const report = link && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
+  const recovery = link && (rule === 'intake' || rule === 'station-pressure' || rule === 'leg-full') &&
+    (row.course ? pathOrNull('repository/courses/{course}', { repository, course: row.course }) : pathOrNull('repository/courses', { repository }));
+  if (recovery && report) return { label: <><Link to={report} title={rule}>{text}</Link> · <Link to={recovery}>Review recovery plan</Link></>, tone };
+  return { label: report ? <Link to={report} title={rule ?? undefined}>{text}</Link> : <span title={rule ?? undefined}>{text}</span>, tone };
 }
 
 /** A lease drawn as the mockup's runner cards draw it: a bar from `from` to `to`, now marked,
@@ -150,7 +158,7 @@ export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unk
 
 /** Why a ticket stands where it does, in one line under its row, from the state's `detail`
  *  alone. Null where the state says it all (a plain ready, a plain running). */
-export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_runners' | 'failed_rule'> & { course?: string | null }, repository: string): ReactNode | null {
+export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail' | 'eligible_runners'>, repository: string, linkToQueueHealth = true): ReactNode | null {
   const d = row.detail ?? {};
   switch (row.state) {
     case 'held':
@@ -158,7 +166,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
     case 'blocked': {
       const ref = str(d.ref);
       if (d.kind === 'capability') {
-        const report = pathOrNull('repository/queue-health', { repository });
+        const report = linkToQueueHealth && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
         return <>{report ? <Link to={report}>No capable runner</Link> : 'No capable runner'} — needs <Text mono value={ref ?? '—'} /></>;
       }
       if (d.kind === 'ticket') return <>Waiting on <TicketLink id={ref} repository={repository} /></>;
@@ -192,7 +200,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       );
     }
     case 'ready':
-      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule, repository, row.course).label;
+      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row, repository, linkToQueueHealth).label;
       return null;
     default:
       return null;
@@ -201,7 +209,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
 
 /** Does the reason need a person's eye? The band's tone. */
 export const reasonTone = (row: Pick<TicketRow, 'state' | 'detail' | 'failed_rule'>): 'warn' | 'mut' =>
-  row.state === 'ready' ? readyRefusal(row.failed_rule).tone
+  row.state === 'ready' ? readyTone(row.failed_rule)
     : ['unconfirmed', 'waiting-person', 'blocked'].includes(row.state) || (row.state === 'running' && row.detail?.stalled === true) ? 'warn' : 'mut';
 
 // ── a list read followed by its cursor ───────────────────────────────────────────────────
