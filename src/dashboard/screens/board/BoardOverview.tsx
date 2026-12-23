@@ -1,6 +1,6 @@
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
-import type { Read } from '../../lib/reads';
+import { useRead, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Band, ErrorNote, Section } from '../../lib/ui';
 import { conditionKind, kindOf } from '../conditions/kit';
@@ -33,21 +33,36 @@ export function OfferIssues({ repository, conditions, ready }: { repository: str
     const cause = queueCause(c);
     if (cause) causes.set(JSON.stringify([cause.course, cause.leg]), cause);
   }
+  const summary = useRead<{ courses: { id: string; intake: string; queues?: { leg: string; depth: number; max_queue: number | null }[] }[] }>(
+    `/v1/repositories/${encodeURIComponent(repository)}/courses`);
+  const closed = new Set<string>();
+  for (const c of summary.error ? [] : summary.data?.courses ?? []) {
+    if (c.intake === 'closed') closed.add(c.id);
+    for (const q of c.queues ?? []) {
+      if (q.max_queue == null || q.depth <= q.max_queue) continue;
+      const key = JSON.stringify([c.id, q.leg]);
+      causes.set(key, { course: c.id, leg: q.leg, depth: q.depth, limit: q.max_queue, id: causes.get(key)?.id ?? 0 });
+    }
+  }
   const covered = new Set([...causes.values()].map((c) => c.course));
   const fallback = new Set(ready.filter((r) => r.failed_rule === 'intake')
     .map((r) => nonempty(r.course) ? r.course : null).filter((course) => course === null || !covered.has(course)));
+  for (const id of closed) if (!covered.has(id)) fallback.add(id);
   if (!causes.size && !fallback.size) return null;
-  return <div id="offer-issues" tabIndex={-1}><Section title="New offers paused" tone="warn">
+  return <div id="offer-issues" tabIndex={-1}><Section title={closed.size || ready.some(r => r.failed_rule === 'intake') ? 'New offers paused' : 'Queue warnings'} tone="warn">
     <Band tone="warn">
-      <p>Recommendations omit new tickets in these courses. Expedited tickets (including inherited expedite) can still be recommended, and the pause does not prevent a claim by ticket ID.</p>
+      <p>A queue warning alone may leave intake open. A pause on automatic offers allows expedited and direct claims. A paused station defers both.</p>
       <ul className="bd-links">
         {[...causes].map(([key, { course, leg, depth, limit, id }]) => {
           const to = integer(id) && id > 0 ? pathOrNull('repository/conditions/{condition}', { repository, condition: String(id) }) : null;
           const label = <><Text mono value={course} /> · <Text mono value={leg} />: {depth} queued, limit {limit}</>;
-          return <li key={key}>{to ? <Link to={to}>{label}</Link> : label}</li>;
+          const plan = pathOrNull('repository/courses/{course}', { repository, course });
+          return <li key={key}>{to ? <Link to={to}>{label}</Link> : label} · {depth - limit} over{closed.has(course) ? ' · Intake closed' : ''}
+            {plan && <> · <Link to={plan}>Review recovery plan</Link></>}</li>;
         })}
         {[...fallback].map((course) => <li key={JSON.stringify(course)}>
           <Text mono value={course ?? 'Course not reported'} />: The course has paused new offers (intake). Queue-limit details unavailable.
+          {course && <Link to={pathOrNull('repository/courses/{course}', { repository, course }) ?? pathOrNull('repository/courses', { repository })!}>Review recovery plan</Link>}
         </li>)}
       </ul>
     </Band>

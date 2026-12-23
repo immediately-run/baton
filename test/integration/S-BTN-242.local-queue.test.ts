@@ -1,29 +1,16 @@
 // S-BTN-242 a runner's local queue (BATON_SPEC §15 S-BTN-242, §8.3 R-BTN-202; B-248). Must hold:
-// with Baton answering errors, a runner with nothing queued stays idle and runs nothing; an order
-// the host's user adds (`baton queue add`) then runs its leg without a claim, saying that nothing
-// guarantees another runner is not working the same leg; when Baton answers again the runner
-// claims the ticket as usual, and the leg Baton offers — the same one, from the same station — is
-// reported from the kept result, never run twice, its finishing advance carrying the order's
-// provenance on its `advanced` event and the course going on as usual; an offer of another leg
-// runs that leg and reports nothing of the offline one; with Baton up, an order goes first,
-// through the ordinary claim, and a refusal drops it; an order waits while no claim answer has
-// said the repository requires no owner-signed control. Node only: it spawns the legs' child
-// processes and runs git.
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { Runner, type RunnerOptions } from '../../src/runner/runner';
-import { builtinExecutor, bundleDigest, loadExecutor } from '../../src/runner/executor';
 import { LocalQueue, queueMain, queuePath } from '../../src/runner/queue';
 import { checkAdvance, checkEnd } from '../../src/core/validate';
 import { call as hostCall } from '#host';
 import { course, cutover, placed, rows, seedPosition, setClock, syncCall, ticket } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
-import { expectProtocolContext } from '../lib/protocolContext';
 
 const T0 = Date.parse('2026-11-19T12:00:00Z');
 
@@ -139,7 +126,6 @@ afterEach(async () => {
 describe('S-BTN-242 a runner\'s local queue', () => {
   it('S-BTN-423: a failed restart beat leaves a saved home checkout reserved from offline work', async () => {
     legs();
-    queue.setControlRequired(false);
     queue.add('docs:T-2', 'build', 'tester@host', T0);
     const stateFile = join(scratch, 'restart.json');
     const session = 'restart-242';
@@ -154,7 +140,6 @@ describe('S-BTN-242 a runner\'s local queue', () => {
     const restarted = makeRunner(undefined, { stateFile, session });
     const working = restarted.work();
     try {
-      // By the second dispatch failure, the first offline fallback has returned.
       await until(() => lines.filter((line) => line.includes('the loop failed')).length >= 2);
       expect(home.evidence()).toEqual([]);
       expect(queue.read().orders).toMatchObject([{ ticket_id: 'docs:T-2' }]);
@@ -164,105 +149,6 @@ describe('S-BTN-242 a runner\'s local queue', () => {
       await working;
     }
   });
-
-  it('S-BTN-423: an offline order in flight finishes before a raised runner claims', async () => {
-    const gate = join(scratch, 'finish');
-    home.leg('build', `const { existsSync } = await import('node:fs');
-while (!existsSync(${JSON.stringify(gate)})) await new Promise((r) => setTimeout(r, 10));
-return { reached: 'built', next: 'check' };`);
-    home.leg('check', `return { reached: 'checked', next: 'merge' };`);
-    home.leg('merge', `return { reached: 'merged' };`);
-    home.commit();
-    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    queue.setControlRequired(false);
-    queue.add('docs:T-1', 'build', 'tester@host', T0);
-    down = true;
-    const runner = makeRunner();
-    const working = runner.work();
-    try {
-      await until(() => home.evidence().length === 1);
-      down = false;
-      runner.localConcurrency(2);
-      await until(() => runner.localConcurrency().declared === 2);
-      expect(await rows('SELECT COUNT(*) AS n FROM claims')).toEqual([{ n: 0 }]);
-      writeFileSync(gate, '');
-      await until(async () => (await rows<{ n: number }>(`SELECT COUNT(*) AS n FROM claims WHERE end_reason = 'done'`))[0].n === 1);
-      expect(home.evidence()).toEqual(['run build station=filed claim=none order=tester@host', 'close build']);
-      expect(queue.read().worked).toEqual([]);
-    } finally {
-      writeFileSync(gate, '');
-      runner.stop();
-      await working;
-    }
-  }, 60_000);
-
-  const registrations = [
-    { path: 'group/sub/home', url: 'https://baton.test', repository: 'docs', scope: ['group/sub/home'] },
-    { path: 'other/sub/home', url: 'https://other-baton.test', repository: 'docs', scope: ['other/sub/home'] },
-    { path: null, url: 'https://baton.test', repository: 'plain', scope: [] },
-  ];
-  it.each([
-    ...registrations,
-    { url: 'https://unseen-baton.test', repository: 'docs', scope: [] },
-    { url: 'https://baton.test', repository: 'other', scope: [] },
-  ])('scopes a fresh pinned offline session to $scope for $url / $repository', async ({ url, repository, scope }) => {
-    legs();
-    execFileSync('git', ['-C', home.dir, 'remote', 'add', 'origin', repository === 'plain'
-      ? 'https://github.com/group/home.git' : 'ssh://git@gitlab.test/group/sub/home.git']);
-    queue.setControlRequired(false);
-    const target = `${repository}:T-1@build`;
-    const acknowledged: string[] = [];
-    let orderFile: { text: string; ino: number } | undefined;
-    const snapshot = () => ({ text: readFileSync(queue.path, 'utf8'), ino: statSync(queue.path).ino });
-    for (const [i, registration] of registrations.entries()) {
-      const online = makeRunner(undefined, { repository: registration.repository, api: runnerApi({
-        url: registration.url, transport: async (req) => {
-          expect(new URL(req.url).pathname).toBe('/v1/runner/heartbeat');
-          // A separate CLI writer acknowledges an order while the first heartbeat is in flight.
-          if (i === 0) {
-            expect(queueMain(['add', target, '--home', home.dir], scratch, (h) => h, (line) => acknowledged.push(line))).toBe(0);
-            orderFile = snapshot();
-          }
-          return Response.json({ runner_id: i + 1, incarnation: 1, claims: [], messages: [], bars: [],
-            stale_courses: [], mode: {}, server_time: T0, home_paths: { [registration.repository]: registration.path } });
-        },
-      }) });
-      await online.tick();
-      online.stop();
-      // Even an identical rewrite of the shared file would race a concurrent CLI writer.
-      expect(snapshot()).toEqual(orderFile);
-    }
-    expect(acknowledged).toEqual([expect.stringContaining(`queued ${target} `)]);
-    expect(queue.read().orders).toMatchObject([{ ticket_id: `${repository}:T-1`, leg: 'build' }]);
-
-    const bundle = join(scratch, 'bundle');
-    const log = join(scratch, 'briefs.jsonl');
-    mkdirSync(bundle);
-    writeFileSync(join(bundle, 'executor.mjs'), `import { appendFileSync } from 'node:fs';
-export function createExecutor() {
-  return { api: 1, async start({ brief }) {
-    if (brief.kind === 'leg') appendFileSync(${JSON.stringify(log)}, JSON.stringify(brief.scope) + '\\n');
-    return { session_id: brief.session_id };
-  }, exec() {}, async stop() {}, async end() {} };
-}`);
-    const pinned = await loadExecutor(`pinned:${bundle}@sha256:${bundleDigest(bundle)}`, { log: () => {}, wrapper: '', node: process.execPath });
-    const inner = builtinExecutor();
-    const freshQueue = new LocalQueue(queue.path);
-    const runner = makeRunner(undefined, {
-      repository, queue: freshQueue,
-      api: runnerApi({ url, transport: () => Promise.reject(new Error('Baton is unreachable')) }),
-      executor: { ...inner, source: pinned.source, digest: pinned.digest,
-        async start(o) { await pinned.start(o); return inner.start(o); } },
-    });
-    const working = runner.work();
-    try {
-      await until(() => freshQueue.read().worked.length === 1);
-    } finally {
-      runner.stop();
-      await working;
-    }
-    expect(readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).toEqual([scope]);
-  }, 60_000);
 
   it.each([false, true])('keeps a queued entry through runner backoff (offline result: %s)', async (worked) => {
     legs();
@@ -278,51 +164,6 @@ export function createExecutor() {
     expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done' });
     expect(queue.read()).toMatchObject({ orders: [], worked: [] });
     expect(home.evidence().some((l) => l.startsWith('run build '))).toBe(!worked);
-  }, 60_000);
-
-  it.each([false, true])('runs an offline order once and reports it on recovery (leg filter: %s)', async (filtered) => {
-    legs();
-    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    // A claim answer said, before the outage, that the repository requires no signed control.
-    queue.setControlRequired(false);
-    down = true;
-    const bounds = filtered ? { legs: ['build', 'check', 'merge'] } : undefined;
-    const runner = makeRunner(bounds);
-    const working = runner.work();
-    // Idle: the loop fails on Baton's errors and runs nothing.
-    await until(() => lines.filter((l) => l.includes('the loop failed')).length >= 3);
-    expect(home.evidence()).toEqual([]);
-    // The host's user orders T-1's build.
-    queue.add('docs:T-1', 'build', 'tester@host', T0);
-    await until(() => queue.read().worked.length === 1);
-    runner.stop();
-    await working;
-    expect(home.evidence()).toEqual(['run build station=filed claim=none order=tester@host', 'close build']);
-    expectProtocolContext(JSON.parse(readFileSync(join(home.dir, '.baton', 'offline-context.json'), 'utf8')), 'offline');
-    expect(lines.some((l) => l.includes('WITHOUT A CLAIM') && l.includes('docs:T-1'))).toBe(true);
-    expect(lines.some((l) => l.includes('WARNING: nothing guarantees that another runner is not executing docs:T-1\'s build'))).toBe(true);
-    expect(queue.read()).toMatchObject({ orders: [], worked: [{ ticket_id: 'docs:T-1', leg: 'build', at: 'filed', by: 'tester@host' }] });
-    expect(await rows('SELECT COUNT(*) AS n FROM claims')).toEqual([{ n: 0 }]);
-
-    // Baton answers again: an ordinary claim, the build reported from the kept result (not run
-    // again), and the course goes on — check and merge run as usual.
-    down = false;
-    lines.length = 0;
-    const out = await makeRunner(bounds).runOnce();
-    expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done', reached: 'merged' });
-    expect(home.evidence().filter((l) => l.startsWith('run build'))).toHaveLength(1);
-    expect(home.evidence().filter((l) => l.startsWith('close build'))).toHaveLength(1);
-    expect(await rows('SELECT leg, to_station FROM claim_legs ORDER BY seq')).toEqual([
-      { leg: 'build', to_station: 'built' },
-      { leg: 'check', to_station: 'checked' },
-      { leg: 'merge', to_station: 'merged' },
-    ]);
-    // The advance that finished build carries the order's provenance on its event; no other does.
-    const events = (await rows<{ ticket_id: string; detail_json: string }>(`SELECT ticket_id, detail_json FROM events WHERE kind IN ('advanced', 'completed', 'released') ORDER BY seq`))
-      .map((e) => JSON.parse(e.detail_json) as { local_order?: unknown }).filter((d) => d.local_order);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ reached: 'built', local_order: { leg: 'build', by: 'tester@host' } });
-    expect(queue.read().worked).toEqual([]);
   }, 60_000);
 
   it('Baton offers another leg on recovery: that leg runs, and nothing of the offline one is reported', async () => {
@@ -361,36 +202,36 @@ export function createExecutor() {
     expect(await rows(`SELECT COUNT(*) AS n FROM events WHERE detail_json LIKE '%local_order%'`)).toEqual([{ n: 0 }]);
   }, 60_000);
 
-  it('an order waits while no claim answer has said the repository requires no owner-signed control', async () => {
+  it('S-BTN-459: a named order waits through an outage even with a legacy allow flag, then runs under a claim', async () => {
     legs();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     down = true;
     queue.add('docs:T-1', 'build', 'tester@host', T0);
+    queue.update((q) => { q.control_required = false; });
     const runner = makeRunner();
     const working = runner.work();
-    await until(() => lines.some((l) => l.includes('the order for docs:T-1 waits for Baton') && l.includes('owner-signed control')));
     await until(() => lines.filter((l) => l.includes('the loop failed')).length >= 3);
     runner.stop();
     await working;
-    // Said once, not on every retry; nothing ran.
-    expect(lines.filter((l) => l.includes('the order for docs:T-1 waits for Baton'))).toHaveLength(1);
     expect(home.evidence()).toEqual([]);
     expect(queue.read().orders).toHaveLength(1);
+    down = false;
+    expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done' });
+    expect(home.evidence().filter((l) => l.startsWith('run build'))).toHaveLength(1);
+    expect(home.evidence()[0]).not.toContain('claim=none');
+    expect(queue.read().orders).toEqual([]);
   }, 60_000);
 
-  it('offline, an order naming no leg waits, said once; without Baton nothing says which leg', async () => {
+  it('offline, an order naming no leg waits too', async () => {
     legs();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    queue.setControlRequired(false);
     down = true;
     queue.add('docs:T-1', null, 'tester@host', T0);
     const runner = makeRunner();
     const working = runner.work();
-    await until(() => lines.some((l) => l.includes('the order for docs:T-1 waits for Baton') && l.includes('queue it as docs:T-1@<leg>')));
     await until(() => lines.filter((l) => l.includes('the loop failed')).length >= 3);
     runner.stop();
     await working;
-    expect(lines.filter((l) => l.includes('the order for docs:T-1 waits for Baton'))).toHaveLength(1);
     expect(home.evidence()).toEqual([]);
     expect(queue.read().orders).toHaveLength(1);
   }, 60_000);
@@ -418,18 +259,4 @@ describe('S-BTN-242 the queue command and the provenance\'s shape', () => {
     expect(() => checkAdvance({ leg: 'check', local_order: { by: ok.by, ran_at: 'yesterday' } })).toThrow(/local_order\.ran_at/);
     expect(() => checkEnd({ end_reason: 'done', local_order: 'me' })).toThrow(/local_order/);
   });
-});
-
-
-it.each(['std:future-message@1', 'ctx:claim.offered_leg@1'])('S-BTN-383: a local order stays queued on unsupported %s', async (entry) => {
-  legs();
-  home.write('.baton/courses/relay/legs/build.mjs', `// baton-protocol: ${entry}\n${legFile("return { reached: 'built' };")}`);
-  home.commit();
-  queue.setControlRequired(false);
-  queue.add('docs:T-1', 'build', 'tester@host', T0);
-  const before = queue.read();
-  expect(await makeRunner()['runOffline']('Baton is unreachable')).toBe(false);
-  expect(lines.join('\n')).toContain(`requires unsupported protocol entry "${entry}"`);
-  expect(queue.read()).toEqual(before);
-  expect(home.evidence()).toEqual([]);
 });

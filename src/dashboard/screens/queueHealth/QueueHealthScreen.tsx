@@ -5,6 +5,7 @@ import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Empty, PageHeader, Section } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
+import { IntakeOverview } from '../courses/Recovery';
 import { READY_RULE_TEXT, RunnerLink, TicketLink } from '../tickets/parts';
 
 function Refusal({ code, count }: { code: string; count: number }) {
@@ -17,7 +18,8 @@ export function QueueHealthScreen({ params }: ScreenProps) {
   const read = useRead<QueueReport>(`/v1/repositories/${encodeURIComponent(repository)}/queue-health`);
   return <>
     <PageHeader title="Queue health" />
-    <Section title="Queued legs" hint="Ready legs waiting at least 15 minutes. This report does not stop or reorder claims.">
+    <IntakeOverview repository={repository} />
+    <Section title="Queued legs" hint="Waiting at least 15 minutes. Refusal counts describe past offers; check each ticket for its current status.">
       <ReadGate read={read} entity="queue health">{({ legs, live_runners, by_runner }) => <>
         <p><strong>{live_runners.length} live runners in this arena</strong>{live_runners.length ? ': ' : '. '}
           {live_runners.length ? live_runners.map((r, i) => <span key={r.runner_id}>{i ? ', ' : ''}<RunnerLink runner={r} repository={repository} /></span>)

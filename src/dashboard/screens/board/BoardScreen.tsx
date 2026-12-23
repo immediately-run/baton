@@ -1,4 +1,4 @@
-// BoardScreen.tsx — S-BTN-454: shared offer advice, attention and the arena's live work.
+// BoardScreen.tsx — S-BTN-463: shared offer advice, attention and the arena's live work.
 import { Controls } from '../../app/controls/Controls';
 import { useState } from 'react';
 import { ReadGate } from '../../app/Refusal';
@@ -31,7 +31,7 @@ function TicketCell({ row, repository }: { row: TicketRow; repository: string })
 function ReadyRow({ row, repository, runner, sharedIntake }: { row: TicketRow; repository: string; runner: string; sharedIntake: boolean }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
   const intake = sharedIntake && row.failed_rule === 'intake';
-  const refusal = runners?.length === 0 && !intake ? readyRefusal(row.failed_rule, repository) : null;
+  const refusal = runners?.length === 0 && !intake ? readyRefusal(row.failed_rule, repository, row.course) : null;
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>

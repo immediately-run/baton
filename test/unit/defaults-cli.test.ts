@@ -397,6 +397,46 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(await waiting()).toEqual([]);
   });
 
+  it('IR-167: sync looks for an unconfirmed end\'s commit in the repositories its ticket names, but asks the home once', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-evidence-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    writeFileSync(join(dir, 'tickets', 'one.mdx'), '---\nid: T-1\ntitle: One\nrepos: [O/Home, o/code]\n---\n');
+    commitAll(dir);
+    execFileSync('git', ['-C', dir, 'remote', 'set-url', 'origin', join(keyDir, 'absent')]); // no fetch leaves the machine
+    const commit = 'c'.repeat(40);
+    const nowhere = 'd'.repeat(40);
+    const asked: string[] = [];
+    vi.stubEnv('GITHUB_TOKEN', 'tok');
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      asked.push(pathname);
+      return new Response(null, { status: pathname === `/repos/o/code/commits/${commit}` ? 200 : 404 });
+    });
+    const { transport, seen } = recording();
+    const observing: Transport = async (req) => {
+      const answer = await transport(req);
+      if (new URL(req.url).pathname !== '/v1/sync/observation') return answer;
+      return Response.json({
+        sha: null, observation: 1, home: { forge: 'github', path: 'o/home', webBase: 'https://github.com/o/home' },
+        code_repos: [{ forge: 'github', path: 'o/code', web_base: 'https://github.com/o/code' }],
+        unconfirmed: [{ ticket: 'T-1', claim: 7, evidence: commit }, { ticket: 'T-1', claim: 8, evidence: nowhere }],
+      });
+    };
+    try {
+      expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport: observing, log: () => {} })).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+    // The run starts at either end; each asks the home, then the code repository.
+    expect(asked.toSorted()).toEqual([commit, nowhere].flatMap((sha) => [`/repos/o/code/commits/${sha}`, `/repos/o/home/commits/${sha}`]).toSorted());
+    const board = await seen.at(-1)!.json() as { attestations: unknown[] };
+    expect(board.attestations).toContainEqual({ type: 'std:git.evidence@1', ticket: 'T-1', ref: '7', value: { claim: 7, evidence: commit, found: true } });
+    expect(board.attestations).toContainEqual({ type: 'std:git.evidence@1', ticket: 'T-1', ref: '8', value: { claim: 8, evidence: nowhere, found: false } });
+  });
+
   it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));

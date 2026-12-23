@@ -30,7 +30,7 @@ function serve(over: Record<string, Route> = {}) {
 }
 afterEach(() => { cleanup(); resetShell(); });
 
-it('S-BTN-454: idle overview links exact ticket filters and defers optional diagnostics', async () => {
+it('S-BTN-463: idle overview links exact ticket filters and defers optional diagnostics', async () => {
   const { calls } = serve();
   renderApp('/repositories/docs/board');
   await screen.findByText('No ticket is claimed.');
@@ -50,7 +50,7 @@ it('S-BTN-454: idle overview links exact ticket filters and defers optional diag
   expect(calls.some(({ path }) => /cursor|report\/soak|history/.test(path))).toBe(false);
 });
 
-it('S-BTN-454: shows current ticket totals when only the closed-today read succeeds', async () => {
+it('S-BTN-463: shows current ticket totals when only the closed-today read succeeds', async () => {
   const unavailable = () => refuse('unavailable', 'temporary failure', 503);
   serve({
     [`${TICKETS}?state=running`]: unavailable,
@@ -69,7 +69,7 @@ it('S-BTN-454: shows current ticket totals when only the closed-today read succe
   }
 });
 
-it('S-BTN-454: groups shared pauses by course and leg, keeping expedite and unrelated gates', async () => {
+it('S-BTN-463: groups shared pauses by course and leg, keeping expedite and unrelated gates', async () => {
   const rows = [ready('T-2', 'custom'), ready('T-1', 'custom'), ready('T-3', HOSTILE), ready('FAST', 'custom', null, true), ready('GATE', 'custom', 'missing-capability')];
   const over = [condition(10, 'baton.queue-over', { course: 'custom', leg: 'review', depth: 12, max_queue: 10 }),
     condition(11, 'baton.queue-over', { course: HOSTILE, leg: 'review', depth: 8, max_queue: 7 }),
@@ -77,7 +77,7 @@ it('S-BTN-454: groups shared pauses by course and leg, keeping expedite and unre
   serve({ [`${BASE}/needs-you`]: needs(over), [`${TICKETS}?state=ready`]: { tickets: rows, counts: { ...COUNTS, ready: rows.length }, matched: rows.length } });
   renderApp('/repositories/docs/board');
   const issues = await screen.findByRole('region', { name: 'New offers paused' });
-  expect(within(issues).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+  expect(within(issues).getAllByRole('link', { name: /queued/ }).map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
     ['custom · review: 12 queued, limit 10', '/repositories/docs/conditions/10'],
     [`${HOSTILE} · review: 8 queued, limit 7`, '/repositories/docs/conditions/11'],
     ['custom · merge: 6 queued, limit 4', '/repositories/docs/conditions/12'],
@@ -92,7 +92,7 @@ it('S-BTN-454: groups shared pauses by course and leg, keeping expedite and unre
   expect(document.querySelector('img')).toBeNull();
 });
 
-it('S-BTN-454: uses the offer reason for missing details and labels stale and failed reads independently', async () => {
+it('S-BTN-463: uses the offer reason for missing details and labels stale and failed reads independently', async () => {
   let phase = 'missing';
   const o = condition(10, 'baton.queue-over', { course: 'custom', leg: 'review', depth: 5, max_queue: 4 });
   serve({
@@ -118,7 +118,7 @@ it('S-BTN-454: uses the offer reason for missing details and labels stale and fa
 it.each([
   ['Questions: 1', 'Question', 1], ['Interaction request: 2', 'Interaction request', 2],
   [`${HOSTILE}: 1`, HOSTILE, 1],
-] as const)('S-BTN-454: %s opens precisely its inbox group', async (label, kind, count) => {
+] as const)('S-BTN-463: %s opens precisely its inbox group', async (label, kind, count) => {
   serve({ [`${BASE}/needs-you`]: needs([
     condition(1, 'interact'), condition(2, 'interact.agent'), condition(3, HOSTILE), condition(4, `${HOSTILE}.nested`),
   ], [{ ticket_id: 'docs:ASK', leg: 'answer', options: [] }]) });

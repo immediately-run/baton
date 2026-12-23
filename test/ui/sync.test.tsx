@@ -135,7 +135,7 @@ describe('the Sync screen (B-220)', () => {
     expect(screen.getByText('refused and held')).toBeDefined();
   });
 
-  it('S-BTN-454: the Board links to held posts without counting the pending subset', async () => {
+  it('S-BTN-463: the Board links to held posts without counting the pending subset', async () => {
     mockFetch({
       '/v1/repositories': repos, '/v1/actions': { actions },
       '/v1/repositories/docs/needs-you': { conditions: [], questions: [], held_posts: 1 },
