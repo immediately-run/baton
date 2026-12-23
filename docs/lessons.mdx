@@ -1082,3 +1082,13 @@ refusal as the owner CLI. Outside the cloud the anonymous read asked for a crede
 SSH verifier before examining the bearer. [OpenAI documents its signature headers](https://developers.openai.com/commerce/agent-access);
 [S-BTN-126](../spec/scenarios/S-BTN-126.md) now covers the Web Bot Auth case on both
 hosts. A live owner read after deployment still needs to confirm the cloud path.
+
+## 2026-12-23 — Merge evidence can leave the failed leg in place
+
+**Before retrying a held ticket, check whether the queued leg itself can safely run again.**
+Both B-576 ([#992](https://github.com/immediately-run/baton/pull/992)) and B-514
+([#703](https://github.com/immediately-run/baton/pull/703)) had `merged-early` evidence
+matching the merge commit on `main`. After `retry`, bering took B-576 for `reconcile`
+and B-514 for `adjudicate`. The latter returned the same incomplete result described in
+[B-627](../tickets/B-627.mdx). Leave condition 2378 in place until the failed path is fixed
+or Baton can reconcile the merge directly. The evidence alone cannot predict the next leg.
