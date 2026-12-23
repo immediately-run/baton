@@ -431,9 +431,11 @@ history row. R-BTN-122 governs a repeated host-side end.
   - for an end that named `ended_at_sha` (R-BTN-8), a commit or a URL, carries the sync's
     `std:git.evidence@1` for that claim and that evidence with `found: true` — the
     observation's `unconfirmed` list (§4.3) tells the sync which ends wait and what each named.
-    The sync says `found: false` only where git or the forge answers that the object does not
-    exist, and nothing for evidence it did not look at; where git places the ticket is never
-    evidence;
+    It looks for a commit in the home, then in each repository the ticket names in `repos:`,
+    and in no other; while the home lists no code repository, only in those under its own
+    owner. The sync says `found: false` only where git or the forge answers that the
+    object does not exist, for a commit in every one of them, and nothing for evidence it did
+    not look at; where git places the ticket is never evidence;
   - for an end that named none, is accepted at all;
   - for `done`, shows the ticket closed as done (`closed_tickets`) or absent, whatever it named.
 
