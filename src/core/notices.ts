@@ -9,11 +9,13 @@ import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 // courier is revoked; the answer itself stays in git.
 import { BatonError } from './http';
 import { randomHex } from './db';
-import { checkMark, qualify } from './validate';
+import { checkMark, qualify, type Heartbeat } from './validate';
 import type { PostedDecisionOption } from './board';
 import { decisionOptionActions } from './blocks';
-import type { Store } from './ports';
 import { OVER_SQL, type QueueOver } from './queues';
+import type { Store } from './ports';
+import { OLD_FORM, type Conditions } from './conditions';
+import { liveness } from './stateVersion';
 
 /** R-BTN-103: the reserved credential pool copies are queued to (migration 0017). */
 export const POOL = 'pool';
@@ -33,6 +35,7 @@ export const POOL_WINDOW_MS = 24 * 3_600_000;
 export const SEEN_REFRESH_MS = 3_600_000;
 /** A notice id: 16 random bytes, hex. */
 const NOTICE_ID = /^[0-9a-f]{32}$/;
+const COURIER_BEAT = 'courier-heartbeat:';
 
 /** Who is asking on `/v1/courier/*`: a personal channel — a courier key its owners registered —
  *  or a runner courier, a machine key acting for one repository with the `asks` its sessions'
@@ -72,7 +75,7 @@ interface NoticeRow {
 
 
 export class Notices {
-  constructor(private readonly c: { store: Store; now: () => number }) {}
+  constructor(private readonly c: { store: Store; now: () => number; intake: (repo: string, course: string) => QueueOver['intake'] }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -138,8 +141,7 @@ export class Notices {
          AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.credential_id = ? AND n.repository_id = q.repository_id AND n.kind = 'queue-over'
                          AND n.ref = q.course_id || ':' || q.leg AND n.state != 'closed')
        ORDER BY q.course_id, q.leg`, repository, credential)) {
-      // A leg over its bound closes its course's intake (R-BTN-79), so the payload says `closed`.
-      const payload: QueueOver = { course: q.course_id, leg: q.leg, depth: q.depth, max_queue: q.max_queue, intake: 'closed' };
+      const payload: QueueOver = { course: q.course_id, leg: q.leg, depth: q.depth, max_queue: q.max_queue, intake: this.c.intake(repository, q.course_id) };
       this.exec(`INSERT INTO notices (id, credential_id, repository_id, ticket_id, kind, ref, state, attempts, not_before, payload_json, updated_at, created_at)
                  VALUES (?, ?, ?, NULL, 'queue-over', ?, 'queued', 0, ?, ?, ?, ?)`, randomHex(16), credential, repository, `${q.course_id}:${q.leg}`, now, JSON.stringify(payload), now, now);
     }
@@ -310,9 +312,18 @@ export class Notices {
    * declares on repositories its key is granted on (`granted`; null for a key that is no machine
    * key granted anywhere, which delivers nothing). Returns the entries refused.
    */
-  declare(runnerId: number, granted: string[] | null, entries: { repository: string; asks: string[] }[]): { repository: string; code: string }[] {
+  declare(runnerId: number, granted: string[] | null, declaration: Heartbeat['couriers']): { repository: string; code: string }[] {
     const now = this.c.now();
-    const refused = entries.filter((e) => !granted?.includes(e.repository)).map((e) => ({ repository: e.repository, code: 'forbidden' }));
+    // Field presence is rollout evidence, not permission to deliver. Even [] counts. Only the
+    // resulting condition changes visible state, not the marker writes that feed its alarm.
+    const marker = `${COURIER_BEAT}${runnerId}`;
+    liveness(this.c.store, () => {
+      if (declaration) this.exec(`INSERT INTO baton_settings (key, value) VALUES (?, ?)
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value`, marker, String(now));
+      else this.exec(`DELETE FROM baton_settings WHERE key = ?`, marker);
+    });
+    const entries = declaration?.entries ?? [];
+    const refused = [...(declaration?.refused ?? []), ...entries.filter((e) => !granted?.includes(e.repository)).map((e) => ({ repository: e.repository, code: 'forbidden' }))];
     const want = new Set(entries.filter((e) => granted?.includes(e.repository)).flatMap((e) => e.asks.map((a) => `${e.repository}\u0000${a}`)));
     const have = this.rows<{ repository_id: string; asks: string; seen_at: number }>('SELECT repository_id, asks, seen_at FROM runner_couriers WHERE runner_id = ?', runnerId);
     for (const h of have) {
@@ -336,6 +347,44 @@ export class Notices {
   }
 
   // ── time and the dashboard ────────────────────────────────────────────────────────────────
+
+  /** B-563: project the remaining courier forms once per alarm, in its transaction. */
+  warnOldForms(conditions: Pick<Conditions, 'notifyCore' | 'closeCore'>) {
+    const open = new Map(this.rows<{ repository_id: string; detail_json: string | null }>(`SELECT repository_id, detail_json
+      FROM conditions WHERE type = ? AND outcome = 'open'`, OLD_FORM).map((r) => [r.repository_id, r.detail_json]));
+    const byArena = new Map<string, { code: string; count: number }[]>();
+    const markers = `${COURIER_BEAT}*`;
+    liveness(this.c.store, () => this.exec('DELETE FROM baton_settings WHERE key GLOB ? AND CAST(value AS INTEGER) <= ?', markers, this.c.now() - POOL_WINDOW_MS));
+    // Drive this from the sparse marker key range, not from recent runners. The field is
+    // rejected as a whole at cutover, so count the session in every arena its key is granted on.
+    const counts = this.rows<{ repository_id: string; code: string; count: number }>(`
+      WITH forms AS (
+        SELECT c.repository_id, 'personal-courier' AS code, COUNT(DISTINCT c.credential_id) AS count
+        FROM couriers c JOIN credentials k ON k.id = c.credential_id
+        WHERE k.revoked_at IS NULL GROUP BY c.repository_id
+        UNION ALL
+        SELECT g.repository_id, 'runner-heartbeat' AS code, COUNT(*) AS count
+        FROM baton_settings b
+        CROSS JOIN runners w ON w.id = CAST(substr(b.key, ?) AS INTEGER)
+        CROSS JOIN credentials k ON k.id = w.credential_id
+        CROSS JOIN runner_grants g ON g.credential_id = k.id
+        WHERE b.key GLOB ? AND k.revoked_at IS NULL AND g.revoked_at IS NULL
+        GROUP BY g.repository_id
+      )
+      SELECT f.* FROM forms f JOIN repositories r ON r.id = f.repository_id
+      WHERE r.retired_at IS NULL ORDER BY f.repository_id, f.code`, COURIER_BEAT.length + 1, markers);
+    for (const { repository_id, code, count } of counts) {
+      const codes = byArena.get(repository_id) ?? [];
+      codes.push({ code, count });
+      byArena.set(repository_id, codes);
+    }
+    for (const [repo, codes] of byArena) {
+      const detail = { codes };
+      if (open.get(repo) !== JSON.stringify(detail)) conditions.notifyCore(repo, OLD_FORM, null, detail);
+      open.delete(repo);
+    }
+    for (const repo of open.keys()) conditions.closeCore(repo, OLD_FORM, null);
+  }
 
   /** The alarm (R-BTN-80): a lapsed lease is queued again; a sent notice still open after
    *  `remind_after_s` is queued again for its courier; a notice closed 7 days ago is deleted. */

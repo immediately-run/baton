@@ -1,0 +1,8 @@
+---
+title: B-634 review round 1
+description: Startup eligibility no longer treats a temporary capability loss as a configuration problem.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/965#pullrequestreview-6426068922) of `b1898577c92fd0293957ad6a991426618d4bd768`. Verdict: changes requested.
+
+- [Temporary availability changes trigger permanent startup advice](https://github.com/immediately-run/baton/pull/965#discussion_r4989689957): fixed. Startup advice reads the settled capabilities, executor provisions and runner-added capabilities without the heartbeat's availability filters. S-BTN-41 verifies that a failed capability check still suppresses the capability in the heartbeat, but does not produce a missing-capability warning; a later passing check restores the heartbeat declaration.

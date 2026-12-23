@@ -14,6 +14,7 @@ import { logEvent } from './db';
 import { fileUrl, type Forge } from './links';
 import { qualify, repositoryOf, TICKET_ID } from './validate';
 import type { Store } from './ports';
+import { consentAsk } from '../shared/dependencyConsent.mjs';
 
 /** The most boards one post's dependency graph walks (spec-silent, as board.ts's own bounds: a
  * `depends_on` graph naming more repositories than this is out of scale, and refused as one). */
@@ -89,9 +90,17 @@ export function atLeastAsVisible(sql: Sql, target: string, dependent: string): b
 export const hasConsent = (sql: Sql, target: string, dependent: string): boolean =>
   sql('SELECT 1 FROM dependency_consents WHERE repository_id = ? AND dependent_id = ?', target, dependent).length > 0;
 
-/** The consent a post or a read asks for, as the refusal names it. */
-export const consentAsk = (target: string, dependent: string): string =>
-  `${target} is less visible than ${dependent}, and its owners have not consented — they consent with POST /v1/owner/${target}/dependency-consents {repository: "${dependent}", confirm: true} (B-113)`;
+export const DEPENDENCY_UNCONSENTED = 'baton.dependency-unconsented';
+
+export const lacksDependencyConsent = (sql: Sql, target: string, dependent: string): boolean =>
+  !atLeastAsVisible(sql, target, dependent) && !hasConsent(sql, target, dependent);
+
+function consentRefusal(sql: Sql, target: string, dependent: string): string {
+  const notice = sql<{ id: number }>(`SELECT id FROM conditions WHERE repository_id = ? AND type = ?
+    AND ref = ? AND ticket_id IS NULL AND outcome = 'open'`, dependent, DEPENDENCY_UNCONSENTED, target)[0];
+  // A newly filed dependency may be refused before it has ever been on the board.
+  return `${consentAsk(target, dependent)} (${DEPENDENCY_UNCONSENTED}${notice ? ` condition ${notice.id}` : ''})`;
+}
 
 /** Check a post's cross-repository `depends_on` (B-113): every qualified id its live tickets
  *  name resolves to a live-registered repository and a ticket live or closed there, and the
@@ -111,8 +120,8 @@ export function checkCrossRepository(sql: Sql, repo: string, live: DepGraph): vo
     if (!slice.live.some((t) => t.local === local) && !slice.closed.has(local)) {
       throw new BatonError('invalid-params', `depends_on names ${id}, which is neither live nor closed on ${target} (B-113)`);
     }
-    if (!atLeastAsVisible(sql, target, repo) && !hasConsent(sql, target, repo)) {
-      throw new BatonError('invalid-params', `depends_on names ${id}: ${consentAsk(target, repo)}`);
+    if (lacksDependencyConsent(sql, target, repo)) {
+      throw new BatonError('invalid-params', `depends_on names ${id}: ${consentRefusal(sql, target, repo)}`);
     }
   }
 }
@@ -225,8 +234,8 @@ export function resolveDependencies(sql: Sql, repo: string, ids: readonly string
     const position = row ? prerequisitePosition(sql, id) : null;
     const closedAs = slice.closed.get(local) ?? null;
     if (!row && closedAs == null) throw new BatonError('invalid-params', `depends_on names ${id}, which is neither live nor closed on ${target} (B-113)`);
-    if (!atLeastAsVisible(sql, target, repo) && !hasConsent(sql, target, repo)) {
-      throw new BatonError('forbidden', `depends_on names ${id}: ${consentAsk(target, repo)}`);
+    if (lacksDependencyConsent(sql, target, repo)) {
+      throw new BatonError('forbidden', `depends_on names ${id}: ${consentRefusal(sql, target, repo)}`);
     }
     const station = position?.station ?? null;
     return {
@@ -244,7 +253,7 @@ export function resolveDependencies(sql: Sql, repo: string, ids: readonly string
  *  consent to another repository's tickets depending on theirs — given with `confirm: true`,
  *  withdrawn with `withdraw: true`, mirrored on R-BTN-140's `code-repo-consents`. Never written
  *  by the dependent's own settings: only this route, by the target's owners. */
-export function consentRoute(store: Store, now: () => number, repo: string, actor: string, body: unknown, refresh: () => void): { ok: true; repository: string; consent: boolean } {
+export function consentRoute(store: Store, now: () => number, repo: string, actor: string, body: unknown, refresh: (dependent: string) => void): { ok: true; repository: string; consent: boolean } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BatonError('invalid-params', 'a JSON object is required');
   const b = body as { repository?: unknown; confirm?: unknown; withdraw?: unknown };
   if (typeof b.repository !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(b.repository)) throw new BatonError('invalid-params', 'repository: must be a repository id (the dependent)');
@@ -262,7 +271,7 @@ export function consentRoute(store: Store, now: () => number, repo: string, acto
       store.exec('INSERT INTO dependency_consents (repository_id, dependent_id, granted_by, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, dependent_id) DO UPDATE SET granted_by = excluded.granted_by, granted_at = excluded.granted_at',
         repo, dependent, actor, now());
     }
-    refresh();
+    refresh(dependent);
     logEvent(store, now(), 'dependency-consent', actor, { repository: repo, dependent, consent: b.confirm === true }, null, null, repo);
     return { ok: true as const, repository: dependent, consent: b.confirm === true };
   });

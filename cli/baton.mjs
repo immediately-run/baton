@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // baton.mjs — `baton admin …` and `baton owner …` (BATON_SPEC §10.6 R-BTN-57/-58, R-BTN-66/-67):
 // the one management path. Each command builds one request — `plan`, pure, so it is tested on its
-// own — and signs it with the key `-i` names; Baton validates it with the functions of
+// own — and authenticates it with the selected identity; Baton validates it with the functions of
 // src/core/admin.ts on either host. Nothing here holds a rule of its own: a refusal is Baton's,
 // printed as it came. `baton run` (§6.13 R-BTN-72) is the runner loop: it lives in src/runner
 // (TypeScript, node-only), so scripts/baton-run.mjs bundles it first, the way start-local does.
@@ -112,7 +112,7 @@
 //                 — re-run one recorded leg run without a claim, writing nothing to Baton
 //                (R-BTN-84): the course's scripts at the recorded snapshot, the ticket's code at
 //                its recorded head, the inputs checked by digest, a masked local report
-//   baton ticket -i KEY history TICKET [--before ID] [--limit N]                    (R-BTN-81)
+//   baton ticket -i KEY history TICKET [--stream overrides] [--before ID] [--limit N] (R-BTN-81)
 //   baton ticket -i KEY show TICKET                        — the ticket as Baton holds it (B-126): who
 //                last pushed it and its brief's mark (B-127) printed first, then the ticket as JSON
 //   baton decision list -i KEY [REPOSITORY] [--watch | --all]
@@ -125,13 +125,13 @@
 //
 //   baton queue add <repository>:<id>[@leg] | list | remove <repository>:<id> [--home DIR]
 //                — this host's local work queue for the runners on one home checkout (R-BTN-202):
-//                an order goes first through the ordinary claim while Baton answers, and runs
-//                its leg without a claim only while Baton is unreachable, reported on its return
+//                an order goes first through the ordinary claim and waits through outages
 //
 //   baton repo sync [--root DIR] [--url URL] [--latest BRANCH] [--facts FILE] [--sync-key FILE] [--busy-retry S]
 //   baton repo init [--course C] [--source-branch BRANCH] [--agent opencode|claude-code] [--agent-command CMD] [--override LEG]…
 //                   [--eject tickets|stations] [--pin owner/name@commit] [--force]
 //   baton repo init --check [--course C]   — compare generated leg stubs to their pinned source
+//   baton repo init --check --diff BASE HEAD [--course C] — show resolved course changes between commits
 //   baton repo migrate-markers [--root DIR]   — the one-time fold of the retired .baton/markers.jsonl into the tickets (B-100)
 //                — a repository's own sync and scaffold (§2f R-BTN-74, R-BTN-131)
 //   baton tickets new — retired (B-326): use dibber new
@@ -173,10 +173,13 @@
 //                none resolving is an error — `--base none` skips the removal rule on purpose),
 //                FILE a board payload placing the live tickets. Runs a local Baton; needs no URL or key.
 //
+// When a command needs a key file, omit -i KEY to use BATON_KEY_FILE (R-BTN-127).
+// Owner API commands and reads accept --proxy-bearer in place of a key file (R-BTN-159).
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
 import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
+import { consentAsk } from '../src/shared/dependencyConsent.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -186,11 +189,11 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { signMessage, signingKey } from '../src/client/sign.mjs';
 import { confirmSigning } from '../src/client/confirmSigning.mjs';
-import { send } from '../src/client/send.mjs';
+import { PROXY_BEARER, send } from '../src/client/send.mjs';
 import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 import { concurrencyCommand, runnerCachePath } from '../src/runner/concurrencySocket.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
-import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
+import { DEFAULT_URL, homesPath, requireIdentityFile } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
 import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
@@ -242,6 +245,11 @@ const need = (v, what) => {
   if (v == null || v === '') throw new Error(`${what} is required`);
   return v;
 };
+function requestIdentity(flags, role) {
+  if (!flags['proxy-bearer']) return requireIdentityFile(flags.identity, role);
+  if (flags.identity !== undefined) throw new Error('choose either -i KEY or --proxy-bearer');
+  return PROXY_BEARER;
+}
 /** B-121: the planning half of the home in force — the repository a missing positional REPO
  *  reads in, and the homes to list when none is in force (never a silent pick). The resolution
  *  itself (flag, BATON_HOME, default; the origin) is `homesContext`'s, below. */
@@ -330,7 +338,7 @@ Or pass --dev to override, for this checkout's own development.`;
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', 'no-hold', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['proxy-bearer', 'transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', 'no-hold', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -471,9 +479,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // the ticket itself, the same three ways. B-121: a bare local id reads in the home in force.
     const ticket = (t) => ticketArg(t, home);
     if (cmd === 'history') {
-      const { flags, positional } = parseArgs(rest, [], ['before', 'limit'], 1);
+      const { flags, positional } = parseArgs(rest, [], ['before', 'limit', 'stream'], 1);
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
       const q = new URLSearchParams({ ...(flags.before ? { before: flags.before } : {}), ...(flags.limit ? { limit: flags.limit } : {}) });
+      if (flags.stream !== undefined) {
+        if (flags.stream !== 'overrides') throw new Error('--stream must be overrides');
+        q.set('stream', flags.stream);
+      }
       return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}/history${q.size ? `?${q}` : ''}` };
     }
     if (cmd === 'show') {
@@ -481,7 +493,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
       return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}` };
     }
-    throw new Error('baton ticket history TICKET [--before ID] [--limit N] | baton ticket show TICKET');
+    throw new Error('baton ticket history TICKET [--stream overrides] [--before ID] [--limit N] | baton ticket show TICKET');
   }
   if (role === 'tickets' && (cmd === 'order' || cmd === 'list')) {
     const { flags, positional } = parseArgs(rest, ['ready'], ['runner-state'], 1);
@@ -1052,7 +1064,7 @@ async function readOwnerSettings(url, keyFile, repository, fetchImpl = fetch) {
  *  read from its forge with the operator's token for that host (GITHUB_TOKEN, GITLAB_TOKEN,
  *  GITEA_TOKEN), or taken from the `--forge-ids` the spec already folded in. */
 /** @param {string} url
- * @param {string} keyFile
+ * @param {import('../src/client/send.mjs').RequestIdentity} keyFile
  * @param {{path: string, forge?: string | null, host?: string | null, repo_id?: number | string | null, owner_id?: number | string | null}[]} entries
  * @param {{repository?: string, fetchImpl?: BatonFetch, env?: NodeJS.ProcessEnv}} [options]
  * @returns {Promise<{path: string, forge: string, host: string, repo_id: string | number, owner_id: string | number}[]>}
@@ -1135,7 +1147,7 @@ function grantBody(flags, readKey, extra) {
 }
 
 /** `baton key create FILE [--comment TEXT]` (R-BTN-159): an API key, made here and never sent
- *  anywhere. FILE (mode 0600) holds the key, for `-i FILE` or a runner's BATON_KEY_FILE;
+ *  anywhere. FILE (mode 0600) holds the key, for `-i FILE` or BATON_KEY_FILE;
  *  FILE.pub holds its public line — what BATON_ADMIN_KEYS lists, `--owner-key FILE.pub` or
  *  `--key FILE.pub` registers. */
 /** @param {string} file */
@@ -1258,14 +1270,14 @@ async function testCourse(argv) {
   return violations.length ? 1 : 0;
 }
 
-/** `baton decision list` (R-BTN-163): the person floor, each request signed with the key `-i` names. */
+/** `baton decision list` (R-BTN-163): the person floor, using the same identity for each request. */
 async function decisionList(argv) {
-  const { flags, positional } = parseArgs(argv, ['watch', 'all'], ['identity', 'url', 'home'], 1);
+  const { flags, positional } = parseArgs(argv, ['watch', 'all', 'proxy-bearer'], ['identity', 'url', 'home'], 1);
   // B-121: the home in force supplies the origin a missing --url/BATON_URL calls.
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
   const repository = need(positional[0] ?? homes.inForce?.home.repository, 'the repository or a home in force');
-  const keyFile = need(flags.identity, '-i KEY (a key with read access to the repository)');
+  const keyFile = requestIdentity(flags, 'a key with read access to the repository');
   const request = (path) => send(url, { method: 'GET', path }, keyFile);
   const write = (text) => process.stdout.write(`${text}\n`);
   const { listFloor, watch } = await import('./decisions.mjs');
@@ -1297,12 +1309,12 @@ export function answerPlan(ticket, option, ref, homeRepository = null) {
 /** The command: one request, the answer's arrival printed as one line (R-BTN-39) — deferred
  *  when a claim holds the ticket, which the alarm applies when the hold ends. */
 async function decisionAnswer(argv) {
-  const { flags, positional } = parseArgs(argv, [], ['identity', 'url', 'ref', 'home'], 2);
+  const { flags, positional } = parseArgs(argv, ['proxy-bearer'], ['identity', 'url', 'ref', 'home'], 2);
   // B-121: the home in force supplies the origin and the repository a bare ticket id reads in.
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const p = answerPlan(need(positional[0], 'the ticket, <repository>:<id>'), need(positional[1], 'the option the person chose'), flags.ref, homes.inForce?.home.repository ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const keyFile = need(flags.identity, '-i KEY (an owner key of the repository, or a break-glass key; policy may require human-only proof)');
+  const keyFile = requestIdentity(flags, 'an owner key of the repository, or a break-glass key; policy may require human-only proof');
   const { status, json } = await send(url, p, keyFile);
   if (!(status >= 200 && status < 300)) throw new Error(`${json?.code ?? status}: ${json?.message ?? 'refused'}`);
   process.stdout.write(`${json.ticket ?? positional[0]}: ${p.body.value.option} → ${json.reached}${json.deferred ? ' (a claim holds the ticket; applied when it ends)' : ''}\n`);
@@ -1313,7 +1325,7 @@ async function humanKeyMain(argv) {
   const [verb, ...args] = argv;
   if (verb !== 'add') throw new Error('baton human-key add PUBLIC_KEY --attestation FILE --challenge FILE --new-key KEY -i ENROLLER');
   const { flags, positional } = parseArgs(args, [], ['identity', 'url', 'home', 'attestation', 'challenge', 'new-key'], 1);
-  const enroller = need(flags.identity, '-i ENROLLER');
+  const enroller = requireIdentityFile(flags.identity, 'the enrolling human key');
   const urlOption = flags.url ?? process.env.BATON_URL ?? null;
   const homes = await homesContext(flags.home, urlOption);
   const url = urlOption ?? homes.inForce?.home.origin ?? DEFAULT_URL;
@@ -1367,13 +1379,11 @@ async function policyMain(argv) {
   // `--home` rides along the same way, and the home in force supplies the repository the
   // missing positional names and the origin a missing --url/BATON_URL calls.
   // Validate adjacency before separating global options from command options.
-  parseArgs(argv, ['dry-run', 'yes']);
-  const isFlagOrValue = (_, i, a) => a[i] === '-i' || a[i - 1] === '-i' || a[i] === '--url' || a[i - 1] === '--url' || a[i] === '--home' || a[i - 1] === '--home';
-  const { flags: globalFlags } = parseArgs(argv.filter(isFlagOrValue));
-  const args = argv.filter((x, i, a) => !isFlagOrValue(x, i, a));
+  parseArgs(argv, ['dry-run', 'yes', 'proxy-bearer']);
+  const { flags: globalFlags, args } = connectionArgs(argv);
   const homes = await homesContext(globalFlags.home, globalFlags.url ?? process.env.BATON_URL ?? null);
   const url = globalFlags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const keyFile = need(globalFlags.identity, '-i KEY (an owner key file)');
+  const keyFile = requestIdentity(globalFlags, 'an owner key file');
   const request = (method, path, body) => send(url, { method, path, body }, keyFile);
   const write = (text) => process.stdout.write(`${text}\n`);
   const home = { repository: homes.inForce?.home.repository ?? null, names: homes.names };
@@ -1510,22 +1520,23 @@ const HELP_TOPICS = {
 };
 
 async function helpMain(argv) {
-  const { flags, positional: [noun, verb] } = parseArgs(argv, ['json'], ['identity', 'url', 'home'], 2);
-  if (noun || flags.identity === undefined) {
+  const { flags, positional: [noun, verb] } = parseArgs(argv, ['json', 'proxy-bearer'], ['identity', 'url', 'home'], 2);
+  if (noun || (flags.identity === undefined && !flags['proxy-bearer'])) {
     if (noun && !Object.hasOwn(HELP_TOPICS, noun)) throw new Error(`unknown help topic ${noun}; try baton help`);
     const usage = verb && HELP_TOPICS[noun].split(' | ').find((line) => line.split(' ')[0] === verb);
     if (verb && !usage) throw new Error(`unknown help topic ${noun} ${verb}; try baton help ${noun}`);
     const topics = noun ? { [noun]: usage || HELP_TOPICS[noun] } : HELP_TOPICS;
     if (flags.json) process.stdout.write(`${JSON.stringify({ topics })}\n`);
     else {
-      if (!noun) process.stdout.write('Usage: baton help [NOUN] | baton help -i KEY [--json]\n');
+      if (!noun) process.stdout.write('Usage: baton help [NOUN] | baton help (-i KEY | --proxy-bearer) [--json]\n');
+      if (!noun || noun === 'owner') process.stdout.write('  --proxy-bearer  Use the BATON_OWNER_KEY HTTP secret placeholder for owner API requests and reads (HTTPS port 443).\n');
       for (const [name, usage] of Object.entries(topics)) process.stdout.write(`  baton ${name} ${usage}\n`);
     }
     return 0;
   }
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const { status, json, text } = await send(url, plan('help', []), need(flags.identity, '-i KEY'));
+  const { status, json, text } = await send(url, plan('help', []), requestIdentity(flags, 'a key with read access'));
   if (status < 200 || status >= 300) {
     process.stdout.write(`${json === null ? arrived(text) : JSON.stringify(json)}\n`);
     return 1;
@@ -1536,7 +1547,17 @@ async function helpMain(argv) {
   return 0;
 }
 const connectionOptions = ['-i', '--url', '--home'];
-const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || connectionOptions.includes(args[i - 1]);
+const isConnectionArg = (arg, i, args) => arg === '--proxy-bearer' || connectionOptions.includes(arg) || connectionOptions.includes(args[i - 1]);
+
+// Keep literal arguments (including filenames and need text) out of identity selection.
+function connectionArgs(argv) {
+  const end = argv.indexOf('--');
+  const options = end < 0 ? argv : argv.slice(0, end);
+  const { flags } = parseArgs(options.filter(isConnectionArg), ['proxy-bearer'], ['identity', 'url', 'home'], 0);
+  const args = options.filter((x, i, a) => !isConnectionArg(x, i, a));
+  if (end >= 0) args.push(...argv.slice(end));
+  return { flags, args };
+}
 
 /** The one management path's exit: 0 when Baton answered its JSON, 1 when the answer was not
  *  Baton's — a refusal, or a 2xx body that is not JSON (B-80) — and any error thrown up to the
@@ -1565,7 +1586,7 @@ export async function main(argv) {
   // Help recognizes connection options without resolving a home or opening a key.
   let start = 0;
   while (start < argv.length) {
-    if (argv[start] === '--dev') start++;
+    if (argv[start] === '--dev' || argv[start] === '--proxy-bearer') start++;
     else if (connectionOptions.includes(argv[start]) && argv[start + 1] && !argv[start + 1].startsWith('-')) start += 2;
     else break;
   }
@@ -1608,7 +1629,8 @@ Example: baton report soak docs --max-idle-share 10 --json
   // R-BTN-372 (B-328): a session claim signs with the person's own key — an owner's — so it is
   // a pinned release's too, and the hook and holder it starts run as it was run.
   let devOverride = false;
-  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || argv[0] === 'session' || signedTicketClaim || (argv[0] === 'help' && argv.some((a) => a === '-i' || a === '--identity')) || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
+  const proxy = argv.slice(0, delimiter === -1 ? undefined : delimiter).includes('--proxy-bearer');
+  if (proxy || argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || argv[0] === 'session' || signedTicketClaim || (argv[0] === 'help' && argv.some((a) => a === '-i' || a === '--identity')) || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);
     const end = argv.indexOf('--') === -1 ? argv.length : argv.indexOf('--');
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
@@ -1637,7 +1659,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (argv[0] === 'decision') {
     // R-BTN-116, R-BTN-127: a person's answer to a queued person leg, or the courier's list.
     if (argv[1] === 'answer') return decisionAnswer(argv.slice(2));
-    if (argv[1] !== 'list') throw new Error('baton decision list -i KEY [REPOSITORY] [--watch | --all] | baton decision answer -i KEY <repository>:<id> <option>');
+    if (argv[1] !== 'list') throw new Error('baton decision list [-i KEY] [REPOSITORY] [--watch | --all] | baton decision answer [-i KEY] <repository>:<id> <option>');
     return decisionList(argv.slice(2));
   }
   if (argv[0] === 'owner') {
@@ -1649,23 +1671,21 @@ Example: baton report soak docs --max-idle-share 10 --json
     // is refused by name, BEFORE the token filter below eats it and the command misparses
     // (`owner sign -m --url -- p` used to lose the value token and end in a confusing refusal).
     for (let i = 0; i < rest.length; i++) {
-      if ((rest[i] === '-m' || rest[i] === '--message' || rest[i] === '--repo') && (rest[i + 1] === '-i' || rest[i + 1] === '--url' || rest[i + 1] === '--home')) {
+      if ((rest[i] === '-m' || rest[i] === '--message' || rest[i] === '--repo') && (connectionOptions.includes(rest[i + 1]) || rest[i + 1] === '--proxy-bearer')) {
         throw new Error(`${rest[i]} needs a plain value — ${rest[i + 1]} is a flag of its own (quote a value that starts with a dash)`);
       }
     }
     // B-121 round 1: the strip knows `--home` as it knows `-i`/`--url`, so `baton owner --home
     // fieldhouse sign …` and `… verify-config …` dispatch on their own word (the flag's value
     // would otherwise sit where the subcommand is looked for).
-    const flagPair = (_, i, a) => a[i] === '-i' || a[i - 1] === '-i' || a[i] === '--url' || a[i - 1] === '--url' || a[i] === '--home' || a[i - 1] === '--home';
-    const clean = rest.filter((_, i, a) => !flagPair(_, i, a));
-    const flagsOf = () => parseArgs(rest.filter((_, i, a) => flagPair(_, i, a)), [], ['identity', 'url', 'home'], 0).flags;
+    const { flags, args: clean } = connectionArgs(rest);
     // B-127 item 6: `baton owner -i KEY sign` — a commit signed the way `require_signed_control`
-    // counts (git's `gpg.format ssh`, the SSHSIG namespace `git`), made with the key `-i` names.
+    // counts (git's `gpg.format ssh`, the SSHSIG namespace `git`), made with the selected SSH key.
     // Plain `git commit -S` with the same configuration is exactly as good (the runbook says so);
     // this wraps it so the ceremony is one command. It is a local git command, never a request.
     if (clean[0] === 'sign') {
-      const flags = flagsOf();
-      const keyFile = need(flags.identity, '-i KEY (the owner key that signs the commit)');
+      if (flags['proxy-bearer']) throw new Error('owner sign requires an SSH key file; --proxy-bearer cannot sign commits');
+      const keyFile = requireIdentityFile(flags.identity, 'the owner SSH key that signs the commit');
       signingKey(keyFile); // refuses a file ssh-keygen cannot sign with, before git is run
       const args = clean.slice(1);
       let message = 'owner-signed control change';
@@ -1697,21 +1717,20 @@ Example: baton report soak docs --max-idle-share 10 --json
     // B-127 item 1's verifier: the agent-configuration check a privileged session's opener runs.
     // The keys come from Baton with the owner's key; the walk runs in the checkout.
     if (clean[0] === 'verify-config') {
-      const flags = flagsOf();
       // B-121: the home in force — resolved as every API command resolves it — supplies the
       // repository the omitted REPOSITORY reads in and the origin a missing --url/BATON_URL
       // calls, a named REPOSITORY still winning over it.
       const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
       const home = homes.inForce ? { repository: homes.inForce.home.repository, names: homes.names } : (homes.names.length ? { repository: null, names: homes.names } : null);
       const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-      const keyFile = need(flags.identity, '-i KEY (an owner key of the repository)');
+      const keyFile = requestIdentity(flags, 'an owner key of the repository');
       const args = clean.slice(1);
       const checkoutAt = args.indexOf('--checkout');
       // `--checkout DIR` takes DIR with it (round 1: the old filter also dropped index 0 when
       // there was no --checkout, eating the REPOSITORY positional of the documented
       // no---checkout form, which then always hit the usage error).
       const positional = args.filter((_, i) => i !== checkoutAt && (checkoutAt < 0 || i !== checkoutAt + 1));
-      if (positional.length > 1) throw new Error('baton owner -i KEY verify-config REPOSITORY [--checkout DIR]');
+      if (positional.length > 1) throw new Error('baton owner [-i KEY] verify-config REPOSITORY [--checkout DIR]');
       const repository = repoOrHome(positional[0], home);
       const read = await send(url, { method: 'GET', path: `/v1/owner/${encodeURIComponent(repository)}/signing-keys` }, keyFile);
       if (!(read.status >= 200 && read.status < 300)) {
@@ -1725,7 +1744,8 @@ Example: baton report soak docs --max-idle-share 10 --json
     }
     let cut = -1;
     for (let i = 0; i < rest.length; i++) {
-      if (rest[i] === '-i' || rest[i] === '--url' || rest[i] === '--home') { i += 1; continue; }
+      if (rest[i] === '--proxy-bearer') continue;
+      if (connectionOptions.includes(rest[i])) { i += 1; continue; }
       if (rest[i] === 'policy') cut = i;
       break;
     }
@@ -1736,6 +1756,21 @@ Example: baton report soak docs --max-idle-share 10 --json
     // theirs). The command lives in src/defaults/homes.ts, bundled beside the ticket commands.
     const { homeMain } = (await import('../scripts/baton-cli.mjs')).default;
     return homeMain(argv.slice(1));
+  }
+  if (argv[0] === 'runner' && argv[1] === 'supervise') {
+    const credentials = takeRunnerCredentials();
+    const { superviseMain } = (await import('../scripts/baton-run.mjs')).default;
+    return superviseMain(argv.slice(2), credentials);
+  }
+  if (argv[0] === 'runner' && argv[1] === 'upgrade') {
+    const { upgradeCommand } = await import('../src/runner/upgrade.mjs');
+    const outcome = await upgradeCommand(argv.slice(2));
+    console.log(`baton: ${outcome}`);
+    return outcome.startsWith('activated ') ? 0 : 1;
+  }
+  if (argv[0] === 'runner' && argv[1] === 'controller' && process.connected) {
+    const { controllerMain } = (await import('../scripts/baton-run.mjs')).default;
+    return controllerMain();
   }
   if (argv[0] === 'run' || (argv[0] === 'runner' && argv[1] === 'start')) {
     // §6.13: the runner is TypeScript under src/runner; bundle it (a checkout runs the CLI with
@@ -1793,20 +1828,17 @@ Example: baton report soak docs --max-idle-share 10 --json
   // positional REPO or a qualified ticket id always wins over all three sources; --url and
   // BATON_URL win for the origin, and a home whose origin differs from the one they name
   // refuses, both named (R-BTN-56: never guess across origins).
-  // Leave the delimiter and literal arguments to the planner, not the connection-option parser.
-  const end = rest.indexOf('--');
-  const options = end < 0 ? rest : rest.slice(0, end);
-  const { flags } = parseArgs(options.filter(isConnectionArg));
-  const args = options.filter((x, i, a) => !isConnectionArg(x, i, a));
-  if (end >= 0) args.push(...rest.slice(end));
+  const { flags, args } = connectionArgs(rest);
+  if (flags['proxy-bearer'] && role === 'admin') throw new Error('--proxy-bearer is for owner API requests and reads');
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const home = homes.inForce ? { repository: homes.inForce.home.repository, names: homes.names } : (homes.names.length ? { repository: null, names: homes.names } : null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
   if (role === 'admin' && ['keys', 'forge-secrets', 'github-app', 'webhook-secret'].includes(args[0])) {
-    return secretAdmin(args, { url, key: need(flags.identity, '-i KEY (an administrator key file)') }, parseArgs);
+    return secretAdmin(args, { url, key: requireIdentityFile(flags.identity, 'an administrator key file') }, parseArgs);
   }
   const p = plan(role, args, undefined, undefined, home);
-  const keyFile = need(flags.identity, '-i KEY (an administrator, owner or runner key file)');
+  const keyFile = requestIdentity(flags, role === 'owner' ? 'an owner key file'
+    : role === 'admin' ? 'an administrator key file' : 'an administrator, owner or runner key file');
   if (role === 'owner' && args[0] === 'token') registrationUrl(url);
   if (p.resolvePushers) {
     const { entries, repository, yes } = p.resolvePushers;
@@ -1850,11 +1882,9 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (p.runnerState || p.ticketOrder === 'ready') {
     if (!p.runnerState) throw new Error('tickets order --ready requires --runner-state FILE (the runner’s private state file)');
-    let state;
-    try { state = JSON.parse(readFileSync(p.runnerState, 'utf8')); }
-    catch { throw new Error('could not read the runner state file'); }
-    if (typeof state?.secret !== 'string' || !state.secret) throw new Error('the runner state has no secret; use the private file of a running runner');
-    p.runnerSecret = state.secret;
+    if (keyFile === PROXY_BEARER) throw new Error('--runner-state requires the runner’s key file (-i KEY); it cannot be used with --proxy-bearer');
+    const { readRunnerSecret } = (await import('../scripts/baton-run.mjs')).default;
+    p.runnerSecret = readRunnerSecret(p.runnerState, url, keyFile);
   }
   if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
   const request = () => send(url, p, keyFile);
@@ -1878,6 +1908,11 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (role === 'owner' && args[0] === 'grants' && status >= 200 && status < 300) {
     await showPushers(json?.settings, process.stderr);
+  }
+  if (status >= 200 && status < 300 && Array.isArray(json?.unconsented)) {
+    for (const { target, dependent, tickets } of json.unconsented) {
+      process.stderr.write(`baton: ${tickets.count} dependent ticket(s): ${consentAsk(target, dependent)}\n`);
+    }
   }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {

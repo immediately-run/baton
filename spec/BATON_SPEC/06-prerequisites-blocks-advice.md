@@ -214,7 +214,12 @@ Not built, each a design its rule below still states:
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
     station, in colour and a text label (§11). In the course graph, a check tag is another
-    rendering of that same leg and state (R-BTN-69).
+    rendering of that same leg and state (R-BTN-69). The interactive course map
+    (S-BTN-457) names each leg, station and state in words. Forward legs use chips,
+    checks and rework use tags with local counts. Station pills show resting work
+    separately from admitted occupancy over high (R-BTN-79); on legacy courses use
+    the busiest bounded outgoing queue with local work, breaking ties in file order.
+    Its ratio changes tint at 80% and 100%. The queue warning still requires excess.
 
 - **Asking about blocks** (R-BTN-75).
   - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,
@@ -418,6 +423,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `runner-protocol` | The runner's heartbeat declares the queued leg's kind and every `std:` schema named by its outputs (R-BTN-82) or reached through `$ref` or `x-baton-base` (R-BTN-108) | runner claim | `not-eligible`, with `missing_protocol` naming the missing kind or schemas |
   | 10 | No `retry` block on the leg | claim, advance | `backing-off` with `until` |
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
+  | `leg-full` | A new assignment has a slot (R-BTN-79) | claim, advance | `not-eligible`, with `flow` naming the leg, slots held and limit |
+  | `station-pressure` | The local producer and admission checks pass (R-BTN-79) | claim, advance | `not-eligible`, with `flow` naming the leg and paused stations |
   | 13 | No repository of the ticket (its arena's config repository, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
   | `sessions` | A session claim's leg says `"sessions": "allow"`, and the arena's policy admits writer `session` for `std:arrival@1` (R-BTN-372, R-BTN-188) | claim, advance | `sessions` |
@@ -455,7 +462,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   |---|---|
   | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
-  | `capacity` | `capacity-full`, `max-claims`, `quota` |
+  | `capacity` | `capacity-full`, `leg-full`, `station-pressure`, `max-claims`, `quota` |
   | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
   | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
@@ -472,9 +479,9 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   R-BTN-61. They are read by index from the `ready_tickets` projection (§13.4), each next page
   continuing by keyset in the same order, and matched against the runner's holdings on each
   arena, computed once per request. The projection only filters candidates: every gate
-  above still runs on each. Recommendations also leave out a leg rule 11
-  would refuse, and a closed course's new tickets (R-BTN-79). A claim checks its one candidate
-  again in the committing transaction.
+  above still runs on each. Recommendations omit legs that rule 11 would refuse and apply
+  R-BTN-79's intake rules independently of expedite-lane availability. A full lane removes
+  ordering priority only. A claim checks its one candidate again in the committing transaction.
 
 - **The default order** within a group: (1) expedite — `EXPEDITE` tag or override (R-BTN-12),
   within the lane's bound, and the expedite a dependency target inherits in the place R-BTN-370

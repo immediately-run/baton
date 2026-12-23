@@ -9,12 +9,13 @@
 import type { LegNeed, Output } from '../core/validate';
 import { PROTOCOL } from '../shared/protocol.mjs';
 import { Server as SocketServer, type Socket } from 'node:net';
-import { chmodSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, lstatSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** One request as the CLI writes it: `op` plus the verb's own fields. */
 export type ChannelRequest =
-  | { op: 'raise'; type: string; subject: string; body?: string; severity?: string | null; restarts?: unknown; default?: string }
+  | { op: 'raise'; type: string; subject: string; question_id?: string; body?: string; severity?: string | null; restarts?: unknown; default?: string }
   | { op: 'status' }
   | { op: 'output'; name: string; value: unknown; uri?: never; digest?: never }
   | { op: 'output'; name: string; uri: `git:${string}/${string}@${string}:${string}` | `git:${string}/${string}#blob=${string}`; digest?: `sha256:${string}`; value?: never }
@@ -144,8 +145,18 @@ export class LegChannel {
   }
 }
 
-/** The socket's address for a leg run's session, in the runner's state directory. */
-export const channelPath = (stateFile: string, sessionId: string): string =>
-  join(dirname(stateFile), `leg-${sessionId.replace(/[^A-Za-z0-9._-]/g, '_')}.sock`);
+/** Named installations can sit under a state home too long for a Unix socket address. */
+export function channelPath(stateFile: string, sessionId: string, installed = false): string {
+  const beside = join(dirname(stateFile), `leg-${sessionId.replace(/[^A-Za-z0-9._-]/g, '_')}.sock`);
+  if (!installed || Buffer.byteLength(beside) <= 103) return beside;
+  const uid = process.getuid!();
+  const dir = `/tmp/baton-channels-${uid}`;
+  try { mkdirSync(dir, { mode: 0o700 }); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
+  const info = lstatSync(dir);
+  if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o7777) !== 0o700) throw new Error('unsafe leg socket directory');
+  const name = createHash('sha256').update(JSON.stringify([stateFile, sessionId])).digest('hex');
+  return join(dir, `${name}.sock`);
+}
 
 export { callChannel } from './legClient.mjs';

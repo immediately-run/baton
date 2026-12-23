@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { sessionMain, sessionClaimOptions, hasActiveTicketHolder, reportTicketMove, ticketRegistryKey, type SessionIo } from '../session/main';
 import { DEFAULT_FORGE, FORGE_SHAPES } from '../core/forges';
-import { DEFAULT_URL } from '../client/config.mjs';
+import { DEFAULT_URL, identityFile } from '../client/config.mjs';
 import { git as gitArgs, gitText } from './git.mjs';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -572,7 +572,7 @@ async function ticketAction(command: string, argv: string[], io: TicketsIo, sess
     if (argv.includes('--offline')) throw new Error('--offline cannot take or move a Baton lease (R-BTN-193)');
     if (!id || id.startsWith('-')) throw new Error(`baton ticket ${command}: put the ticket id first`);
     const defaults = {
-      keyFile: io.identity?.trim() || env.BATON_KEY_FILE?.trim() || null,
+      keyFile: identityFile(io.identity, env),
       url: io.url ?? env.BATON_URL ?? readSettingsJson(dir).baton_url ?? readSettingsJson(root).baton_url ?? DEFAULT_URL,
     };
     if (command !== 'claim') {

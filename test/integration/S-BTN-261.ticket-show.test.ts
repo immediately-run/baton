@@ -54,6 +54,50 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-261 the ticket’s read (B-218)', () => {
+  it('S-BTN-465: pages recorded holds and lifts without changing the course history stream', async () => {
+    await withCore((c) => {
+      c.claims.setOverride(owner.fingerprint, 'docs:T-1', { hold: true });
+      c.claims.setOverride(owner.fingerprint, 'docs:T-2', { hold: true });
+      c.claims.setOverride(owner.fingerprint, 'docs:T-1', { hold: false });
+    });
+    const url = '/v1/repositories/docs/tickets/T-1/history';
+    const before = await sessionCall(cookie, url);
+    const page = await sessionCall(cookie, `${url}?stream=overrides&limit=1`);
+    expect(page.status).toBe(200);
+    const { rows, next_before } = await page.json() as Row;
+    expect(rows).toMatchObject([{ kind: 'override', actor: `owner:${owner.fingerprint}`, at: T0, detail: { hold: 0 } }]);
+    const earlier = await sessionCall(cookie, `${url}?stream=overrides&limit=1&before=${next_before}`);
+    expect(earlier.status).toBe(200);
+    const result = await earlier.json() as Row;
+    expect(result.rows).toMatchObject([{ kind: 'override', at: T0, detail: { hold: 1, hold_reason: 'owner' } }]);
+    expect(result.next_before).toBeUndefined();
+    expect((await before.json() as Row).rows.every((r: Row) => r.kind !== 'override')).toBe(true);
+  });
+
+  it('S-BTN-465: follows an override across a renumber without leaking it to a reused id', async () => {
+    await withCore(c => { c.claims.setOverride(owner.fingerprint, 'docs:T-3', { hold: true }); });
+    const path = git.tickets.get('T-3')?.path;
+    git.tickets.delete('T-3');
+    delete git.stations['T-3'];
+    git.add('T-9', { path });
+    expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'T-3', to: 'T-9' })] });
+    git.add('T-3', { path: 'tickets/replacement.mdx' });
+    expect((await git.post()).status).toBe(200);
+    await withCore(c => { c.claims.setOverride(owner.fingerprint, 'docs:T-9', { hold: false }); });
+    const read = async (id: string) => (await (await sessionCall(cookie, `/v1/repositories/docs/tickets/${id}/history?stream=overrides`)).json() as Row).rows;
+    expect(await read('T-9')).toMatchObject([{ detail: { hold: 0 } }, { detail: { hold: 1 } }]);
+    expect(await read('T-3')).toEqual([]);
+  });
+
+  it('S-BTN-465: rejects an invalid history stream instead of returning course rows', async () => {
+    const url = '/v1/repositories/docs/tickets/T-1/history';
+    for (const stream of ['', 'override']) {
+      const response = await sessionCall(cookie, `${url}?stream=${stream}`);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'invalid-params' });
+    }
+  });
+
   it('keeps what it served and adds the ticket’s row, with nothing held', async () => {
     const before = await withCore((c) => c.claims.ticketView('docs:T-1'));
     const { status, json } = await show('T-1');

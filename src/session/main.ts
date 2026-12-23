@@ -14,7 +14,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { send } from '../client/send.mjs';
-import { DEFAULT_URL } from '../client/config.mjs';
+import { DEFAULT_URL, requireIdentityFile } from '../client/config.mjs';
 import { resolveHomes } from '../defaults/homes';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES } from '../core/conditionTypes';
 import { checkEnd, isHttpsPointer } from '../core/validate';
@@ -64,7 +64,7 @@ interface ClaimState {
 }
 
 const USAGE = [
-  'usage: baton session claim <repository>:<ticket> -i KEY [--leg LEG] [--lease SECONDS] [--url URL] [--home NAME]',
+  'usage: baton session claim <repository>:<ticket> [-i KEY] [--leg LEG] [--lease SECONDS] [--url URL] [--home NAME]',
   '       baton session status',
   '       baton session release [<claim id> | <repository>:<ticket>]',
   '',
@@ -95,7 +95,7 @@ export function sessionClaimOptions(argv: string[], env: NodeJS.ProcessEnv, defa
   const f = parseFlags(argv, ['-i', '--identity', '--leg', '--lease', '--url', '--home'], ['--no-hold']);
   const ticket = f.positional[0];
   if (f.positional.length !== 1 || !ticket) throw new Error(USAGE);
-  const key = f.values['-i'] ?? f.values['--identity'] ?? defaults?.keyFile ?? fail('-i KEY: your own key, an owner key of the ticket\'s arena (R-BTN-372)');
+  const key = requireIdentityFile(f.values['-i'] ?? f.values['--identity'] ?? defaults?.keyFile ?? undefined, "your own key, an owner key of the ticket's arena (R-BTN-372)", env);
   const url = baseUrl(env, f.values['--url'] ?? (f.values['--home'] === undefined ? defaults?.url : undefined), f.values['--home']);
   return { ticket, key, url, f };
 }

@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import { verdictOf, type CodeRepoEntry, type PrFact } from '../course-pr';
 import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
@@ -5,10 +6,20 @@ import { verificationCause } from '../verification-cause';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
 import { isDraft, sameRepository, sha } from './rest';
+import { backoffMs } from '../../shared/backoff.mjs';
 import { GITHUB_SYNC_BATCH, PR_COMMENTS, PR_DETAIL, checkVariables, detailVariables, type GithubSyncQuery } from '../../shared/githubSyncQueries.mjs';
 
-/** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
+/** Time bound for one attempt, including reading the body. */
 const FETCH_TIMEOUT_MS = 30_000;
+const READ_BACKOFF = { first_s: 0.25, factor: 4, cap_s: 1 };
+const MAX_READ_RETRIES = 2;
+const TRANSIENT_STATUSES = new Set([500, 502, 503, 504]);
+const isFetchTimeout = (e: unknown): boolean => {
+  if (e instanceof Error && e.name === 'TimeoutError') return true;
+  // Node fetch wraps Undici's connection timeout in a TypeError.
+  const cause: unknown = e instanceof TypeError ? e.cause : undefined;
+  return cause != null && typeof cause === 'object' && 'code' in cause && cause.code === 'UND_ERR_CONNECT_TIMEOUT';
+};
 /** The most pages of 100 one list may span; beyond it the sync fails rather than truncate. */
 const MAX_PAGES = 50;
 /** The most GitHub requests one sync run may make. An Actions `GITHUB_TOKEN` has 1,000 an
@@ -20,6 +31,8 @@ const MAX_REQUESTS = 200;
 const MAX_HIGH_QUOTA_REQUESTS = 500;
 class BudgetError extends Error {}
 class GraphqlRefused extends Error {}
+class TransientReadError extends Error {}
+class GraphqlUnavailable extends Error {}
 /** R-BTN-139's pre-filter: the `author_association` values that cannot push, dropped without a
  * read. Every other author is asked of the forge — a private org member reads as `CONTRIBUTOR` to
  * a token outside the org, so the association alone never makes an author trusted (B-119). */
@@ -86,37 +99,74 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const cap = highQuota.get(host) ? MAX_HIGH_QUOTA_REQUESTS : MAX_REQUESTS;
     if (n > cap) throw new BudgetError(`GitHub (${host}): this sync would need more than ${cap} requests — refusing before the token's hourly budget is spent`);
   };
-  /** `res`, or the error a failed one is: its status, and whether it is a rate limit — GitHub's
-   *  403 or 429 with no requests left, or a secondary limit's retry-after — which `list` reads. */
-  const checked = (res: Response, what: string): Response => {
-    const limited = res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after');
-    if (!res.ok) throw Object.assign(new Error(`GitHub ${what}: ${res.status}${limited ? ' (rate limited)' : ''}`), { status: res.status, limited });
-    return res;
-  };
-  const get = async (conn: Connection, url: string): Promise<Response> => {
-    spend(conn.host);
-    const res = await conn.fetchImpl(url, { headers: { Authorization: `Bearer ${conn.token()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (res.ok && res.headers.get('x-ratelimit-resource') === 'core') {
-      const current = Number(res.headers.get('x-ratelimit-limit')) >= 5000;
-      highQuota.set(conn.host, current && highQuota.get(conn.host) !== false);
+  /** One budgeted JSON read with bounded retries (S-BTN-451). Keep fault diagnostics to the
+   *  request and reason, never the malformed body, which can contain forge data or secrets. */
+  const readJson = async <T>(conn: Connection, url: string, what: string, init: RequestInit): Promise<{ res: Response; data: T; token: string }> => {
+    let retry: TransientReadError | undefined;
+    for (let attempt = 0; ; attempt++) {
+      if (retry) await wait(backoffMs(READ_BACKOFF, attempt, Math.random()));
+      spend(conn.host);
+      const headers = new Headers(init.headers);
+      headers.set('User-Agent', 'baton-sync');
+      if (retry) log(`baton: ${retry.message} — retry ${attempt}/${MAX_READ_RETRIES}`);
+      const token = conn.token(); // R-BTN-369: resolve the routed token for each wire request.
+      headers.set('Authorization', `Bearer ${token}`);
+      const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+      try {
+        const res = await conn.fetchImpl(url, { ...init, headers, redirect: 'error', signal });
+        if (!res.ok) {
+          const transient = TRANSIENT_STATUSES.has(res.status);
+          // On a retryable 5xx, Retry-After alone can signal an outage, not a rate limit.
+          const limited = res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0'
+            || (!transient && res.headers.has('retry-after'));
+          await res.body?.cancel().catch(() => {});
+          if (!limited && transient) throw new TransientReadError(`GitHub ${what}: ${res.status}`);
+          throw Object.assign(new Error(`GitHub ${what}: ${res.status}${limited ? ' (rate limited)' : ''}`), { status: res.status, limited });
+        }
+        if (init.method === 'GET' && res.headers.get('x-ratelimit-resource') === 'core') {
+          const current = Number(res.headers.get('x-ratelimit-limit')) >= 5000;
+          highQuota.set(conn.host, current && highQuota.get(conn.host) !== false);
+        }
+        try {
+          return { res, data: (await res.json()) as T, token };
+        } catch (e) {
+          signal.throwIfAborted();
+          if (e instanceof SyntaxError || e instanceof TypeError) throw new TransientReadError(`GitHub ${what}: ${res.status} unreadable JSON`);
+          throw e;
+        }
+      } catch (e) {
+        const failure = (e === signal.reason && signal.aborted) || isFetchTimeout(e)
+          ? new TransientReadError(`GitHub ${what}: timeout`) : e;
+        if (!(failure instanceof TransientReadError) || attempt >= MAX_READ_RETRIES) throw failure;
+        retry = failure;
+      }
     }
-    return checked(res, url);
   };
+  const get = <T>(conn: Connection, url: string) => readJson<T>(conn, url, url, {
+    method: 'GET', headers: { Accept: 'application/vnd.github+json' },
+  });
+  const getData = async <T>(conn: Connection, url: string): Promise<T> => (await get<T>(conn, url)).data;
   /** Hosts whose /graphql refused the sync (S-BTN-396): use REST for the rest of the run. */
   const restOnly = new Set<string>();
-  /** One request of the shared documents (B-517), one of the host's budget. Only a document
+  /** One read of the shared documents (B-517). Only a document
    *  from src/shared/githubSyncQueries.mjs is sent, with its variables checked against their
    *  bounds first. An answer carrying \`errors\` fails the sync, as a failed REST read does —
    *  except errors that are all a refusal of a head's check suites (\`checksRefused\`, B-226): a
    *  fine-grained token holds no Checks, so GitHub answers the rest and refuses those. */
   const graphql = async <T>(conn: Connection, query: GithubSyncQuery, variables: Record<string, unknown>): Promise<{ data?: T | null; checksRefused: boolean }> => {
     const body = JSON.stringify({ query: query.document, variables: checkVariables(query, variables) });
-    spend(conn.host);
-    const token = conn.token();
-    const res = await conn.fetchImpl(conn.graphql, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'baton-sync' }, body, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const what = `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`;
+    let answer: { data?: T | null; errors?: { message?: string; type?: string; path?: (string | number)[] }[] };
+    let token: string;
     try {
-      checked(res, `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`);
+      ({ data: answer, token } = await readJson<typeof answer>(conn, conn.graphql, what, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      }));
     } catch (e) {
+      if (e instanceof TransientReadError) {
+        log(`baton: ${e.message} — retries exhausted; reading affected PR detail over REST (R-BTN-96)`);
+        throw new GraphqlUnavailable(e.message);
+      }
       const { status, limited } = e as { status: number; limited: boolean };
       const refused = (status >= 400 && status < 500 && status !== 429) || status === 501;
       if (!refused || limited) throw e;
@@ -124,7 +174,6 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       log(`baton: ${conn.host}: its /graphql refused the sync (${status}) — PR detail is read over REST (R-BTN-96)`);
       throw new GraphqlRefused((e as Error).message);
     }
-    const answer = (await res.json()) as { data?: T | null; errors?: { message?: string; type?: string; path?: (string | number)[] }[] };
     const errors = answer.errors ?? [];
     const checksRefused = errors.length > 0 && answer.data != null && errors.every((e) => e.type === 'FORBIDDEN' && (e.path ?? []).includes('checkSuites'));
     if (errors.length && !checksRefused) {
@@ -162,8 +211,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   };
   async function listPage<T>(conn: Connection, path: string, pick: (body: unknown) => T[], page: number) {
     const url = `${conn.rest}${path}${path.includes('?') ? '&' : '?'}per_page=100`;
-    const res = await get(conn, page === 1 ? url : `${url}&page=${page}`);
-    const items = pick(await res.json());
+    const { res, data } = await get(conn, page === 1 ? url : `${url}&page=${page}`);
+    const items = pick(data);
     if (!Array.isArray(items) || items.length > 100) throw new Error(`GitHub ${path}: malformed page`);
     // GitHub may link to its numeric repository alias. Keep the original route and query.
     return { items, more: /<[^>]+>;\s*rel="next"/.test(res.headers.get('link') ?? '') };
@@ -196,11 +245,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     if (typeof carried === 'number' || typeof carried === 'string') return String(carried);
     const key = `${conn.host}\u0000${login}`;
     if (!ids.has(key)) {
-      ids.set(key, get(conn, `${conn.rest}/users/${encodeURIComponent(login)}`)
-        .then(async (res) => {
-          const b = (await res.json()) as { id?: unknown };
-          return b.id == null ? null : String(b.id);
-        })
+      ids.set(key, getData<{ id?: unknown }>(conn, `${conn.rest}/users/${encodeURIComponent(login)}`)
+        .then((b) => b.id == null ? null : String(b.id))
         .catch((e) => {
           if (e instanceof BudgetError) throw e;
           return null;
@@ -211,9 +257,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   const canPush = (conn: Connection, repo: string, login: string): Promise<boolean> => {
     const key = `${conn.host}\u0000${repo.toLowerCase()}\u0000${login}`;
     if (!pushers.has(key)) {
-      pushers.set(key, get(conn, `${conn.rest}/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`)
-        .then(async (res) => {
-          const body = (await res.json()) as { permission?: unknown; user?: { id?: unknown } };
+      pushers.set(key, getData<{ permission?: unknown; user?: { id?: unknown } }>(conn, `${conn.rest}/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`)
+        .then((body) => {
           const listed = body.user?.id != null && (pusherIds.get(conn.host) ?? new Set()).has(String(body.user.id));
           return listed || githubPushPermission(body.permission);
         })
@@ -266,7 +311,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     // sync naming the entry, so the re-created path never gains reach.
     let defaultBranch: string | undefined;
     if (entry != null) {
-      const res = (await (await get(conn, `${conn.rest}/repos/${repo}`)).json()) as { id?: unknown; owner?: { id?: unknown }; default_branch?: string };
+      const res = await getData<{ id?: unknown; owner?: { id?: unknown }; default_branch?: string }>(conn, `${conn.rest}/repos/${repo}`);
       defaultBranch = res.default_branch;
       const seen = `${String(res.id ?? '?')}/${String(res.owner?.id ?? '?')}`;
       if (String(res.id ?? '') !== entry.repo_id || String(res.owner?.id ?? '') !== entry.owner_id) {
@@ -275,7 +320,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     const listed = await list(conn, repo, tickets);
     if (obs.outside && !entry && listed.some((pr) => pr.base?.ref != null)) {
-      defaultBranch = ((await (await get(conn, `${conn.rest}/repos/${repo}`)).json()) as { default_branch?: string }).default_branch;
+      defaultBranch = (await getData<{ default_branch?: string }>(conn, `${conn.rest}/repos/${repo}`)).default_branch;
     }
     // Only a PR a live ticket owns needs its detail read; any other PR places no ticket and is
     // recorded from the list alone, so the requests a run makes grow with the live tickets, not
@@ -294,7 +339,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
             detail.set(pr.number, await graphDetailOf(conn, repo, pr, nodes[k]));
             continue;
           } catch (e) {
-            if (!(e instanceof GraphqlRefused)) throw e;
+            if (!(e instanceof GraphqlRefused || e instanceof GraphqlUnavailable)) throw e;
           }
         }
         detail.set(pr.number, await detailOf(conn, repo, pr));
@@ -314,8 +359,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
           mergedAt, title: pr.title, body: pr.body });
         if (state === 'open' && trusted && obs.outside.runner_pushers?.length && fact.reviews.some((v) => verdictOf(v))) {
           const ref = `refs/heads/${pr.head.ref}`;
-          const res = await get(conn, `${conn.rest}/repos/${repo}/activity?ref=${encodeURIComponent(ref)}&direction=desc&per_page=1`);
-          const [event] = (await res.json()) as { ref: string; before: string; after: string; timestamp: string; activity_type: string; actor?: GithubActor | null }[];
+          const [event] = await getData<{ ref: string; before: string; after: string; timestamp: string; activity_type: string; actor?: GithubActor | null }[]>(
+            conn, `${conn.rest}/repos/${repo}/activity?ref=${encodeURIComponent(ref)}&direction=desc&per_page=1`);
           const actor = event?.actor?.login;
           const at = Date.parse(event?.timestamp ?? '');
           if (event?.ref === ref && event.after === fact.headSha && ['push', 'force_push', 'branch_creation', 'pr_merge', 'merge_queue_merge'].includes(event.activity_type)
@@ -333,8 +378,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }));
   }
 
-  /** A batch's nodes of \`BatonPrDetail\`, in its order, or null when this host's /graphql refuses
-   *  the sync (B-517): then the batch is read over REST, which gives the same facts. */
+  /** A batch's nodes of \`BatonPrDetail\`, in order, or null to read this batch over REST. */
   async function detailNodes(conn: Connection, repo: string, batch: GithubPr[]): Promise<(GraphPr | null)[] | null> {
     if (restOnly.has(conn.host)) return null;
     const [owner, name] = repo.split('/');
@@ -342,7 +386,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     try {
       answer = await graphql(conn, PR_DETAIL, detailVariables(owner, name, batch.map((pr) => pr.number)));
     } catch (e) {
-      if (!(e instanceof GraphqlRefused)) throw e;
+      if (!(e instanceof GraphqlRefused || e instanceof GraphqlUnavailable)) throw e;
       return null;
     }
     const key = `${conn.host}/${repo.toLowerCase()}`;
@@ -377,7 +421,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
    *  overflows, or a head the list and the node disagree on, is read over REST. */
   async function graphDetailOf(conn: Connection, repo: string, pr: GithubPr, node: GraphPr | null): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
     if (node == null) throw new Error(`GitHub GraphQL (${repo}): no pull request #${pr.number}`);
-    // Page first: a refusal restarts this PR over REST without repeating any detail reads.
+    // Page first: a refusal or exhausted retries restart this PR before any other detail reads.
     const [owner, name] = repo.split('/');
     const commentNodes = await pages<GraphComment>(node.comments ?? { nodes: [] }, `${repo}#${pr.number} comments`, async (after) =>
       (await graphql<{ repository?: { pullRequest?: { comments?: GraphComments | null } | null } | null }>(conn, PR_COMMENTS, { owner, name, number: pr.number, after })).data?.repository?.pullRequest?.comments);
@@ -447,7 +491,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const nodes = await all<GithubCommit>(conn, `/repos/${repo}/pulls/${pr.number}/commits`);
     // GitHub caps this endpoint at 250 commits even if the PR has more.
     if (nodes.length >= 250) {
-      const { commits: count } = (await (await get(conn, `${conn.rest}/repos/${repo}/pulls/${pr.number}`)).json()) as { commits?: number };
+      const { commits: count } = await getData<{ commits?: number }>(conn, `${conn.rest}/repos/${repo}/pulls/${pr.number}`);
       if (nodes.length !== count) throw new Error(`GitHub ${repo}#${pr.number}: truncated PR commits; refusing a partial reading`);
     }
     const treeOf = new Map(nodes.map((c) => [c.sha, c.commit.tree?.sha]));
@@ -456,7 +500,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       const parent = c.parents?.[0]?.sha ?? null;
       const tree = c.commit.tree?.sha;
       if (tree && sha(parent) && !treeOf.has(parent)) {
-        const data = (await (await get(conn, `${conn.rest}/repos/${repo}/git/commits/${parent}`)).json()) as { tree?: { sha: string } };
+        const data = await getData<{ tree?: { sha: string } }>(conn, `${conn.rest}/repos/${repo}/git/commits/${parent}`);
         treeOf.set(parent, data.tree?.sha);
       }
       commits.push({ sha: c.sha, at: Date.parse(c.commit.committer.date), parent, tree,
@@ -525,7 +569,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       if (!more) break;
     }
     for (const number of remaining) {
-      const pr = (await (await get(conn, `${conn.rest}/repos/${repo}/pulls/${number}`)).json()) as GithubPr;
+      const pr = await getData<GithubPr>(conn, `${conn.rest}/repos/${repo}/pulls/${number}`);
       if (pr.number !== number) throw new Error('GitHub search result did not match the returned PR');
       found.set(number, pr);
     }
