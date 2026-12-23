@@ -4445,3 +4445,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner authorized landing [#992](https://github.com/immediately-run/baton/pull/992) before the graph. The prior default-branch failures were fixed and [CI](https://github.com/immediately-run/baton/actions/runs/51359061577) passed on `5c4a1b189`.
 - **Resolution:** Checked the board and both runners; no calls were active. The only intervening change was [#1019](https://github.com/immediately-run/baton/pull/1019), which added two HQ records. Merged the checked head at `6c7f319ee` and verified its tree. Retained both HQ records while resolving the log overlap with [#1020](https://github.com/immediately-run/baton/pull/1020). Left ticket state to Baton.
 - **Autonomous handling:** No ticket yet for requesting a fresh test on a held PR after the underlying failure has been fixed on `main`.
+
+## 2026-12-23 16:47 UTC — Land the seven remaining dashboard heads together
+
+- **Host:** metallic, GitHub Actions.
+- **Tickets:** B-654 through B-659 and B-661; the integration also covers B-578, B-579 and B-660.
+- **Why:** The [15:40 coordination](https://github.com/immediately-run/baton/pull/1015#issuecomment-7998653067) left seven overlapping heads for a single merge after B-576 and B-577 landed. The third review found two reads attributing a block to the wrong leg. `50a3b5b4b` corrected both and added regression tests.
+- **Resolution:** With B-596, B-611 and B-627 testing non-draft PRs, B-579 implementing and no merge running, merged [#1025](https://github.com/immediately-run/baton/pull/1025) at its [green head](https://github.com/immediately-run/baton/actions/runs/51376564898) `6100eb6fb`. The resulting `68b5fa214` has the same tree. GitHub recorded #984, #987, #988, #989, #993, #996 and #1000 as merged. [Flagged the B-579 overlap](https://github.com/immediately-run/baton/pull/1025#issuecomment-8000881067) without touching the live claim.
+- **Autonomous handling:** No ticket yet. Detect other pending tickets covered by an integration before allocating duplicate work and reconcile the individual merged heads with their ticket histories.
