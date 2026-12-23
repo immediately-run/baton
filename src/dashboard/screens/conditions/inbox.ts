@@ -41,7 +41,7 @@ interface Facts {
 
 export type InboxEntry = Facts & ({ condition: Condition; question?: never } | { question: Question; condition?: never });
 export type InboxGroup = { key: string; lead: InboxEntry; entries: InboxEntry[]; oldest?: number };
-export type InboxFilter = { type: string; ticket: string; questions: boolean; authority: string };
+export type InboxFilter = { type: string; ticket: string; questions: boolean; authority: string; group: string | null };
 
 export function inboxOf(data: NeedsYou, filter: InboxFilter, actions: readonly Action[], links: LinkContext): InboxGroup[] {
   const { type, ticket, questions, authority } = filter;

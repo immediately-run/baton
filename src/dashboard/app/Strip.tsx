@@ -22,18 +22,18 @@ export function CountText({ n }: { n: unknown }) {
 /** Is the repository's mode anything but cut over? (R-BTN-28: `shadow` until the cut-over.) */
 export const isShadow = (row: RepoRow) => row.mode !== undefined && row.mode !== 'cut-over';
 
-export function Strip({ row }: { row: RepoRow }) {
+export function Strip({ row, showCounts = true }: { row: RepoRow; showCounts?: boolean }) {
   const to = (id: string) => pathOrNull(id, { repository: row.id }) ?? '/';
   const needs = num(row.needs_you);
   return (
     <nav className="strip" aria-label="Repository overview">
-      <span className="strip-counts">
+      {showCounts ? <span className="strip-counts">
         <Link to={to('repository/board')} className="strip-item">running now <CountText n={row.running} /></Link>
         <span aria-hidden="true" className="strip-dot">·</span>
         <Link to={to('repository/tickets')} className="strip-item">ready <CountText n={row.ready} /></Link>
         <span aria-hidden="true" className="strip-dot">·</span>
         <Link to={to('repository/conditions')} className={`strip-item${needs ? ' strip-needs' : ''}`}>{NEEDS_LABEL} <CountText n={row.needs_you} /></Link>
-      </span>
+      </span> : null}
       <span className="strip-meta">
         <span className="strip-head">head <Text mono value={row.head ? shortSha(row.head.sha) : '—'} />{row.head?.received_at != null ? <> · received <RelTime at={row.head.received_at} /></> : null}</span>
         {isShadow(row) ? <Badge title="Git holds this repository’s claims; Baton records them.">SHADOW</Badge> : null}

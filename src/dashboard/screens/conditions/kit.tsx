@@ -61,9 +61,15 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
 /** The kind a condition is drawn under: core's by its type, a course's own by its disposition's
  *  mark and no name of Baton's. */
 export function kindOf(c: Pick<Condition, 'type' | 'disposition'>): Kind {
-  const type = textOf(c.type);
-  for (const [t, kind] of CORE_KINDS) if (type === t || type.startsWith(`${t}.`)) return kind;
+  const key = conditionKind(c.type);
+  for (const [t, kind] of CORE_KINDS) if (key === t) return kind;
   return c.disposition === 'suspend' ? { name: null, glyph: '▲', tone: 'warn' } : { name: null, glyph: '○', tone: 'mut' };
+}
+
+/** Shared grouping key for the Board and the inbox. Unknown types form exact groups. */
+export function conditionKind(value: unknown): string {
+  const type = textOf(value);
+  return CORE_KINDS.find(([t]) => type === t || type.startsWith(`${t}.`))?.[0] ?? type;
 }
 
 export function UnrankedDetail({ condition, repository }: { condition: Condition; repository: string }) {

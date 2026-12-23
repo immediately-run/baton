@@ -17,7 +17,7 @@ import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
 import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { CardTable, queryOf, TicketLink, withQuery } from './kit';
+import { CardTable, conditionKind, queryOf, TicketLink, withQuery } from './kit';
 import { AUTHORITY, entryKind, inboxOf, type InboxGroup, type InboxFilter } from './inbox';
 import { InboxRow } from './InboxRows';
 import type { ConditionsPage, NeedsYou } from './types';
@@ -73,11 +73,16 @@ function DecisionGroup({ group, repository, first }: { group: InboxGroup; reposi
 function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter; filtered: boolean }) {
   const { actions } = useShell();
   const links = useLinkContext();
-  const groups = inboxOf(data, filter, actions, links);
+  const search = useSearch();
+  const groups = inboxOf(filter.group === null ? data : {
+    ...data,
+    conditions: (data.conditions ?? []).filter(c => filter.group === `condition:${conditionKind(c.type)}`),
+    questions: filter.group === 'questions' ? data.questions : [],
+  }, filter, actions, links);
   const count = groups.reduce((n, group) => n + group.entries.length, 0);
   const repository = data.repository;
   const sync = pathOrNull('repository/sync', { repository });
-          const diagnostics = filter.ticket || filter.questions || filter.authority ? [] : [
+  const diagnostics = filter.group !== null || filter.ticket || filter.questions || filter.authority ? [] : [
             ...(data.diagnostics?.sync_late ?? []).map((issue) => ({ kind: issue.kind, key: issue.kind,
               detail: <>A sync has been wanted since <RelTime at={issue.wanted_at} />.</> })),
             ...(data.diagnostics?.forge_secret_missing ?? []).map((issue) => ({ kind: issue.kind, key: `${issue.kind}:${issue.use}`,
@@ -86,7 +91,7 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
   return (
     <>
       {diagnostics.map(issue => <Band key={issue.key} tone="warn"><p><Text mono value={issue.kind} /> · {issue.detail} {sync && <Link to={sync}>Open Sync</Link>}</p></Band>)}
-      {data.held_posts > 0 && sync ? (
+      {filter.group === null && data.held_posts > 0 && sync ? (
         <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
       ) : null}
       {groups.flatMap(group => group.entries).map(({ condition: c }) => {
@@ -96,6 +101,8 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
           <Band key={c?.condition_id} tone="warn"><p><Text mono value={d.course} /> · <Text mono value={d.leg} /> is {d.depth - d.max_queue} over its limit. <Link to={to}>Review affected tickets</Link></p></Band> : null;
       })}
       <Section title="Needs you" count={count} tone={count ? 'warn' : 'mut'} hint="Urgency first, then the number of tickets waiting on a single entry.">
+        {filter.group !== null && <p><Link to={withQuery(search, { kind: null })}>Clear attention group</Link>
+          {queryOf(search).get('open') === '0' && ' (This group filters only the Needs you list.)'}</p>}
         <RetryDecisions repository={repository} decisions={data.retry_decisions ?? []} filtered={filtered} />
         {count === 0 ? <Empty>{filtered ? 'No entries match these filters.'
           : data.held_posts > 0 ? 'No open inbox entries. Review held posts on Sync.' : 'Nothing needs you right now.'}</Empty>
@@ -153,11 +160,12 @@ export function ConditionsScreen({ params }: ScreenProps) {
   const query = queryOf(search);
   const type = query.get('type') ?? '';
   const ticket = query.get('ticket') ?? '';
+  const group = query.get('kind');
   const closed = query.get('open') === '0';
   const questions = query.get('questions') === '1';
   const authority = query.get('authority') ?? '';
   const invalidAuthority = authority !== '' && !Object.hasOwn(AUTHORITY, authority);
-  const filter = { type, ticket, questions, authority };
+  const filter = { type, ticket, questions, authority, group };
   const read = useRead<NeedsYou>(`/v1/repositories/${encodeURIComponent(repository)}/needs-you`);
   const set = (changes: Record<string, string | null>) => navigate(withQuery(search, changes), { replace: true });
 
@@ -176,7 +184,7 @@ export function ConditionsScreen({ params }: ScreenProps) {
         <label><input type="checkbox" checked={closed} onChange={(e) => set({ open: e.target.checked ? '0' : null })} /> Show closed conditions</label>
       </form>
       <ReadGate read={read} entity="repository" id={repository}>
-        {(data) => <Inbox key={repository} data={data} filter={filter} filtered={Boolean(type || ticket || questions || authority)} />}
+        {(data) => <Inbox key={repository} data={data} filter={filter} filtered={Boolean(group !== null || type || ticket || questions || authority)} />}
       </ReadGate>
       {closed ? <AllConditions key={JSON.stringify([repository, type, ticket])} repository={repository} type={type} ticket={ticket} /> : null}
     </>
