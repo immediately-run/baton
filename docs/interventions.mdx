@@ -4371,7 +4371,7 @@ session's commands since 00:00 with this log and with GitHub.
 | 2949, [B-478](https://github.com/immediately-run/baton/pull/955) | 17:54, `close` after fix | Vltava2 had already moved on to subsequent attempts. No manual end sent. |
 | 2935, [B-425](https://github.com/immediately-run/baton/pull/927) | 17:56, `handoff` after merge | Preserved `error.blocked` condition 2256. Baton held the ticket at `reviewed`. |
 
-- **Autonomous handling:** No ticket yet for alerting when a healthy heartbeat repeatedly renews a parked claim without a recoverable result.
+- **Autonomous handling:** Wrapper retention handled by B-653 ([#1020](https://github.com/immediately-run/baton/pull/1020)). No ticket yet for alerting when a healthy heartbeat repeatedly renews a parked claim without a recoverable result.
 
 ## 2026-12-23 08:06 UTC — Preserve dependency notices in the scheduler integration
 
@@ -4392,7 +4392,7 @@ session's commands since 00:00 with this log and with GitHub.
 - **Hosts:** bering and vltava2. **Tickets:** B-653, B-651. **PR:** [#1020](https://github.com/immediately-run/baton/pull/1020).
 - **Why:** The 08:05 investigation found that the original replacement drill put both CLIs beside the same wrapper. It could not detect the failure across separate production release directories.
 - **Resolution:** [Commit `00b6e40e6`](https://github.com/immediately-run/baton/commit/00b6e40e6c915171ecdd8bfdecf907190130726f) preserves the allocating session's wrapper through replacement and rollback. The revised drill uses distinct directories and rejects any wrapper missing from the simulated sandbox. All three packaged drills passed, including settlement of all five claims in the replacement test. Verified the release and pinned executor on each host. Bering activated generation 3 at 08:14 without restarting its supervisor. After the cleanup above, vltava2 activated generation 4 at 08:16. Both returned `activated 0`: the corrected production upgrades were idle. Verified heartbeats, runner IDs 131 and 132, declared concurrency four and one, and 11,400-second leases. The host helpers now refuse rollback to either older build with active claims. A corrected live production handoff remains unverified.
-- **Autonomous handling:** [#1020](https://github.com/immediately-run/baton/pull/1020) covers wrapper retention. No ticket yet for following a production handoff through its last hook and confirmed claim end.
+- **Autonomous handling:** Wrapper retention handled by B-653 ([#1020](https://github.com/immediately-run/baton/pull/1020)). No ticket yet for following a production handoff through its last hook and confirmed claim end.
 
 ## 2026-12-23 08:36 UTC — Land the scheduler after clearing the parked claims
 
@@ -4421,3 +4421,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner authorized landing [#992](https://github.com/immediately-run/baton/pull/992) before the graph. The prior default-branch failures were fixed and [CI](https://github.com/immediately-run/baton/actions/runs/51359061577) passed on `5c4a1b189`.
 - **Resolution:** Checked the board and both runners; no calls were active. The only intervening change was [#1019](https://github.com/immediately-run/baton/pull/1019), which added two HQ records. Merged the checked head at `6c7f319ee` and verified its tree. Retained both HQ records while resolving the log overlap with [#1020](https://github.com/immediately-run/baton/pull/1020). Left ticket state to Baton.
 - **Autonomous handling:** No ticket yet for requesting a fresh test on a held PR after the underlying failure has been fixed on `main`.
+
+## 2026-12-23 16:02 UTC — Land the supervised runner changes and course graph
+
+- **Host:** bering. **Tickets:** B-653, B-576, B-577, B-639.
+- **Why:** The owner requested this session's ready PRs. The [#1025 supervisor](https://github.com/immediately-run/baton/pull/1015#issuecomment-7998653067) agreed to integrate the graph afterward. Both runners were busy. B-611 and B-596 were testing non-draft PRs, and B-627 and B-478 were on fixes. No merge or draft test was in flight.
+- **Resolution:** [Runner CI](https://github.com/immediately-run/baton/actions/runs/51366416730) and [graph CI](https://github.com/immediately-run/baton/actions/runs/51366592817) passed. Tested the combined tree with `6e241b7a9`: all three packaged upgrade drills, 65 dashboard tests and wiki validation passed. Merged [#1020](https://github.com/immediately-run/baton/pull/1020) at `e8039d613` with [#1005](https://github.com/immediately-run/baton/pull/1005) in its history. Rechecked the active calls, merged [#1015](https://github.com/immediately-run/baton/pull/1015) at `7fa1090a4` and verified the resulting tree matched the local integration. [Notified the other supervisor](https://github.com/immediately-run/baton/pull/1025#issuecomment-7999425913). B-576's reconcile had reached `merged` on claim 3332, but the live read still showed `unconfirmed` and B-577 waiting for B-576. Left confirmation to Baton.
+- **Autonomous handling:** No ticket yet for coordinating overlapping branch histories and checking the live legs before a batch lands.
