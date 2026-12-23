@@ -4,7 +4,7 @@ import { useShell } from '../../app/shell';
 import { Link, pathOrNull } from '../../app/router';
 import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
-import { RelTime } from '../../lib/ui';
+import { RelTime, useClock } from '../../lib/ui';
 import { TicketLink } from '../tickets/parts';
 import type { CourseAnswer, QueueRecovery } from './types';
 import './courses.css';
@@ -90,7 +90,9 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
 }
 
 function Advice({ recovery }: { recovery: QueueRecovery }) {
-  const advice = recovery.investigation;
+  const now = useClock();
+  const suggestion = recovery.investigation;
+  const advice = suggestion?.expires != null && suggestion.expires <= now ? null : suggestion;
   if (!advice) return advice === null ? <p className="mut">No current model assessment. Showing recorded evidence only.</p> : null;
   return <div className="recovery-advice">
     <strong>Model suggestion · unverified</strong> · <RelTime at={advice.created} />

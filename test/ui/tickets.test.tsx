@@ -89,7 +89,7 @@ it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-462: %s distinguishes capacity 
   expect(gate.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AGATE&leg=leg-a');
   expect(gate.title).toBe('missing-capability');
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
-  expect(labelOf('INTAKE').textContent).toBe(isBoard ? 'See shared offer pause' : 'Automatic offers paused · Review recovery plan');
+  expect(labelOf('INTAKE').textContent).toBe(isBoard ? 'See shared offer pause · Queue health' : 'Automatic offers paused · Review recovery plan');
   expect(labelOf('UNKNOWN').textContent).toBe('No eligible offer; reason unavailable');
   expect(labelOf('UNKNOWN').querySelector('a')?.title).toBe(HOSTILE);
 });
@@ -129,6 +129,11 @@ it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers a
 });
 
 describe('the Tickets table (B-209 item 2)', () => {
+  it('S-BTN-463: the Closed today tab uses the windowed total when following the Board link', async () => {
+    serve({ [`${LIST}?state=closed-today`]: { tickets: [], counts: { ...COUNTS, closed: 49 }, matched: 3 } });
+    renderApp('/repositories/docs/tickets?state=closed-today');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Closed today/ }).textContent).toBe('Closed today3'));
+  });
   it('sums a tab’s count from the read’s counts, and draws none where the read has none', () => {
     const blocked = TICKET_TABS.find((t) => t.id === 'blocked')!;
     expect(tabCount(COUNTS, blocked.states)).toBe(10);
@@ -213,7 +218,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     renderApp('/repositories/docs/tickets');
     const tabs = within(await screen.findByRole('tablist', { name: 'Ticket states' }));
     await screen.findByRole('table', { name: 'Tickets' });
-    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All19', 'Ready5', 'Running2', 'Blocked10', 'Unconfirmed1', 'Closed today1']);
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All19', 'Ready5', 'Running2', 'Blocked10', 'Unconfirmed1', 'Closed today']);
     expect(tabs.getByRole('tab', { name: /^All/ }).getAttribute('aria-selected')).toBe('true');
 
     fireEvent.click(tabs.getByRole('tab', { name: /^Blocked/ }));
@@ -292,7 +297,8 @@ describe('the Board (B-209 item 1)', () => {
         expect(getComputedStyle(mark).overflowWrap).toBe('anywhere');
         expect(getComputedStyle(glyph).flexShrink).toBe('0');
         expect(glyph.textContent).toBe('▲');
-        expect(within(mark as HTMLElement).getByRole('link').getAttribute('href')).toContain(id === 'PAUSED' ? '#offer-issues' : '/repositories/docs/queue-health');
+        expect(within(mark as HTMLElement).getByRole('link', { name: reason }).getAttribute('href')).toContain(id === 'PAUSED' ? '#offer-issues' : '/repositories/docs/queue-health');
+        if (id === 'PAUSED') expect(within(mark as HTMLElement).getByRole('link', { name: 'Queue health' }).getAttribute('href')).toContain('ticket=docs%3APAUSED&leg=leg-a');
         expect(mark.textContent).toContain(reason);
         expect(mark.querySelector('img')).toBeNull();
       }

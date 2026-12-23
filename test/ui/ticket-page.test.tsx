@@ -120,8 +120,17 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(within(status).getByRole('link', { name: 'Review recovery plan' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
   });
 
+  it('S-BTN-465: retains secondary suspension and missing placement under a hold', async () => {
+    serve(show({ state: 'held', position: null, reasons: ['suspended'], claim: null }),
+      'administrator', { [`${BASE}/blocks`]: { blocked: true, blocks: [], other: [{ kind: 'hold' }] } });
+    renderApp('/repositories/docs/tickets/T-1');
+    const status = await screen.findByRole('region', { name: 'Current status' });
+    expect(status.textContent).toContain('suspended');
+    expect(status.textContent).toContain('Unplaced');
+  });
+
   it('keeps the Queue health link for a stored capability block after the blocks read loads', async () => {
-    serve(show({ state: 'blocked', claim: null, detail: { kind: 'capability', ref: 'cap-x' } }), 'administrator', {
+    serve(show({ state: 'blocked', position: { station: 'draft', next_leg: 'leg-a' }, claim: null, detail: { kind: 'capability', ref: 'cap-x' } }), 'administrator', {
       [`${BASE}/blocks`]: { blocked: true, blocks: [{ kind: 'capability', ref: 'cap-x', leg: 'leg-b', since: NOW }], other: [] },
     });
     renderApp('/repositories/docs/tickets/T-1');
@@ -237,7 +246,7 @@ describe('S-BTN-465 ticket status and timeline', () => {
   it.each(['course', 'override'])('keeps paged %s history contiguous when the first page rolls forward', async (stream) => {
     const path = `${BASE}/history${stream === 'override' ? '?stream=overrides' : ''}`;
     const older = (before: number) => `${path}${path.includes('?') ? '&' : '?'}before=${before}`;
-    const row = (id: number) => ({ id, at: NOW - (10 - id) * HOUR, kind: stream === 'override' ? 'override' : 'leg-abandoned', detail: { reason: `Event ${id}` } });
+    const row = (id: number) => ({ id, at: NOW, kind: stream === 'override' ? 'override' : 'leg-abandoned', detail: { reason: `Event ${id}` } });
     const { routes } = serve(show({ attempts: [] }), 'administrator', {
       [`${BASE}/history`]: { rows: [] },
       [path]: { rows: [row(4), row(3)], next_before: 3 },

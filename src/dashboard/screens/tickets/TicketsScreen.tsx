@@ -13,7 +13,7 @@ import { span } from '../../lib/format';
 import { Text } from '../../lib/Text';
 import { Band, Empty, FilterInput, PageHeader, Tabs, useClock, type Tab } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Chips, OfferRunnerPicker, RunnerLink, StateMark, TicketLink, offerViewLabel, reasonOf, reasonTone, useTicketPages } from './parts';
+import { Chips, Expedite, OfferRunnerPicker, Rank, RunnerLink, StateMark, TicketLink, offerViewLabel, reasonOf, reasonTone, useTicketPages } from './parts';
 import { CompletionControls } from './TicketControls';
 import type { TicketRow, TicketsAnswer } from './types';
 import './tickets.css';
@@ -26,7 +26,7 @@ export const TICKET_TABS: readonly { id: string; label: string; states: readonly
   { id: 'running', label: 'Running', states: ['running'] },
   { id: 'blocked', label: 'Blocked', states: ['held', 'blocked', 'waiting-person', 'backing-off', 'awaiting-sync', 'suspended'] },
   { id: 'unconfirmed', label: 'Unconfirmed', states: ['unconfirmed'] },
-  { id: 'closed-today', label: 'Closed today', states: ['closed'] },
+  { id: 'closed-today', label: 'Closed today', states: ['closed-today'] },
 ];
 
 const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -89,13 +89,13 @@ function Row({ row, repository, runner }: { row: TicketRow; repository: string; 
       <tr className={reason || missing ? 'tk-row tk-has-band' : 'tk-row'}>
         <th scope="row" className="tk-id">
           {missing ? <Text mono value={row.ticket_id} /> : <TicketLink id={row.ticket_id} title={row.title} repository={repository} />}
-          {row.expedite ? <span className="chip tk-flag">expedite</span> : null}
+          <Expedite row={row} />
         </th>
         <td className="tk-state" data-label="State">
           <StateMark state={row.state} />
           {row.reasons?.length ? <span className="tk-also mut"> also {row.reasons.map((r, i) => <span key={r}>{i ? ', ' : ''}<Text value={r} /></span>)}</span> : null}
         </td>
-        <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner && row.state === 'ready' ? ' · no offer position' : null}</td>
+        <td data-label="Rank"><Rank row={row} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner && row.state === 'ready' ? ' · no offer position' : null}</td>
         <td data-label="Position"><Position row={row} repository={repository} /></td>
         <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       </tr>
@@ -130,7 +130,9 @@ export function TicketsScreen({ params }: ScreenProps) {
   // while the next view loads, so the bar — and the box being typed in — never unmounts.
   const counts = useRef<Record<string, number> | undefined>(undefined);
   if (pages.first.data?.counts) counts.current = pages.first.data.counts;
-  const tabs: Tab[] = TICKET_TABS.map((t) => ({ id: t.id, label: t.label, count: tabCount(counts.current, t.states) ?? undefined }));
+  // Only an unfiltered closed-today result counts the right window. counts.closed spans all time.
+  const tabs: Tab[] = TICKET_TABS.map((t) => ({ id: t.id, label: t.label, count:
+    (t.id === 'closed-today' && query.state === t.id && !query.q ? n(pages.first.data?.matched) : tabCount(counts.current, t.states)) ?? undefined }));
   return (
     <>
       <PageHeader title="Tickets" sub="The default order is expedite, then fewer legs to an end (to_end) before rank, then oldest ready time, then ticket id." />

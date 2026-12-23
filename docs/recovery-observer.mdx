@@ -124,5 +124,6 @@ withdrawal time. Matching requires the exact repository, course and leg, and a
 current review. Only the verdict and the three reviewed excerpts accompany the case
 id in the model input. The reviewer stays private. Cited source references appear
 in administrator advice. A changed set of reviews invalidates cached inference and
-in-flight answers. A previously delivered answer may remain visible for up to three
-minutes or until expiry, whichever comes first.
+in-flight answers. Baton caches delivered answers for up to three minutes, bounded
+by expiry. The UI drops expired advice on its next clock tick. Withdrawal reaches
+an open page through the next refresh after the server invalidates its copy.

@@ -32,6 +32,8 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
     <Section title="Current status">
       <KeyValues rows={[
         ['State', <StateMark state={t.state} />],
+        ...(states.length > 1 ? [['Also', <Chips names={states.slice(1)} empty="none" />] as const] : []),
+        ...(!finished && !t.position && states.includes('suspended') ? [['Station', 'Unplaced'] as const] : []),
         ...(t.position ? [['Station', <Text mono value={t.position.station} />] as const] : []),
         ['Next leg', finished ? 'None — ticket finished' : next ? <Text mono value={next} /> : 'No leg is queued'],
         ...(t.overrides?.expedite ? [['Priority override', 'Expedited'] as const] : []),
@@ -52,7 +54,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
           <h3>Recorded blocks</h3>
           {stored.length ? <ul>{stored.map((b, i) => <li key={i}>
             {b.binds === 'advice' ? 'Advisory: ' : null}
-            {b.kind === 'capability' ? reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'blocked', detail: { kind: b.kind, ref: b.ref } }, repository)
+            {b.kind === 'capability' ? reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'blocked', detail: { kind: b.kind, ref: b.ref, leg: b.leg } }, repository)
               : <><Text value={b.kind} />: {b.kind === 'ticket' ? <TicketLink id={b.ref} repository={repository} /> : <Text mono value={b.ref} />}</>}
             {b.leg ? <> · for <Text mono value={b.leg} /></> : ' · every leg'} · since <UtcTime at={b.since} />{b.until != null ? <> · until <UtcTime at={b.until} /></> : null}{b.why ? <> · <Text value={b.why} /></> : null}
           </li>)}</ul> : <p>{reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'blocked', detail: t.state === 'blocked' ? t.detail : {} }, repository)}</p>}

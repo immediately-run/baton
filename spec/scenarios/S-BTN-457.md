@@ -13,7 +13,8 @@ The list has one link per course with ranked progress, end arrivals, refused ver
 and the first queue over its limit in file order plus the number of others. Intake and
 queue warnings are independent. Detail keeps the full leg table and recovery evidence.
 Selecting a leg or station sets `focus` in the URL, keeps adjacent work visible and
-shows its facts beside the map. Show all clears only the focus. Reduced motion disables
+shows its facts beside the map. A second pick or Show all clears only the focus.
+A return leg names its real destination. A check can have several outcomes. Reduced motion disables
 the fade transition. A direct link restores the selection without fetching more tickets.
 
 **Rules:** R-BTN-79, R-BTN-126

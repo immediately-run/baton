@@ -15,6 +15,19 @@ import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
 import { queueHealthPath } from '../queueHealth/filters';
 import type { RunnerName, TicketRow, TicketsAnswer } from './types';
 
+export function Expedite({ row }: { row: TicketRow }) {
+  const from = row.inherited?.expedite;
+  return row.expedite || from ? <span className="chip tk-flag">expedite{!row.expedite && from ? <> from <Text value={from} /></> : null}</span> : null;
+}
+
+export function Rank({ row }: { row: TicketRow }) {
+  const inherited = row.inherited?.rank;
+  if (inherited && (row.rank == null || inherited.rank < row.rank)) {
+    return <><Text value={inherited.rank} /> from <Text value={inherited.from} />{row.rank != null && <> (own <Text value={row.rank} />)</>}</>;
+  }
+  return <Text value={row.rank ?? 'Unranked'} />;
+}
+
 export function offerViewLabel(view: TicketsAnswer['offer_view']): string | undefined {
   if (view === 'unavailable') return 'Selected runner unavailable; showing the repository queue.';
   if (view === 'fleet') return 'Positions in the selected runner’s full offer order (first 500 offers).';
@@ -155,7 +168,7 @@ export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail
     case 'blocked': {
       const ref = str(d.ref);
       if (d.kind === 'capability') {
-        const report = linkToQueueHealth && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
+        const report = linkToQueueHealth && queueHealthPath(repository, row.ticket_id, str(d.leg) ?? row.position?.next_leg);
         return <>{report ? <Link to={report}>No capable runner</Link> : 'No capable runner'} — needs <Text mono value={ref ?? '—'} /></>;
       }
       if (d.kind === 'ticket') return <>Waiting on <TicketLink id={ref} repository={repository} /></>;

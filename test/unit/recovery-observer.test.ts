@@ -135,6 +135,16 @@ describe('S-BTN-289 independent recovery observer', () => {
     db.close();
   });
 
+  it('requires two open decisions before proposing a comparison of decisions', async () => {
+    const db = new DatabaseSync(':memory:');
+    const infer = vi.fn(async () => ({ choice: 'repeated', sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => 1000);
+    const groups = incident.groups.map(g => ({ ...g, decisions: 1 }));
+    expect(await run({ ...request, incident: { ...incident, groups } })).toBeNull();
+    expect(await run(request)).toMatchObject({ check: expect.stringContaining('two open decisions') });
+    db.close();
+  });
+
   it('rejects a claim about a different previous leg without supporting attempts', async () => {
     const db = new DatabaseSync(':memory:');
     const infer = vi.fn(async () => ({ choice: 'previous', sources: ['queue'] }));

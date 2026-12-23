@@ -32,7 +32,7 @@ export function optionsFor(p) {
     uncertainty: 'Silence alone cannot establish that a runner has stopped or that it caused the warning.',
     rule: 'R-BTN-72',
   };
-  if (p.groups.some(g => g.count > 1 && g.decisions > 0 && (g.reason === 'attempts-exhausted' || g.reason.startsWith('non-retryable:')))) {
+  if (p.groups.some(g => g.count > 1 && g.decisions >= 2 && (g.reason === 'attempts-exhausted' || g.reason.startsWith('non-retryable:')))) {
     options.repeated = {
       hypothesis: 'Several holds share a reason. The last attempts may have encountered a common failure.',
       check: 'Compare last-attempt details and timestamps for two open decisions with the same hold reason.',

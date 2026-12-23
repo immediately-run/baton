@@ -15,13 +15,15 @@ export function routes(file: unknown) {
     const link = links.get(l.leg);
     const back = all.filter(t => t.leg === l.leg && t.kind === 'rework');
     const other = unplaced.includes(l.leg) || !parts.legs.some(p => p.leg === l.leg);
-    const check = !other && !link;
-    const from = (link?.from ?? l.from).join(', ');
-    const to = (link?.to ?? l.to).join(', ');
+    const check = !other && !link && !back.length;
+    const from = (link?.from.length ? link.from : l.from).join(', ');
+    const to = (link?.to.length ? link.to : l.to).join(', ');
     const returns = [...new Set(back.map(t => t.station))].join(', ');
-    const role = other ? 'Other leg' : check ? 'Check leg ↻' : returns ? 'Forward leg, also rework ↩' : 'Forward leg';
-    const summary = check ? `${from} → stays` : `${from} → ${to}${returns ? ` (↩ from ${returns})` : ''}`;
-    const sentence = check ? `Runs at ${from}; the ticket stays where it is.` :
+    const role = other ? 'Other leg' : check ? 'Check leg ↻' : !link ? 'Rework leg ↩' : returns ? 'Forward leg, also rework ↩' : 'Forward leg';
+    const stays = check && l.from.length === 1 && l.to.length === 1 && l.from[0] === l.to[0];
+    const summary = stays ? `${from} → stays` : `${from} → ${to}${link && returns ? ` (↩ from ${returns})` : ''}`;
+    const sentence = stays ? `Runs at ${from}; the ticket stays where it is.` :
+      !link && !other ? `Runs at ${from}. Possible destinations: ${to}.` :
       (from && to ? `Takes tickets from ${from} to ${to}.` : '') +
       back.map(t => t.kind === 'rework' ? ` Sends tickets back from ${t.station} to ${t.target}.` : '').join('');
     return { role, summary, sentence, check, other, back, link };
@@ -53,6 +55,7 @@ export function CourseFocus({ course, focus, choose }: {
   const groups = [
     { title: 'Forward legs', legs: course.legs.filter(l => route(l).link) },
     { title: 'Checks', legs: course.legs.filter(l => route(l).check) },
+    { title: 'Rework', legs: course.legs.filter(l => !route(l).link && route(l).back.length) },
     { title: 'Other legs', legs: course.legs.filter(l => route(l).other) },
   ];
   return <aside className="course-focus" aria-label="Map details">
@@ -85,7 +88,7 @@ export function CourseFocus({ course, focus, choose }: {
         {g.legs.map(l => {
           const r = route(l);
           return <button key={l.leg} type="button" className="btn btn-quiet" onClick={() => choose({ kind: 'leg', id: l.leg })}>
-            <span>{r.other ? '·' : r.check ? '↻' : r.back.length ? '↓↩' : '↓'} <Text mono value={l.leg} /></span>
+            <span>{r.other ? '·' : r.check ? '↻' : !r.link ? '↩' : r.back.length ? '↓↩' : '↓'} <Text mono value={l.leg} /></span>
             <span>{legMarks(l)}</span>
           </button>;
         })}

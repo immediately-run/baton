@@ -44,7 +44,7 @@ export interface QueueRecovery {
     reason: string; count: number; oldest: number;
     examples?: { ticket_id: string; decision: number | null; last_leg: string | null; last_end: string | null; detail: string | null }[];
   }[];
-  investigation?: { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number } | null;
+  investigation?: { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number; expires?: number } | null;
 }
 
 export interface CourseLeg {

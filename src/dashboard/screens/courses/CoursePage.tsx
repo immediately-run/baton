@@ -112,7 +112,7 @@ function Body({ repository, course, first, since }: { repository: string; course
   const focus = selection(first, search.get('focus'));
   const { picked, leg, station } = focus;
   const setPicked = (p: Picked | null) => {
-    if (p) search.set('focus', `${p.kind}:${p.id}`);
+    if (p && (p.kind !== picked?.kind || p.id !== picked.id)) search.set('focus', `${p.kind}:${p.id}`);
     else search.delete('focus');
     const here = pathOrNull('repository/courses/{course}', { repository, course });
     if (here) navigate(here + (search.size ? `?${search}` : ''));

@@ -239,6 +239,14 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(rowsOf()).toHaveLength(1);
   });
 
+  it('S-BTN-455: consent and end confirmation require action even without a restart', async () => {
+    goTo('/repositories/docs/conditions?authority=elsewhere');
+    renderList(needs({ conditions: ['baton.dependency-unconsented', 'baton.unconfirmed', 'baton.queue-health']
+      .map((type, i) => condition(i + 1, { type, disposition: 'notify', restarts: null, default: null })) }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    expect(section.querySelector('.count')?.textContent).toBe('2');
+  });
+
   it('S-BTN-455: a person need has no restart but requires acknowledgment outside the session', async () => {
     goTo('/repositories/docs/conditions?authority=elsewhere');
     renderList(needs({ conditions: [

@@ -191,6 +191,23 @@ describe('CourseGraph (B-212 item 2)', () => {
 });
 
 describe('the Courses list (B-212 item 3)', () => {
+  it('S-BTN-457: elides long progress lines and separates a station pause from multiple queue warnings', async () => {
+    const c = course({ summary: true, intake: 'open' });
+    c.course.file = { ...FILE, stations: { ...FILE.stations, extra: {}, another: {} } };
+    Object.assign(c.stations[1], { paused: true });
+    c.legs[1].queue = { depth: 8, max_queue: 4, over: true, intake: 'open' };
+    mockFetch({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }] },
+      '/v1/repositories/docs/courses/course-a?summary=1&since=7d': c,
+    });
+    renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
+    const card = await screen.findByRole('link', { name: /6 stations/ });
+    expect(card.textContent).toContain(`${STATIONS[0]} → … → ${STATIONS[3]} · 6 stations · 4 legs`);
+    expect(card.textContent).toContain(`Station pause: ${STATIONS[1]}`);
+    expect(card.textContent).toContain('1 more over limit');
+    expect(card.textContent).not.toContain('Intake closed');
+  });
+
   it('S-BTN-457: makes each course a single link with progress, pressure and refusal', async () => {
     const { calls } = mockFetch({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
@@ -257,6 +274,11 @@ describe('the course page (B-223)', () => {
     expect(screen.getByText('2 fewer needed')).toBeDefined();
     expect(screen.getByText('13 fewer needed')).toBeDefined();
     expect(screen.getByText('All 28 held')).toBeDefined();
+    c.legs[1].queue.recovery!.investigation = { created: NOW - 1000, expires: NOW, hypothesis: 'Expired idea',
+      check: 'Check activity', uncertainty: 'Unconfirmed', sources: ['queue'] };
+    view.rerender(plan(false));
+    expect(screen.queryByText('Expired idea')).toBeNull();
+    expect(screen.getByText(/No current model assessment/)).toBeDefined();
     expect(screen.queryByRole('checkbox')).toBeNull();
     view.rerender(plan(true));
     expect(screen.queryByRole('region')).toBeNull();
@@ -316,6 +338,24 @@ describe('the course page (B-223)', () => {
     expect(screen.getByText(/1\/2 slots held/)).toBeDefined();
     fireEvent.click(document.querySelectorAll('.cg-node')[1]);
     expect(screen.getByText(/4 admitted · pause at/).textContent).toContain('resume at 2');
+  });
+
+  it('S-BTN-457: restores rework focus, shows the real destination and clears a second pick or Show all', async () => {
+    mockFetch({ [base]: course() });
+    goTo(`/repositories/docs/courses/course-a?focus=leg%3A${LEGS[2]}`);
+    renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    const aside = await screen.findByRole('complementary', { name: 'Map details' });
+    expect(aside.textContent).toContain(`Possible destinations: ${STATIONS[1]}`);
+    const tag = document.querySelector(`.cg-rework[data-leg="${LEGS[2]}"]`)!;
+    expect(tag.getAttribute('aria-pressed')).toBe('true');
+    expect(tag.getAttribute('aria-label')).toContain(`rework sends the ticket to ${STATIONS[1]}`);
+    fireEvent.click(tag);
+    expect(location.search).toBe('');
+    expect(tag.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(tag);
+    fireEvent.click(within(aside).getByRole('button', { name: 'Show all' }));
+    expect(location.search).toBe('');
+    expect(document.querySelector('[data-faded="true"]')).toBeNull();
   });
 
   it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {

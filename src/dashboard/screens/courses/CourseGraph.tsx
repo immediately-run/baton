@@ -154,7 +154,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
         {map.tags.map((t, i) => {
           const l = legOf.get(t.leg);
           const check = t.kind === 'check';
-          const where = check ? `the ticket stays at ${t.station}` : `rework sends the ticket to ${t.target}`;
+          const where = check ? `the ticket can stay at ${t.station}` : `rework sends the ticket to ${t.target}`;
           const name = `${textOf(t.leg)} runs at ${textOf(t.station)}; ${where}; ${legWords(l, t.station).join(', ') || 'idle'}`;
           return <button key={i} {...button('leg', t.leg, name)} className={`cg-tag cg-${t.kind} cg-${legMark(l, t.station)}`}
             data-leg={t.leg} style={{ left: t.x, top: t.y, width: t.width, height: t.height }}>
@@ -166,7 +166,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
     </div>
     {map.unplaced.length > 0 && <p className="course-line">Other legs in the table: {map.unplaced.join(', ')}</p>}
     <ul className="cg-legend" aria-label="Legend">
-      <li>Arrows: forward legs, top to bottom</li><li>↻ check: runs, ticket stays</li><li>↩ rework: sends the ticket back</li>
+      <li>Arrows: forward legs, top to bottom</li><li>↻ check: ticket can stay</li><li>↩ rework: sends the ticket back</li>
       {marks.map((m) =>
         <li key={m} className={`cg-${m}`}>{LEG_GLYPH[m]} {LEG_WORD[m]}</li>)}
       <li>Station number: tickets resting there</li>

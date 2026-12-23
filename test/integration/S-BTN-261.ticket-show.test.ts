@@ -74,6 +74,21 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     expect((await before.json() as Row).rows.every((r: Row) => r.kind !== 'override')).toBe(true);
   });
 
+  it('S-BTN-465: follows an override across a renumber without leaking it to a reused id', async () => {
+    await withCore(c => { c.claims.setOverride(owner.fingerprint, 'docs:T-3', { hold: true }); });
+    const path = git.tickets.get('T-3')?.path;
+    git.tickets.delete('T-3');
+    delete git.stations['T-3'];
+    git.add('T-9', { path });
+    expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'T-3', to: 'T-9' })] });
+    git.add('T-3', { path: 'tickets/replacement.mdx' });
+    expect((await git.post()).status).toBe(200);
+    await withCore(c => { c.claims.setOverride(owner.fingerprint, 'docs:T-9', { hold: false }); });
+    const read = async (id: string) => (await (await sessionCall(cookie, `/v1/repositories/docs/tickets/${id}/history?stream=overrides`)).json() as Row).rows;
+    expect(await read('T-9')).toMatchObject([{ detail: { hold: 0 } }, { detail: { hold: 1 } }]);
+    expect(await read('T-3')).toEqual([]);
+  });
+
   it('S-BTN-465: rejects an invalid history stream instead of returning course rows', async () => {
     const url = '/v1/repositories/docs/tickets/T-1/history';
     for (const stream of ['', 'override']) {

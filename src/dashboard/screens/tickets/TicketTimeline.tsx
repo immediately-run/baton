@@ -92,7 +92,7 @@ function useHistory(path: string) {
   const next = last.data?.next_before;
   const lastOlder = older.findLast((r) => r.data)?.data;
   return {
-    rows: [...rows.values()], error: reads.find((r) => r.error)?.error,
+    rows: [...rows.values()].sort((a, b) => b.id - a.id), error: reads.find((r) => r.error)?.error,
     loading: reads.some((r) => r.loading),
     cutoff: lastOlder ? lastOlder.next_before : (befores[0] ?? head?.next_before),
     more: typeof next === 'number' && !befores.includes(next) && head ? () => {

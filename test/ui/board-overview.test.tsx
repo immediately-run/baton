@@ -72,6 +72,9 @@ it('S-BTN-463: shows current ticket totals when only the closed-today read succe
 
 it('S-BTN-463: groups shared pauses by course and leg, keeping expedite and unrelated gates', async () => {
   const rows = [ready('T-2', 'custom'), ready('T-1', 'custom'), ready('T-3', HOSTILE), ready('FAST', 'custom', null, true), ready('GATE', 'custom', 'missing-capability')];
+  rows[0].position = { station: 'draft', next_leg: 'build' };
+  rows[4].rank = 5;
+  rows[4].inherited = { rank: { rank: 1, from: 'docs:A' }, expedite: 'docs:A' };
   const over = [condition(10, 'baton.queue-over', { course: 'custom', leg: 'review', depth: 12, max_queue: 10 }),
     condition(11, 'baton.queue-over', { course: HOSTILE, leg: 'review', depth: 8, max_queue: 7 }),
     condition(12, 'baton.queue-over', { course: 'custom', leg: 'merge', depth: 6, max_queue: 4 })];
@@ -87,6 +90,9 @@ it('S-BTN-463: groups shared pauses by course and leg, keeping expedite and unre
   const table = await screen.findByRole('table', { name: 'Ready tickets' });
   expect(within(table).getAllByRole('rowheader').map((cell) => cell.textContent?.split(' ')[0])).toEqual(rows.map((r) => r.ticket_id));
   expect(within(table).getAllByRole('link', { name: 'See shared offer pause' })).toHaveLength(3);
+  expect(within(table).getAllByRole('link', { name: 'Queue health' })[0].getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AT-2&leg=build');
+  expect(table.textContent).toContain('1 from docs:A (own 5)');
+  expect(table.textContent).toContain('expedite from docs:A');
   expect(within(table).getByText('expedite')).toBeDefined();
   expect(within(table).getByText(/lack a required capability/)).toBeDefined();
   expect(screen.queryByRole('heading', { name: 'Needs attention' })).toBeNull();

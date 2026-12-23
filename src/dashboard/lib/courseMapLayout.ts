@@ -89,14 +89,15 @@ export function placeLegs(legs: CourseLeg[], ranks: Map<string, number>) {
       continue;
     }
     const sources = from.filter((id) => to.some((target) => ranks.get(id)! < ranks.get(target)!));
-    if (drawnAs === 'check' || (drawnAs === undefined && !sources.length)) {
+    if (drawnAs === 'check' || (drawnAs === undefined && !sources.length && from.every(id => to.includes(id)))) {
       for (const station of from) addTag({ station, leg, kind: 'check' });
       continue;
     }
     const targets = to.filter((target) => sources.some((id) => ranks.get(id)! < ranks.get(target)!));
     const rank = (sources.length ? sources : from).reduce((max, id) => Math.max(max, ranks.get(id)!), 0);
-    forward.push({ leg, from: sources, to: targets, rank });
+    if (sources.length || drawnAs === 'forward') forward.push({ leg, from: sources, to: targets, rank });
     for (const station of from) for (const target of to) {
+      if (!sources.length && !drawnAs && station === target) addTag({ station, leg, kind: 'check' });
       if (station !== target && ranks.get(target)! <= ranks.get(station)!) addTag({ station, leg, kind: 'rework', target });
     }
   }

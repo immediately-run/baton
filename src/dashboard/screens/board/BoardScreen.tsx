@@ -11,7 +11,8 @@ import { Text, textOf } from '../../lib/Text';
 import { Empty, Loading, PageHeader, RelTime, Section, StatusMark, useClock } from '../../lib/ui';
 import type { NeedsYou } from '../conditions/types';
 import type { ScreenProps } from '../contract';
-import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages } from '../tickets/parts';
+import { Chips, Expedite, LeaseBar, OfferRunnerPicker, Rank, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages } from '../tickets/parts';
+import { queueHealthPath } from '../queueHealth/filters';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import { SoakPanel } from './SoakReport';
 import { AttentionSummary, BoardReadError, OfferIssues, TicketSummary, visibleData } from './BoardOverview';
@@ -27,14 +28,15 @@ function TicketCell({ row, repository }: { row: TicketRow; repository: string })
 function ReadyRow({ row, repository, runner, sharedIntake }: { row: TicketRow; repository: string; runner: string; sharedIntake: boolean }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
   const intake = sharedIntake && row.failed_rule === 'intake';
+  const report = intake && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
   const refusal = runners?.length === 0 && !intake ? readyRefusal(row, repository) : null;
   return (
     <tr className="tk-row">
-      <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>
-      <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner ? ' · no offer position' : null}</td>
+      <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} /><Expedite row={row} /></th>
+      <td data-label="Rank"><Rank row={row} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner ? ' · no offer position' : null}</td>
       <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       <td data-label="Who can take it">
-        {intake ? <StatusMark tone="warn" label={<a href="#offer-issues">See shared offer pause</a>} />
+        {intake ? <StatusMark tone="warn" label={<><a href="#offer-issues">See shared offer pause</a>{report && <> · <Link to={report}>Queue health</Link></>}</>} />
           : runners === null ? <span className="mut">—</span>
           : refusal ? <StatusMark {...refusal} />
             : runners.map((w, i) => <span key={w.runner_id}>{i ? ', ' : ''}<RunnerLink runner={w} repository={repository} /></span>)}
@@ -55,7 +57,7 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} /></th>
-      <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} /></td>
+      <td data-label="Rank"><Rank row={row} /></td>
       <td data-label="Runner"><RunnerLink runner={{ runner_id: d.runner_id as number, hostname: d.hostname as string, session_name: d.session_name as string }} repository={repository} /></td>
       <td data-label="Leg">{d.leg != null ? <Text mono value={d.leg} /> : <span className="mut">—</span>}</td>
       <td data-label="Leg page">{d.session_url
