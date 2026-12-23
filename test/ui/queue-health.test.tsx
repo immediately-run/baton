@@ -42,7 +42,7 @@ function serve(queued = report, current = ticket) {
 
 afterEach(() => { cleanup(); resetShell(); });
 
-it('S-BTN-454: follows a deep entry from Tickets, restores it on Back, and clears to the full report', async () => {
+it('S-BTN-462: follows a deep entry from Tickets, restores it on Back, and clears to the full report', async () => {
   serve();
   renderApp('/repositories/docs/tickets');
   const warning = await screen.findByRole('link', { name: 'Automatic offers paused' });
@@ -85,7 +85,7 @@ it('S-BTN-454: follows a deep entry from Tickets, restores it on Back, and clear
   expect(await screen.findByRole('table', { name: 'Tickets' })).toBeDefined();
 });
 
-it('S-BTN-454: direct entry keeps a changed leg separate from the selected episode', async () => {
+it('S-BTN-462: direct entry keeps a changed leg separate from the selected episode', async () => {
   serve(report, { ...ticket, position: { station: 'filed', next_leg: 'implement' } });
   renderApp(`${REPORT}?ticket=docs%3AB-601&leg=test`);
   expect(await screen.findByText(/No matching queue entry/)).toBeDefined();
@@ -94,21 +94,21 @@ it('S-BTN-454: direct entry keeps a changed leg separate from the selected episo
   expect(screen.queryByText('Automatic offers paused')).toBeNull();
 });
 
-it('S-BTN-454: direct entry works without a leg and distinguishes no observations', async () => {
+it('S-BTN-462: direct entry works without a leg and distinguishes no observations', async () => {
   serve({ ...report, legs: [{ ...report.legs[203], codes: [] }], by_runner: [] });
   renderApp(`${REPORT}?ticket=docs%3AB-601`);
   expect(await screen.findByText(/No observations recorded for this queue episode/)).toBeDefined();
   expect(screen.queryByText(/No matching queue entry/)).toBeNull();
 });
 
-it('S-BTN-454: shows the current diagnosis even before the queue episode enters the report', async () => {
+it('S-BTN-462: shows the current diagnosis even before the queue episode enters the report', async () => {
   serve({ ...report, legs: [], by_runner: [] });
   renderApp(FOCUS);
   expect(await screen.findByText(/No matching queue entry/)).toBeDefined();
   expect(await screen.findByText('Automatic offers paused')).toBeDefined();
 });
 
-it('S-BTN-454: follows a capability block from Tickets before there are any observations', async () => {
+it('S-BTN-462: follows a capability block from Tickets before there are any observations', async () => {
   serve({ ...report, legs: [], by_runner: [] }, {
     ...ticket, state: 'blocked', detail: { kind: 'capability', ref: 'inference:review' }, failed_rule: undefined, eligible_runners: undefined,
   });
@@ -126,7 +126,7 @@ it('S-BTN-454: follows a capability block from Tickets before there are any obse
   expect(observations.queryByText('inference:review')).toBeNull();
 });
 
-it('S-BTN-454: ignores unrelated query parameters', async () => {
+it('S-BTN-462: ignores unrelated query parameters', async () => {
   const { calls } = serve();
   renderApp(`${REPORT}?utm=x`);
   expect(await screen.findByText('docs:OTHER-0')).toBeDefined();
@@ -136,7 +136,7 @@ it('S-BTN-454: ignores unrelated query parameters', async () => {
 });
 
 it.each(['ticket=other%3AB-601&leg=review', `ticket=docs%3AB-601&leg=${encodeURIComponent(HOSTILE)}`,
-  'ticket=docs%3AB-601&ticket=other%3AB-601'])('S-BTN-454: rejects invalid or foreign filters (%s)', async (query) => {
+  'ticket=docs%3AB-601&ticket=other%3AB-601'])('S-BTN-462: rejects invalid or foreign filters (%s)', async (query) => {
   const { calls } = serve();
   renderApp(`${REPORT}?${query}`);
   expect(await screen.findByText(/Invalid ticket or leg filter/)).toBeDefined();

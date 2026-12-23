@@ -61,7 +61,7 @@ function serve(routes: Record<string, Route> = {}) {
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
 
-it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-454: %s distinguishes capacity waits, claim gates, paused intake and unknown reasons', async (page) => {
+it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-462: %s distinguishes capacity waits, claim gates, paused intake and unknown reasons', async (page) => {
   const ready = [
     row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),
     row('SEATS', 'ready', { eligible_runners: [], failed_rule: 'capacity-full' }),
@@ -88,7 +88,7 @@ it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-454: %s distinguishes capacity 
   expect(gate.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AGATE&leg=leg-a');
   expect(gate.title).toBe('missing-capability');
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
-  expect(labelOf('INTAKE').textContent).toBe('Automatic offers paused');
+  expect(labelOf('INTAKE').textContent).toBe('Automatic offers paused · Review recovery plan');
   expect(labelOf('UNKNOWN').textContent).toBe('No eligible offer; reason unavailable');
   expect(labelOf('UNKNOWN').querySelector('a')?.title).toBe(HOSTILE);
 });
@@ -259,6 +259,21 @@ describe('the Board (B-209 item 1)', () => {
     [`${LIST}?state=ready`]: { tickets: ready, counts: COUNTS, matched: 2 },
     [`${LIST}?state=running`]: { tickets: running, counts: COUNTS, matched: 2 },
     ...routes,
+  });
+
+  it('S-BTN-289: the Board and intake refusal lead to the affected course', async () => {
+    serveBoard({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', intake: 'closed',
+        queues: [{ leg: 'test', depth: 28, max_queue: 15 }] }] },
+      [`${LIST}?state=ready`]: { tickets: [{ ...ready[1], course: 'course-a', failed_rule: 'intake' }], counts: COUNTS, matched: 1 },
+    });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(table.textContent).toContain('Automatic offers paused');
+    expect(table.textContent).not.toContain('Nobody can take it');
+    expect(await screen.findByText(/13 over/)).toBeDefined();
+    expect(screen.getAllByRole('link', { name: /Review recovery plan/ }).map(a => a.getAttribute('href')))
+      .toEqual(Array(2).fill('/repositories/docs/courses/course-a'));
   });
 
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {

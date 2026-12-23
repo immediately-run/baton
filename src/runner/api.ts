@@ -133,7 +133,7 @@ export class BatonApi {
     let res: Response;
     try {
       res = await this.o.transport(new Request(url, { method, headers, body: text === '' && method === 'GET' ? undefined : text,
-        redirect: bearer ? 'error' : 'follow', signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
+        redirect: bearer || path.startsWith('/v1/runner/') ? 'error' : 'follow', signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
     } catch (e) {
       this.log(`baton: ${method} ${path} did not reach Baton (${e instanceof Error ? e.message : String(e)})`);
       throw new BatonUnreachable(e instanceof Error ? e.message : String(e), { cause: e });
@@ -225,6 +225,9 @@ export class BatonApi {
   }
   advance(claimId: number, body: { reached?: string; leg?: string; next?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; taken?: { choice: string; alternative: string; dead: string[] }[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string }; start_before?: number }): Promise<AdvanceAnswer> {
     return this.call('POST', `/v1/runner/claims/${claimId}/advance`, body, isAdvanceAnswer);
+  }
+  receipt(claimId: number, kind: 'advance' | 'conditions', operation_id: string, request: Record<string, unknown>) {
+    return this.call('POST', `/v1/runner/claims/${claimId}/receipts/${kind}`, { ...request, operation_id });
   }
   async end(claimId: number, body: Record<string, unknown>): Promise<Record<string, any>> {
     const path = `/v1/runner/claims/${claimId}/end`;

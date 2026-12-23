@@ -7,6 +7,7 @@ import { Text } from '../../lib/Text';
 import { Empty, PageHeader, Section } from '../../lib/ui';
 import type { NeedsYou } from '../conditions/types';
 import type { ScreenProps } from '../contract';
+import { IntakeOverview } from '../courses/Recovery';
 import { READY_RULE_TEXT, reasonOf, RunnerLink, TicketLink } from '../tickets/parts';
 import type { TicketShow } from '../tickets/types';
 import { focusedTicketRead, queueFocus, type QueueFocus } from './filters';
@@ -66,6 +67,7 @@ export function QueueHealthScreen({ params }: ScreenProps) {
     (entry.ticket_id === focus.ticket && (!focus.leg || entry.leg === focus.leg));
   return <>
     <PageHeader title="Queue health" />
+    <IntakeOverview repository={repository} />
     {hasFilter ? <p>{focus ? <>Showing <TicketLink id={focus.ticket} repository={repository} />{focus.leg ? <> · <Text mono value={focus.leg} /></> : null}. </>
       : 'Invalid ticket or leg filter. Showing the arena report. '}<Link to={report}>Clear filters and view full report</Link></p> : null}
     {focus ? <CurrentOffer repository={repository} focus={focus} /> : null}

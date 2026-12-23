@@ -1,0 +1,15 @@
+---
+title: B-651 review round 2
+description: Disposition of the runner operation recovery findings on PR 1008.
+---
+
+Reviewed head: `1e473282f92e30e12113934b2d7b60793b3c07e5`.
+[Forge review](https://github.com/immediately-run/baton/pull/1008#pullrequestreview-6451633286).
+Verdict: changes, three blockers and one should-fix.
+
+| Finding | Disposition |
+| --- | --- |
+| [Non-exec recovery and full matrix](https://github.com/immediately-run/baton/pull/1008#discussion_r5010496895) | Partly fixed. A currently held run can consume a successful close or a successful hand-off following a saved successful close. A chaining advance records its answer as the kept successor in one commit. No advance with a missing outcome is replayed. Allocation, questions, post-arrival hand-offs and the full request/commit matrix remain open. No scope split is assumed. |
+| [Live journaling and channel acknowledgement](https://github.com/immediately-run/baton/pull/1008#discussion_r5010496904) | Fixed. The disposable Runner fixture interrupts the real SQLite writer on either side of the exec intent and channel ending commits, then reopens it. The failed channel write cannot acknowledge success; local or executor proof supplies the only completion and the leg is not invoked again. |
+| [Mixed recovery](https://github.com/immediately-run/baton/pull/1008#discussion_r5010496914) | Fixed. One fixture combines a lost lease reduction reply, kept wait, omitted claim, pending release, saved end and timed-out cleanup. The kept wait ends at its original cutoff before the unrelated cleanup times out. |
+| [Handle-less review input cleanup](https://github.com/immediately-run/baton/pull/1008#discussion_r5010496918) | Fixed. Recovery restores ownership of the input directory regardless of the handle, and a stopped-channel fixture verifies removal. |

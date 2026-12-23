@@ -116,11 +116,13 @@ export const READY_RULE_TEXT: Record<string, string> = {
   'max-claims': 'Waiting for a free slot',
   'awaiting-sync': 'Baton has not synced since the last claim ended',
   intake: 'Automatic offers paused',
+  'station-pressure': 'Station paused',
+  'leg-full': 'All leg slots in use',
   'floor-broken': 'A required policy guarantee is not met',
 };
 
 const readyTone = (rule: TicketRow['failed_rule']) => rule === 'max-claims' || rule === 'capacity-full' ? 'mut' : 'warn';
-type ReadyDiagnosis = Pick<TicketRow, 'ticket_id' | 'position' | 'failed_rule'>;
+type ReadyDiagnosis = Pick<TicketRow, 'ticket_id' | 'position' | 'failed_rule'> & { course?: string | null };
 
 /** Explain the server's current offer result, not a record of attempted claims. */
 export function readyRefusal(row: ReadyDiagnosis, repository: string, link = true): { label: ReactNode; tone: 'warn' | 'mut' } {
@@ -131,6 +133,9 @@ export function readyRefusal(row: ReadyDiagnosis, repository: string, link = tru
   const gate = known && tone === 'warn' && rule !== 'intake' && rule !== 'no-runner';
   const text = gate ? `Claim gate: ${explanation}` : explanation;
   const report = link && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
+  const recovery = link && (rule === 'intake' || rule === 'station-pressure' || rule === 'leg-full') &&
+    (row.course ? pathOrNull('repository/courses/{course}', { repository, course: row.course }) : pathOrNull('repository/courses', { repository }));
+  if (recovery && report) return { label: <><Link to={report} title={rule}>{text}</Link> · <Link to={recovery}>Review recovery plan</Link></>, tone };
   return { label: report ? <Link to={report} title={rule ?? undefined}>{text}</Link> : <span title={rule ?? undefined}>{text}</span>, tone };
 }
 

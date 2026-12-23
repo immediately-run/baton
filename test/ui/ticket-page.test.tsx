@@ -78,7 +78,7 @@ it.each([
   ['max-claims', 'Waiting for a free slot'],
   ['missing-capability', 'Claim gate: Runners lack a required capability'],
   [HOSTILE, 'No eligible offer; reason unavailable'],
-])('S-BTN-454: ticket detail explains %s and links to the queued leg', async (failed_rule, label) => {
+])('S-BTN-462: ticket detail explains %s and links to the queued leg', async (failed_rule, label) => {
   serve(show({ state: 'ready', claim: null, eligible_runners: [], failed_rule }));
   renderApp('/repositories/docs/tickets/T-1');
   const link = await screen.findByRole('link', { name: label });
