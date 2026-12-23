@@ -8,9 +8,25 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
 import { useRead, useReads, type Read } from '../../lib/reads';
+import { TicketLink } from '../../lib/TicketLabel';
+export { TicketLink } from '../../lib/TicketLabel';
 import { Text } from '../../lib/Text';
 import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
+import { queueHealthPath } from '../queueHealth/filters';
 import type { RunnerName, TicketRow, TicketsAnswer } from './types';
+
+export function Expedite({ row }: { row: TicketRow }) {
+  const from = row.inherited?.expedite;
+  return row.expedite || from ? <span className="chip tk-flag">expedite{!row.expedite && from ? <> from <Text value={from} /></> : null}</span> : null;
+}
+
+export function Rank({ row }: { row: TicketRow }) {
+  const inherited = row.inherited?.rank;
+  if (inherited && (row.rank == null || inherited.rank < row.rank)) {
+    return <><Text value={inherited.rank} /> from <Text value={inherited.from} />{row.rank != null && <> (own <Text value={row.rank} />)</>}</>;
+  }
+  return <Text value={row.rank ?? 'Unranked'} />;
+}
 
 export function offerViewLabel(view: TicketsAnswer['offer_view']): string | undefined {
   if (view === 'unavailable') return 'Selected runner unavailable; showing the repository queue.';
@@ -47,19 +63,6 @@ export function StateMark({ state }: { state: unknown }) {
   const word = typeof state === 'string' ? state : '';
   const mark = STATE_MARKS[word] ?? { glyph: '○', tone: 'mut' as Tone };
   return <StatusMark tone={mark.tone} glyph={mark.glyph} label={<Text value={word || '—'} />} />;
-}
-
-/** A qualified id's local part — what a ticket's URL names it by. */
-export const localOf = (id: string): string => (id.includes(':') ? id.slice(id.indexOf(':') + 1) : id);
-const repositoryOf = (id: string): string | null => (id.includes(':') ? id.slice(0, id.indexOf(':')) : null);
-
-/** A ticket's id as a link to its page — in this repository, or another the id names — or as
- *  text where the id is not id-shaped. */
-export function TicketLink({ id, repository, children }: { id: unknown; repository: string; children?: ReactNode }) {
-  if (typeof id !== 'string' || id === '') return <span className="mut">—</span>;
-  const to = pathOrNull('repository/tickets/{ticket}', { repository: repositoryOf(id) ?? repository, ticket: localOf(id) });
-  const label = children ?? <Text mono value={id} />;
-  return to ? <Link to={to}>{label}</Link> : <>{label}</>;
 }
 
 /** A runner by its names, linking its page (the runners slice's screen). */
@@ -114,21 +117,28 @@ export const READY_RULE_TEXT: Record<string, string> = {
   'capacity-full': 'All seats for a required capability are occupied',
   'max-claims': 'Waiting for a free slot',
   'awaiting-sync': 'Baton has not synced since the last claim ended',
-  intake: 'The course has paused new offers',
+  intake: 'Automatic offers paused',
+  'station-pressure': 'Station paused',
+  'leg-full': 'All leg slots in use',
   'floor-broken': 'A required policy guarantee is not met',
 };
 
-/** A ready row with no eligible runner: reaching the claim ceiling is a wait, not a warning (R-BTN-4). */
-export function readyRefusal(rule: TicketRow['failed_rule'], repository?: string, course?: string | null): { label: ReactNode; tone: 'warn' | 'mut' } {
-  if (rule === 'intake' || rule === 'station-pressure' || rule === 'leg-full') {
-    const to = repository && (course ? pathOrNull('repository/courses/{course}', { repository, course }) : pathOrNull('repository/courses', { repository }));
-    const why = rule === 'intake' ? 'Automatic offers paused' : rule === 'leg-full' ? 'All leg slots in use' : 'Station paused';
-    return { label: <>{why}{to && <> · <Link to={to}>Review recovery plan</Link></>}</>, tone: 'warn' };
-  }
-  if (rule === 'max-claims') return { label: READY_RULE_TEXT[rule], tone: 'mut' };
-  const explanation = rule && Object.hasOwn(READY_RULE_TEXT, rule) ? READY_RULE_TEXT[rule] : 'Baton did not explain why';
-  const report = repository && pathOrNull('repository/queue-health', { repository });
-  return { label: <>{report ? <Link to={report}>Nobody can take it</Link> : 'Nobody can take it'} — {explanation}{rule ? <> (<Text mono value={rule} />)</> : null}</>, tone: 'warn' };
+const readyTone = (rule: TicketRow['failed_rule']) => rule === 'max-claims' || rule === 'capacity-full' ? 'mut' : 'warn';
+type ReadyDiagnosis = Pick<TicketRow, 'ticket_id' | 'position' | 'failed_rule'> & { course?: string | null };
+
+/** Explain the server's current offer result, not a record of attempted claims. */
+export function readyRefusal(row: ReadyDiagnosis, repository: string, link = true): { label: ReactNode; tone: 'warn' | 'mut' } {
+  const rule = row.failed_rule;
+  const known = rule && Object.hasOwn(READY_RULE_TEXT, rule);
+  const explanation = known ? READY_RULE_TEXT[rule] : 'No eligible offer; reason unavailable';
+  const tone = readyTone(rule);
+  const gate = known && tone === 'warn' && rule !== 'intake' && rule !== 'no-runner';
+  const text = gate ? `Claim gate: ${explanation}` : explanation;
+  const report = link && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
+  const recovery = link && (rule === 'intake' || rule === 'station-pressure' || rule === 'leg-full') &&
+    (row.course ? pathOrNull('repository/courses/{course}', { repository, course: row.course }) : pathOrNull('repository/courses', { repository }));
+  if (recovery && report) return { label: <><Link to={report} title={rule}>{text}</Link> · <Link to={recovery}>Review recovery plan</Link></>, tone };
+  return { label: report ? <Link to={report} title={rule ?? undefined}>{text}</Link> : <span title={rule ?? undefined}>{text}</span>, tone };
 }
 
 /** A lease drawn as the mockup's runner cards draw it: a bar from `from` to `to`, now marked,
@@ -150,7 +160,7 @@ export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unk
 
 /** Why a ticket stands where it does, in one line under its row, from the state's `detail`
  *  alone. Null where the state says it all (a plain ready, a plain running). */
-export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_runners' | 'failed_rule'> & { course?: string | null }, repository: string): ReactNode | null {
+export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail' | 'eligible_runners'>, repository: string, linkToQueueHealth = true): ReactNode | null {
   const d = row.detail ?? {};
   switch (row.state) {
     case 'held':
@@ -158,7 +168,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
     case 'blocked': {
       const ref = str(d.ref);
       if (d.kind === 'capability') {
-        const report = pathOrNull('repository/queue-health', { repository });
+        const report = linkToQueueHealth && queueHealthPath(repository, row.ticket_id, str(d.leg) ?? row.position?.next_leg);
         return <>{report ? <Link to={report}>No capable runner</Link> : 'No capable runner'} — needs <Text mono value={ref ?? '—'} /></>;
       }
       if (d.kind === 'ticket') return <>Waiting on <TicketLink id={ref} repository={repository} /></>;
@@ -192,7 +202,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       );
     }
     case 'ready':
-      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule, repository, row.course).label;
+      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row, repository, linkToQueueHealth).label;
       return null;
     default:
       return null;
@@ -201,7 +211,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
 
 /** Does the reason need a person's eye? The band's tone. */
 export const reasonTone = (row: Pick<TicketRow, 'state' | 'detail' | 'failed_rule'>): 'warn' | 'mut' =>
-  row.state === 'ready' ? readyRefusal(row.failed_rule).tone
+  row.state === 'ready' ? readyTone(row.failed_rule)
     : ['unconfirmed', 'waiting-person', 'blocked'].includes(row.state) || (row.state === 'running' && row.detail?.stalled === true) ? 'warn' : 'mut';
 
 // ── a list read followed by its cursor ───────────────────────────────────────────────────
@@ -215,6 +225,8 @@ export interface Pages {
   loadMore: () => void;
   /** A later page has not answered yet. */
   loading: boolean;
+  /** The first visible continuation with a failed refresh or a failed initial read. */
+  laterError?: Read<TicketsAnswer>;
 }
 
 const withCursor = (base: string, cursor: string) => `${base}${base.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`;
@@ -224,7 +236,7 @@ const nextCursor = (data?: TicketsAnswer) => typeof data?.next_cursor === 'strin
 const AUTO_PAGES = 50;
 
 /** `base` (a `repo.tickets` path with its filters) page by page: each page's `next_cursor`
- *  names the next. With `auto` every page is followed to the end (the Board's two sections);
+ *  names the next. With `auto` every page is followed to the end (the Board's live claims);
  *  without it `loadMore` takes one more. A changed path or view starts from page one;
  *  a changed cursor drops only the pages beyond that boundary. */
 export function useTicketPages(base: string, auto = false): Pages {
@@ -264,11 +276,12 @@ export function useTicketPages(base: string, auto = false): Pages {
   const seen = new Set<string>();
   const rows: TicketRow[] = [];
   for (const r of reads) {
+    if (r.error?.code === 'forbidden' || r.error?.code === 'not-found') break;
     for (const t of Array.isArray(r.data?.tickets) ? r.data.tickets : []) {
       if (!t || typeof t.ticket_id !== 'string' || seen.has(t.ticket_id)) continue;
       seen.add(t.ticket_id);
       rows.push(t);
     }
   }
-  return { first, rows, more: next !== null, loadMore, loading: later.some((r) => r.data === undefined && !r.error) };
+  return { first, rows, more: next !== null, loadMore, loading: later.some((r) => r.data === undefined && !r.error), laterError: reads.slice(1).find((r) => r.error) };
 }

@@ -31,7 +31,7 @@ export interface CourseMapLayout {
   height: number;
 }
 
-function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>) {
+export function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>) {
   const out = new Map(stations.map((id) => [id, new Set<string>()]));
   for (const leg of legs) if (leg.drawnAs !== 'check') {
     for (const from of leg.from) for (const to of leg.to) if (from !== to) out.get(from)!.add(to);
@@ -74,7 +74,7 @@ function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>)
   return ranks;
 }
 
-function placeLegs(legs: CourseLeg[], ranks: Map<string, number>) {
+export function placeLegs(legs: CourseLeg[], ranks: Map<string, number>) {
   const tags = new Map<string, Tag[]>();
   const forward: { leg: string; from: string[]; to: string[]; rank: number }[] = [];
   const unplaced: string[] = [];
@@ -89,14 +89,15 @@ function placeLegs(legs: CourseLeg[], ranks: Map<string, number>) {
       continue;
     }
     const sources = from.filter((id) => to.some((target) => ranks.get(id)! < ranks.get(target)!));
-    if (drawnAs === 'check' || (drawnAs === undefined && !sources.length)) {
+    if (drawnAs === 'check' || (drawnAs === undefined && !sources.length && from.every(id => to.includes(id)))) {
       for (const station of from) addTag({ station, leg, kind: 'check' });
       continue;
     }
     const targets = to.filter((target) => sources.some((id) => ranks.get(id)! < ranks.get(target)!));
     const rank = (sources.length ? sources : from).reduce((max, id) => Math.max(max, ranks.get(id)!), 0);
-    forward.push({ leg, from: sources, to: targets, rank });
+    if (sources.length || drawnAs === 'forward') forward.push({ leg, from: sources, to: targets, rank });
     for (const station of from) for (const target of to) {
+      if (!sources.length && !drawnAs && station === target) addTag({ station, leg, kind: 'check' });
       if (station !== target && ranks.get(target)! <= ranks.get(station)!) addTag({ station, leg, kind: 'rework', target });
     }
   }

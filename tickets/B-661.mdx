@@ -3,7 +3,7 @@ id: B-661
 status: orchestrator
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/1000]
 tags: [roadmap-item]
 title: "B-661 — Runners: show live work first and collapse inactive sessions and capabilities"
 depends_on: []
@@ -37,6 +37,8 @@ Keep S-BTN-76 and R-BTN-113 link handling. Name the runner scenario per R-BTN-31
 - [ ] A multi-host fixture with 97 inactive and four online sessions shows every online runner before the inactive section. Unknown, empty and stale states remain clear.
 - [ ] Tests cover work elsewhere, capability details, working-to-idle refresh, inaccessible session links, controls, keyboard disclosure and narrow layout.
 - [ ] Typecheck and the test suite pass.
+
+**Tests:** [S-BTN-466](../spec/scenarios/S-BTN-466.md) covers the live fleet and refresh behavior.
 
 ## Status
 

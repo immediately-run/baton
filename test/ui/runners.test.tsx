@@ -4,6 +4,7 @@
 // text; an unlisted session link is text; the timeline's bars and nested segments match the
 // fixture, each a focusable group with a name, and the table lists the same rows; a hostile
 // label is text; `?since=` round-trips through the URL.
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ACTIONS, actionsFor } from '../../src/core/actions';
@@ -13,7 +14,7 @@ import { groupByHost, RunnersScreen } from '../../src/dashboard/screens/runners/
 import { stateOf } from '../../src/dashboard/screens/runners/RunnerCard';
 import type { RunnerRow } from '../../src/dashboard/screens/runners/types';
 import type { Action } from '../../src/dashboard/lib/types';
-import { goTo, mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell } from './helpers';
+import { goTo, mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell } from './helpers';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 const H = 3_600_000;
@@ -53,7 +54,7 @@ afterEach(() => {
 });
 
 describe('the Runners list (B-211 item 1)', () => {
-  it('S-BTN-461: shows the client build, declared messages and the message ready work needs', async () => {
+  it('S-BTN-467: shows the client build, declared messages and the message ready work needs', async () => {
     mockFetch({ '/v1/repositories/docs/runners': { ...LIST, runners: [runner(1, {
       client_version: '0.1.15+dev.012345abcdef', protocol_capabilities: ['ctx:claim.offered_leg@1'], missing_protocol: ['std:review-question@1'],
     })] } });
@@ -70,14 +71,15 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(groups[0].rows.map((r) => r.session_name)).toEqual(['working-one', 'silent-one', 'idle-one', 'dead-one']);
   });
 
-  it('draws a card per runner with its mark, chips, claim block, lease bar and report', async () => {
+  it('draws the runner marks, diagnostics, capabilities and authorized controls', async () => {
     mockFetch({ '/v1/repositories/docs/runners': LIST });
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByRole('heading', { name: 'Runners' });
-    await screen.findByText('4 alive of 5');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['host-a', 'host-b']);
+    await screen.findByText('4 online');
+    expect(screen.getByText('3 with a grant on this repository (sidebar count) · 5 visible sessions in total')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /Inactive sessions/ }));
     const cards = [...document.querySelectorAll('.runner-card')] as HTMLElement[];
-    expect(cards.map((c) => c.querySelector('.status')!.textContent)).toEqual(['●Working', '◆Silent', '○Idle', '✕Dead', '●Working']);
+    expect(cards.map((c) => c.querySelector('.status')!.textContent)).toEqual(['●Working', '◆Silent', '●Working', '○Idle', '✕Dead']);
 
     const working = within(cards[0]);
     expect(working.getByRole('link', { name: 'host-a / working-one' }).getAttribute('href')).toBe('/repositories/docs/runners/3');
@@ -100,22 +102,107 @@ describe('the Runners list (B-211 item 1)', () => {
     // An unlisted session link is text, never a link.
     expect(within(cards[1]).queryByRole('link', { name: /Open leg page/ })).toBeNull();
     expect(cards[1].textContent).toContain('Open leg page');
-    expect(cards[2].textContent).toContain('idle since');
-    expect(cards[3].querySelector('.runner-reap')!.textContent).toMatch(/^lost its heartbeat; reaped at 2026-11-20 11:00 UTC; its claim on docs:T-9 was reaped$/);
-    expect(cards[4].textContent).toContain('working on another repository');
-    expect(cards[4].textContent).toContain('no grant binds it');
+    expect(cards[2].textContent).toContain('working on another repository');
+    expect(cards[2].textContent).toContain('no grant binds it');
+    expect(cards[2].querySelector('.claim-block')).toBeNull();
+    expect(cards[3].textContent).toContain('idle since');
+    expect(cards[4].querySelector('.runner-reap')!.textContent).toMatch(/^lost its heartbeat; reaped at 2026-11-20 11:00 UTC; its claim on docs:T-9 was reaped$/);
 
     // Controls come from the registry: Stop only where a claim is held, none on a reaped runner.
     const names = (c: HTMLElement) => within(c).queryAllByRole('button').map((b) => b.textContent);
     expect(names(cards[0])).toEqual(['Status', 'Wind down', 'Stop…']);
-    expect(names(cards[2])).toEqual(['Status', 'Wind down']);
-    expect(names(cards[3])).toEqual([]);
+    expect(names(cards[3])).toEqual(['Status', 'Wind down']);
+    expect(names(cards[4])).toEqual([]);
+  });
+
+  it('S-BTN-466: leads with all four online sessions ahead of 97 inactive sessions across hosts', async () => {
+    const history = Array.from({ length: 96 }, (_, i) => runner(100 + i, { alive: false, hostname: i < 48 ? 'host-a' : 'host-b' }));
+    mockFetch({ '/v1/repositories/docs/runners': { ...LIST, runners: [...history, ...FLEET],
+      keys_notice: { refused: 'invalid list' }, restart_needed: [{ id: 5, hostname: 'host-b', session_name: 'elsewhere', course_id: null }] } });
+    renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { repos, now: NOW });
+    const toggle = await screen.findByRole('button', { name: 'Inactive sessions · 97' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getAllByRole('article').map((card) => card.querySelector('h3')?.textContent))
+      .toEqual(['host-a / working-one', 'host-a / silent-one', 'host-b / elsewhere', 'host-a / idle-one']);
+    for (const card of screen.getAllByRole('article')) expect(card.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'host-a / dead-one' })).toBeNull();
+    expect(screen.getByText(/invalid list/)).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Needs a restart' })).toBeDefined();
+    // Native button activation is keyboard-accessible; jsdom does not synthesize the click.
+    toggle.focus();
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('link', { name: 'host-a / dead-one' }).getAttribute('href')).toBe('/repositories/docs/runners/2');
+  });
+
+  it('S-BTN-466: preserves focused disclosures across idle and liveness transitions and drops ended links', async () => {
+    const current = claim({ session_url: 'https://claude.ai/code/current' }) as NonNullable<RunnerRow['claim']>;
+    const working = runner(6, { hostname: 'host-b', claim: current, claims: [current], granted: ['cap-one', HOSTILE] });
+    let fleet = { ...LIST, runners: [...FLEET, working, runner(7, { claim: claim({ session_link: true }) as NonNullable<RunnerRow['claim']> })] };
+    mockFetch({ '/v1/repositories/docs/runners': () => ({ body: fleet }) });
+    const { store } = renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
+    const summary = await screen.findByRole('link', { name: 'host-b / s-6' });
+    const card = summary.closest('article')!;
+    const details = within(card).getByText('Capabilities and grants').closest('details')!;
+    expect(details.open).toBe(false);
+    const disclosure = details.querySelector('summary')!;
+    disclosure.focus();
+    expect(document.activeElement).toBe(disclosure);
+    fireEvent.click(disclosure);
+    expect(details.open).toBe(true);
+    expect(within(card).getByRole('list', { name: 'Granted but not declared' }).textContent).toContain(HOSTILE);
+    expect(card.querySelector('img')).toBeNull();
+    expect(within(card).getByRole('link', { name: /Open leg page/ }).getAttribute('rel')).toContain('noreferrer');
+    expect(screen.getByText('Leg page is not accessible to this session')).toBeDefined();
+
+    const update = async (over: Partial<RunnerRow>) => {
+      fleet = { ...fleet, runners: fleet.runners.map((r) => r.runner_id === 6 ? { ...r, ...over } : r) };
+      await act(() => store.refresh());
+    };
+    await update({ claim: null, claims: [] });
+    expect(within(card).getByText(/idle since/)).toBeDefined();
+    expect(within(card).queryByRole('link', { name: /Open leg page/ })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Stop…' })).toBeNull();
+    expect(document.activeElement).toBe(disclosure);
+    expect(details.open).toBe(true);
+
+    await update({ alive: false });
+    const toggle = screen.getByRole('button', { name: 'Inactive sessions · 2' });
+    expect(document.activeElement).toBe(toggle);
+    expect(screen.queryByRole('link', { name: 'host-b / s-6' })).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('link', { name: 'host-b / s-6' })).toBe(summary);
+    expect(details.open).toBe(true);
+    disclosure.focus();
+    await update({ alive: true });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(disclosure);
+  });
+
+  it('S-BTN-466: lets fleet tracks shrink below the preferred card width on narrow layouts', () => {
+    // jsdom has no layout engine; cover the CSS track and item rules directly.
+    const css = readFileSync('src/dashboard/screens/runners/runners.css', 'utf8');
+    expect(css).toMatch(/\.runner-fleet\s*\{[^}]*minmax\(min\(100%, 340px\), 1fr\)/);
+    expect(css).toMatch(/\.runner-entry\s*\{[^}]*min-width:\s*0/);
+  });
+
+  it('S-BTN-466: marks a failed refresh stale without replacing the last known fleet', async () => {
+    const { routes } = mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions }, '/v1/repositories/docs/runners': LIST });
+    const { store } = renderApp('/repositories/docs/runners');
+    const toggle = await screen.findByRole('button', { name: /Inactive sessions/ });
+    fireEvent.click(toggle);
+    routes['/v1/repositories/docs/runners'] = () => refuse('unavailable', 'runner read unavailable', 503);
+    await act(() => store.refresh());
+    expect(screen.getByRole('alert').textContent).toMatch(/Stale since .*runner read unavailable/);
+    expect(screen.getByRole('heading', { name: '4 online' })).toBeDefined();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('Stop confirms release and draws a forbidden as text', async () => {
     const { calls } = mockFetch({ '/v1/repositories/docs/runners': LIST, 'POST /v1/runners/3/messages': () => refuse('forbidden', `not this runner's ticket ${HOSTILE}`) });
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
-    await screen.findByText('4 alive of 5');
+    await screen.findByText('4 online');
     const card = document.querySelector('.runner-card') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: 'Stop…' }));
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
@@ -137,7 +224,7 @@ describe('the Runners list (B-211 item 1)', () => {
     let fleet = LIST;
     const { calls } = mockFetch({ '/v1/repositories/docs/runners': () => ({ body: fleet }), 'POST /v1/runners/3/messages': {} });
     const { store } = renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
-    await screen.findByText('4 alive of 5');
+    await screen.findByText('4 online');
     const controls = () => within(screen.getByRole('group', { name: 'Actions on runner 3' }));
     fireEvent.click(controls().getByRole('button', { name: 'Stop…' }));
     expect(within(screen.getByRole('dialog')).getByText('docs:T-1')).toBeDefined();
@@ -158,11 +245,16 @@ describe('the Runners list (B-211 item 1)', () => {
     ]);
   });
 
-  it('says so when no runner is granted, and draws the repository refusal', async () => {
+  it('distinguishes empty, unknown and refused fleets', async () => {
     mockFetch({ '/v1/repositories/docs/runners': { runners: [], server_time: NOW }, '/v1/repositories/ops/runners': () => refuse('forbidden') });
     const first = renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos });
-    expect(await screen.findByText(/No runner is granted on this repository/)).toBeDefined();
+    expect(await screen.findByText(/No runner sessions are visible on this repository/)).toBeDefined();
+    expect(screen.getByRole('heading', { name: '0 online' })).toBeDefined();
     first.unmount();
+    mockFetch({ '/v1/repositories/docs/runners': {}, '/v1/repositories/ops/runners': () => refuse('forbidden') });
+    const unknown = renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos });
+    expect(await screen.findByText(/Runner availability is unknown/)).toBeDefined();
+    unknown.unmount();
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'ops' })} />, { actions, repos });
     expect(await screen.findByText('This repository is not yours or does not exist')).toBeDefined();
   });

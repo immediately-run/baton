@@ -1,9 +1,9 @@
 ---
-title: "S-BTN-461 protocol skew names the runner builds to upgrade"
-description: "A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice."
-section: "§6"
-order: 461
+title: "S-BTN-461 Dashboard retry summary and Ready warnings fit"
+description: "The first inbox entry is visible on a phone, and long offer warnings fit inside Board cards."
+section: "§11"
+order: 1140
 ---
-A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice. The explanation names only visible live runners in the arena, with their reported builds, and gives a remedy even when none is live. Runner cards and state show declared messages and flag the missing one. A supporting declaration clears the block and the aged capability notice. Before another alarm runs, a runner's lease expiry changes the guidance in the block and on every read of the open notice, without re-raising it. Conditions shows the guidance once. A newer version of an unambiguously known message uses its canonical name, and a capability Baton cannot identify is labelled unknown with its exact ref.
+With 46 retry decisions and 94 inbox entries, the collapsed retry summary leaves the first entry within the first 812 CSS pixels at 375 px wide. The summary grows to show all 46 decisions when expanded, and takes only the space its contents need at either 375 or 1193 px. At 375 px, two intake warnings fit inside their Ready cards without sideways scrolling or losing their glyph, queue-health link or reason. At 1193 px, Ready retains its table and headings. Short status marks stay on one line, and ticket and rule strings remain text.
 
-**Rules:** R-BTN-75, R-BTN-79, R-BTN-133, R-BTN-197, §11.4
+**Rules:** R-BTN-112

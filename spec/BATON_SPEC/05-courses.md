@@ -510,7 +510,12 @@ Designs for this section that are not built are on the proposal page
     last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
     Repeated unexplained failures or a stalled run may prompt a bounded model suggestion.
     Only an administrator session sees that suggestion, labelled unverified with sources,
-    uncertainty and a check, for matching current evidence. Observation and suggestion
+    uncertainty and a check, for matching current evidence. The private observer
+    ranks checks whose predicates hold for the snapshot. It ignores generated prose and
+    abstains on an unknown choice or citation. Reviewed cases record a diagnosis,
+    intervention, observed outcome, verdict and evidence references. Only matching,
+    unexpired and unwithdrawn cases for this arena, course and leg may inform the
+    ranking. Withdrawing a case retains its history. Observation and suggestion
     grant no action and have no part in allocation, authorization or retry policy.
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
     appears in its arena's queue-health report. The report shows its age and the refusal codes
