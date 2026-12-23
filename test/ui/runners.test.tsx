@@ -104,7 +104,7 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(names(cards[4])).toEqual([]);
   });
 
-  it('S-BTN-454: leads with all four online sessions ahead of 97 inactive sessions across hosts', async () => {
+  it('S-BTN-466: leads with all four online sessions ahead of 97 inactive sessions across hosts', async () => {
     const history = Array.from({ length: 96 }, (_, i) => runner(100 + i, { alive: false, hostname: i < 48 ? 'host-a' : 'host-b' }));
     mockFetch({ '/v1/repositories/docs/runners': { ...LIST, runners: [...history, ...FLEET],
       keys_notice: { refused: 'invalid list' }, restart_needed: [{ id: 5, hostname: 'host-b', session_name: 'elsewhere', course_id: null }] } });
@@ -125,7 +125,7 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(screen.getByRole('link', { name: 'host-a / dead-one' }).getAttribute('href')).toBe('/repositories/docs/runners/2');
   });
 
-  it('S-BTN-454: preserves focused disclosures across idle and liveness transitions and drops ended links', async () => {
+  it('S-BTN-466: preserves focused disclosures across idle and liveness transitions and drops ended links', async () => {
     const current = claim({ session_url: 'https://claude.ai/code/current' }) as NonNullable<RunnerRow['claim']>;
     const working = runner(6, { hostname: 'host-b', claim: current, claims: [current], granted: ['cap-one', HOSTILE] });
     let fleet = { ...LIST, runners: [...FLEET, working, runner(7, { claim: claim({ session_link: true }) as NonNullable<RunnerRow['claim']> })] };
@@ -169,14 +169,14 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(document.activeElement).toBe(disclosure);
   });
 
-  it('S-BTN-454: lets fleet tracks shrink below the preferred card width on narrow layouts', () => {
+  it('S-BTN-466: lets fleet tracks shrink below the preferred card width on narrow layouts', () => {
     // jsdom has no layout engine; cover the CSS track and item rules directly.
     const css = readFileSync('src/dashboard/screens/runners/runners.css', 'utf8');
     expect(css).toMatch(/\.runner-fleet\s*\{[^}]*minmax\(min\(100%, 340px\), 1fr\)/);
     expect(css).toMatch(/\.runner-entry\s*\{[^}]*min-width:\s*0/);
   });
 
-  it('S-BTN-454: marks a failed refresh stale without replacing the last known fleet', async () => {
+  it('S-BTN-466: marks a failed refresh stale without replacing the last known fleet', async () => {
     const { routes } = mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions }, '/v1/repositories/docs/runners': LIST });
     const { store } = renderApp('/repositories/docs/runners');
     const toggle = await screen.findByRole('button', { name: /Inactive sessions/ });

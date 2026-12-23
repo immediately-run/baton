@@ -1,5 +1,5 @@
 // RunnersScreen.tsx — `/repositories/{r}/runners` (B-211 item 1): the fleet granted on the
-// repository, from `repo.runners` alone. S-BTN-454: active work across all hosts before idle,
+// repository, from `repo.runners` alone. S-BTN-466: active work across all hosts before idle,
 // with inactive sessions under a disclosure.
 import { Component, createRef, Fragment, type ReactNode } from 'react';
 import { ReadGate } from '../../app/Refusal';

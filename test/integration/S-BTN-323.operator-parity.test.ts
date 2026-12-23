@@ -109,7 +109,7 @@ describe('S-BTN-323 session writes have key equivalents', () => {
 
   it.each(surfaces)('dispatches a sync and shares its throttle via $role ($route)', async ({ role: surface, route }) => {
     const path = route === 'shared' ? '/v1/repositories/docs/resync' : undefined;
-    const dispatched = await captureDispatches();
+    const dispatched = await captureDispatches({ configured: true });
     expect((await send(surface, 'resync', { repository: 'docs', force: true }, path)).json.code).toBe('invalid-params');
     expect((await send(surface, 'resync', { repository: 'docs' }, path)).status).toBe(200);
     expect((await send(surface === 'ui' ? 'admin' : 'ui', 'resync', { repository: 'docs' })).json.code).toBe('conflict');
