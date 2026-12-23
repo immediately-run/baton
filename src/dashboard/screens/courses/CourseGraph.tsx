@@ -1,6 +1,6 @@
 // S-BTN-457: only the arrows are SVG. Each selection is a native button,
 // with the same counts in text for the table, tooltip and accessible name.
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { CHIP_BOX, courseMapLayout, STATION_BOX } from '../../lib/courseMapLayout';
 import { textOf } from '../../lib/Text';
 import type { CourseLeg, CourseStation } from './types';
@@ -77,6 +77,28 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
   picked?: Picked | null; onPick?: (p: Picked) => void; faded?: (kind: Picked['kind'], id: string) => boolean; label: string;
 }) {
   const map = courseMapLayout(file);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  const entry = map.stations.find(s => s.start)?.x;
+  const center = picked ? picked.kind === 'station' ? map.stations.find(s => s.id === picked.id)?.x :
+    map.chips.find(c => c.leg === picked.id)?.x ?? map.tags.find(t => t.leg === picked.id)?.x : entry;
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const resize = () => {
+      setWide(el.clientWidth > 0 && el.scrollWidth > el.clientWidth);
+      if (center != null) el.scrollLeft = center - el.clientWidth / 2;
+    };
+    resize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [center, map.width]);
+  function pan(direction: number) {
+    const el = viewport.current;
+    if (el) el.scrollLeft += direction * el.clientWidth * .7;
+  }
   const arrow = useId();
   const legOf = new Map(legs.map((l) => [l.leg, l]));
   const stationOf = new Map(stations.map((s) => [s.station, s]));
@@ -88,7 +110,12 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
   });
   const actual = stations.some((s) => s.high_watermark != null);
   return <div className="cg-box" role="group" aria-label={label}>
-    <div className="cg-scroll">
+    {wide && <div className="cg-pan">
+      <button type="button" className="btn" aria-label="Scroll map left" onClick={() => pan(-1)}>←</button>
+      <span>Scroll across the map</span>
+      <button type="button" className="btn" aria-label="Scroll map right" onClick={() => pan(1)}>→</button>
+    </div>}
+    <div className="cg-scroll" ref={viewport}>
       <div className="cg-map" style={{ width: map.width, height: map.height }}>
         <svg width={map.width} height={map.height} aria-hidden="true">
           <defs>{[...marks, 'quiet' as const].map((m) =>
@@ -140,7 +167,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
     {map.unplaced.length > 0 && <p className="course-line">Other legs in the table: {map.unplaced.join(', ')}</p>}
     <ul className="cg-legend" aria-label="Legend">
       <li>Arrows: forward legs, top to bottom</li><li>↻ check: runs, ticket stays</li><li>↩ rework: sends the ticket back</li>
-      {(['blocked', 'running', 'ready', 'waiting', 'backing-off'] as const).map((m) =>
+      {marks.map((m) =>
         <li key={m} className={`cg-${m}`}>{LEG_GLYPH[m]} {LEG_WORD[m]}</li>)}
       <li>Station number: tickets resting there</li>
       <li>{actual ? 'Admitted / high watermark · Ⅱ producers paused' : 'Busiest outgoing queue'}</li>

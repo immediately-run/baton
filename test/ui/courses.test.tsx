@@ -191,7 +191,7 @@ describe('CourseGraph (B-212 item 2)', () => {
 });
 
 describe('the Courses list (B-212 item 3)', () => {
-  it('draws a card per course from the summary: header line, the table’s figures, the refusal', async () => {
+  it('S-BTN-457: makes each course a single link with progress, pressure and refusal', async () => {
     const { calls } = mockFetch({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
       '/v1/repositories/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
@@ -202,23 +202,17 @@ describe('the Courses list (B-212 item 3)', () => {
     await screen.findByText(/stays in force/);
     const cards = [...document.querySelectorAll('.course-card')] as HTMLElement[];
     expect(cards.length).toBe(2);
-    const a = within(cards[0]);
-    expect(a.getByRole('link', { name: 'course-a' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
-    expect(cards[0].querySelector('.card-aside')!.textContent).toBe('v7');
-    expect(cards[0].querySelector('.course-line')!.textContent).toBe(`runners 5 declaring, 3 alive · 239 tickets on it · window 7 d · ${STATIONS[3]} 18 in 24 h`);
-    expect(a.getByRole('region', { name: 'Intake recovery' }).textContent).toContain('2 fewer needed');
-    expect(a.getByText('Review recovery plan →').getAttribute('href')).toBe('/repositories/docs/courses/course-a');
-    fireEvent.click(a.getByText('Course map and leg statistics'));
+    expect(within(screen.getByRole('list', { name: 'Courses' })).getAllByRole('link')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: /course-a v7/ }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    expect(cards[0].querySelector('.course-line')!.textContent).toBe(STATIONS.join(' → '));
+    expect(cards[0].textContent).toContain(`239 tickets on it · 18 ${STATIONS[3]} / 24 h`);
+    expect(cards[0].textContent).toContain('Intake closed');
+    expect(cards[0].textContent).toContain(`${LEGS[0]} · 4 queued, limit 2`);
+    expect(cards[0].querySelector('table, button, a')).toBeNull();
     // The refused notice names the version kept; its reason is text.
     expect(cards[0].querySelector('.band')!.textContent).toContain(`version 8, was refused: oneOf is ${HOSTILE}`);
     expect(document.querySelector('img')).toBeNull();
     expect(cards[0].querySelector('.cg-map')).toBeNull();
-    // The table: the read's figures, nothing computed here.
-    const rows = a.getAllByRole('row');
-    expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
-    expect([...rows[1].children].map((c) => c.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ intake closed', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
-    expect([...rows[2].children].map((c) => c.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
-    expect(rows[2].children[9].textContent).toBe('1 d');
     // A course whose only file was refused.
     expect(cards[1].textContent).toContain('No file of this course was ever accepted.');
     expect(cards[1].textContent).toContain('No version is in force.');
@@ -333,12 +327,20 @@ describe('the course page (B-223)', () => {
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'Course course-a' });
     expect(document.querySelector('.cg-map')).not.toBeNull();
+    const rows = within(screen.getByRole('table', { name: 'The course’s legs' })).getAllByRole('row');
+    expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
+    expect([...rows[1].children].map((c) => c.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ intake closed', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
+    expect([...rows[2].children].map((c) => c.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
+    expect(rows[2].children[9].textContent).toBe('1 d');
 
     // The blocked edge: its panel.
     const edge = document.querySelector(`.cg-chip[data-leg="${LEGS[1]}"]`)!;
     fireEvent.click(edge);
     const panel = screen.getByRole('region', { name: 'The chosen leg' });
     expect(edge.getAttribute('aria-pressed')).toBe('true');
+    expect(new URLSearchParams(location.search).get('focus')).toBe(`leg:${LEGS[1]}`);
+    expect(document.querySelectorAll('.cg-node[data-faded="true"]')).toHaveLength(2);
+    expect(screen.getByRole('complementary', { name: 'Map details' }).textContent).toContain('Forward leg');
     expect(panel.textContent).toContain('kindperson');
     const blocked = within(panel).getByRole('table', { name: 'Blocked tickets of the leg, by kind and when found' });
     expect(within(blocked).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['▲ capabilityduring a run2docs:T-7, docs:T-8', '▲ ticketbefore a start1docs:T-9']);
@@ -417,7 +419,7 @@ describe('the course page (B-223)', () => {
 describe('course-agnostic (B-212 item 4, B-223 item 3)', () => {
   it('no station, leg or course name of a course is a word of the screens’ source', () => {
     const root = resolve(import.meta.dirname, '../../src/dashboard');
-    const files = ['courseLayout', 'courseMapLayout', 'courseParts', 'timeline'].map((f) => join(root, 'lib', `${f}.ts`)).concat(
+    const files = ['courseMapLayout', 'courseParts', 'timeline'].map((f) => join(root, 'lib', `${f}.ts`)).concat(
       ['courses', 'runners'].flatMap((d) => readdirSync(join(root, 'screens', d)).map((f) => join(root, 'screens', d, f))));
     expect(files.length).toBeGreaterThan(8);
     // The fixture's own names, and the names of the courses this repository ships and tests with.

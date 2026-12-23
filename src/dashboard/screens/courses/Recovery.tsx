@@ -127,13 +127,15 @@ export function RecoveryPlan({ repository, course, compact = false, stale }: {
       <p>Check work leaving these stations first. A paused station defers new work targeting it, including expedited and direct claims. Running work still counts until it moves.</p>
       {stations.map(s => <p key={s.station}><Text mono value={s.station} /> · {s.occupancy} admitted · pauses at {s.high_watermark} · resumes at {s.low_watermark}
         {s.occupancy != null && s.low_watermark != null && <> · <strong>{s.occupancy - s.low_watermark} fewer needed</strong></>}</p>)}
-      {course.entries?.filter(e => e.paused.length).map(e => <p key={e.leg}><Text mono value={e.leg} /> · {e.pending} pending · waiting for <Text value={e.paused.join(', ')} /></p>)}
       {board && <Link to={board}>Inspect running work</Link>}
     </>}
+    {course.entries?.filter(e => e.paused.length).map(e => <p key={e.leg}><Text mono value={e.leg} /> · {e.pending} pending · paused by <Text value={e.paused.join(', ')} /></p>)}
     {course.detection_incomplete && <p>Deadlock check incomplete. Review ticket prerequisites and station occupancy.</p>}
-    {course.deadlocks?.map(g => <p key={g.tickets.join(',')}>Deadlock · {g.tickets.length} tickets. {g.recovery
+    {course.deadlocks?.map(g => <p key={g.tickets.join(',')}>Deadlock · {g.tickets.length} tickets
+      {g.stations.length > 0 && <> · waiting on <Text value={g.stations.join(', ')} /></>}. {g.recovery
       ? <>Check <TicketLink repository={repository} id={g.recovery} /> first. Baton allows this ticket past the station pause; other checks still apply.</>
-      : <>Check for a station still draining, then inspect prerequisites on {g.tickets.slice(0, 5).map(id => <span key={id}><TicketLink repository={repository} id={id} /> </span>)}.</>}</p>)}
+      : <>Possible owner action needed. Check for a station still draining, then inspect prerequisites.</>}
+      {' '}{g.tickets.filter(id => id !== g.recovery).map(id => <span key={id}><TicketLink repository={repository} id={id} /> </span>)}</p>)}
     {full.map(l => <p key={l.leg}><Text mono value={l.leg} /> · {l.slots_held} of {l.max_concurrency} slots in use. Check current assignments before starting more work.</p>)}
     {result && <p role="status">{result}</p>}
     {closed && !feedback && !over.length && <p>Queue details unavailable. {health && <Link to={health}>Check queue health</Link>}</p>}

@@ -31,7 +31,7 @@ export interface CourseMapLayout {
   height: number;
 }
 
-function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>) {
+export function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>) {
   const out = new Map(stations.map((id) => [id, new Set<string>()]));
   for (const leg of legs) if (leg.drawnAs !== 'check') {
     for (const from of leg.from) for (const to of leg.to) if (from !== to) out.get(from)!.add(to);
@@ -74,7 +74,7 @@ function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>)
   return ranks;
 }
 
-function placeLegs(legs: CourseLeg[], ranks: Map<string, number>) {
+export function placeLegs(legs: CourseLeg[], ranks: Map<string, number>) {
   const tags = new Map<string, Tag[]>();
   const forward: { leg: string; from: string[]; to: string[]; rank: number }[] = [];
   const unplaced: string[] = [];

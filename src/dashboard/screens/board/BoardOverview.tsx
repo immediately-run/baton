@@ -52,7 +52,9 @@ export function OfferIssues({ repository, conditions, ready }: { repository: str
   if (!causes.size && !fallback.size) return null;
   return <div id="offer-issues" tabIndex={-1}><Section title={closed.size || ready.some(r => r.failed_rule === 'intake') ? 'New offers paused' : 'Queue warnings'} tone="warn">
     <Band tone="warn">
-      <p>A queue warning alone may leave intake open. A pause on automatic offers allows expedited and direct claims. A paused station defers both.</p>
+      <p>{closed.size || ready.some(r => r.failed_rule === 'intake')
+        ? 'Check the recovery plan before claiming new work. A station pause also defers expedited and direct claims.'
+        : 'Queues are over their limits. Check intake on each course before taking action.'}</p>
       <ul className="bd-links">
         {[...causes].map(([key, { course, leg, depth, limit, id }]) => {
           const to = integer(id) && id > 0 ? pathOrNull('repository/conditions/{condition}', { repository, condition: String(id) }) : null;
@@ -61,10 +63,13 @@ export function OfferIssues({ repository, conditions, ready }: { repository: str
           return <li key={key}>{to ? <Link to={to}>{label}</Link> : label} · {depth - limit} over{closed.has(course) ? ' · Intake closed' : ''}
             {plan && <> · <Link to={plan}>Review recovery plan</Link></>}</li>;
         })}
-        {[...fallback].map((course) => <li key={JSON.stringify(course)}>
-          <Text mono value={course ?? 'Course not reported'} />: The course has paused new offers (intake). Queue-limit details unavailable.
-          {course && <Link to={pathOrNull('repository/courses/{course}', { repository, course }) ?? pathOrNull('repository/courses', { repository })!}>Review recovery plan</Link>}
-        </li>)}
+        {[...fallback].map((course) => {
+          const to = course && pathOrNull('repository/courses/{course}', { repository, course });
+          return <li key={JSON.stringify(course)}>
+            <Text mono value={course ?? 'Course not reported'} />: The course has paused new offers (intake). Queue-limit details unavailable.
+            {to && <> <Link to={to}>Review recovery plan</Link></>}
+          </li>;
+        })}
       </ul>
     </Band>
   </Section></div>;

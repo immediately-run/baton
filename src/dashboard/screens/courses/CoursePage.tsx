@@ -7,7 +7,7 @@
 // `course.show`'s text (§12.3) and every station, leg and course name is data.
 import { useEffect, useState } from 'react';
 import { ReadGate } from '../../app/Refusal';
-import { Link, pathOf, pathOrNull, useSearch } from '../../app/router';
+import { Link, navigate, pathOf, pathOrNull, useSearch } from '../../app/router';
 import { ExtLink } from '../../lib/links';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
@@ -16,6 +16,7 @@ import type { ScreenProps } from '../contract';
 import { WindowPicker } from '../runners/RunnerScreen';
 import { sinceOf, windowWords } from '../runners/types';
 import { CourseGraph, queueWords, type Picked } from './CourseGraph';
+import { CourseFocus, selection } from './CourseFocus';
 import { RefusedNotice } from './CoursesScreen';
 import { LegTable } from './LegTable';
 import { RecoveryPlan } from './Recovery';
@@ -107,7 +108,15 @@ function StationPanel({ repository, station, tickets, more }: { repository: stri
 const dur = (d: Durations | undefined) => (d && d.count ? <>{seconds(d.median_s)} <span className="mut">(max {seconds(d.max_s)}, n {d.count})</span></> : <span className="mut">—</span>);
 
 function Body({ repository, course, first, since }: { repository: string; course: string; first: CourseAnswer; since: string | null }) {
-  const [picked, setPicked] = useState<Picked | null>(null);
+  const search = new URLSearchParams(useSearch());
+  const focus = selection(first, search.get('focus'));
+  const { picked, leg, station } = focus;
+  const setPicked = (p: Picked | null) => {
+    if (p) search.set('focus', `${p.kind}:${p.id}`);
+    else search.delete('focus');
+    const here = pathOrNull('repository/courses/{course}', { repository, course });
+    if (here) navigate(here + (search.size ? `?${search}` : ''));
+  };
   // The pages after the first, each read by the cursor the page before it gave.
   const [cursors, setCursors] = useState<string[]>([]);
   useEffect(() => setCursors([]), [since, course, repository]);
@@ -120,27 +129,26 @@ function Body({ repository, course, first, since }: { repository: string; course
   const next = last?.next_cursor;
   const pending = pages.length > loaded.length;
   const file = first.course.file;
-  const leg = picked?.kind === 'leg' ? first.legs.find((l) => l.leg === picked.id) : undefined;
-  const station = picked?.kind === 'station' ? first.stations.find((s) => s.station === picked.id) : undefined;
   const stats = first.stats.course;
   return (
     <>
       <RefusedNotice course={first} />
-      <p className="course-line">
-        runners <strong>{first.runners.declaring}</strong> declaring, <strong>{first.runners.alive}</strong> alive
-        {' '}· {first.counts.tickets} tickets · window {windowWords(first.window.until - first.window.since)}
-      </p>
+      <dl className="course-tiles">
+        <div><dt>Runners</dt><dd>{first.runners.declaring} declaring · {first.runners.alive} alive</dd></div>
+        <div><dt>On the course</dt><dd>{first.counts.tickets}</dd></div>
+        {first.stations.filter(s => s.end).slice(0, 2).map(s =>
+          <div key={s.station}><dt><Text mono value={s.station} /> · 24 h</dt><dd>{s.arrived_today}</dd></div>)}
+      </dl>
+      <p className="course-line">Activity window {windowWords(first.window.until - first.window.since)}</p>
       {file != null ? (<>
-        {first.entries?.map((e) => <p key={e.leg}>Entry {e.leg}: {e.pending} pending · {e.paused.length ? `paused by ${e.paused.join(', ')}` : 'open'}</p>)}
-        {first.deadlocks?.map((d) => <p className="tone-warn" key={d.tickets[0]}>Deadlock: <TicketList repository={repository} ids={d.tickets} />
-          {d.stations.length ? ` · waiting on ${d.stations.join(', ')}` : ''}
-          {d.recovery ? ` · ${d.recovery} may cross a soft threshold` : ' · owner action needed: resolve a prerequisite or change a threshold'}</p>)}
-        {first.detection_incomplete ? <p className="tone-warn">Deadlock check incomplete: this arena exceeds the analysis limit.</p> : null}
-        <CourseGraph file={file} stations={first.stations} legs={first.legs} picked={picked} onPick={setPicked} label={`Course ${course}: its stations and legs`} />
+        {first.entries?.filter(e => !e.paused.length).map(e =>
+          <p key={e.leg}>Entry <Text mono value={e.leg} />: {e.pending} pending · open</p>)}
+        <div className="course-explorer">
+          <CourseGraph file={file} stations={first.stations} legs={first.legs} picked={picked} onPick={setPicked} faded={focus.faded} label={`Course ${course}: its stations and legs`} />
+          <CourseFocus course={first} focus={focus} choose={setPicked} />
+        </div>
       </>) : <p className="empty">No file of this course was ever accepted.</p>}
-      {leg ? <LegPanel repository={repository} file={file} leg={leg} /> : station ? <StationPanel repository={repository} station={station} tickets={tickets} more={!!next} /> : (
-        <p className="mut course-hint">Choose a leg for its runs and blocked tickets, or a station for the tickets resting there.</p>
-      )}
+      {leg ? <LegPanel repository={repository} file={file} leg={leg} /> : station ? <StationPanel repository={repository} station={station} tickets={tickets} more={!!next} /> : null}
       {first.runs_truncated ? <p className="mut">The window holds more runs than are listed: the newest are shown.</p> : null}
 
       <Section title="Legs">
