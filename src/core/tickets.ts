@@ -212,9 +212,17 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const waits = new Map<number, number>();
   for (const c of cx.sql<{ id: number; claim_id: number }>(
     `SELECT id, claim_id FROM conditions WHERE repository_id = ? AND outcome = 'open' AND disposition != 'notify' ORDER BY id DESC`, repo)) waits.set(c.claim_id, c.id);
-  const blocks = new Map<string, { kind: string; ref: string; since: number }>();
-  for (const b of cx.sql<{ ticket_id: string; kind: string; ref: string; since: number }>(
-    'SELECT ticket_id, kind, ref, since FROM ticket_blocks WHERE repository_id = ? ORDER BY ticket_id, since DESC, kind DESC, ref DESC', repo)) blocks.set(b.ticket_id, { kind: b.kind, ref: b.ref, since: b.since });
+  // R-BTN-75: explain the oldest gate on this queue. Future legs can have
+  // their own stored capability rows even while the ticket is ready here.
+  const blocks = new Map<string, { kind: string; leg?: string; ref: string; since: number }>();
+  for (const b of cx.sql<{ ticket_id: string; kind: string; leg: string; ref: string; since: number }>(
+    `SELECT b.ticket_id, b.kind, b.leg, b.ref, b.since FROM ticket_blocks b
+     JOIN ticket_stations s ON s.ticket_id = b.ticket_id
+     WHERE b.repository_id = ? AND b.binds = 'gate' AND (b.leg = '' OR b.leg = s.next_leg)
+       AND (b.until IS NULL OR b.until > ?)
+     ORDER BY b.ticket_id, b.since DESC, b.kind DESC, b.ref DESC, b.leg DESC`, repo, now)) {
+    blocks.set(b.ticket_id, { kind: b.kind, ...(b.leg ? { leg: b.leg } : {}), ref: b.ref, since: b.since });
+  }
   const questions = new Map(cx.sql<{ ticket_id: string; question_id: string | null; leg: string }>(
     'SELECT ticket_id, question_id, leg FROM ticket_questions WHERE ticket_id >= ? AND ticket_id < ? AND answered_at IS NULL', lo, hi).map((q) => [q.ticket_id, q]));
   const person = new Map<string, boolean>();
@@ -272,7 +280,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       : state === 'running' ? running(c.active!)
       : state === 'waiting-person' ? { leg: t.next_leg, question_id: question && question.leg === t.next_leg ? question.question_id : null }
       : state === 'held' ? { set_by: t.set_by, reason: t.hold_reason, since: t.set_at }
-      : state === 'blocked' ? { kind: block?.kind ?? null, ref: block?.ref ?? null, since: block?.since ?? t.blocked_since }
+      : state === 'blocked' ? block ?? { kind: null, ref: null, since: t.blocked_since }
       : state === 'backing-off' ? { attempt: cx.core.claims.failedAttempts(t.id).length, max_runs: retryMax, until: t.retry_after }
       : state === 'suspended' ? { station: t.station, waits_for: t.waiting_on, ...(facts.queued === 'missing' ? { reason: NO_LEG_QUEUED } : {}) }
       : state === 'closed' ? { at: end?.closed_at ?? null, end: end ? end.final_station ?? end.closed_as : t.station }

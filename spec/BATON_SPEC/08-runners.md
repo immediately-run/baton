@@ -25,7 +25,9 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     (§9.5) is dead: its calls are refused `runner-reaped` until it re-keys (R-BTN-14), which
     starts a new incarnation of the same runner holding no claim.
 - **R-BTN-9 (the runner declares its lease timeout).** `status: partly B-352` `lease_timeout_s` on each heartbeat,
-  clamped to [900, 86400], default 900. The sidecar fences (R-BTN-6, R-BTN-26) on the lowest of
+  clamped to [900, 86400], default 900. The CLI accepts `--lease-timeout-s` in that range
+  (whole seconds, S-BTN-454). Omission preserves a saved lease. A longer lease delays
+  automatic recovery after host loss. The sidecar fences (R-BTN-6, R-BTN-26) on the lowest of
   the value in force at `last_ok` and every value it has declared since, so a heartbeat that
   lowers the timeout and loses its response never leaves Baton reaping on a shorter lease than
   the fence's. A named installation commits that minimum before sending a reduction;
@@ -327,6 +329,8 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     fences the previous controller. Its successor authenticates to Baton and reconciles the
     saved slots before admission. A failed start gets one attempt with the previous approved
     build against the current records. The original lease and dispatch bounds still apply.
+    A recovered session runs its remaining hooks with the wrapper supplied at allocation,
+    even when the successor CLI is in another directory. A new session uses the current CLI's wrapper.
     Ordinary runners, API 1 and installations requiring machine locks must drain.
   - **Interrupted operations in a named installation (S-BTN-454).** Commit the claim
     request before asking Baton; install the slot and clear its intent together. If the reply

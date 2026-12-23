@@ -79,7 +79,7 @@
 .cg-map .cg-chip.cg-blocked, .cg-map .cg-chip.cg-held, .cg-map .cg-rework { border-style: dashed; }
 .cg-map .cg-tag { border-radius: 99px; padding: 0 8px; gap: 6px; justify-content: space-between; font-size: 10.5px; }
 .cg-map .cg-tag .cg-words { flex: 0 0 auto; max-width: 48%; }
-.cg-held, .cg-blocked { --tone: var(--warn); }
+.cg-blocked, .cg-held { --tone: var(--warn); }
 .cg-running { --tone: var(--ok); }
 .cg-ready { --tone: var(--fg); }
 .cg-waiting, .cg-backing-off { --tone: var(--mut); }

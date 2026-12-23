@@ -23,3 +23,7 @@ The [second review](https://github.com/immediately-run/baton/pull/1025#issuecomm
 found missing evidence at the Queue health destination and on active check tags.
 The fixes read the selected leg's stored capabilities and include running counts
 per station in the course read (§14).
+
+The [third review](https://github.com/immediately-run/baton/pull/1025#issuecomment-7999072197)
+found two reads that treated a different leg's block as current. Tickets and
+course readiness now apply the existing scope of R-BTN-75.
