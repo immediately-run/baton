@@ -214,7 +214,12 @@ Not built, each a design its rule below still states:
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
     station, in colour and a text label (§11). In the course graph, a check tag is another
-    rendering of that same leg and state (R-BTN-69).
+    rendering of that same leg and state (R-BTN-69). The interactive course map
+    (S-BTN-457) names each leg, station and state in words. Forward legs use chips,
+    checks and rework use tags with local counts. Station pills show resting work
+    separately from admitted occupancy over high (R-BTN-79); on legacy courses use
+    the busiest bounded outgoing queue with local work, breaking ties in file order.
+    Its ratio changes tint at 80% and 100%. The queue warning still requires excess.
 
 - **Asking about blocks** (R-BTN-75).
   - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,

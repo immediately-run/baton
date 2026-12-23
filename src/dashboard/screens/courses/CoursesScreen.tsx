@@ -1,6 +1,6 @@
 // CoursesScreen.tsx — `/repositories/{r}/courses` (B-212 item 3): one card per course of the
 // repository — `repo.courses` names them, `course.show?summary=1` (no tickets, no runs) fills
-// each: id and version, the runners declaring it and alive, the small graph with resting counts
+// each: id and version, the runners declaring it and alive,
 // and each leg's state, the legs' table with the window's figures, an end station's arrivals,
 // and a refused newer file as a notice. Read-only: a course changes by a commit (§5.7).
 import { ReadGate } from '../../app/Refusal';
@@ -10,7 +10,6 @@ import { Text } from '../../lib/Text';
 import { Band, Card, CliLine, Empty, ErrorNote, Loading, PageHeader } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 import { windowWords } from '../runners/types';
-import { CourseGraph } from './CourseGraph';
 import { LegTable } from './LegTable';
 import { RecoveryPlan } from './Recovery';
 import type { CourseAnswer, CoursesAnswer } from './types';
@@ -52,7 +51,7 @@ function CourseCard({ repository, id, read }: { repository: string; id: string; 
       {c.course.file != null ? (
         <details className="course-diagnostics">
           <summary>Course map and leg statistics</summary>
-          <CourseGraph file={c.course.file} stations={c.stations} legs={c.legs} size="small" label={`Course ${id}: its stations and legs`} />
+          {c.deadlocks?.length ? <span className="tone-warn">{c.deadlocks.length} closed wait group(s)</span> : null}
           <LegTable file={c.course.file} legs={c.legs} />
         </details>
       ) : <p className="empty">No file of this course was ever accepted.</p>}
