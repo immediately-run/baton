@@ -13,7 +13,7 @@ import { withCore } from '../helpers';
 
 const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
 
-it('S-BTN-460: uses canonical protocol names and labels unknown refs without guessing', () => {
+it('S-BTN-461: uses canonical protocol names and labels unknown refs without guessing', () => {
   expect(protocolCapabilityLabel('runner:ctx:claim-offered-leg.1')).toBe('ctx:claim.offered_leg@1');
   expect(protocolCapabilityLabel('runner:ctx:claim-offered-leg.2')).toBe('ctx:claim.offered_leg@2');
   expect(protocolCapabilityLabel('runner:ctx:new-field.2')).toBe('unknown protocol capability runner:ctx:new-field.2');

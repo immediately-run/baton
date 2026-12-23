@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe('the Runners list (B-211 item 1)', () => {
-  it('S-BTN-460: shows the client build, declared messages and the message ready work needs', async () => {
+  it('S-BTN-461: shows the client build, declared messages and the message ready work needs', async () => {
     mockFetch({ '/v1/repositories/docs/runners': { ...LIST, runners: [runner(1, {
       client_version: '0.1.15+dev.012345abcdef', protocol_capabilities: ['ctx:claim.offered_leg@1'], missing_protocol: ['std:review-question@1'],
     })] } });

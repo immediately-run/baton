@@ -75,7 +75,7 @@ interface NoticeRow {
 
 
 export class Notices {
-  constructor(private readonly c: { store: Store; now: () => number }) {}
+  constructor(private readonly c: { store: Store; now: () => number; intake: (repo: string, course: string) => QueueOver['intake'] }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -141,8 +141,7 @@ export class Notices {
          AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.credential_id = ? AND n.repository_id = q.repository_id AND n.kind = 'queue-over'
                          AND n.ref = q.course_id || ':' || q.leg AND n.state != 'closed')
        ORDER BY q.course_id, q.leg`, repository, credential)) {
-      // A leg over its bound closes its course's intake (R-BTN-79), so the payload says `closed`.
-      const payload: QueueOver = { course: q.course_id, leg: q.leg, depth: q.depth, max_queue: q.max_queue, intake: 'closed' };
+      const payload: QueueOver = { course: q.course_id, leg: q.leg, depth: q.depth, max_queue: q.max_queue, intake: this.c.intake(repository, q.course_id) };
       this.exec(`INSERT INTO notices (id, credential_id, repository_id, ticket_id, kind, ref, state, attempts, not_before, payload_json, updated_at, created_at)
                  VALUES (?, ?, ?, NULL, 'queue-over', ?, 'queued', 0, ?, ?, ?, ?)`, randomHex(16), credential, repository, `${q.course_id}:${q.leg}`, now, JSON.stringify(payload), now, now);
     }

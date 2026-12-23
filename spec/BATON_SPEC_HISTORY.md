@@ -18,6 +18,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-23 — R-BTN-79: intake recovery (S-BTN-289).**
+  Course reads distinguish holds from readiness and show how far each queue is over
+  its limit. A person can confirm a selection of current retry decisions. An optional
+  observer can investigate aggregate evidence before the dashboard opens.
+
 - **2026-12-22 — R-BTN-159: API keys behind signing proxies (S-BTN-126).**
   A Web Bot Auth signature added in transit used to send a bearer request to the
   SSH signature verifier. Baton now distinguishes that proxy metadata before selecting

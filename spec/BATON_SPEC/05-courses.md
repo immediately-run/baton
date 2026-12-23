@@ -127,6 +127,8 @@ Designs for this section that are not built are on the proposal page
   | `question_from` | leg | for `kind: person`: an ordered list of `{leg, output, option?, scoped_option?}`, the producing legs and outputs its question may be built from | R-BTN-116 |
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
+  | `high_watermark`, `low_watermark` | non-end station | pause and resume new producers | R-BTN-79 |
+  | `max_concurrency` | runner leg | simultaneous assignments, including sessions | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
   | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg; retiring (B-564) | R-BTN-71 |
   | `replay_safe` | leg | `false` when it has side effects outside git and its forge | R-BTN-82, R-BTN-84 |
@@ -445,14 +447,71 @@ Designs for this section that are not built are on the proposal page
     queue. Depth above it raises `baton.queue-over`, closed when the depth is back within it.
     The arena condition carries `course`, `leg`, `depth` and `max_queue`; the courier notice
     still issues on the crossing. Core never holds, refuses or reorders for it.
-  - **Intake.** An arena's course is `closed` while any of its legs is over `max_queue`
+  - **Legacy intake.** Without station watermarks an arena's course is `closed` while any of its legs is over `max_queue`
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
     an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
     recommended.
+  - **Station feedback (S-BTN-459).** A non-end station can set `high_watermark` (integer
+    1–10,000) and, with it, `low_watermark` (integer from zero to one below high, default
+    high minus one). Count each admitted live ticket once at its recorded source until
+    arrival, including blocked, held and running work. A filing enters on its first successful
+    claim; a path also proves admission. Release, retry and returning to the start keep
+    admission. Ends contribute zero. At each committed change pause producers at or above
+    high, resume at or below low, and preserve the previous decision in between.
+  - **Local gate.** With any watermark, `max_queue` still warns but no longer determines
+    intake. Check the selected leg's distinct possible destinations, excluding its own
+    source. Check the start itself only for a new admission. Any paused target defers this
+    start, including named and expedited work. A previously authorized start and its
+    arrival stand even above high. Person and fact arrivals can likewise exceed high.
+    No place is reserved. The course summary closes only if all pending entry legs are
+    paused (use `start_leg` if none are pending). A busy leg is independent of intake.
+    A course with watermarks or leg limits can scan past the usual candidate horizon
+    to find work behind a paused queue. Intake transitions refresh outstanding queue
+    notices and log `course-closed` or `course-opened` once per committed change.
+  - **Leg slots.** A leg run under a claim may set `max_concurrency` (integer 1–10,000).
+    One pool per arena, course and leg covers every departure, runner and session. A claim
+    takes its offered slot transactionally, keeps it at first advance, and exchanges it
+    atomically at each chained start. Finish without starting another run or end to
+    release it; a fence-pending reap retains it until clearance. Count existing assignments
+    through renames and reductions. A reduced limit prevents new assignments until room
+    returns. Omitted limits are unbounded. Capability seats remain independent.
+  - **Deadlock detection.** In one arena, follow live prerequisite blocks on the selected
+    action and its paused targets. Treat active work, external waits and fences as possible
+    releases. A holder can finish independently of its next slot. Repeatedly remove tickets
+    that could move and credit their releases; remove each station with at most its low
+    watermark left. Report closed cyclic components of the remainder separately from their
+    upstream waiters. Within each, the oldest admitted member waiting only on pressure
+    (station change time, then id) may claim across that pause. Reassess after each move.
+    All other gates still apply. Without such a member, check for a separate pause
+    still draining. If none can drain, resolve a prerequisite or raise the relevant
+    thresholds to release the wait. Raising only high leaves a previous pause in place
+    between watermarks: set low at or above the current occupancy to resume immediately.
+    `course.show` exposes `entries`, `deadlocks`, `detection_incomplete`, station `occupancy`,
+    watermarks and `paused`, and leg `slots_held` and `max_concurrency`. The alarm opens
+    `baton.deadlock` while a group persists or the check is incomplete (over 5,000 live
+    positions or 20,000 wait edges). An incomplete check grants no exception.
+    This snapshot cannot guarantee eventual progress.
+  - **Example configuration.** A station with `{"high_watermark": 8, "low_watermark": 5}`
+    stops new producers at eight admitted tickets and resumes at five. Giving a leg
+    leaving that station `{"max_concurrency": 2}` lets two claims drain it at once.
+    Both claims still count there until their arrivals commit.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
+  - **Recovery (S-BTN-289).** Holds remain in the queue. The Courses view counts them
+    separately from ready, waiting and backing off; an independent block still appears.
+    For each over-limit queue show its excess, the current warning's age, holds by reason,
+    and the course's stalled runs. Distinguish the queued leg from the last attempt.
+    Lifting a hold alone leaves depth unchanged. A person can review individual decisions
+    or confirm an exact selection of open retry decisions (R-BTN-122).
+  - A deployment may enroll one arena for read-only investigation. On alarms at most once
+    per minute, send the private observer the eight largest excesses, with aggregate hold,
+    last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
+    Repeated unexplained failures or a stalled run may prompt a bounded model suggestion.
+    Only an administrator session sees that suggestion, labelled unverified with sources,
+    uncertainty and a check, for matching current evidence. Observation and suggestion
+    grant no action and have no part in allocation, authorization or retry policy.
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
     appears in its arena's queue-health report. The report shows its age and the refusal codes
     with counts for this queue episode, also grouped by runner. Baton counts exclusions at the
@@ -863,8 +922,15 @@ Designs for this section that are not built are on the proposal page
     the recorded PR tip as its second parent. A moved default tip refuses the write. The
     write does not lease the PR branch. A test waiver applies only before the first review.
     Other repositories use their own CI. A merge outside Baton is not gated by Baton.
+  - **Repository test command.** The standard create-pr gate reads `test_command` from
+    the pinned repository’s `.baton/baton.json`, using the verified `agent_command` revision
+    when signed control applies. Its first string names the executable and
+    each remaining string is one literal argument. The leg rejects an empty array, blank
+    entries, non-string entries, NUL and line breaks. It invokes the command without a shell.
+    When absent, the leg runs `npm run <test_script>` (default `test`). Only npm invocations
+    use npm dependency setup. Isolated file reruns require `npm run <script>`.
   - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
-    `npm run <test_script>` and its `npm ci` are bounded at 1,800 s, the
+    test command and any `npm ci` are bounded at 1,800 s, the
     leg's own bound. The runner host's operator may raise it, never lower it, with
     `BATON_RUN_TESTS_TIMEOUT_S` (whole seconds) in the environment the leg inherits, as with
     `BATON_AGENT_WRAPPER`; an arena cannot set it. A value below the leg's bound, past

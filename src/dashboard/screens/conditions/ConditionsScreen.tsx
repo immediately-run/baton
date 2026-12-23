@@ -57,6 +57,8 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
   const queueHealth = condition.type === 'baton.queue-health';
   const capabilityMissing = condition.type === 'baton.capability-missing';
   const oldForm = condition.type === 'baton.old-form';
+  const recovery = condition.type === 'baton.queue-over' && condition.detail?.course
+    ? pathOrNull('repository/courses/{course}', { repository, course: condition.detail.course }) : null;
   const page = oldForm ? null : queueHealth ? pathOrNull('repository/queue-health', { repository })
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = textOf(condition.type) === 'interact' || textOf(condition.type).startsWith('interact.');
@@ -65,7 +67,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
       <KindMark kind={kind} type={condition.type} />
       <div className="needs-main">
         <div className="needs-title">
-          {condition.detail?.runner ? <span>Runner <Text mono value={condition.detail.runner} /></span>
+          {recovery ? <strong>Review queue depth and intake</strong> : condition.detail?.runner ? <span>Runner <Text mono value={condition.detail.runner} /></span>
             : condition.detail?.runners ? <span><Text value={condition.detail.runners} /> runners</span>
               : <TicketLink id={condition.ticket_id} repository={repository} />}
           {condition.leg ? <span>leg <Text mono value={condition.leg} /></span> : null}
@@ -75,6 +77,9 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
           {!capabilityMissing && condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
+          {condition.type === 'baton.dependency-unconsented' && condition.detail?.target ? <span>
+            Sync is blocked for <Text value={condition.detail.count} /> dependent ticket(s). Owners of <Text mono value={condition.detail.target} /> can grant consent.
+          </span> : null}
           {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
             {condition.detail.leg ? <> · leg <Text mono value={condition.detail.leg} /></> : null}
             {condition.detail.version != null ? <> · refused version <Text value={condition.detail.version} /></> : null}
@@ -105,7 +110,8 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
         {interact && condition.url ? <ExtLink href={condition.url} kind="session" showHost /> : null}
         <RestartControls condition={condition} repository={repository} />
-        {page ? <Link to={page}>{queueHealth ? 'Open queue health report' : 'Resolve page'}</Link> : null}
+        {recovery ? <Link to={recovery}>Review recovery plan</Link>
+          : page ? <Link to={page}>{queueHealth ? 'Open queue health report' : 'Resolve page'}</Link> : null}
       </div>
     </li>
   );
@@ -119,7 +125,7 @@ function RetryDecisions({ repository, decisions }: { repository: string; decisio
   return (
     <div className="needs-main">
       {decisions.length > 0 ? <>
-        <p><strong>{decisions.length} open retry decisions</strong> — Retry lets the leg run again. Park leaves the ticket on hold.</p>
+        <p><strong>{decisions.length} open retry decisions</strong> across this repository. An unfiltered batch answers all of them. Park leaves tickets on hold.</p>
         <Controls view="repository/conditions" target={{ repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
@@ -201,19 +207,36 @@ export function ConditionsScreen({ params }: ScreenProps) {
           const conditions = (Array.isArray(data.conditions) ? data.conditions : []).filter((c) => typeFits(c.type) && ticketFits(c.ticket_id));
           // A person leg is no condition type: a type filter leaves the questions out.
           const questions = (Array.isArray(data.questions) ? data.questions : []).filter((q) => type === '' && ticketFits(q.ticket_id));
+          const sync = pathOrNull('repository/sync', { repository });
+          const diagnostics = ticket ? [] : [
+            ...(data.diagnostics?.sync_late ?? []).map((issue) => ({ kind: issue.kind, key: issue.kind,
+              detail: <>A sync has been wanted since <RelTime at={issue.wanted_at} />.</> })),
+            ...(data.diagnostics?.forge_secret_missing ?? []).map((issue) => ({ kind: issue.kind, key: `${issue.kind}:${issue.use}`,
+              detail: <>The <Text value={issue.use} /> secret is missing. An instance administrator can configure it.</> })),
+          ].filter((issue) => typeFits(issue.kind));
           // The read's order within each kind — severity, then age — with the questions among
           // the conditions of their own severity.
           const needs = [
             ...questions.map((q) => ({ rank: rank(q.severity), key: `q ${textOf(q.ticket_id)} ${textOf(q.leg)}`, node: <QuestionRow question={q} repository={repository} /> })),
             ...conditions.map((c) => ({ rank: rank(c.severity), key: `c ${textOf(c.condition_id)}`, node: <ConditionRow condition={c} repository={repository} /> })),
+            ...diagnostics.map((issue) => ({ rank: rank('normal'), key: issue.key, node: <li className="needs-row">
+              <div className="needs-main"><Text mono value={issue.kind} /><p>{issue.detail}</p></div>
+              {sync ? <Link to={sync}>Open Sync</Link> : null}
+            </li> })),
           ].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || a.i - b.i);
-          const sync = pathOrNull('repository/sync', { repository });
           return (
             <>
               {typeof data.held_posts === 'number' && data.held_posts > 0 && sync ? (
                 <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
               ) : null}
               <Section title="Needs you" count={needs.length} tone={needs.length ? 'warn' : 'mut'}>
+                {conditions.filter(c => c.type === 'baton.queue-over').map(c => {
+                  const d = c.detail;
+                  const to = d?.course && pathOrNull('repository/courses/{course}', { repository, course: d.course });
+                  return to && d?.depth != null && d.max_queue != null && d.depth > d.max_queue ?
+                    <Band key={c.condition_id} tone="warn"><p><Text mono value={d.course} /> · <Text mono value={d.leg} /> is {d.depth - d.max_queue} over its limit.{' '}
+                      <Link to={to}>Review affected tickets</Link></p></Band> : null;
+                })}
                 {!type && !ticket ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
                 {needs.length === 0
                   ? <Empty>Nothing needs you right now.</Empty>

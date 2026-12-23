@@ -19,6 +19,7 @@ import type { History } from './history';
 import type { Store } from './ports';
 import { BATON_WAITS, CAPABILITY_MISSING, STALLED_AFTER_MS } from './blocks';
 import { protocolBlockMessages } from './protocolDiagnostics';
+import { DEPENDENCY_UNCONSENTED } from './dependencies';
 
 /** R-BTN-160: a claim holds at most 20 open conditions. */
 export const OPEN_CONDITIONS_MAX = 20;
@@ -49,6 +50,27 @@ export function openEntryTickets(store: Store, ids: string[], except: string): S
   return new Set(store.exec<{ id: string }>(`SELECT DISTINCT ticket_id AS id FROM conditions
     WHERE ticket_id IN (SELECT value FROM json_each(?)) AND outcome = 'open' AND type <> ?
       AND (handler IS NULL OR ${PERSON_FLOOR})`, JSON.stringify(ids), except).toArray().map((r) => r.id));
+}
+
+/** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
+export function notifyCore(store: Store, now: number, entry: {
+  repo: string; type: string; ref: string | null; detail: Record<string, unknown>;
+}, { log = true } = {}) {
+  const { repo, type, ref, detail } = entry;
+  const prior = store.exec<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
+    WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
+      AND (outcome = 'open' OR closed_at >= ?) ORDER BY outcome = 'open' DESC, closed_at DESC, id DESC LIMIT 1`,
+  repo, type, ref ?? '', now - HOUR).toArray()[0];
+  const json = JSON.stringify(detail);
+  if (prior?.outcome === 'open') {
+    store.exec('UPDATE conditions SET detail_json = ? WHERE id = ? AND detail_json IS NOT ?', json, prior.id, json);
+    return;
+  }
+  if (prior) store.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL,
+    detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
+  else store.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
+    VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
+  if (log) logEvent(store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
 }
 
 export interface Ctx {
@@ -105,7 +127,7 @@ export interface ConditionEntry {
 }
 
 function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json' | 'outcome' | 'repository_id'>, explain: ReturnType<typeof protocolBlockMessages>) {
-  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', CAPABILITY_MISSING, 'baton.queue-over', UNCONFIRMED].includes(r.type);
+  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', CAPABILITY_MISSING, 'baton.queue-over', 'baton.deadlock', UNCONFIRMED, DEPENDENCY_UNCONSENTED].includes(r.type);
   const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
@@ -421,23 +443,8 @@ export class Conditions {
     this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail: shown });
   }
 
-  /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
-  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, { log = true } = {}) {
-    const now = this.c.now();
-    const prior = this.rows<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
-      WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
-        AND (outcome = 'open' OR closed_at >= ?) ORDER BY outcome = 'open' DESC, closed_at DESC, id DESC LIMIT 1`,
-    repo, type, ref ?? '', now - HOUR)[0];
-    const json = JSON.stringify(detail);
-    if (prior?.outcome === 'open') {
-      this.exec('UPDATE conditions SET detail_json = ? WHERE id = ? AND detail_json IS NOT ?', json, prior.id, json);
-      return;
-    }
-    if (prior) this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL,
-      detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
-    else this.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
-      VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
-    if (log) logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
+  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, options?: { log?: boolean }) {
+    notifyCore(this.c.store, this.c.now(), { repo, type, ref, detail }, options);
   }
 
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {

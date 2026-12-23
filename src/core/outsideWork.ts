@@ -326,8 +326,11 @@ export class OutsideWork {
   pending(repo?: string, ticket?: string) {
     const only = ticket ? ' AND t.id = ?' : repo ? ' AND t.repository_id = ?' : '';
     const args = ticket ? [ticket] : repo ? [repo] : [];
+    // B-236: an idle alarm needs one probe, without opening the window
+    // query's temporary cursors. Unweighed evidence still runs below.
+    const empty = !repo && !ticket && !this.rows('SELECT 1 FROM pending_fact_arrivals LIMIT 1').length;
     // Keep a ref's original queue position and prefer service candidates over a sync for that ref.
-    for (const a of this.rows<Arrival & { ticket_id: string; attestation_id: number | null }>(`SELECT p.* FROM pending_fact_arrivals p CROSS JOIN tickets t ON t.id = p.ticket_id WHERE 1${only}
+    for (const a of empty ? [] : this.rows<Arrival & { ticket_id: string; attestation_id: number | null }>(`SELECT p.* FROM pending_fact_arrivals p CROSS JOIN tickets t ON t.id = p.ticket_id WHERE 1${only}
       ORDER BY MIN(p.found_at) OVER (PARTITION BY p.ticket_id, p.ref), p.ref, p.ticket_id, p.attestation_id IS NULL, p.found_at, p.attestation_id`, ...args)) {
       if (this.held(a.ticket_id)) continue;
       if (a.attestation_id !== null && this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", a.ticket_id).length) continue;

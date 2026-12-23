@@ -15,7 +15,7 @@ import type { ForgeRegistration } from './forges/types';
 import { gitText } from './git.mjs';
 import { join, resolve } from 'node:path';
 import { send } from '../client/send.mjs';
-import { DEFAULT_URL } from '../client/config.mjs';
+import { DEFAULT_URL, identityFile } from '../client/config.mjs';
 import { remoteSlug } from './cli';
 import { checkKey, Undetermined } from './tickets-baton';
 import { readSettingsJson, readTicketSettings } from './tickets-config';
@@ -182,7 +182,7 @@ export function batonTarget(root: string, io: { url?: string; identity?: string 
   const short = slug != null ? Object.entries(json.repos ?? {}).find(([, path]) => path.toLowerCase() === slug)?.[0] : undefined;
   return {
     url: io.url ?? process.env.BATON_URL ?? json.baton_url ?? DEFAULT_URL,
-    keyFile: io.identity?.trim() || process.env.BATON_KEY_FILE?.trim() || null,
+    keyFile: identityFile(io.identity),
     repository: short ?? (slug != null ? (slug.split('/').at(-1) ?? null)?.toLowerCase() ?? null : null),
     forgePath,
   };
