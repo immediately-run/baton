@@ -222,6 +222,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     if (at.origin !== 'https://api.github.com') throw new Error(`unexpected forge origin ${at.origin}`);
     return fetchLocal(`${at.pathname.startsWith(`/repos/${siblingRepo}`) && sibling ? sibling.url : url}${at.pathname}${at.search}`, init);
   });
+  return owner;
 }
 
 afterEach(async () => {
@@ -491,6 +492,48 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview, c
   await confirmEvidence(comment.html_url);
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? (homeHasForge ? 'run-tests' : 'merge') : changesNext });
 }
+
+it.each(['home verdict', 'sibling verdict', 'sibling listing fails'] as const)('S-BTN-467 adjudicates an owner merge: %s', async (mode) => {
+  const owner = await setup(true, 1, mode !== 'home verdict');
+
+  await sync();
+  expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  await sync();
+  expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  readPrHead();
+  await sync();
+  const verdictForge = sibling ?? forge!;
+  vi.stubEnv('TEST_PR_URL', verdictForge.pr.html_url);
+  vi.stubEnv('TEST_VERDICT', 'changes');
+  expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+  const [verdict] = verdictForge.comments;
+  expect(verdict.body).toContain('<!-- baton:verdict changes -->');
+  await confirmEvidence(verdict.html_url);
+  expect(await station()).toEqual({ station: 'reviewed', next_leg: 'adjudicate' });
+
+  expect((await keyCall(owner, '/v1/owner/home/tickets/T-1/resolve', {
+    decision: 'review-rounds-1', answer: 'merge',
+  })).status).toBe(200);
+  await sync();
+  if (mode === 'sibling listing fails') sibling!.faults.listOpen = 503;
+  const { outcome, log } = await run('adjudicate');
+  const detail = (await end()).end_detail;
+  if (mode === 'sibling listing fails') {
+    expect(outcome, [...log, detail].join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+    expect(detail).toContain(`cannot read review PRs in ${siblingRepo}`);
+    expect(forge!.comments).toEqual([]);
+    expect(sibling!.comments).toEqual([verdict]);
+    expect((await station()).station).toBe('reviewed');
+    return;
+  }
+  expect(outcome, [...log, detail].join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
+  expect(verdictForge.comments).toHaveLength(2);
+  if (sibling) expect(forge!.comments).toEqual([]);
+  const [, marker] = verdictForge.comments;
+  expect(marker.body.split('\n')[0]).toBe('<!-- baton:adjudicated merge -->');
+  await confirmEvidence(marker.html_url);
+  expect(await station()).toEqual({ station: 'adjudicated', next_leg: 'run-tests' });
+});
 
 describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
   beforeEach(() => setup(true, undefined, false, undefined, true));
@@ -1479,7 +1522,9 @@ describe('merge preflight against a fake home forge', () => {
       await withCore((core) => core.claims.resolveDecision('owner', ticket, { decision: 'review-rounds-1-after-gate', answer: 'round' }));
       await sync();
       expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
-      expect(forge!.comments).toHaveLength(1);
+      expect(forge!.comments.map((comment) => comment.body.split('\n')[0])).toEqual([
+        '<!-- baton:verdict changes -->', '<!-- baton:adjudicated merge -->',
+      ]);
     }
   });
 

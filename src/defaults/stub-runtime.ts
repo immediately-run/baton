@@ -63,6 +63,12 @@ class AgentExitError extends Error {}
 
 const PREFLIGHT_CONFLICT = 'Merge preflight conflict:';
 
+function previousReviewEvidence(ctx: LegCtx): string | undefined {
+  return ctx.pinnedSnapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence
+    ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse())
+      .find((a) => isReviewRound(a.leg) && a.outcome === 'finished')?.evidence;
+}
+
 function previousConflict(ctx: LegCtx): string | undefined {
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
@@ -409,8 +415,6 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       if (result?.next === 'decide' && (leg === 'run-tests' || leg === 'merge')) return null;
       if (course === 'create-pr' && leg === 'merge' && 'tests' in result && result.tests === 'waived') return null;
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
-      // The create-pr adjudication is an owner answer already recorded by Baton.
-      if (course === 'create-pr' && leg === 'adjudicate') return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
@@ -423,12 +427,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const heading = `baton: ${course}/${leg} ticket ${ctx.item.id}: `;
   const sha = ctx.pinnedSnapshot?.sha;
   if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read .baton/baton.json at');
-  if (course === 'create-pr' && leg === 'adjudicate') {
+  const adjudicate = course === 'create-pr' && leg === 'adjudicate';
+  if (adjudicate) {
     const round = (id: string) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
     const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0)
       .sort((a, b) => round(b.decision) - round(a.decision))[0];
     if (latest?.answer !== 'merge') throw new LegError('error.blocked', 'the owner has not answered merge');
-    return { reached: 'adjudicated', next: 'run-tests', suspend: true };
   }
   if (ctx.readOnly && (!readsOnly || !ctx.reviewStore)) throw new LegError('error.spec', 'reads_only requires a compatible runner and non-writing stub (R-BTN-183)');
   // S-BTN-222 (B-325): an open harness question can be silent and the stub cannot tell
@@ -443,8 +447,21 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const settings: BatonJson = JSON.parse(show(ctx.workdir, settingsSha, '.baton/baton.json'));
   const entry = courseSettings(ctx, settings, course, sha);
   const review = course === 'create-pr' && leg === 'review';
-  const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
+  const ticketText = verify || pushes || reconcile || review || adjudicate ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
+  if (adjudicate) {
+    // The owner's answer starts a new claim, whose snapshot path omits earlier claims' evidence.
+    const previous = previousReviewEvidence(ctx)?.split('#')[0];
+    // Review can use partial discovery as advice; adjudication uses it to choose where to write.
+    const prs = await reviewPrs(gateAsk(ctx, entry, repositories, ticketText), legRun, (msg) => {
+      throw new LegError('error.transient', msg);
+    });
+    const pr = prs.find((p) => p.pr === previous)?.pr ?? (prs.length === 1 ? prs[0].pr : undefined);
+    if (!pr) throw new LegError('error.blocked', prs.length === 0
+      ? 'adjudication found no eligible open PR'
+      : 'adjudication found multiple eligible open PRs and none matches the last recorded review');
+    return { reached: 'adjudicated', next: 'run-tests', suspend: true, adjudication: 'merge', pr };
+  }
   const fix = course === 'create-pr' && leg === 'fix';
   const merge = course === 'create-pr' && leg === 'merge';
   if (fix) {
@@ -645,9 +662,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   try {
     const logScope = (msg: string) => process.stderr.write(`${heading}${msg}\n`);
     const laterReview = review && (ctx.runNumber ?? 1) > 1;
-    const previous = laterReview ? ctx.pinnedSnapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence
-      ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse())
-      .find((a) => isReviewRound(a.leg) && a.outcome === 'finished')?.evidence : undefined;
+    const previous = laterReview ? previousReviewEvidence(ctx) : undefined;
     const reviewInputs = review && dir && !ctx.isReplay
       ? await reviewPrs({ ...gateAsk(ctx, entry, repositories, ticketText), forge_pushers: ctx.forge_pushers }, legRun, logScope, previous) : [];
     const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));

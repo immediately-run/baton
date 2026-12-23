@@ -1,0 +1,9 @@
+---
+title: B-627 review round 1
+description: Findings and fixes for the create-pr adjudication write target.
+---
+
+[Review of `6628321490457bfaf08dd5b6435db60dde413274`](https://github.com/immediately-run/baton/pull/937#pullrequestreview-6484819924): changes requested.
+
+- [Blocking: the adjudication target is lost across claims](https://github.com/immediately-run/baton/pull/937#discussion_r5036872044). Fixed: use Baton's recorded evidence from previous attempts when the snapshot path has none. With no matching reviewed PR and no unique candidate, stop as `error.blocked` instead of deferring to the checkout branch. S-BTN-467 gives adjudication two PRs and verifies that only the sibling PR that received the verdict gets the marker.
+- [Nit: scenario wording and PR body reference](https://github.com/immediately-run/baton/pull/937#discussion_r5036872064). Fixed: S-BTN-467 describes failed listing in any scoped repository, and the PR body now cites S-BTN-467.
