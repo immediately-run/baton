@@ -76,6 +76,19 @@ Designs for this section that are not built are on the proposal page
     against the pinned source, with the CLI at that pin — and each committed
     `.baton/courses/standard-<id>/` source tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
     it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
+  - **`baton repo init --check --diff BASE HEAD [--course ID]`** reads only committed Git
+    snapshots, resolving listed courses as the sync does without running their code. It compares all
+    listed courses unless one is named, using one observed head per unpinned branch per comparison.
+    It prints changes to the course version and minimum runner version, start and end, and each
+    leg's capabilities and work requirements, run, duration and queue bounds, departure and
+    outcome stations, and contract version. No change to those fields prints nothing. For a PR
+    changing `.baton/`, CI compares the target with the merge candidate and requires the exact
+    result in a `text` code block under `## Resolved course diff` in the description recorded
+    by the triggering event, even when the block is empty. Editing the description alone does
+    not trigger the check or change its result; a rerun of the same event still reads the old
+    description. The standard `create-pr` merge leg leaves a home PR changing `.baton/`
+    to a person and quotes the independently computed block in a PR comment referenced in the
+    hand-off reason (S-BTN-447).
   - **Trust.** Naming a source adopts its code with the rights of where it runs: the station
     function in the sync job's environment, leg scripts on runners (R-BTN-133).
 
@@ -510,7 +523,12 @@ Designs for this section that are not built are on the proposal page
     last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
     Repeated unexplained failures or a stalled run may prompt a bounded model suggestion.
     Only an administrator session sees that suggestion, labelled unverified with sources,
-    uncertainty and a check, for matching current evidence. Observation and suggestion
+    uncertainty and a check, for matching current evidence. The private observer
+    ranks checks whose predicates hold for the snapshot. It ignores generated prose and
+    abstains on an unknown choice or citation. Reviewed cases record a diagnosis,
+    intervention, observed outcome, verdict and evidence references. Only matching,
+    unexpired and unwithdrawn cases for this arena, course and leg may inform the
+    ranking. Withdrawing a case retains its history. Observation and suggestion
     grant no action and have no part in allocation, authorization or retry policy.
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
     appears in its arena's queue-health report. The report shows its age and the refusal codes

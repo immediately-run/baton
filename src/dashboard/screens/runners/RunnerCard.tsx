@@ -58,7 +58,22 @@ export function LeaseBar({ claim, now }: { claim: RunnerClaim; now: number }) {
   );
 }
 
-function ClaimBlock({ repository, claim, now }: { repository: string; claim: RunnerClaim; now: number }) {
+function ClaimBlock({ repository, claim, now, compact, live }: { repository: string; claim: RunnerClaim; now: number; compact: boolean; live: boolean }) {
+  const diagnostics = (
+    <dl className="kv">
+      {claim.attempt != null ? (
+        <div className="kv-row"><dt>attempt</dt><dd>
+          {claim.attempt}{claim.max_runs != null ? <> of {claim.max_runs}</> : null}
+          {claim.next_backoff_until != null ? <> · backing off until <UtcTime at={claim.next_backoff_until} /></> : null}
+        </dd></div>
+      ) : null}
+      {claim.deadline_at != null ? <div className="kv-row"><dt>deadline</dt><dd><RelTime at={claim.deadline_at} /></dd></div> : null}
+      <div className="kv-row"><dt>log</dt><dd>
+        {claim.log_dir != null ? <Text mono value={claim.log_dir} /> : <span className="mut">no log directory recorded</span>}
+        {claim.leg != null ? <> · <CliLine>baton leg log <Text value={claim.ticket_id} /> <Text value={claim.leg} /></CliLine></> : null}
+      </dd></div>
+    </dl>
+  );
   return (
     <div className="claim-block">
       <p className="claim-line">
@@ -66,26 +81,13 @@ function ClaimBlock({ repository, claim, now }: { repository: string; claim: Run
         {claim.leg != null ? <> · leg <Text mono value={claim.leg} /></> : <> · <span className="mut">no leg started</span></>}
         {' '}· running for {span(now - claim.claimed_at)}
       </p>
+      <p className="runner-line">Activity: {claim.activity ? <><Text mono value={claim.activity.kind} />{claim.activity.label != null ? <> · <Text value={claim.activity.label} /></> : null} · since <RelTime at={claim.activity.started_at} /></> : 'none reported'}</p>
+      {live ? <p className="runner-line">
+        {claim.session_url != null ? <ExtLink href={claim.session_url} kind="session" showHost join={claim.session_join === true ? claim.claim_id : null} />
+          : claim.session_link ? 'Leg page is not accessible to this session' : 'No leg page reported'}
+      </p> : null}
       <LeaseBar claim={claim} now={now} />
-      <dl className="kv">
-        {claim.attempt != null ? (
-          <div className="kv-row"><dt>attempt</dt><dd>
-            {claim.attempt}{claim.max_runs != null ? <> of {claim.max_runs}</> : null}
-            {claim.next_backoff_until != null ? <> · backing off until <UtcTime at={claim.next_backoff_until} /></> : null}
-          </dd></div>
-        ) : null}
-        {claim.deadline_at != null ? <div className="kv-row"><dt>deadline</dt><dd><RelTime at={claim.deadline_at} /></dd></div> : null}
-        <div className="kv-row"><dt>activity</dt><dd>
-          {claim.activity ? <><Text mono value={claim.activity.kind} />{claim.activity.label != null ? <> · <Text value={claim.activity.label} /></> : null} · since <RelTime at={claim.activity.started_at} /></> : <span className="mut">none reported</span>}
-        </dd></div>
-        <div className="kv-row"><dt>log</dt><dd>
-          {claim.log_dir != null ? <Text mono value={claim.log_dir} /> : <span className="mut">no log directory recorded</span>}
-          {claim.leg != null ? <> · <CliLine>baton leg log <Text value={claim.ticket_id} /> <Text value={claim.leg} /></CliLine></> : null}
-        </dd></div>
-        {claim.session_url != null ? (
-          <div className="kv-row"><dt>session</dt><dd><ExtLink href={claim.session_url} kind="session" showHost join={claim.session_join === true ? claim.claim_id : null} /></dd></div>
-        ) : null}
-      </dl>
+      {compact ? <details className="runner-disclosure"><summary>Run diagnostics</summary>{diagnostics}</details> : diagnostics}
     </div>
   );
 }
@@ -104,7 +106,7 @@ function Chips({ row }: { row: RunnerRow }) {
   );
 }
 
-export function RunnerCard({ repository, row, now, heading, notBuilt }: { repository: string; row: RunnerRow; now: number; heading?: ReactNode; notBuilt?: Record<string, string> }) {
+export function RunnerCard({ repository, row, now, heading, notBuilt, compact = false }: { repository: string; row: RunnerRow; now: number; heading?: ReactNode; notBuilt?: Record<string, string>; compact?: boolean }) {
   const state = stateOf(row, now);
   const mark = MARK[state];
   const page = pathOrNull('repository/runners/{runner}', { repository, runner: String(row.runner_id) });
@@ -113,6 +115,8 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
   // Controls: the registry's entries for the runner's screen; Stop only where a claim is held.
   const target: Record<string, unknown> = { repository, to_runner_id: row.runner_id, ...(row.claim ? { ticket_id: row.claim.ticket_id, reason: 'requested' } : {}) };
   const allowed = row.reaped_at != null ? [] : row.claim ? null : ['runner.status-request', 'runner.wind-down'];
+  const declared = new Set(row.capabilities.map((c) => c.capability));
+  const extraGrants = row.granted?.filter((grant) => !declared.has(grant)) ?? [];
   return (
     <Card
       className={`runner-card runner-${state}`}
@@ -124,9 +128,7 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
         {' '}· last seen <RelTime at={row.last_seen_at} />
         {row.last_report ? <> · last report <RelTime at={row.last_report.sent_at} /></> : null}
       </p>
-      <Chips row={row} />
-      {row.granted == null ? <p className="mut runner-note">A seed or bearer key: no grant binds it (<Text mono value={row.credential.kind} />).</p> : null}
-      {row.claim ? <ClaimBlock repository={repository} claim={row.claim} now={now} /> : null}
+      {row.claim ? <ClaimBlock repository={repository} claim={row.claim} now={now} compact={compact} live={row.alive} /> : null}
       {row.claims.length > 1 ? (
         <p className="runner-note">and {row.claims.length - 1} more: {row.claims.slice(1).map((c, i) => <span key={c.claim_id}>{i ? ', ' : ''}<TicketLink repository={repository} id={c.ticket_id} /></span>)}</p>
       ) : null}
@@ -138,6 +140,14 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
           {row.reaped_claim ? <>; its claim on <TicketLink repository={repository} id={row.reaped_claim.ticket_id} /> was reaped</> : null}
         </p>
       ) : null}
+      {row.granted == null ? <p className="mut runner-note">A seed or bearer key: no grant binds it (<Text mono value={row.credential.kind} />).</p> : null}
+      <details className="runner-disclosure">
+        <summary>Capabilities and grants</summary>
+        <Chips row={row} />
+        {extraGrants.length ? <ul className="chips" aria-label="Granted but not declared">
+          {extraGrants.map((grant) => <li className="chip chip-on" key={grant}><Text value={grant} /> · granted, not declared</li>)}
+        </ul> : null}
+      </details>
       {row.last_report ? (
         <div className="runner-report">
           <span className="mut">status report, <RelTime at={row.last_report.sent_at} /></span>

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { SCREENS, isScreenPath } from '../../src/core/screens';
 import { SCREEN_COMPONENTS } from '../../src/dashboard/app/App';
-import { NAV_LABEL, REPOSITORY_NAV, TENANT_NAV, navIdOf } from '../../src/dashboard/app/nav';
+import { NAV_LABEL, REPOSITORY_NAV, REPOSITORY_SETTINGS, TENANT_NAV, navIdOf } from '../../src/dashboard/app/nav';
 import { ReadGate, REPOSITORY_REFUSED } from '../../src/dashboard/app/Refusal';
 import { matchScreen, navigate, pathOf, pathOrNull } from '../../src/dashboard/app/router';
 import { useRead } from '../../src/dashboard/lib/reads';
@@ -66,10 +66,10 @@ describe('the router (B-221 item 1)', () => {
   });
 
   it('holds the sidebar’s table to screens.ts: every list-level screen has one entry, every entry a screen', () => {
-    const listed = [...REPOSITORY_NAV.flatMap((g) => g.ids), ...TENANT_NAV.ids, 'root'];
+    const listed = [...REPOSITORY_NAV.ids, ...REPOSITORY_SETTINGS.ids, ...TENANT_NAV.ids, 'root'];
     expect([...listed].sort()).toEqual([...new Set(SCREENS.map((s) => navIdOf(s.id)))].sort());
     for (const id of listed) expect(NAV_LABEL[id]).toBeTruthy();
-    expect(TENANT_NAV.ids.sort()).toEqual(SCREENS.filter((s) => s.role === 'administrator').map((s) => s.id).sort());
+    expect([...TENANT_NAV.ids].sort()).toEqual(SCREENS.filter((s) => s.role === 'administrator').map((s) => s.id).sort());
   });
 
   it('registers only screens of screens.ts', () => {
@@ -95,14 +95,14 @@ describe('the router (B-221 item 1)', () => {
     fireEvent.click(docs);
     expect(window.location.pathname).toBe('/repositories/docs/board');
     await screen.findByRole('navigation', { name: 'Repository overview' });
-    fireEvent.click(screen.getByRole('link', { name: /^Conditions/ }));
+    fireEvent.click(screen.getByRole('link', { name: /^Inbox/ }));
     expect(window.location.pathname).toBe('/repositories/docs/conditions');
-    expect(screen.getByRole('link', { name: /^Conditions/ }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: /^Inbox/ }).getAttribute('aria-current')).toBe('page');
     // jsdom's history.back is asynchronous: wait for its popstate.
     act(() => window.history.back());
     await waitFor(() => expect(window.location.pathname).toBe('/repositories/docs/board'));
-    await waitFor(() => expect(screen.getByRole('link', { name: /^Board/ }).getAttribute('aria-current')).toBe('page'));
-    expect(document.title).toBe('Board — Baton');
+    await waitFor(() => expect(screen.getByRole('link', { name: /^Overview/ }).getAttribute('aria-current')).toBe('page'));
+    expect(document.title).toBe('Overview — Baton');
   });
 
   it('the repository picker moves to the same screen of another repository', async () => {
@@ -116,7 +116,7 @@ describe('the router (B-221 item 1)', () => {
 
   it('shows the tenant screens to an administrator’s session and hides them from an owner’s', async () => {
     shell('administrator');
-    const admin = renderApp('/repositories/docs/board');
+    const admin = renderApp('/instances');
     expect(await screen.findByRole('link', { name: 'Instances' })).toBeDefined();
     admin.unmount();
     resetShell();

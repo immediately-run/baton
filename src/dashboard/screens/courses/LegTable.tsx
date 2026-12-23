@@ -4,10 +4,12 @@
 // the read's. The table carries everything the drawing does.
 import { Text } from '../../lib/Text';
 import { Table } from '../../lib/ui';
+import { routes } from './CourseFocus';
 import { LEG_GLYPH, LEG_WORD, legMark, legWords } from './CourseGraph';
 import { fileLeg, percent, seconds, type CourseLeg } from './types';
 
 export function LegTable({ file, legs, onPick }: { file: unknown; legs: readonly CourseLeg[]; onPick?: (leg: string) => void }) {
+  const route = routes(file);
   return (
     <div className="legs-table">
     <Table
@@ -17,7 +19,7 @@ export function LegTable({ file, legs, onPick }: { file: unknown; legs: readonly
       empty="The course file names no leg."
       columns={[
         { head: 'Leg', rowHeader: true, cell: (l) => (onPick ? <button type="button" className="btn btn-quiet" onClick={() => onPick(l.leg)}><Text mono value={l.leg} /></button> : <Text mono value={l.leg} />) },
-        { head: 'From → to', cell: (l) => <><Text value={(l.from ?? []).join(', ')} /> → <Text value={(l.to ?? []).join(', ')} /></> },
+        { head: 'From → to', cell: (l) => <Text value={route(l).summary} /> },
         { head: 'State', cell: (l) => {
           const mark = legMark(l);
           const words = legWords(l);
@@ -25,7 +27,8 @@ export function LegTable({ file, legs, onPick }: { file: unknown; legs: readonly
         } },
         { head: 'Queue', cell: (l) => (
           <span className={l.queue?.over ? 'tone-warn' : undefined}>
-            {l.queue?.depth ?? 0}{l.queue?.max_queue != null ? <> of {l.queue.max_queue}</> : null}{l.queue?.over ? ' ▲ over limit' : ''}
+            {l.queue?.depth ?? 0}{l.queue?.max_queue != null ? <> of {l.queue.max_queue}</> : null}{l.queue?.over ? l.queue.intake === 'closed' ? ' ▲ intake closed' : ' ▲ over limit' : ''}
+            {l.max_concurrency ? <> · {l.slots_held}/{l.max_concurrency} slots held</> : null}
           </span>
         ) },
         { head: 'Requires', cell: (l) => {

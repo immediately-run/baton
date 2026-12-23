@@ -83,7 +83,7 @@ describe('S-BTN-458: ranked course map', () => {
     } });
     expect(ranksOf(map)).toEqual([['sprig', 0], ['bud', 1], ['spore', 2], ['moss', 3]]);
     expect(map.tags.map(({ station, leg, kind }) => [station, leg, kind])).toEqual([
-      ['bud', 'prune', 'check'], ['moss', 'creep', 'check'],
+      ['bud', 'prune', 'rework'], ['moss', 'creep', 'rework'],
     ]);
   });
 
