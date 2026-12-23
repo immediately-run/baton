@@ -6,10 +6,14 @@
 // spool of transcript pointers and activity rows sits beside it (never in it, R-BTN-20).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { AdvanceAnswer, NextLegs } from '../shared/runner-wire';
+import type { AdvanceAnswer, ClaimAnswer, NextLegs } from '../shared/runner-wire';
 import type { CapabilityWithdrawal } from '../core/validate';
 
 export interface RunnerState {
+  /** Private supervisor record. Never included in hookView. */
+  controller?: { target: string; generation: number };
+  confirmed_runs?: { at: number; runs: Record<number, string> };
+  event_cursors?: Record<string, number>;
   runner_id: number | null;
   incarnation: number | null;
   secret: string;
@@ -26,6 +30,8 @@ export interface RunnerState {
   kept_claim_ends?: Record<number, Record<string, unknown>>;
   /** S-BTN-20: withdrawals that must stay declared through delivery of a saved end. */
   kept_end_withdrawals?: Record<number, CapabilityWithdrawal>;
+  /** One claim request at a time; a response and its slot replace this intent atomically. */
+  claiming?: { request: { request_id: string; ticket_id?: string; legs?: string[] }; checkout: string; start_before?: number } | null;
   /** Epoch ms of the last heartbeat Baton answered (R-BTN-6). */
   last_ok: number | null;
   /** The lease the server granted, in seconds. */
@@ -43,6 +49,8 @@ export interface KeptSessionCleanup {
   handle: Record<string, unknown>;
 }
 
+export type DispatchBounds = { legs?: string[]; maxLegs?: number; until?: number };
+
 /** R-BTN-72 (B-188): one held claim as the state file keeps it — the claim, and, while a leg
  *  runs, its run and the executor's handle (its JSON data), the leg's place and its ctx: what a
  *  restart within the lease reattaches with. */
@@ -54,6 +62,20 @@ export interface PersistedClaim {
   request_id?: string;
   /** The working tree the claim's legs run in (its own clone, or the home at one claim). */
   checkout?: string;
+  claim_answer?: ClaimAnswer;
+  /** Null records an originally unbounded invocation; absence is legacy state. */
+  dispatch_bounds?: DispatchBounds | null;
+  /** Last operation boundary for an executor using receipt recovery. */
+  operation?: RecoveryOperation;
+  /** Receipt for an arrival which finished the run before the handoff. */
+  arrival?: { station: string; run_id: string };
+  /** Concurrent raises never overwrite the pending executor call. */
+  raises?: Record<string, { run_id: string; question_id?: string; request: Record<string, unknown>; condition_id?: number }>;
+  /** Accepted channel ending, committed before the socket acknowledges it. */
+  channel_result?: { run_id: string; result: unknown };
+  /** Completed run and settlement hooks, retained while another operation is outstanding. */
+  exec_result?: { run_id: string; result: unknown };
+  hook_results?: { run_id: string; close?: { result: string | null }; handoff?: { result: string | null } };
   /** R-BTN-183: verified source text for a course with reads_only legs, private to the runner. */
   verified_ticket_text?: string;
   /** Runner-owned input directory of an in-flight read-only leg, retained for reattach. */
@@ -65,6 +87,8 @@ export interface PersistedClaim {
   /** The station the running leg leaves. */
   at?: string | null;
   handle?: Record<string, unknown> | null;
+  /** Host path copied into this leg's sandbox when the executor allocated it. */
+  session_wrapper?: string;
   ctx?: Record<string, unknown> | null;
   /** S-BTN-210: the saved handle/ctx still name the finished leg, not this successor. */
   kept?: {
@@ -77,7 +101,22 @@ export interface PersistedClaim {
     run: number | null;
     inputs: AdvanceAnswer['inputs'];
     since: number;
+    advance_at?: number;
+    advice?: unknown;
+    evidence?: string;
   };
+}
+
+export interface RecoveryOperation {
+  sent_at?: number;
+  successor_script?: string;
+  id: string;
+  kind: 'advance' | 'start' | 'exec' | 'close' | 'handoff';
+  run_id: string | null;
+  session_id?: string;
+  request: Record<string, unknown>;
+  phase: 'pending' | 'answered';
+  reply?: unknown;
 }
 
 export const emptyState = (): RunnerState => ({ runner_id: null, incarnation: null, secret: '', claim: null, last_ok: null, lease_timeout_s: null, lease_lost: false, lease_lost_because: null, declared: null });

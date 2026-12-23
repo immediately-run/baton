@@ -1,4 +1,5 @@
 import { MIGRATIONS } from '../../src/migrations';
+import type { Store } from '../../src/core/ports';
 
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.
@@ -115,7 +116,13 @@ export function setTierDropRank(sql: SqlStorage, rank: number): void {
 export function setTierDropReady(sql: SqlStorage, state: 'ready' | 'waiting'): void {
   sql.exec("UPDATE ticket_next_legs SET state = ? WHERE ticket_id = 'docs:A'", state);
 }
-import type { Store } from '../../src/core/ports';
+/** Restore pre-0214 state without changing the grants or edges that cause the notice. */
+export function rewindDependencyNoticeMigration(store: Store): void {
+  store.transaction(() => {
+    store.exec("DELETE FROM conditions WHERE type = 'baton.dependency-unconsented'");
+    store.exec('DELETE FROM _baton_migrations WHERE id = 214');
+  });
+}
 
 export const RUNNER_FAULT_TABLES = ['runner_fault_backoff', 'runner_fault_episodes', 'runner_fault_samples'] as const;
 

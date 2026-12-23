@@ -178,7 +178,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - every queued person's leg, with its question (R-BTN-116).
 
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
-    listing: a rule raises a condition `baton.<sub>`.
+    listing: a rule raises a condition `baton.<sub>`. The computed sync diagnostics
+    (R-BTN-94) are listed alongside them, not as stored conditions.
   - **A wait reaches a person through its stuck end.** A ticket that waits on another (R-BTN-370)
     is no Needs-you entry for that wait (R-BTN-120's `baton.prerequisite-*` aside): its block
     shows it blocked on its target. A ticket's **entries** here are its open conditions and its
@@ -257,6 +258,12 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       - It closes when its cause ends, including the queue-health advisory (R-BTN-79). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
+      - **`baton.old-form`** (B-563, courier retirement) is one arena-level warning evaluated
+        on the alarm. Its detail counts distinct registered personal courier keys
+        (`personal-courier`) and distinct runner sessions whose latest accepted heartbeat in
+        the last day supplied `couriers`, even an empty list (`runner-heartbeat`). A session
+        counts in the arenas its key is still granted on. Revoked keys do not count. It closes
+        when neither form remains and is removed with the courier.
       - `baton.runner-faulting` is one notice per runner key in each arena with an
         attributed end (R-BTN-122); a leg outcome on the key closes its notices. On attribution
         or recovery, Baton evaluates `baton.fleet-faulting` in those arenas: one notice

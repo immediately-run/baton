@@ -1,3 +1,4 @@
+import { refreshDependencyNotices } from '../dependencyNotices';
 import { WorkAttestations, mayWriteWork } from '../attestations';
 import { validate } from '../../shared/schema.mjs';
 import { hasGrant } from '../grants';
@@ -7,7 +8,8 @@ import { PERSON_NEED } from '../conditions';
 import { SESSION_COOKIE } from '../admin';
 import { matchAction } from '../actions';
 import { authorize } from '../reads/kit';
-import { checkAttestation, checkConditionResolve, checkCourseApply, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, DECISION_TYPE_NAME } from '../validate';
+import { checkAttestation, checkConditionResolve, checkCourseApply, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, checkServiceArrival, DECISION_TYPE_NAME } from '../validate';
+import { ARRIVAL_TYPE } from '../outsideWork';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { type HumanKeyMinimum } from '../policy';
@@ -170,7 +172,10 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   // B-113 (R-BTN-140's precedent): the repository's owners' consent to another repository's
   // tickets depending on theirs — the consent a dependency on a less visible repository needs
   // (§3.1). Given here, never by the dependent's own settings; `{withdraw: true}` takes it back.
-  if (m === 'POST' && rest === 'dependency-consents') return json(consentRoute(core.store, () => core.now(), repo, actor, await body(), () => core.blocks.refreshPrerequisiteVisibility()));
+  if (m === 'POST' && rest === 'dependency-consents') return json(consentRoute(core.store, () => core.now(), repo, actor, await body(), (dependent) => {
+    core.blocks.refreshPrerequisiteVisibility();
+    refreshDependencyNotices(core.store, core.now(), { dependent });
+  }));
   if (m === 'POST' && rest === 'bars') return json(core.admin.setBar(actor, repo, await body()));
   const lift = /^bars\/(\d+)\/lift$/.exec(rest);
   if (m === 'POST' && lift) return json(core.admin.liftBar(actor, repo, Number(lift[1])));
@@ -274,7 +279,7 @@ export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & 
   return json(await core.admin.humanKeys(body, signed.cred, new Set(breakGlass.keys())));
 }
 
-type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks' | 'armBy'>;
+type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks' | 'outsideWork' | 'armBy'>;
 
 export async function attestationRoute(core: AttestationCore, req: Request, url: URL): Promise<Response | null> {
   const add = /^\/v1\/repositories\/([^/]+)\/attestations$/.exec(url.pathname);
@@ -327,11 +332,27 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     if (!mayWriteWork(a.type, policy?.attestations, writer)) {
       throw new BatonError('forbidden', `this credential may not post ${a.type}`);
     }
-    if (!core.store.exec('SELECT 1 FROM tickets WHERE id = ?', a.subject.ticket).toArray().length) throw new BatonError('not-found', 'no live ticket for the subject');
+    if (a.type === ARRIVAL_TYPE && (req.headers.has('X-Baton-Api-Key') || core.policies.serviceWriterConflict(fp))) {
+      throw new BatonError('forbidden', 'a fact arrival requires a policy-named service key (R-BTN-192)');
+    }
     if (a.type === 'std:approval@1' && !a.subject.head) throw new BatonError('invalid-params', 'an approval must name a head');
     const result = validate(a.value, a.type, (id) => core.courses.schema(repo, id));
     if (result.length) throw new BatonError('invalid-params', `value does not match ${a.type}`);
+    const arrival = a.type === ARRIVAL_TYPE ? checkServiceArrival(a) : null;
+    if (arrival) {
+      a.subject.ref = arrival.ref;
+      const previous = records.arrival(repo, a.subject, fp, a.nonce);
+      if (previous) return previous;
+      if (core.store.exec('SELECT 1 FROM closed_tickets WHERE ticket_id = ?', a.subject.ticket).toArray().length) {
+        throw new BatonError('not-found', 'no live ticket for the subject');
+      }
+    }
+    if (!core.store.exec('SELECT 1 FROM tickets WHERE repository_id = ? AND id = ?', repo, a.subject.ticket).toArray().length) {
+      throw new BatonError('not-found', 'no live ticket for the subject');
+    }
+    if (arrival) core.outsideWork.checkServiceContinuation(a.subject.ticket, arrival.leg);
     const recorded = records.add(repo, a, writer);
+    if (arrival) core.outsideWork.serviceArrival(a.subject.ticket, arrival, recorded.id);
     lapse = a.lapses_at ?? null;
     core.blocks.write([a.subject.ticket], ['attestation']);
     return recorded;

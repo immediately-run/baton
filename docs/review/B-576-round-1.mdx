@@ -1,0 +1,15 @@
+---
+title: B-576 review round 1
+description: Findings and disposition for the ranked course map's routing, row ordering and tag geometry.
+---
+
+Reviewed [Baton #992](https://github.com/immediately-run/baton/pull/992) at
+`88785a2a11b767fabf7aba515117c06e2e243c85` ([review](https://github.com/immediately-run/baton/pull/992#pullrequestreview-6455278678)).
+Verdict: changes, with one blocker and three should-fix findings.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: neighbouring edges retrace their path via the margin](https://github.com/immediately-run/baton/pull/992#discussion_r5013423566) | Fixed: blocked short curves use the clear strip between adjacent bands in either direction; genuinely long edges still use the margin. The renamed course checks that short paths do not backtrack. |
+| [Should-fix: the rank pitch exceeds 136 px for tall tag stacks](https://github.com/immediately-run/baton/pull/992#discussion_r5013423586) | Recorded as a deviation in the PR body: 136 px is the nominal pitch, and expanding crowded gaps keeps the tags and chips disjoint. The dense fixture asserts both nominal and expanded gaps. |
+| [Should-fix: ordering changes propagate only two rows](https://github.com/immediately-run/baton/pull/992#discussion_r5013423597) | Fixed: each row publishes its updated positions during the sweep; the test follows two branches through five ranks. |
+| [Should-fix: the leftmost tag column can shrink to 64 px](https://github.com/immediately-run/baton/pull/992#discussion_r5013423605) | Fixed: reserve the full 190 px and assert it on the outermost tag in the renamed course. |

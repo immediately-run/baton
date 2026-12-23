@@ -240,7 +240,7 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     const needs = JSON.parse(JSON.stringify(roadmapPr)) as Record<string, any>;
     needs.legs.implement.requires = { capabilities: ['terraform'] };
     // A new head carries a registry: a repeat of the head is a refresh, and applies none.
-    // Install before any runner is live so S-BTN-452 does not hold this test's new course.
+    // Install before any runner is live so S-BTN-467 does not hold this test's new course.
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { registry: [course(3, 3, { course: needs })] }));
     const { id, secret } = await register('vm-a', { capabilities: ['llm-call'] });
     expect(await rows('SELECT id FROM courses WHERE id = ?', 'roadmap-pr')).toHaveLength(1);

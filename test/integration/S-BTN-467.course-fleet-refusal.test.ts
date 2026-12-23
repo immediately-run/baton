@@ -40,7 +40,7 @@ async function inferenceRunner(name: string) {
   return runner;
 }
 
-it('S-BTN-452 retains the old course when no live, granted executor provides the new need', async () => {
+it('S-BTN-467 retains the old course when no live, granted executor provides the new need', async () => {
   const expired = await inferenceRunner('expired');
   expect((await expired.beat({ executor: { provides: [need] } })).status).toBe(200);
   await setClock(T0 + 86_400_000);
@@ -57,7 +57,7 @@ it('S-BTN-452 retains the old course when no live, granted executor provides the
   expect(await recommended(declares.id)).toContain('docs:T-1');
 });
 
-it('S-BTN-452 applies the change when a live executor provides the granted capability', async () => {
+it('S-BTN-467 applies the change when a live executor provides the granted capability', async () => {
   await grantedRunner(owner, 'docs', 'old', ['agent-venue']);
   const ready = await inferenceRunner('ready');
   expect((await ready.beat({ executor: { provides: [need] } })).status).toBe(200);
@@ -67,13 +67,13 @@ it('S-BTN-452 applies the change when a live executor provides the granted capab
   expect(await notices()).toEqual([]);
 });
 
-it('S-BTN-452 applies the change with no live runner', async () => {
+it('S-BTN-467 applies the change with no live runner', async () => {
   expect(await post()).toMatchObject({ status: 200 });
   expect(await held()).toMatchObject({ version: 4, refused: null });
   expect(await notices()).toEqual([]);
 });
 
-it('S-BTN-452 applies only the exact refused revision with a signed owner command', async () => {
+it('S-BTN-467 applies only the exact refused revision with a signed owner command', async () => {
   const runner = await grantedRunner(owner, 'docs', 'old', ['agent-venue']);
   expect(await post()).toMatchObject({ status: 200, courses_refused: ['roadmap-pr'] });
   const { path, body } = plan('owner', ['course', 'apply', 'docs', 'roadmap-pr', '4', git.head!]);
@@ -86,7 +86,7 @@ it('S-BTN-452 applies only the exact refused revision with a signed owner comman
   expect(await signed(owner, path, { body })).toMatchObject({ status: 409 });
 });
 
-it('S-BTN-452 retries a refused branch source through an authenticated, exact sync', async () => {
+it('S-BTN-467 retries a refused branch source through an authenticated, exact sync', async () => {
   const runner = await grantedRunner(owner, 'docs', 'old', ['agent-venue']);
   const parent = git.head;
   const sha = 'a'.repeat(40);
@@ -109,7 +109,7 @@ it('S-BTN-452 retries a refused branch source through an authenticated, exact sy
   expect(await notices()).toEqual([{ severity: 'high', outcome: 'closed' }]);
 });
 
-it('S-BTN-452 retries a refused arena type replacement without inheriting the new gate early', async () => {
+it('S-BTN-467 retries a refused arena type replacement without inheriting the new gate early', async () => {
   const prior = { description: inference.description, values: inference.values };
   git.registry = [course(3, 3, { course: next })];
   expect(await git.post({ capability_types: { inference: prior } })).toMatchObject({ status: 200 });
@@ -129,7 +129,7 @@ it('S-BTN-452 retries a refused arena type replacement without inheriting the ne
   expect(await notices()).toEqual([{ severity: 'high', outcome: 'closed' }]);
 });
 
-it('S-BTN-452 holds a course introducing a gate shared by a different, retained course', async () => {
+it('S-BTN-467 holds a course introducing a gate shared by a different, retained course', async () => {
   const other = course(3, 3, { id: 'other' });
   // Use only course-local type declarations for this arena.
   const old = { ...next, capability_types: { inference: { description: inference.description, values: inference.values } } };
@@ -151,7 +151,7 @@ it('S-BTN-452 holds a course introducing a gate shared by a different, retained 
   expect(await recommended(runner.id)).not.toContain('docs:T-1');
 });
 
-it('S-BTN-452 holds a capability change when only the old floor has a matching isolation', async () => {
+it('S-BTN-467 holds a capability change when only the old floor has a matching isolation', async () => {
   git.registry = [course(3, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
     implement: { ...roadmapPr.legs.implement, isolation: 'session' } } } })];
   expect(await git.post({ capability_types: {} })).toMatchObject({ status: 200 });

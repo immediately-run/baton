@@ -1,9 +1,15 @@
 ---
-title: "S-BTN-452 a course update would strand a runner leg"
-description: "Sync keeps the old course when a previously claimable leg loses its last eligible runner because of a capability change. An arena owner can apply the refused revision anyway."
-section: "§5"
-order: 100
+title: "S-BTN-452 version skew before merge"
+description: "Protocol fixtures and a runner built from earlier history exercise the current wire and courses offline."
+section: "§15"
+order: 1
 ---
-A sync adds an executor-provided need to an existing runner leg. An alive runner could take the old leg, but no alive runner both provides the new need and is granted it. The course stays in force at its old version; the refusal names the leg and missing capability and raises an urgent condition. With a matching live runner, or with no live runner at all, sync applies the course. A signed owner command naming the refused revision applies it, closes the refusal and the condition, and does not waive the leg's claim requirements. The old course also stays in force if the new need and fleet eligibility cannot be met together, or if another course introduces the executor gate that strands it. A branch-source or incompatible arena type change that cannot apply separately from the board stays pending until the signed command authorizes an exact, freshly validated sync. A different source resolution does not use that authorization.
+Each leg protocol entry has accepted and refused examples. A runner from the previous
+commit runs against the current Baton and arena course; it neither takes work it cannot
+speak nor reports an unknown message as `contract-output`. With no earlier history,
+the scenario reports why it cannot run. A controlled runner missing the review-question message
+is refused the `run-tests` to `review`
+advance that a compatible runner takes. Removing the generated need makes the kit object and
+the advance protection fail. The offline report also names an arena-only declared need.
 
-**Rules:** R-BTN-69, R-BTN-107, R-BTN-121, R-BTN-125
+**Rules:** R-BTN-68, R-BTN-82, R-BTN-133

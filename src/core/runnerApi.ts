@@ -59,12 +59,12 @@ export interface Ctx {
    *  the claims — the re-arm and the withdrawal, before this beat delivers its messages. */
   legFinished: (runnerId: number, claimId: number, seq: number) => void;
   /** §11: where the claim is and what git shows of its ticket (R3-1232), from the claims. */
-  claimView: (claimId: number) => Record<string, unknown>;
+  claimView: (claimId: number, includeRun?: boolean) => Record<string, unknown>;
   /** R-BTN-67: the owner bars in force on the credential's repositories, for the heartbeat's `bars`. */
   bars: (now: number, credentialId: string) => unknown[];
   /** R-BTN-103: store the repositories and `asks` a heartbeat delivers notices for (`granted`: the
    *  repositories a machine key works on, null for any other key), returning what was refused. */
-  couriers: (runnerId: number, granted: string[] | null, entries: { repository: string; asks: string[] }[]) => { repository: string; code: string }[];
+  couriers: (runnerId: number, granted: string[] | null, declaration: Heartbeat['couriers']) => { repository: string; code: string }[];
   /** R-BTN-75: a runner became live or changed what it declares. */
   fleetChanged: () => void;
   /** R-BTN-75: a shadow report's claim holds its ticket, or no longer does — the claim's start
@@ -292,8 +292,8 @@ export class RunnerApi {
 
   /** R-BTN-4 (B-188): the runner's active claims, oldest first — several, up to its bound. */
   private activeClaims(runnerId: number) {
-    return this.rows<{ id: number; ticket_id: string; nonce: string; claimed_at: number; api_lease_cap_at: number | null }>(
-      `SELECT id, ticket_id, nonce, claimed_at, api_lease_cap_at FROM claims WHERE runner_id = ? AND status = 'active' ORDER BY claimed_at, id`, runnerId);
+    return this.rows<{ id: number; request_id: string; ticket_id: string; nonce: string; claimed_at: number; api_lease_cap_at: number | null }>(
+      `SELECT id, request_id, ticket_id, nonce, claimed_at, api_lease_cap_at FROM claims WHERE runner_id = ? AND status = 'active' ORDER BY claimed_at, id`, runnerId);
   }
 
   /** The runner's oldest active claim — what a caller that knows one claim per runner reads
@@ -490,7 +490,7 @@ export class RunnerApi {
     // R-BTN-103: the notices it delivers as a runner courier — a machine key's, on repositories it
     // is granted on; a refused entry never refuses the heartbeat either.
     const refusedReports = this.recordReports(w.id, granted, hb.reports, now);
-    const refusedCouriers = [...hb.couriers.refused, ...this.c.couriers(w.id, cred.kind === 'runner' ? granted : null, hb.couriers.entries)];
+    const refusedCouriers = this.c.couriers(w.id, cred.kind === 'runner' ? granted : null, hb.couriers);
     if (!was?.live || rewrote) this.c.fleetChanged();
     const refused = hb.transcript_refusals;
     const unlinked = this.recordTranscripts(w.id, hb, now, cred.id);
@@ -580,8 +580,9 @@ export class RunnerApi {
       home_paths: Object.fromEntries(repositories.filter((r) => declaredRepos.has(r.id)).map((r) => [r.id, homeForgePath(r)])),
       // R-BTN-4 (B-188): every active claim; `claim`, the oldest, stays for runners before B-188.
       ...(() => {
-        const views = claims.map(({ id, ticket_id, nonce, claimed_at }) => ({
-          id, ticket_id, nonce, claimed_at, ...this.c.claimView(id), activity: this.currentActivity(w.id, id),
+        const views = claims.map(({ id, request_id, ticket_id, nonce, claimed_at }) => ({
+          id, ...(secretSeen ? { request_id } : {}), ticket_id, nonce, claimed_at,
+          ...this.c.claimView(id, Boolean(secretSeen)), activity: this.currentActivity(w.id, id),
         }));
         return { claims: views, claim: views[0] ?? null };
       })(),

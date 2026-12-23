@@ -156,6 +156,40 @@ They are described in [`docs/standard-courses.mdx`](docs/standard-courses.mdx).
 
    Runners, owners and administrators run a pinned release, never a checkout's code.
 
+### Owner requests from Codex Cloud
+
+Use a pinned Baton CLI with `--proxy-bearer` and Node 24.5 or later. In your private
+[Codex Cloud environment](https://developers.openai.com/codex/environments/cloud-environments#configure-environment-variables-and-network-secrets):
+
+1. Add a personal **HTTP secret** named `BATON_OWNER_KEY`. Set its value to a dedicated
+   `bak_…` API key registered as an owner of the intended arena. Set **Allowed domains**
+   to `baton.immediately.run` and allow that host under **Network access**.
+2. Set **Environment variables** `BATON_URL=https://baton.immediately.run` and
+   `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses the environment's HTTPS proxy.
+3. Republish and start a new task. Check access with a read (replace `baton` with your arena):
+
+   ```sh
+   baton owner --proxy-bearer grants baton
+   baton board baton --proxy-bearer
+   ```
+
+The CLI sends the placeholder as a bearer to the configured HTTPS origin on port 443.
+The proxy substitutes the key. Keep the key out of direct variables, scripts and files.
+Any code in the task can exercise its permissions, including owner writes allowed by policy.
+`--proxy-bearer` ignores `BATON_KEY_FILE` and cannot be combined with `-i`.
+
+### Local key files
+
+When a command needs a key file, you can set `BATON_KEY_FILE` instead of passing `-i FILE`:
+
+```sh
+BATON_KEY_FILE="$HOME/.config/baton/ops_owner" baton owner grants baton
+```
+
+An explicit `-i` always wins, even if the file is unreadable or Baton rejects the key.
+For bearer API keys, set `BATON_URL` to your trusted HTTPS origin so a checkout cannot
+choose where the CLI sends the key. Signing commits still requires an SSH key.
+
 ## How Baton compares
 
 - [Gas Town](docs/compared-to-gastown.mdx): the same problem, solved with a lease server instead
