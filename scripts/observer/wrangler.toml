@@ -1,0 +1,19 @@
+name = "baton-private-recovery"
+main = "worker.mjs"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+routes = []
+
+[[durable_objects.bindings]]
+name = "JOURNAL"
+class_name = "Journal"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Journal"]
+
+[vars]
+RECOVERY_REPOSITORY = "baton"
+CREDITS_ONLY_CONFIRMED = "no"

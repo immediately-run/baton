@@ -71,6 +71,47 @@ timeout and 400 output tokens. Cloudflare needs the arena variable and a private
 protocol. The standalone process is a reference implementation for a private host.
 No binding or model is configured by default.
 
+### Private Cloudflare pilot
+
+`scripts/observer/wrangler.toml` describes a separate Worker with no routes, preview
+URL or workers.dev address. Its SQLite Durable Object owns the journal. Deploy it
+only in an account where access to the Worker, its bindings and storage is restricted
+to the operator. A service binding is the access control; never add a public route.
+The host name check alone cannot authenticate a caller.
+
+The checked-in configuration disables inference. Before enrollment, confirm that
+the [API grant](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions)
+is active on the project's organization, covers Responses, and that spending
+cannot spill over to paid usage when the shared grant runs out. Project budget
+alerts alone cannot enforce this. If that guarantee is unavailable, leave
+`CREDITS_ONLY_CONFIRMED` set to `no`. The observer cannot read a grant balance.
+
+1. Configure `RECOVERY_REPOSITORY`, `OPENAI_PROJECT`, and the verified grant's
+   `CREDIT_START_MS` and `CREDIT_END_MS` (Unix milliseconds, at most 31 days apart)
+   on the observer. Provision a dedicated restricted `OPENAI_API_KEY` secret
+   there, with only Responses creation allowed. Keep it out of Baton and runner
+   environments. Set `CREDITS_ONLY_CONFIRMED` to `yes` only for that window.
+2. Optional `REVIEWED_LESSONS` is a private JSON string containing the `lessons`
+   array above. Approve excerpts and ids for external processing before enabling
+   them. Publish only reviewed excerpts from the local case history. Remove a
+   withdrawn excerpt and redeploy; the cloud journal does not sync local edits.
+3. Enroll the same arena in Baton using the variable and binding above. Verify
+   a matching incident in an administrator session and check a reader and the
+   summary view separately. Remove the binding to stop forwarding observations.
+   The next grant needs fresh confirmation. Keep the same journal across releases.
+
+Each attempt costs the budget eight cents even if the request fails. At the
+[standard short-context rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+of $2 per million input tokens and $10 per million output tokens, a 16 KiB
+request and 2,000 output tokens fit this allowance with room for framing. Verify
+rates before enrollment. Eight attempts per UTC day and 250 per rolling 31 days
+bound reservations to $20. The request disables tools and response storage.
+`store: false` does not guarantee zero data retention. The model receives aggregate
+counts, reason categories, possible checks and any approved lesson ids and excerpts.
+The observer keeps course, leg, occurrence, timestamps and citation details local.
+
+### Standalone host monitoring
+
 The observer writes the latest aggregate snapshot, including an empty one, to SQLite.
 It logs a stale feed after three minutes without observations and logs resumption.
 To inspect the last observation during an outage:
