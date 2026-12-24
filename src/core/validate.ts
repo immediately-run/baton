@@ -6,6 +6,7 @@ export { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } fro
 // §5). One module, called by every endpoint before any write (R3-1211); a value that fails is
 // refused with `invalid-params` naming the field, never trimmed into shape.
 import { BatonError, MIN_CLIENT, RECOMMENDED_CLIENT } from './http';
+import { PR_URL } from './forges';
 import { gitPointer, S3_POINTER } from './contractPointers';
 import { HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, POINTER_DIGEST, POINTER_MAX_LENGTH } from '../shared/contractPointerShapes.mjs';
 import { END_DETAIL_MAX, FREE_TEXT_MAX, isFreeText } from './text';
@@ -1599,13 +1600,31 @@ export function isFactRef(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 200 && (GIT_SHA.test(v.toLowerCase()) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
 }
 
+export function checkMergeCursorReport(raw: unknown) {
+  const v = raw as { path?: unknown; cursor?: unknown; head?: unknown } | null;
+  if (!v || typeof v.path !== 'string' || !v.path.length || v.path.length > 404) return bad('path', 'expected a registered repository path');
+  if (v.cursor === null && v.head === null) return { path: v.path, cursor: null, head: null };
+  if (typeof v.cursor !== 'string' || !GIT_SHA.test(v.cursor) || typeof v.head !== 'string' || !GIT_SHA.test(v.head) || v.cursor === v.head) {
+    return bad('cursor', 'expected distinct full commit SHAs or two nulls');
+  }
+  return { path: v.path, cursor: v.cursor, head: v.head };
+}
+
 /** The standard schema is checked first. Bind its ref to the stored subject and leave next to the course. */
-export function checkServiceArrival(a: WorkAttestation): { ref: string; leg: string; reached: string } {
-  const { ref, leg, reached, next } = a.value as Record<string, unknown>;
+export function checkServiceArrival(a: WorkAttestation): { ref: string; leg: string; reached: string } | { ref: string; kind: 'pr-merged'; partial: boolean } {
+  const { ref, leg, reached, next, kind, partial } = a.value as Record<string, unknown>;
   if (!isFactRef(ref)) return bad('value.ref', 'must be a URL or full commit SHA');
   if (a.subject.head !== undefined || a.subject.run !== undefined || (a.subject.ref !== undefined && a.subject.ref !== ref)) {
     return bad('subject', 'must name the ticket and match the arrival ref');
   }
+  if (kind === 'pr-merged') {
+    if (!PR_URL.test(ref) || (partial !== undefined && partial !== true)
+      || Object.keys(a.value as object).some((key) => !['kind', 'ref', 'partial'].includes(key))) {
+      return bad('value', 'a merge fact names only its PR URL and optional partial flag');
+    }
+    return { ref, kind, partial: partial === true };
+  }
+  if (partial !== undefined) return bad('value.partial', 'only a merge fact may be partial');
   if (typeof leg !== 'string' || !COURSE_ID.test(leg)) return bad('value.leg', 'must be a leg id');
   if (typeof reached !== 'string' || !COURSE_ID.test(reached)) return bad('value.reached', 'must be a station id');
   if (next !== undefined) return bad('value.next', 'the course chooses the next leg');

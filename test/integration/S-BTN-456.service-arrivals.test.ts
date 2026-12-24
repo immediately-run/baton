@@ -65,6 +65,31 @@ it('refuses another service, a runner and an owner without recording or moving',
   expect(await position()).toEqual([{ station: 'filed' }]);
 });
 
+it.each([false, true])('S-BTN-468: routes a verified merge or retains partial evidence (partial: %s)', async (partial) => {
+  const body = { ...arrival, value: { kind: 'pr-merged', ref: REF, ...(partial ? { partial: true } : {}) } };
+  const first = await keyCall(service, PATH, body);
+  expect(first).toMatchObject({ status: 200 });
+  expect(await keyCall(service, PATH, { ...body, nonce: 'retried' })).toEqual(first);
+  expect(await records()).toHaveLength(1);
+  expect(await position()).toEqual([{ station: partial ? 'filed' : 'merged' }]);
+  if (partial) expect(await rows("SELECT ref FROM ticket_evidence WHERE ticket_id = 'docs:W'")).toEqual([{ ref: REF }]);
+});
+
+it('S-BTN-468: only the named reader can report and clear a registered repository rewrite', async () => {
+  const path = '/v1/repositories/docs/merge-facts';
+  const context = await keyCall(service, path, undefined, 'GET');
+  expect(context).toMatchObject({ status: 200, json: { live: ['W'] } });
+  const report = { path: context.json.home.path, cursor: 'a'.repeat(40), head: 'b'.repeat(40) };
+  expect(await keyCall(secondService, path, report)).toMatchObject({ status: 403 });
+  expect(await keyCall(service, path, { ...report, path: 'wrong/path' })).toMatchObject({ status: 400 });
+  expect(await keyCall(service, path, report)).toMatchObject({ status: 200 });
+  expect(await keyCall(service, path, report)).toMatchObject({ status: 200 });
+  const notices = () => rows("SELECT outcome FROM conditions WHERE type = 'baton.merge-history-rewritten'");
+  expect(await notices()).toEqual([{ outcome: 'open' }]);
+  expect(await keyCall(service, path, { ...report, cursor: null, head: null })).toMatchObject({ status: 200 });
+  expect(await notices()).toEqual([{ outcome: 'closed' }]);
+});
+
 it('refuses a malformed value, a mismatched subject and a ticket Baton does not hold', async () => {
   for (const body of [
     { ...arrival, value: { ...arrival.value, reached: 1 } },

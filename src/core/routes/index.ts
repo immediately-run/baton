@@ -14,6 +14,7 @@ import { requireOwnerWrite } from './kit';
 import { syncRoute } from './sync';
 import { ownerBranchHolder, sessionRoute } from './session';
 import { sharedOperatorRoute } from '../actions';
+import { mergeFactsRoute } from './mergeFacts';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
   try {
@@ -80,6 +81,8 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
     const attestation = await attestationRoute(core, req, url);
     if (attestation) return attestation;
+    const mergeFacts = await mergeFactsRoute(core, req, url);
+    if (mergeFacts) return mergeFacts;
     const sequence = await sequenceRoute(core, req, url);
     if (sequence) return sequence;
     if (path.startsWith('/v1/courier/')) return await courierRoute(core, req, url);

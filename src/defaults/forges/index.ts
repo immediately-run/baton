@@ -195,6 +195,42 @@ export function githubRepoReads(repo: ForgeRepo, opts: ForgeOptions) {
   };
 }
 
+/** A commit association locates a candidate, but says nothing about whether it landed. */
+export function mergeLookup(repo: ForgeRepo, opts: ForgeOptions) {
+  const { api, cliApi } = forgeTransport(repo, opts);
+  const adapter = ADAPTERS[repo.forge];
+  const request = async (endpoint: string) => cliApi ? cliApi(endpoint) : api.request(endpoint);
+  const list = async (endpoint: string) => cliApi ? githubCliList(cliApi, endpoint) : api.list(endpoint, adapter.pageSizeKey);
+  const missing = (e: unknown) => (e as { status?: number }).status === 404 || (cliApi && /HTTP 404\b/.test(String(e)));
+  return {
+    async candidates(oid: string): Promise<number[]> {
+      if (!sha(oid)) throw new Error('invalid commit SHA');
+      const base = `/repos/${repo.path}/commits/${oid}`;
+      const raw = repo.forge === 'github' ? await list(`${base}/pulls`)
+        : repo.forge === 'gitlab' ? await list(`${project(repo.path)}/repository/commits/${oid}/merge_requests`)
+          : await request(`${base}/pull`).then((p) => [p], (e) => { if (missing(e)) return []; throw e; });
+      return raw.map((p) => {
+        const n = field(p, repo.forge === 'gitlab' ? 'iid' : 'number');
+        if (!prNumber(n)) throw new Error('forge answered an invalid associated PR number');
+        return n;
+      });
+    },
+    async read(number: number) {
+      if (!prNumber(number)) throw new Error('invalid PR number');
+      const p = await request(`${adapter.prs(repo.path)}/${number}`).catch((e) => { if (missing(e)) return null; throw e; });
+      if (p === null) return null;
+      const head = adapter.head(p);
+      if (head.number !== number) throw new Error('forge answered for a different PR');
+      const state = adapter.restFacts?.state(p) ?? githubPrState(p);
+      if (!state) throw new Error('forge did not answer a PR state');
+      const base = repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref');
+      const merge = repo.forge === 'github' ? field(p, 'merge_commit_sha') : field(p, 'merge_commit_sha') ?? field(p, 'merge_commit_id') ?? field(p, 'squash_commit_sha');
+      if (typeof base !== 'string' || (state === 'merged' && !sha(merge))) throw new Error('forge returned incomplete PR landing metadata');
+      return { ...head, state, ...mergeRefs(base, merge), url: `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}${number}` };
+    },
+  };
+}
+
 export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   facts: FactContext; github: ReturnType<typeof githubFactReader>; spend: () => void;
   permissions: Map<string, Promise<boolean>>; degraded: Set<string>;
@@ -320,7 +356,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       return prs.map((p) => ({ ...adapter.head(p),
         state: adapter.restFacts?.state(p) ?? githubPrState(p),
         ...mergeRefs(repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref'),
-          field(p, 'merge_commit_sha') ?? field(p, 'squash_commit_sha')) })).filter((pr) => head == null || pr.headRefName === head);
+          field(p, 'merge_commit_sha') ?? field(p, 'merge_commit_id') ?? field(p, 'squash_commit_sha')) })).filter((pr) => head == null || pr.headRefName === head);
     },
     async listPrsUpdatedSince(since) {
       // These list endpoints order newest first. Stop at the first page that crosses the

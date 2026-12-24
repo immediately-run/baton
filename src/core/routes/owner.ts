@@ -308,7 +308,8 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
       throw new BatonError('forbidden', 'a fact arrival requires a policy-named service key (R-BTN-192)');
     }
     if (a.type === 'std:approval@1' && !a.subject.head) throw new BatonError('invalid-params', 'an approval must name a head');
-    const result = validate(a.value, a.type, (id) => core.courses.schema(repo, id));
+    const merge = a.type === ARRIVAL_TYPE && (a.value as { kind?: unknown } | null)?.kind === 'pr-merged';
+    const result = merge ? [] : validate(a.value, a.type, (id) => core.courses.schema(repo, id));
     if (result.length) throw new BatonError('invalid-params', `value does not match ${a.type}`);
     const arrival = a.type === ARRIVAL_TYPE ? checkServiceArrival(a) : null;
     if (arrival) {
@@ -322,9 +323,10 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     if (!core.store.exec('SELECT 1 FROM tickets WHERE repository_id = ? AND id = ?', repo, a.subject.ticket).toArray().length) {
       throw new BatonError('not-found', 'no live ticket for the subject');
     }
-    if (arrival) core.outsideWork.checkServiceContinuation(a.subject.ticket, arrival.leg);
+    if (arrival && 'leg' in arrival) core.outsideWork.checkServiceContinuation(a.subject.ticket, arrival.leg);
     const recorded = records.add(repo, a, writer);
-    if (arrival) core.outsideWork.serviceArrival(a.subject.ticket, arrival, recorded.id);
+    if (arrival && 'leg' in arrival) core.outsideWork.serviceArrival(a.subject.ticket, arrival, recorded.id);
+    else if (arrival) core.outsideWork.serviceMerge(a.subject.ticket, arrival.ref, arrival.partial, recorded.id);
     lapse = a.lapses_at ?? null;
     core.blocks.write([a.subject.ticket], ['attestation']);
     return recorded;
