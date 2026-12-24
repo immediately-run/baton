@@ -9,7 +9,9 @@ export function brief({ scope, at, feeds, alerts }) {
     lines.push(`Queue at ${new Date(time).toISOString()} · ${depth} waiting${limit === null ? '' : ' (limit ' + limit + ')'} · ${ready} ready · ${held} held · ${running} running`);
     if (admission) {
       lines.push(`Course intake ${admission.intake} · ${admission.stations
-        ? 'station watermarks govern admission, queue limits only warn' : 'queue limits govern admission'}`);
+        ? 'station watermarks govern admission, queue limits only warn' :
+          admission.intake === 'closed' ? 'automatic recommendations pause for new tickets. Named claims and expedited work can continue.'
+            : 'queue limits guide recommendations for new tickets'}`);
     }
     if (limit !== null && depth > limit) {
       lines.push(`${depth - limit} net departure${depth - limit === 1 ? '' : 's'} needed to reach this queue limit.`);

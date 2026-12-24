@@ -65,7 +65,7 @@ export function project(scope, envelope) {
     before: latest.comparison.before, after: latest.comparison.after, duration: latest.comparison.duration,
   } : null;
   if (retry) check(latest.tickets.every(t => typeof t.started === 'boolean'));
-  const sample = { scope, time, depth: queue.depth, limit: queue.max_queue, held: state.held ?? 0,
+  const sample = { scope, time, depth: queue.depth, limit: queue.max_queue, held: state.held === undefined ? 0 : state.held,
     ready: state.ready, running: state.running, courseStalls: stalled, fleet: capacity(fleet, scope.leg), hours, retry };
   if (body.intake !== undefined && body.intake !== null) {
     check(body.entries === undefined || Array.isArray(body.entries));

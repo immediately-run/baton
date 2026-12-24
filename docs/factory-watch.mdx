@@ -115,7 +115,8 @@ immediately withholds course advice and retains open incidents. Transient errors
 back off from two to fifteen minutes plus jitter. The reader respects longer
 `Retry-After` on 429 and 503 and stops for delays over a day, redirects or permanent
 client errors. Stop with Ctrl-C. A stopped stream ages out normally. Check the
-pipeline exit status and use a new scope and journal if the version changes.
+pipeline exit status. Missing or invalid key paths also stop the reader and
+suppress course advice for a valid scope. Use a new scope and journal if the version changes.
 
 Only projected measurements or outage markers cross the pipe, one JSON object
 per line, up to 16 KiB. Invalid lines stop ingestion. A fresh reading too soon
@@ -174,7 +175,9 @@ checks. Availability in a sample does not predict which runner will claim next.
 | Memory or disk | Three readings below 10 percent available memory or 5 percent available disk, respectively. |
 
 The number of net departures refers only to the selected queue limit. The
-server reports course intake separately. With station watermarks the queue limit
+server reports course intake separately. Without station watermarks, closure
+pauses ordinary recommendations for new tickets. Named claims and expedited
+work can continue. With station watermarks the queue limit
 is a warning. Reaching it does not predict when intake will reopen.
 
 Course readings expire at 180 seconds and host readings at 45. Keep clocks

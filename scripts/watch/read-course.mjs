@@ -47,9 +47,9 @@ function retryDelay(value, now) {
 
 export async function readCourse(scope, keyFile, { request = fetch, clock = Date.now, signal } = {}) {
   const path = route(scope);
-  check(typeof keyFile === 'string' && keyFile.startsWith('/'));
   let delay = 0, status, attempted = false;
   try {
+    check(typeof keyFile === 'string' && keyFile.startsWith('/'));
     const { json } = await send(DEFAULT_URL, { method: 'GET', path }, keyFile, async (url, init) => {
       check(url === DEFAULT_URL + path && init.method === 'GET' && init.redirect === 'error');
       attempted = true;

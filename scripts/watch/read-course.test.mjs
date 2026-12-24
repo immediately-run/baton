@@ -54,7 +54,8 @@ it('pins one authenticated GET and passes only counters into the journal', async
   await ingest([data.subarray(0, 7), data.subarray(7)], state, () => t);
   const report = brief(state.digest(t));
   expect(report).toContain('4 net departures');
-  expect(report).toContain('Course intake closed · queue limits');
+  expect(report).toContain('Course intake closed · automatic recommendations pause for new tickets');
+  expect(report).toContain('Named claims and expedited work can continue');
   expect(report).toContain('Held work alone exceeds');
   expect(report).not.toContain('capacity · observed');
 });
@@ -65,7 +66,9 @@ it('refuses foreign or malformed enrollment and missing credentials before netwo
     { course: 'change?summary=1' }, { origin: 'https://other.invalid' }]) {
     await expect(readCourse({ ...scope, ...change }, keyFile, { request })).rejects.toThrow();
   }
-  await expect(readCourse(scope, undefined, { request })).rejects.toThrow();
+  for (const key of [undefined, 'relative', join(dir, 'missing')]) {
+    expect(await readCourse(scope, key, { request })).toEqual({ sample: { scope, unavailable: true }, stop: true, delay: 0 });
+  }
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -171,4 +174,23 @@ it('separates station admission from queue limits and rejects malformed admissio
   expect(brief(state.digest(t))).toContain('Course intake open · station watermarks');
   expect(JSON.stringify(sample)).not.toContain('private');
   expect((await read(Response.json({ ...page(), intake: 'secret' }))).sample.unavailable).toBe(true);
+});
+
+it('treats a null held count as unavailable and only defaults a missing count to zero', async () => {
+  const state = journal(db, scope);
+  state.observe('course', (await read(Response.json(page()))).sample, t);
+  for (const time of [t + minute, t + 2 * minute]) {
+    const { sample } = await read(Response.json(page(time, null)), time);
+    await ingest([frame(sample)], state, () => time);
+    const report = state.digest(time);
+    expect(report.feeds.course.status).toBe('unavailable');
+    expect(report.recent[0]).toMatchObject({ signal: 'holds', cleared: null });
+  }
+  const time = t + 3 * minute;
+  const body = page(time);
+  delete body.legs[0].state.held;
+  const { sample } = await read(Response.json(body), time);
+  expect(sample.held).toBe(0);
+  state.observe('course', sample, time);
+  expect(state.digest(time).alerts.find(a => a.signal === 'holds').status).toBe('clearing');
 });
