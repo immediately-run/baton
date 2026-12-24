@@ -1,6 +1,7 @@
 import { legAttestationBlocks, reservedWorkRun, workHead, type AttestationBlock } from './attestationRequirements';
 import { WorkAttestations } from './attestations';
 import { backoffMs, backoffSample, fixedBackoff } from './backoff';
+import { RUNNER_PIN_STUCK } from './conditionTypes';
 // claims.ts — the fenced lease (BATON_SPEC §6.1–6.7, §7.2 rules 1–10, §11 claim, end, holder and
 // reap rows; R3-1212), with attempts, retries, holds and resume records (§6.10–6.11; R3-1217): claiming by the matching rules, ending in §6.5's vocabulary, the alarm's
 // reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and ending a claim the
@@ -4258,8 +4259,10 @@ export class Claims {
 
   /** R-BTN-4: runner-wide invalidation cannot fence a sibling that still holds its claim. */
   private markRunnerReaped(runnerId: number, now: number) {
-    this.exec(`UPDATE runners SET reaped_at = ? WHERE id = ? AND reaped_at IS NULL
-               AND NOT EXISTS (SELECT 1 FROM claims WHERE runner_id = ? AND status = 'active')`, now, runnerId, runnerId);
+    const reaped = this.rows(`UPDATE runners SET reaped_at = ? WHERE id = ? AND reaped_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM claims WHERE runner_id = ? AND status = 'active') RETURNING id`, now, runnerId, runnerId);
+    if (reaped.length) this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE type = '${RUNNER_PIN_STUCK}' AND outcome = 'open' AND ref = ?`, now, String(runnerId));
   }
 
   /** B-249 / B-380 (§9.5): give held claims a lease from recovery if Baton missed more than their

@@ -5,7 +5,6 @@ import { ROSTER_MIGRATION } from '../../src/core/roster';
 export function rewindRosterMigration(store: Store): void {
   store.transaction(() => {
     // Rewind later migrations too, so MAX(id) describes the fixture.
-    store.exec('DROP TRIGGER runner_pin_notice_reap');
     store.exec('DROP INDEX conditions_open_rollouts');
     store.exec('ALTER TABLE repositories DROP COLUMN runner_target');
     store.exec('DELETE FROM _baton_migrations WHERE id = 218');

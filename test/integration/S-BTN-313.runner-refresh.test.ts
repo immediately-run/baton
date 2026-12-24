@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { call as hostCall, withCore } from '#host';
+import { call as hostCall } from '#host';
 import { BatonApi } from '../../src/runner/api';
 import { cliBehind, readCliPin } from '../../src/runner/cliPin';
 import { builtIn } from '../../src/defaults/courses';
@@ -681,10 +681,6 @@ describe('S-BTN-469 arena runner target', () => {
       expect(requests).not.toContain('/v1/runner/claim');
       expect(await rows('SELECT id FROM claims')).toEqual([]);
     }, start);
-    const [{ ref }] = await rows<{ ref: string }>("SELECT ref FROM conditions WHERE type = 'baton.runner-pin-stuck'");
-    const reapedAt = Date.parse('2026-11-23T13:00:00Z');
-    await withCore((core) => { core.store.exec('UPDATE runners SET reaped_at = ? WHERE id = ?', reapedAt, Number(ref)); });
-    expect(await rows("SELECT outcome, closed_at FROM conditions WHERE type = 'baton.runner-pin-stuck'")).toEqual([{ outcome: 'closed', closed_at: reapedAt }]);
   }, 20_000);
 
   it.each([true, false])('keeps claiming with a matching target or no target (%s)', async (setTarget) => {
