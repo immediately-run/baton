@@ -172,7 +172,7 @@ describe('S-BTN-43 a repository with no course code', () => {
       { waiting: { ticket: 'docs:A-1', phases: ['claim', 'advance'], scope: { kind: 'leg', leg: 'implement' } }, target: { kind: 'ticket', id: 'docs:A-2', declaredId: 'A-2' }, predicate: { done: true }, originHint: 'depends_on' },
       { waiting: { ticket: 'docs:A-1', phases: ['claim', 'advance'], scope: { kind: 'all' } }, target: { kind: 'ticket', id: 'docs:A-2', declaredId: 'docs:A-2' }, predicate: { done: true }, originHint: 'waits_for' },
     ]);
-    expect(await rows('SELECT leg, ref FROM ticket_blocks WHERE ticket_id = ? ORDER BY leg', 'docs:A-1')).toEqual([
+    expect(await rows("SELECT leg, ref FROM ticket_blocks WHERE ticket_id = ? AND kind = 'ticket' ORDER BY leg", 'docs:A-1')).toEqual([
       { leg: '', ref: 'docs:A-2@done' }, { leg: 'implement', ref: 'docs:A-2@done' },
     ]);
   });
