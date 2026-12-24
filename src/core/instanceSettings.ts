@@ -16,7 +16,7 @@ import type { Config, Store } from './ports';
  *  host's own length (a DNS name's 253). */
 export const HOSTS_MAX = 32;
 const HOST_MAX = 253;
-export const DIBBER_VERSIONS_MIGRATION = 213;
+export const DIBBER_VERSIONS_MIGRATION = 220;
 /** A hostname as a URL's `hostname` lowercases it: labels of letters, digits and hyphens, none
  *  starting or ending in a hyphen, dot-separated. A single label is a host (`localhost`). */
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;

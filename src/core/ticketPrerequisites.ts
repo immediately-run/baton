@@ -34,7 +34,7 @@ function answer(edge: Edge, target: Target | undefined): string | null {
 }
 
 /** An edge is cyclic iff both endpoints are in the same strongly connected component. */
-function cyclicComponents(edges: Edge[]): Map<string, string[]> {
+export function cyclicComponents(edges: Pick<Edge, 'ticket_id' | 'on_ticket'>[]): Map<string, string[]> {
   const graph = new Map<string, string[]>();
   const reverse = new Map<string, string[]>();
   for (const { ticket_id: from, on_ticket: to } of edges) {

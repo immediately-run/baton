@@ -2,14 +2,16 @@
 import { COURSE_ID } from './course';
 import { runsOf, type Graph, type Leg, type Step } from './graph';
 import { countedRuns } from './runRestarts';
-import { qualify } from './validate';
+import { isFactRef, qualify } from './validate';
 import type { PostedAttestation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { ATTEMPTS_HOLD_AT, LINEAGE, lineageOf, replayRetry } from './attempts';
 import { recordTicketClosure } from './ticketClosure';
+import { ARRIVAL_TYPE } from './attestations';
+import { BatonError } from './http';
 
-export const ARRIVAL_TYPE = 'std:arrival@1';
+export { ARRIVAL_TYPE };
 export const EVIDENCE_TYPE = 'std:evidence@1';
 export const isOutsideWork = (a: PostedAttestation) => a.type === ARRIVAL_TYPE || a.type === EVIDENCE_TYPE;
 
@@ -17,10 +19,6 @@ type EvidenceKind = 'mention' | 'merged-early' | 'fact';
 type Arrival = { ref: string; leg: string; reached: string; next_leg: string | null };
 type Position = { ticket_id: string; repository_id: string; course_id: string; station: string; path: string; next_leg: string | null; next_source: string; handoff_url: string | null };
 type MovePosition = Pick<Position, 'ticket_id' | 'station' | 'path' | 'next_leg'>;
-
-function reference(v: unknown): v is string {
-  return typeof v === 'string' && v.length <= 200 && (/^[a-f0-9]{40}$/i.test(v) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
-}
 
 export class OutsideWork {
   constructor(private readonly c: {
@@ -31,6 +29,7 @@ export class OutsideWork {
     held: (ticket: string) => boolean;
     changed: (ticket: string) => void;
     admits: (repo: string, type: string) => boolean;
+    admitsServiceArrival: (repo: string, key: string) => boolean;
     settleDeferredTerminal: (ticket: string) => void;
   }) {}
 
@@ -60,7 +59,7 @@ export class OutsideWork {
       if (!pos) continue;
       const v = a.value as Record<string, unknown>;
       const ref = a.ref ?? v.ref;
-      if (!reference(ref) || (v.ref !== undefined && v.ref !== ref)) continue;
+      if (!isFactRef(ref) || (v.ref !== undefined && v.ref !== ref)) continue;
       if (a.type === EVIDENCE_TYPE && this.c.admits(repo, a.type) && (v.kind === 'mention' || v.kind === 'merged-early')) {
         this.keep(id, ref, v.kind);
         seen.add(id);
@@ -75,13 +74,34 @@ export class OutsideWork {
     for (const id of seen) this.queue(id);
   }
 
-  private arrive(pos: Position, a: Arrival) {
+  checkServiceContinuation(ticket: string, leg: string) {
+    const pos = this.position(ticket);
+    const arrives = pos && this.c.graph(pos.repository_id, pos.course_id)?.legs.get(leg)?.arrives;
+    if (typeof arrives?.next === 'object' && !arrives.verdict) {
+      throw new BatonError('invalid-params', 'a service arrival cannot choose a verdict-mapped continuation without a fixed verdict');
+    }
+  }
+
+  serviceArrival(ticket: string, arrival: Omit<Arrival, 'next_leg'>, recordId: number) {
+    const pos = this.position(ticket);
+    if (!pos || !this.liveServiceArrival(pos.repository_id, recordId)) return;
+    if (this.arrive(pos, { ...arrival, next_leg: null }, recordId)) this.c.settleDeferredTerminal(ticket);
+    this.queue(ticket);
+  }
+
+  private liveServiceArrival(repo: string, id: number): boolean {
+    const row = this.rows<{ writer_key: string }>(`SELECT writer_key FROM work_attestation_status WHERE repository_id = ? AND id = ?
+      AND NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)`, repo, id, this.c.now())[0];
+    return !!row && this.c.admitsServiceArrival(repo, row.writer_key);
+  }
+
+  private arrive(pos: Position, a: Arrival, recordId: number | null = null) {
     const id = pos.ticket_id;
     const sql = this.c.store;
     if (this.rows(`SELECT 1 FROM ticket_history WHERE ticket_id = ? AND kind = 'fact-arrival' AND json_extract(detail_json, '$.ref') = ?`, id, a.ref).length) return;
     const aside = (why: string) => {
       if (!this.rows(`SELECT 1 FROM ticket_history WHERE ticket_id = ? AND kind = 'arrival-unapplied' AND json_extract(detail_json, '$.ref') = ?`, id, a.ref).length) {
-        this.c.record(id, { kind: 'arrival-unapplied', leg: a.leg, detail: { ref: a.ref, station: pos.station, why } });
+        this.c.record(id, { kind: 'arrival-unapplied', leg: a.leg, detail: { ref: a.ref, station: pos.station, why, attestation_id: recordId ?? undefined } });
       }
     };
     const g = this.c.graph(pos.repository_id, pos.course_id);
@@ -90,21 +110,28 @@ export class OutsideWork {
       aside('the fact does not leave the current station for that outcome');
       return;
     }
+    if (recordId !== null && def.arrives.fact === 'pr-merged' && !a.ref.startsWith('http')) {
+      aside('a service merge fact must name the PR URL');
+      return;
+    }
     const path = JSON.parse(pos.path) as Step[];
     const allows = (leg: string, d: Leg) =>
       !d.arrives && !d.reconciles && d.from.includes(a.reached) && (d.maxRuns == null || countedRuns(sql, g, id, leg, path) < d.maxRuns);
     const configured = def.arrives.next;
-    if ((typeof configured === 'string' && a.next_leg !== configured)
-      || (typeof configured === 'object' && !(def.arrives.verdict ? [configured[def.arrives.verdict]] : Object.values(configured)).some((n) => (n ?? null) === a.next_leg))
-      || (a.next_leg != null && (!g.legs.has(a.next_leg) || !allows(a.next_leg, g.legs.get(a.next_leg)!)))) {
+    const nextLeg = recordId === null ? a.next_leg : typeof configured === 'string' ? configured
+      : def.arrives.verdict ? configured?.[def.arrives.verdict] ?? null : null;
+    if ((typeof configured === 'string' && nextLeg !== configured)
+      || (typeof configured === 'object' && !(def.arrives.verdict ? [configured[def.arrives.verdict]] : Object.values(configured)).some((n) => (n ?? null) === nextLeg))
+      || (nextLeg != null && (!g.legs.has(nextLeg) || !allows(nextLeg, g.legs.get(nextLeg)!)))) {
       aside('the fact does not queue a permitted continuation');
       return;
     }
-    if (this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length) {
+    const active = this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length > 0;
+    if (active && recordId === null) {
       aside('a claim is active');
       return;
     }
-    if (!this.c.admits(pos.repository_id, ARRIVAL_TYPE)) {
+    if (recordId === null && !this.c.admits(pos.repository_id, ARRIVAL_TYPE)) {
       const merged = def.arrives.fact === 'pr-merged';
       this.keep(id, a.ref, merged ? 'merged-early' : 'fact', merged ? null : a.leg);
       return;
@@ -114,13 +141,16 @@ export class OutsideWork {
       this.keep(id, a.ref, 'fact', a.leg);
       return;
     }
-    if (this.held(id)) {
-      sql.exec(`INSERT INTO pending_fact_arrivals VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, id, a.ref, a.leg, a.reached, a.next_leg, this.c.now());
+    if (active || this.held(id)) {
+      sql.exec(`INSERT INTO pending_fact_arrivals (ticket_id, ref, leg, reached, next_leg, found_at, attestation_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      id, a.ref, a.leg, a.reached, nextLeg, this.c.now(), recordId);
       return;
     }
-    const next = a.next_leg ?? [...g.legs].find(([leg, d]) => allows(leg, d))?.[0] ?? null;
+    const next = nextLeg ?? [...g.legs].find(([leg, d]) => allows(leg, d))?.[0] ?? null;
     this.move(pos, g, { leg: a.leg, reached: a.reached }, next);
-    this.c.record(id, { kind: 'fact-arrival', leg: a.leg, run: count + 1, reached: a.reached, next_leg: next, detail: { ref: a.ref, outside: true } });
+    this.c.record(id, { kind: 'fact-arrival', leg: a.leg, run: count + 1, reached: a.reached, next_leg: next,
+      detail: { ref: a.ref, outside: true, attestation_id: recordId ?? undefined } });
     if (g.ends.has(a.reached)) {
       recordTicketClosure(this.c.store, id, a.reached, this.c.now());
       return a.reached;
@@ -296,11 +326,20 @@ export class OutsideWork {
   pending(repo?: string, ticket?: string) {
     const only = ticket ? ' AND t.id = ?' : repo ? ' AND t.repository_id = ?' : '';
     const args = ticket ? [ticket] : repo ? [repo] : [];
-    for (const a of this.rows<Arrival & { ticket_id: string }>(`SELECT p.* FROM pending_fact_arrivals p CROSS JOIN tickets t ON t.id = p.ticket_id WHERE 1${only} ORDER BY found_at, ref`, ...args)) {
+    // B-236: an idle alarm needs one probe, without opening the window
+    // query's temporary cursors. Unweighed evidence still runs below.
+    const empty = !repo && !ticket && !this.rows('SELECT 1 FROM pending_fact_arrivals LIMIT 1').length;
+    // Keep a ref's original queue position and prefer service candidates over a sync for that ref.
+    for (const a of empty ? [] : this.rows<Arrival & { ticket_id: string; attestation_id: number | null }>(`SELECT p.* FROM pending_fact_arrivals p CROSS JOIN tickets t ON t.id = p.ticket_id WHERE 1${only}
+      ORDER BY MIN(p.found_at) OVER (PARTITION BY p.ticket_id, p.ref), p.ref, p.ticket_id, p.attestation_id IS NULL, p.found_at, p.attestation_id`, ...args)) {
       if (this.held(a.ticket_id)) continue;
-      this.c.store.exec('DELETE FROM pending_fact_arrivals WHERE ticket_id = ? AND ref = ?', a.ticket_id, a.ref);
+      if (a.attestation_id !== null && this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", a.ticket_id).length) continue;
+      this.c.store.exec('DELETE FROM pending_fact_arrivals WHERE ticket_id = ? AND ref = ? AND COALESCE(attestation_id, 0) = ?',
+        a.ticket_id, a.ref, a.attestation_id ?? 0);
       const pos = this.position(a.ticket_id);
-      if (pos && this.arrive(pos, a)) this.c.settleDeferredTerminal(a.ticket_id);
+      if (!pos) continue;
+      if (a.attestation_id !== null && !this.liveServiceArrival(pos.repository_id, a.attestation_id)) continue;
+      if (this.arrive(pos, a, a.attestation_id)) this.c.settleDeferredTerminal(a.ticket_id);
     }
     for (const { ticket_id } of this.rows<{ ticket_id: string }>(`SELECT DISTINCT e.ticket_id FROM ticket_evidence e CROSS JOIN tickets t ON t.id = e.ticket_id WHERE weighed_at IS NULL${only}`, ...args)) this.queue(ticket_id);
   }

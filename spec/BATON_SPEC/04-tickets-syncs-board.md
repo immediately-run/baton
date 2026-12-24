@@ -768,13 +768,15 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `leg_run_inputs`. An import without them loses them. A populated `leg_run_inputs` section
     cannot be restored into an empty target: its rows require originating claims, which do
     not travel in the export.
-  - **Not exported**: claims, their seats and leg rows, events, reading history, sync wants,
+  - **Not exported**: claims, their seats and leg rows, events, reading history, hourly queue measurements, sync wants,
     and the rows the next accepted snapshot writes (the `tickets` rows and their filter fields),
     apart from the Baton-owned positions above. The sync's facts are not restored from the
     export, whose `attestations` section is audit-only: the next accepted snapshot writes them.
   - **Import** (`POST /v1/admin/import`): one transaction, into an **empty** Baton only (no
     arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
-    checked (`invalid-params`); the same `schema_version` and all default sections required —
+    checked (`invalid-params`); the same `schema_version` or an explicitly compatible predecessor
+    is required. Schema 218 accepts 217 and preserves its earlier import paths because queue
+    measurements stay local. All applicable default sections are required —
     a missing `policy_floors` section is refused even with a valid digest and policy hash chain.
     Rows pass import validation and invariants (one role per key, unique names, id grammars,
     tombstones only on retired rows); the first failing row refuses the whole import. Every live

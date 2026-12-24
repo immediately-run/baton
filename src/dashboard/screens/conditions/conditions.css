@@ -42,8 +42,12 @@
   text-align: center;
 }
 
-.needs-main {
+.needs-row > .needs-main {
   flex: 1 1 280px;
+}
+
+.needs-main,
+.retry-summary {
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -112,6 +116,78 @@
 
 .needs-answer {
   min-width: 0;
+}
+
+.inbox-groups {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inbox-group {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.inbox-group > summary {
+  padding: 10px 12px;
+}
+
+.inbox-group > .needs-list {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.inbox-group-title {
+  font-weight: 650;
+}
+
+.inbox-group-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 14px;
+  margin: 4px 0 0 1.15em;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.inbox-severity {
+  text-transform: capitalize;
+}
+
+.inbox-critical { color: var(--bad); }
+.inbox-high { color: var(--warn); }
+
+.inbox-group > summary,
+.inbox-detail > summary {
+  cursor: pointer;
+}
+
+.inbox-detail > summary {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--link);
+}
+
+.inbox-detail > summary:focus-visible,
+.inbox-group > summary:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+
+.inbox-batch,
+.inbox-batch-note {
+  margin-bottom: 12px;
+}
+
+.inbox-batch .control-form,
+.inbox-batch .control-popover {
+  max-width: 100%;
 }
 
 /* The Resolve page: the restarts drawn large — it is the page a notification opens. */
@@ -225,7 +301,7 @@
   .needs-kind {
     flex: 1 1 100%;
   }
-  .needs-main {
+  .needs-row > .needs-main {
     flex: 1 1 100%;
   }
   /* The controls sit under the row. */
@@ -238,6 +314,14 @@
   }
   .filters label {
     flex: 1 1 100%;
+  }
+  .inbox-group-meta {
+    gap: 2px 9px;
+  }
+  .inbox-batch .control-popover {
+    position: static;
+    min-width: 0;
+    width: 100%;
   }
   /* A table of discrepancies or attestations becomes cards: each cell under its heading. */
   .cards-at-phone .table thead {

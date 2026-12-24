@@ -1,0 +1,54 @@
+---
+id: B-652
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/1007]
+tags: [roadmap-item]
+title: B-652 — Define a recoverable executor call and independent lease guard
+depends_on: [B-650]
+project: baton
+repos: [baton]
+description: Live replacement needs a durable command result and a controller that can enforce the fence while the CLI process is absent.
+---
+
+**Brief:** Proposed work from the 2026-12-21 discussion of upgrading a runner while its legs keep running.
+
+**Spec:** [Runner upgrade proposal](../spec/proposals/runner-upgrades.md), [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) and [§9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+**Depends on:** B-650.
+
+**Not needed:** B-9 — this contract tests expiry and stop acknowledgement in an independent executor fixture. Builtin process groups remain ineligible for replacement.
+
+### Why
+
+Live replacement needs a durable command result and a controller that can enforce the fence while the CLI process is absent.
+
+### What to build
+
+1. Extend the executor contract with explicit capability and format negotiation. Define versioned handles, stable call ids, durable result acknowledgement, channel cursors, input deduplication and API 2 loss observation.
+2. Specify and implement the guard interface for ownership generations, timer and lock custody, revocation and stop. Reject delayed old-generation operations. Preserve safety stops if no replacement arrives.
+3. Deliver a reusable fake executor and contract tests. Keep the existing optional reattach API usable. The provider adapter belongs in Fieldhouse.
+
+### Trust
+
+The host selects the executor and guard. Validate the peer, generation, handle version, session, event order and lengths before accepting input. A leg has no control endpoint.
+
+### Invariants
+
+R-BTN-107 keeps executor selection with the host. R-BTN-145 requires stopping the process tree within its existing bound, even during replacement.
+
+Baton alone grants claims. Preserve the original lease, cancellation, scope and deadlines. Keep secrets and private handles out of leg-visible data and logs.
+
+### Exit criteria
+
+- [ ] A fake executor with only session reattach refuses replacement and continues supervising the original call.
+- [ ] Race controllers, drop the guard, lose a start reply and finish a call during transfer. One call survives, with one result, or the execution environment fences at the original deadline.
+
+- [ ] Cover the change in automated tests using disposable fixtures. Update the owning spec and scenarios with the behaviour built here. No production deployment is part of this ticket.
+
+## Status
+
+_filed 2026-12-21._
+
+_2026-12-21: orchestrator, https://github.com/immediately-run/baton/pull/1007._

@@ -1,0 +1,51 @@
+---
+id: B-667
+status: orchestrator
+topics: [baton]
+owns: {}
+prs:
+  - https://github.com/immediately-run/baton/pull/1036
+tags: [roadmap-item]
+title: B-667 — Prove the conditions under which ticket waits prevent progress
+depends_on: []
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Give a checkable proof for mandatory waits and a bounded model of alternatives, closure and concurrent changes.
+---
+
+**Depends on:** none.
+
+**Spec:** [§15 verification](../spec/BATON_SPEC/15-verification.md#sec-15), [§4.4 board post](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§6.1 prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+The proof for mandatory prerequisites requires a finite snapshot and a precise meaning of progress. A structural cycle can include a future action, a satisfied predicate or a path that an outside actor can open.
+
+### What to build
+
+1. Write a reviewed proof in a dedicated docs/review page. Define vertices, clearing events, mandatory edges and the assumptions under which a cyclic component cannot have a first mover. Prove the topological-order converse for internal waits and the edge-membership criterion including self-loops.
+2. Use a small independent, executable finite-state model with synthetic tickets, competing posts, leg changes, confirmation, withdrawal, alternatives and a reversible station predicate. Define its abstraction to core and bounds. Check refusal rollback, closure finality, absence of silent mandatory cycles and preservation of valid escapes. Record counterexamples for broken variants.
+3. Document the least fixed point for monotone alternatives and where it stops applying. Separate policy blocks, external uncertainty, resource limits, fairness and eventual success. Archive the design experiment and reproducible commands with the report under R-BTN-68. Leave durable tests of the real implementation to the regression ticket.
+
+### Trust
+
+Use synthetic inputs and local tooling only. The model supplies evidence about semantics and has no authority over a board, claim or deployment.
+
+### Invariants
+
+R-BTN-68: no new model gate or dependency on a remote solver. Distinguish the general mathematical argument from bounded enumeration. Preserve S-BTN-82’s policy for accepted cycles.
+
+### Tests
+
+Relate the proof to S-BTN-171, S-BTN-82, S-BTN-241, S-BTN-334 and S-BTN-426. Include the two-ticket incident and a satisfiable alternative in the traces.
+
+### Exit criteria
+
+- [ ] The report states the theorem, assumptions, correspondence to production decisions and limitations. A reader can rerun the model locally with stated bounds and reproduce the results.
+- [ ] Dropping a source, retaining a closed producer and treating any-of as all-of each produce a small counterexample. An independent escape prevents an unconditional deadlock claim.
+- [ ] The proof records which properties require implementation tests. Wiki and spec checks pass without changing production behavior.
+
+## Status
+
+_filed 2026-12-21._

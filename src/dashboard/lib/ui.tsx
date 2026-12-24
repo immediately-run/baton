@@ -22,12 +22,13 @@ export function PageHeader({ title, sub, children }: { title: ReactNode; sub?: R
 }
 
 /** A titled section: an `h2`, its count and a one-line hint, then the content. */
-export function Section({ title, count, hint, tone, children }: { title: ReactNode; count?: ReactNode; hint?: ReactNode; tone?: Tone; children: ReactNode }) {
-  const id = useId();
+export function Section({ title, count, hint, tone, anchor, children }: { title: ReactNode; count?: ReactNode; hint?: ReactNode; tone?: Tone; anchor?: string; children: ReactNode }) {
+  const generated = useId();
+  const id = anchor ?? generated;
   return (
     <section className="section" aria-labelledby={id}>
       <div className="section-head">
-        <h2 id={id}>{title}</h2>
+        <h2 id={id} tabIndex={anchor ? -1 : undefined}>{title}</h2>
         {count !== undefined && count !== null ? <span className={`count tone-${tone ?? 'mut'}`}>{count}</span> : null}
         {hint ? <span className="hint">{hint}</span> : null}
       </div>

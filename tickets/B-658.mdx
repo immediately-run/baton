@@ -1,0 +1,46 @@
+---
+id: B-658
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/993]
+tags: [roadmap-item]
+title: "B-658 — Dashboard navigation: five everyday destinations, exact count links and a ticket jump"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Keep every authorized destination reachable and go straight to the work named by a count or ticket ID.
+---
+
+The operator needs to find a ticket from any screen and reach exactly the work counted by each link. A click on Ready 2 currently opens All 311.
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4), [dashboard UX](../docs/context/ux.mdx).
+
+### What to build
+
+1. In `app/nav.ts`, `Sidebar` and the phone menu, promote Overview (Board), Inbox (Conditions), Tickets, Courses and Runners. Group administrative links in expandable Settings, with separate repository and tenant headings. Keep the repository picker, All repositories and every authorized deep link. Reveal the active group on direct entry.
+2. Keep Queue health and Sync accessible from the relevant queue and repository freshness indicator, with a second route via Settings. Preserve all role filters and the existing route table. Use the same names in page headings and navigation.
+3. Link Ready counts on the overview strip and repository cards to `tickets?state=ready`. Make Running lead to the Running section, including on the current page and after asynchronous data loads. Preserve normal link behavior, focus and browser history.
+4. Add an accessible ticket jump in the shell including phone widths. Accept local IDs within a selected repository and qualified IDs for a repository the session can see. At root require a repository or qualified ID. Use the existing path builder and refusal view. Keep the Tickets list's title search.
+
+### Trust
+
+Treat typed IDs, URL segments and repository names as untrusted. Validate and encode with existing route helpers, refuse invalid or unknown scope, and use no external navigation or cross-repository search.
+
+### Invariants
+
+Keep the screen registry, current authorization and poll scope. Preserve hostile-text coverage (S-BTN-76) and name the navigation scenario per R-BTN-31.
+
+### Exit criteria
+
+- [ ] UI tests cover counts, same-page and deep links, keyboard disclosure, active state, restricted sessions and all existing destinations.
+- [ ] Tests cover local, qualified, legacy, malformed, unauthorized and missing IDs, including navigation from root. At 375 px the jump and menu remain reachable.
+- [ ] Typecheck and the test suite pass.
+
+**Tests:** [S-BTN-464 — dashboard navigation](../spec/scenarios/S-BTN-464.md), with S-BTN-76 hostile-text coverage retained.
+
+## Status
+
+_filed 2026-12-21._
