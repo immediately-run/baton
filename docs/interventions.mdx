@@ -4453,3 +4453,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The [December 11 diagnosis](#2026-12-11-2150--b-403-waits-on-b-471-and-b-452-b-452-waits-on-a-human-landing) traced the failed implementation to the missing service arrival route. The hold survived its delivery.
 - **Resolution:** Verified B-401 ([#554](https://github.com/immediately-run/baton/pull/554), `ac3c43e0f`) and B-471 ([#952](https://github.com/immediately-run/baton/pull/952), `2bbfe5a82`) had landed, B-471 was closed, and B-403 had no waiting dependency, work branch or claim. Retried 849. Baton returned `ready` for implementation, still subject to the intake limit.
 - **Autonomous handling:** No ticket yet for checking whether a prerequisite added after a failed attempt has since cleared that failure.
+
+## 2026-12-24 06:04–06:14 UTC — B-643 needs an owner to coordinate the rollout
+
+- **Host:** bering.
+- **Ticket:** B-643 (claim 3586, interaction 2428).
+- **Why:** The implement runner asked for a `needs` entry and a sync. The owner and host operators have to coordinate the bundle refresh and pin changes while no `run-tests` claim is active at `fixed`.
+- **Resolution:** At the owner's request, added one `person:` prerequisite in [#1038](https://github.com/immediately-run/baton/pull/1038) (`fdde6e144`). Waited for B-665's draft test run to end, then merged at `247231a3a`. The [sync](https://github.com/immediately-run/baton/actions/runs/51524513264) advanced the board. The live ticket showed need 1 unmet and claim 3586 still running. Left the workflow and runner settings unchanged.
+- **Autonomous handling:** [B-425](../tickets/B-425.mdx) would let the implement leg propose the prerequisite to the owner without spending an attempt.
