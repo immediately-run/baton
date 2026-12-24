@@ -13,6 +13,7 @@ import { isFreeText } from './text';
 /** R-BTN-160: a condition type — dotted segments, each `^[a-z][a-z0-9-]*$`, at most 64 chars. */
 export const CONDITION_TYPE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/;
 export const CONDITION_TYPE_MAX = 64;
+export const RUNNER_PIN_STUCK = 'baton.runner-pin-stuck';
 
 /** §12.3: a restart id (a decision id) — `baton.` reserved to core. */
 export const RESTART_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;

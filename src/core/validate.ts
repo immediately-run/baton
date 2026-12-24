@@ -1,3 +1,4 @@
+import { commitPin, executorPin, PIN_FIELDS, type RunnerPin } from '../shared/runnerPins';
 import type { Backoff } from './backoff';
 import type { RetryPolicy } from './attempts';
 import { DECISION_ID, DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from './decisionTypes';
@@ -754,6 +755,16 @@ export function checkSessionClaim(body: unknown): { request_id: string; ticket_i
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 export const GIT_SHA = /^[0-9a-f]{40}$/;
+
+export function checkRunnerTarget(v: unknown): RunnerPin | null {
+  if (v === null) return null;
+  if (!isObj(v)) return bad('runner_target', 'must be an object or null');
+  if (Object.keys(v).some((key) => !PIN_FIELDS.some((field) => field === key))) return bad('runner_target', 'names only cli, executor and course');
+  const { cli, executor, course } = v;
+  if (!commitPin(cli) || !commitPin(course)) return bad('runner_target', 'cli and course must be full lowercase commit SHAs');
+  if (!executorPin(executor)) return bad('runner_target.executor', 'must be builtin or a lowercase sha256 digest with its sha256: prefix');
+  return { cli, executor, course };
+}
 
 /** A course source's branch: the restricted alphabet and Git's ref component rules. */
 export function isSourceBranch(ref: unknown): ref is string {

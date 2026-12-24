@@ -1,3 +1,4 @@
+import { RUNNER_PIN_STUCK } from './conditionTypes';
 import { refreshDependencyNotices, unconsentedPairs } from './dependencyNotices';
 import { verifySshAttestation } from './fido';
 import { hasPrs } from './forges';
@@ -12,7 +13,7 @@ import { BatonError, PENDING_COOKIE, SESSION_COOKIE } from './http';
 import { logEvent, randomHex } from './db';
 import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature, type SshKey } from './auth';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, checkRetry, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
+import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, checkRunnerTarget, checkRetry, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
 import { checkForgeRepositoryId } from './validate';
 import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
@@ -1192,10 +1193,16 @@ export class Admin {
   async setSettings(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
-    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after_s', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys', 'roster'], 'body');
+    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after_s', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys', 'roster', 'runner_target'], 'body');
     if (!Object.keys(b).length) bad('body', 'names at least one setting');
     const delegated = this.delegated(actor);
     const sets: [string, string | null][] = [];
+    const target = b.runner_target === undefined ? undefined : checkRunnerTarget(b.runner_target);
+    if (target !== undefined) {
+      if (!actor.startsWith('owner:') || delegated || !this.owns(actor.slice('owner:'.length), repository)) {
+        throw new BatonError('forbidden', 'only an arena owner sets the runner target');
+      }
+    }
     if (b.roster !== undefined) {
       if (delegated) throw new BatonError('forbidden', 'a delegated key does not change the roster source');
       if (!isObj(b.roster) || Object.keys(b.roster).length !== 1 || !isRosterSource(b.roster.source)) {
@@ -1304,6 +1311,16 @@ export class Admin {
       if (b.api_keys === false) {
         this.capRunnerLeases(repository);
       }
+      if (target !== undefined) {
+        const before = JSON.parse(this.rows<{ runner_target: string | null }>(
+          'SELECT runner_target FROM repositories WHERE id = ?', repository)[0]?.runner_target ?? 'null');
+        if (target === null ? before !== null : before?.cli !== target.cli || before?.executor !== target.executor || before?.course !== target.course) {
+          sets.push(['runner_target', target && JSON.stringify({ ...target, rollout: randomHex(16) })]);
+          this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+            WHERE repository_id = ? AND type = ? AND outcome = 'open'`, this.c.now(), repository, RUNNER_PIN_STUCK);
+        }
+      }
+      if (!sets.length && codeRepos == null) return { ok: true };
       if (sets.some(([k, v]) => k === 'roster_source' && rosterSource(this.c.store, repository) !== v)) {
         // A switch and switch back must not revive an old reading.
         this.exec("UPDATE roster_attestations SET registration = '' WHERE repository_id = ?", repository);
@@ -1482,10 +1499,11 @@ export class Admin {
       // §14: probes too, with the instances each may report on (round 3, 3-A-3).
       probes: this.rows(`SELECT id AS fingerprint, label, allowed_instances, created_by FROM credentials WHERE kind = 'probe' AND revoked_at IS NULL ORDER BY label`),
       bars: this.bars(null, now, true),
-      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s, scope_policy, runner_pushers, pushers, require_signed_control, api_keys, roster_source FROM repositories WHERE retired_at IS NULL ORDER BY id').map(({ roster_source, ...s }) => ({
+      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s, scope_policy, runner_pushers, pushers, require_signed_control, api_keys, roster_source, runner_target FROM repositories WHERE retired_at IS NULL ORDER BY id').map(({ roster_source, ...s }) => ({
         ...s,
         roster: { source: roster_source },
         api_keys: Boolean(s.api_keys),
+        runner_target: s.runner_target == null ? null : JSON.parse(String(s.runner_target)),
         // B-182: the home's code repositories beside the column settings — its own table's rows,
         // as the observation hands them to the sync, so the CLI and the dashboard read one shape.
         code_repos: codeReposOf(this.c.store, String(s.repository_id)),

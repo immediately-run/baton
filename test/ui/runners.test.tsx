@@ -60,6 +60,26 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(groups[0].rows.map((r) => r.session_name)).toEqual(['working-one', 'silent-one', 'idle-one', 'dead-one']);
   });
 
+  it('S-BTN-469 shows reported pins against the target and the rollout states', async () => {
+    const target = { cli: 'a'.repeat(40), executor: 'sha256:' + 'b'.repeat(64), course: 'c'.repeat(40) };
+    const previous = 'd'.repeat(40);
+    const runners = (['draining', 'gone', 'current', 'stuck'] as const).map((status, i) => runner(i + 1, {
+      alive: status !== 'gone', rollout: { status, target,
+        pins: { cli: target.cli, executor: target.executor, courses: [status === 'current' ? target.course : previous] } },
+    }));
+    mockFetch({ '/v1/repositories/docs/runners': { ...LIST, runners } });
+    renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
+    fireEvent.click(await screen.findByRole('button', { name: /Inactive sessions/ }));
+    const rollouts = await screen.findAllByRole('region', { name: 'Runner pin rollout' });
+    expect(rollouts).toHaveLength(4);
+    for (const status of ['draining', 'gone', 'current', 'stuck']) {
+      const panel = rollouts.find((r) => within(r).queryByText(status));
+      expect(panel?.textContent).toContain(target.cli);
+      expect(panel?.textContent).toContain(target.executor);
+      expect(panel?.textContent).toContain(`course${status === 'current' ? target.course : previous} · target ${target.course}`);
+    }
+  });
+
   it('draws the runner marks, diagnostics, capabilities and authorized controls', async () => {
     mockFetch({ '/v1/repositories/docs/runners': LIST });
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });

@@ -1,3 +1,4 @@
+import { rolloutId } from '../shared/runnerPins';
 import { DEPENDENCY_NOTICE_BACKFILL } from './dependencyNotices';
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
@@ -18,7 +19,7 @@ import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
-import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
+import { checkRunnerTarget, checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
@@ -349,6 +350,15 @@ export class OwnerState {
       if (r.retired_at == null && !str(r.github)) bad('repositories row', `${r.id}: a live row names its forge path`);
       if (r.retired_at != null && !(str(r.github) && r.github.startsWith('~retired/'))) bad('repositories row', `${r.id}: a retired row is tombstoned`);
       if (!isForge(r.forge)) bad('repositories row', `${r.id}: forge is unknown`);
+      if (r.runner_target != null) {
+        if (typeof r.runner_target !== 'string') throw bad('runner_target', 'must be stored as JSON text');
+        let parsed: unknown;
+        try { parsed = JSON.parse(r.runner_target); } catch { throw bad('runner_target', 'must be valid JSON'); }
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw bad('runner_target', 'must encode an object');
+        const { rollout, ...pins } = parsed as Record<string, unknown>;
+        if (!rolloutId(rollout)) throw bad('runner_target.rollout', 'must be a rollout id');
+        checkRunnerTarget(pins);
+      }
       if (r.dispatch != null || r.unblocked_trigger != null) {
         if (r.retired_at != null) bad('repositories row', `${r.id}: a retired row cannot dispatch`);
         const parseTarget = (field: string) => {
@@ -489,12 +499,14 @@ export class OwnerState {
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
     // Neither active-claim receipts nor the transient arrival queue is exported.
-    // 0217's admission bit is optional; old paths still prove admission.
-    const compatible = mine === 213 || mine === SERVICE_ARRIVAL_MIGRATION || mine === 217;
+    // 0217's admission bit is optional; old paths still prove admission. Older
+    // repositories leave the target (0218) unset and default the roster source.
+    const compatible = mine === 213 || mine === SERVICE_ARRIVAL_MIGRATION || mine === 217 || mine === 218;
     const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || compatible)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
     const olderCompatible = compatible && b.schema_version < mine &&
-      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION].includes(b.schema_version);
+      ([ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217].includes(b.schema_version) ||
+        (mine === 218 && b.schema_version === RUNNER_CUTOVER_MIGRATION));
     if (b.schema_version !== mine && !legacy && !beforeCutover && !olderCompatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }

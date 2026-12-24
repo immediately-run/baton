@@ -1,3 +1,4 @@
+import { RUNNER_PIN_STUCK } from './conditionTypes';
 // conditions.ts — the raised conditions Baton holds (BATON_SPEC §7.1 R-BTN-160, §7.1 R-BTN-195,
 // §7.3 R-BTN-163's list; B-234): the report a runner sends for each raise, the Needs-you and
 // list reads a delivery runner polls, and the closes this slice owns — an open `interact` of
@@ -127,7 +128,7 @@ export interface ConditionEntry {
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
   const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', 'baton.deadlock', UNCONFIRMED, DEPENDENCY_UNCONSENTED].includes(r.type);
-  const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting' || r.type === RUNNER_PIN_STUCK;
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
@@ -140,7 +141,7 @@ export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detai
     detail.reason = `Dependency on ${detail.target}${detail.reason ? `: ${detail.reason}` : '.'}`;
   }
   return { ...(Object.keys(detail).length ? { detail } : {}),
-    ...(r.type === UNSUPPORTED && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
+    ...((r.type === UNSUPPORTED || r.type === RUNNER_PIN_STUCK) && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
 }
 
 export function isInteraction(type: string): boolean {

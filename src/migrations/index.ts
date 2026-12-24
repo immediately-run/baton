@@ -9,6 +9,7 @@ import runnerReceipts from './0213_runner_receipts.sql';
 import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
+import runnerTarget from './0218_runner_target.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
 import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
@@ -435,4 +436,5 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
   { id: 217, sql: courseFlow },
+  { id: 218, sql: runnerTarget },
 ];
