@@ -376,6 +376,8 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ decision: 'baton.retries', answer: 'retry', station: 'filed', dry_run: true }]);
 
+    // The answer shows before the page's refresh ends; until then the button is disabled.
+    await waitFor(() => expect((batch as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(batch);
     expect((screen.getByLabelText('station') as HTMLInputElement).value).toBe('filed');
     fireEvent.click(screen.getByLabelText('dry run'));
