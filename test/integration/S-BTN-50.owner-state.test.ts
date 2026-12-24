@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedPosition, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { seedExpediteOverride, seedLegacyHeldPlacement, seedPreRepairHeldPositions } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
-import { rewindClearHeldPositionsMigration, rewindToLegacyArenaRetry } from '../lib/migrationRewind';
+import { rewindClearHeldPositionsMigration, rewindCourseFlowAndMetrics, rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { rewindRosterMigration } from '../lib/rosterFixture';
 import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
 import { rewindServiceArrivalMigration } from '../lib/serviceArrivalFixture';
@@ -115,16 +115,19 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
-  it('imports an owner export from before active-claim receipts without importing any receipt', async () => {
+  it.each([212, 213, 215, 217, 218])('imports owner schema %i without receipts or queue measurements', async (version) => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;
     expect(older.sections).not.toHaveProperty('runner_receipts');
-    older.schema_version = 212;
+    expect(older.sections).not.toHaveProperty('queue_hours');
+    older.schema_version = version;
+    if (version < 217) for (const station of older.sections.ticket_stations) delete station.admitted;
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
     expect(await rows('SELECT claim_id FROM runner_receipts')).toEqual([]);
+    expect(await rows('SELECT hour FROM queue_hours')).toEqual([]);
   });
 
   it('still imports a pre-cutover export after the roster migration', async () => {
@@ -151,6 +154,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => c.store.transaction(() => {
       rewindClearHeldPositionsMigration(c.store);
+      rewindCourseFlowAndMetrics(c.store);
       rewindServiceArrivalMigration(c.store);
     }));
     const backup = await keyCall(admin, '/v1/admin/export');

@@ -29,6 +29,7 @@ import { githubFake } from '../githubFake';
 import { changedBeyondBase } from '../../src/defaults/push-work';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
+import { failureDetail } from '../../src/runner/mask';
 import { replayMain } from '../../src/runner/replay';
 import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
@@ -395,6 +396,46 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(await rows('SELECT schema, value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', 'docs:T-411', 'answer'))
       .toEqual([{ schema, value_json: JSON.stringify({ ...decision, answered_by: 'sync', ref: value.ref, commit: ref }) }]);
     expect(await waiting()).toEqual([]);
+  });
+
+  it('IR-167: sync looks for an unconfirmed end\'s commit in the repositories its ticket names, but asks the home once', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-evidence-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    writeFileSync(join(dir, 'tickets', 'one.mdx'), '---\nid: T-1\ntitle: One\nrepos: [O/Home, o/code]\n---\n');
+    commitAll(dir);
+    execFileSync('git', ['-C', dir, 'remote', 'set-url', 'origin', join(keyDir, 'absent')]); // no fetch leaves the machine
+    const commit = 'c'.repeat(40);
+    const nowhere = 'd'.repeat(40);
+    const asked: string[] = [];
+    vi.stubEnv('GITHUB_TOKEN', 'tok');
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      asked.push(pathname);
+      return new Response(null, { status: pathname === `/repos/o/code/commits/${commit}` ? 200 : 404 });
+    });
+    const { transport, seen } = recording();
+    const observing: Transport = async (req) => {
+      const answer = await transport(req);
+      if (new URL(req.url).pathname !== '/v1/sync/observation') return answer;
+      return Response.json({
+        sha: null, observation: 1, home: { forge: 'github', path: 'o/home', webBase: 'https://github.com/o/home' },
+        code_repos: [{ forge: 'github', path: 'o/code', web_base: 'https://github.com/o/code' }],
+        unconfirmed: [{ ticket: 'T-1', claim: 7, evidence: commit }, { ticket: 'T-1', claim: 8, evidence: nowhere }],
+      });
+    };
+    try {
+      expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport: observing, log: () => {} })).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+    // The run starts at either end; each asks the home, then the code repository.
+    expect(asked.toSorted()).toEqual([commit, nowhere].flatMap((sha) => [`/repos/o/code/commits/${sha}`, `/repos/o/home/commits/${sha}`]).toSorted());
+    const board = await seen.at(-1)!.json() as { attestations: unknown[] };
+    expect(board.attestations).toContainEqual({ type: 'std:git.evidence@1', ticket: 'T-1', ref: '7', value: { claim: 7, evidence: commit, found: true } });
+    expect(board.attestations).toContainEqual({ type: 'std:git.evidence@1', ticket: 'T-1', ref: '8', value: { claim: 8, evidence: nowhere, found: false } });
   });
 
   it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
@@ -1955,7 +1996,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('the run-tests stub runs the script itself on the PR branch\'s head — no agent anywhere — green advancing to review, red to fix naming the script and its last lines (B-110; round 1, findings 1, 14, 19)', async () => {
+  it('runs the gate on the candidate and quotes the course diff when leaving it to a person (B-110, S-BTN-447)', async () => {
     const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     const origin = mkdtempSync(join(tmpdir(), 'baton-gate-origin-'));
     const bin = mkdtempSync(join(tmpdir(), 'baton-gate-bin-'));
@@ -2005,6 +2046,48 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
       g('checkout', '-q', 'main');
       expect(await stub.run(ctx('reviewed'))).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: fixed });
+      // S-BTN-447: the merge leg quotes the tested candidate, not its checkout or the PR body.
+      g('checkout', '-q', 'claude/A-1-gate');
+      const courseWithChange = JSON.parse(courseBefore);
+      const cap = courseWithChange.legs.review.max_runs;
+      courseWithChange.legs.review.max_runs = cap + 1;
+      writeFileSync(courseFile, JSON.stringify(courseWithChange));
+      const changedCourse = commitAll(root);
+      g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
+      g('checkout', '-q', 'main');
+      const preMerge = await stub.run(ctx('reviewed'));
+      expect(preMerge).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: changedCourse });
+      const marker = await stub.close(ctx('reviewed'), preMerge);
+      expect(marker).toBe(preMerge.marker);
+      const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: marker, outcome: 'finished' }] }];
+      const courseMerge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
+      vi.stubEnv('GH_TOKEN', 'test-token');
+      const repo = `${'a'.repeat(39)}/${'b'.repeat(100)}`;
+      for (const [number, anchor] of [[42, '#issuecomment-7745218650'], [123456789, '#issuecomment-9007199254740991']] as const) {
+        const home = { forge: 'github', path: repo, webBase: `https://github.com/${repo}` };
+        const commentUrl = `${home.webBase}/pull/${number}${anchor}`;
+        const post = vi.fn(async (_body: string) => Response.json({ html_url: commentUrl }));
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+          const { pathname } = new URL(url);
+          if (pathname === `/repos/${repo}/pulls`) return Response.json([{ number, state: 'open',
+            head: { ref: 'claude/A-1-gate', sha: marker, repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]);
+          if (pathname === `/repos/${repo}`) return Response.json({ default_branch: 'main' });
+          if (pathname === `/repos/${repo}/commits/${marker}/check-runs`) return Response.json({ check_runs: [{ conclusion: 'success' }] });
+          if (pathname === `/repos/${repo}/issues/${number}/comments` && init?.method === 'POST') return post(JSON.parse(String(init.body)).body);
+          throw new Error(`unexpected forge request: ${url}`);
+        }));
+        const handoff = await courseMerge.run({ ...ctx('reviewed'), forge_home: home, previous_attempts }).catch((error: unknown) => error);
+        expect(handoff).toMatchObject({ type: 'error.blocked', message: expect.stringContaining(commentUrl) });
+        expect(failureDetail(handoff.message, [])).toBe(number === 42 ? commentUrl :
+          `Person must land .baton/ changes. Course diff: open home PR #${number} and append ${anchor}`);
+        expect(post).toHaveBeenCalledExactlyOnceWith(
+          `Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${main}\`; PR head: \`${marker}\`\n\n` +
+          `## Resolved course diff\n\n\`\`\`text\ncreate-pr.legs.review.max_runs: ${cap} -> ${cap + 1}\n\`\`\``,
+        );
+        expect(g('ls-remote', '--heads', 'origin', 'claude/A-1-gate')).toContain(marker);
+        expect(g('ls-remote', '--heads', 'origin', 'main')).toContain(main);
+      }
+      g('push', '-q', 'origin', `--force-with-lease=refs/heads/claude/A-1-gate:${marker}`, `${fixed}:refs/heads/claude/A-1-gate`);
       // The course file at the snapshot names another script — `test_script`, default `test`.
       writeFileSync(courseFile, `${JSON.stringify({ ...JSON.parse(courseBefore), test_script: 'verify' }, null, 2)}\n`);
       const other = commitAll(root);
@@ -2052,10 +2135,10 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(deferred).toEqual({ reached: 'pr-open', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
       expect(await stub.close(ctx('pr-open'), deferred)).toBeNull();
       // S-BTN-389: only the explicit waiver for this exact set of live heads can pass.
+      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
       vi.stubEnv('GH_TOKEN', 'test-token');
-      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
       const heads = pulls.map(({ number }) => `example/home#${number}@${tested}`);

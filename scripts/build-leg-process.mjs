@@ -7,10 +7,10 @@ import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
-export async function buildLegProcess(dir) {
-  const client = readFileSync(join(ROOT, 'src/runner/legClient.mjs'), 'utf8');
+export async function buildLegProcess(dir, root = ROOT) {
+  const client = readFileSync(join(root, 'src/runner/legClient.mjs'), 'utf8');
   const { outputFiles } = await build({
-    entryPoints: [join(ROOT, 'src/runner/legProcess.mjs')],
+    entryPoints: [join(root, 'src/runner/legProcess.mjs')],
     write: false,
     bundle: true,
     platform: 'node',

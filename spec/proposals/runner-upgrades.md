@@ -95,6 +95,14 @@ and a host account isolated from leg code. Do not use shared-user local legs,
 machine locks or an API 1-only executor. Keep the supervisor alive during
 upgrades. A supervisor restart still requires a drain.
 
+Keep the allocating release available through the last hook of each live session.
+Use a controller that preserves the session's wrapper path for both forward replacement
+and rollback. An earlier controller may have recorded the path only in a running call's
+intent. Let any older kept waits without a recorded path settle before switching directories.
+Do not roll back to an older controller that assumes its own wrapper path while sessions
+from another release are still active. Verify a close or handoff and the resulting claim
+end after the controller reports activation.
+
 Stage immutable CLI directories, with their runtime dependencies, and a pinned
 executor exporting `createCustodian`. Keep them outside the home checkout. Do
 not let a leg write any part of the module search path. In the installation's
@@ -117,9 +125,14 @@ For Fieldhouse, place the SDK and executor settings in the same private
 `E2B_LEG_SECRETS` file for both processes. Use an absolute host path outside
 the checkout. Avoid service-only overrides: the controller loads that file
 for probes and source sessions and receives no other provider environment.
+The controller also receives the host's `BATON_RUN_TESTS_TIMEOUT_S` test bound.
 
-Run `baton runner supervise --instance NAME` under the service manager. It reads
-approvals at startup. From the same account, run `baton runner upgrade --instance
+Run `baton runner supervise --instance NAME` under the service manager. To approve
+a later build, atomically replace the private manifest, keeping the previous build
+and its pins available for rollback. The supervisor reads one snapshot per request
+and keeps its original executor pin. Set `--lease-timeout-s` in each build's `argv`
+if the initial lease must cover a non-renewable scoped key. Allow four minutes for
+the safety fence and time since the last heartbeat. From the same account, run `baton runner upgrade --instance
 NAME --target /absolute/path/to/baton.mjs`. `activated N` means the replacement
 passed recovery and admission for N slots. `rolled-back N` exits nonzero and
 means the previous build recovered the current records. On refusal, inspect

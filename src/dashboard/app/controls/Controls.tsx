@@ -19,6 +19,9 @@ export const CODE_MS = 120_000;
 
 /** The target's ids, as the dialogs name them: every scalar of the context, as text. */
 function TargetList({ target }: { target: Record<string, unknown> }) {
+  const selection = target.selection;
+  const count = selection && typeof selection === 'object' && 'tickets' in selection && Array.isArray(selection.tickets)
+    ? selection.tickets.length : 0;
   const rows = Object.entries(target).filter(([, v]) => typeof v === 'string' || typeof v === 'number');
   if (rows.length === 0) return null;
   return (
@@ -26,7 +29,9 @@ function TargetList({ target }: { target: Record<string, unknown> }) {
       {rows.map(([k, v]) => (
         <div className="kv-row" key={k}>
           <dt>{k.replace(/[_-]+/g, ' ')}</dt>
-          <dd className="mono">{textOf(v)}</dd>
+          <dd className="mono">{k === 'selected' && count > 1
+            ? <details><summary>{count} selected tickets</summary>{textOf(v)}</details>
+            : textOf(v)}</dd>
         </div>
       ))}
     </dl>

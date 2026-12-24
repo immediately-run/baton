@@ -1,5 +1,6 @@
 import { MIGRATIONS } from '../../src/migrations';
 import { CLEAR_HELD_POSITIONS_MIGRATION } from '../../src/core/heldPosition';
+import type { Store } from '../../src/core/ports';
 
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.
@@ -116,7 +117,13 @@ export function setTierDropRank(sql: SqlStorage, rank: number): void {
 export function setTierDropReady(sql: SqlStorage, state: 'ready' | 'waiting'): void {
   sql.exec("UPDATE ticket_next_legs SET state = ? WHERE ticket_id = 'docs:A'", state);
 }
-import type { Store } from '../../src/core/ports';
+/** Restore pre-0214 state without changing the grants or edges that cause the notice. */
+export function rewindDependencyNoticeMigration(store: Store): void {
+  store.transaction(() => {
+    store.exec("DELETE FROM conditions WHERE type = 'baton.dependency-unconsented'");
+    store.exec('DELETE FROM _baton_migrations WHERE id = 214');
+  });
+}
 
 export const RUNNER_FAULT_TABLES = ['runner_fault_backoff', 'runner_fault_episodes', 'runner_fault_samples'] as const;
 
@@ -187,6 +194,20 @@ export function rewindClearHeldPositionsMigration(store: Store): void {
   store.exec('DROP TRIGGER IF EXISTS clear_deleted_held_position');
   store.exec('DROP TRIGGER IF EXISTS clear_inserted_held_position');
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', CLEAR_HELD_POSITIONS_MIGRATION);
+}
+
+/** Remove the course flow and metrics additions for a pre-service-arrival export. */
+export function rewindCourseFlowAndMetrics(store: Store): void {
+  for (const { name } of store.exec<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'flow_*'",
+  ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
+  for (const index of ['history_conditions_at', 'history_routes', 'course_finishes', 'claims_assigned', 'tickets_flow']) {
+    store.exec(`DROP INDEX ${index}`);
+  }
+  for (const table of ['queue_hours', 'station_pressure', 'course_intake']) store.exec(`DROP TABLE ${table}`);
+  store.exec('ALTER TABLE ticket_stations DROP COLUMN admitted');
+  store.exec('ALTER TABLE claims DROP COLUMN slot_leg');
+  store.exec('DELETE FROM _baton_migrations WHERE id IN (217, 218)');
 }
 
 /** Rewind B-38's held positions (0206): the trigger first, then its three columns. */
