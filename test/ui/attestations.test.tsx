@@ -72,6 +72,7 @@ describe('the Attestations screen (B-213)', () => {
   it('a registry entry is drawn only when the read names a writable type, its type a select of them', async () => {
     const entry: Action = {
       id: 'attestation.add', summary: 'Add attestation: write a typed statement.', effect: 'write', http: { method: 'POST', path: '/v1/ui/attestations' },
+      delegated: false,
       callers: [{ principal: 'session', scope: 'instance', roles: ['owner'] }],
       input: { type: 'object', required: ['repository', 'type', 'subject'], properties: { repository: { type: 'string' }, type: { type: 'string', enum: ['std:decision@1'] }, subject: { type: 'string' } } },
       ui: { view: ['repository/attestations'] },

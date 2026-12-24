@@ -1,5 +1,5 @@
 import type { BatonCore } from '../baton';
-import { admitsSession, bodyMatches, matchActions } from '../actions';
+import { bodyMatches, matchActions } from '../actions';
 import { logEvent } from '../db';
 import { BatonError, json, readJson } from '../http';
 import { authorize } from '../reads/kit';
@@ -32,7 +32,9 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   // Only the dashboard's route: the signed one is ownerRoute's own branch, which check:actions
   // counts apart (B-25).
   if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/')) {
-    if (role !== 'session' || !admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'a dashboard session is required');
+    const principal = role === 'session' ? { kind: 'session', role: 'administrator' } as const
+      : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner' } as const;
+    authorize(principal, action, 'instance');
     const input = checkConditionResolve(body, Number(params.condition));
     return json(core.store.transaction(() => core.claims.resolveCondition(`admin:${owner}`, null, input)));
   }

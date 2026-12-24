@@ -108,6 +108,19 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(await apiKeyCall(api.key, '/v1/actions')).toMatchObject({ status: 401, json: { code: 'unauthenticated' } });
   });
 
+  it('S-BTN-100: a registered owner write dispatches for its own arena only', async () => {
+    const listed = (await read(owner, '/v1/actions')).json.actions as ListedAction[];
+    const action = listed.find(({ id }) => id === 'owner.bar.add')!;
+    expect(action.output).toMatchObject({ required: ['id'] });
+    expect(action).not.toHaveProperty('delegated');
+    const path = (repo: string) => action.http.path.replace('{repository}', repo);
+    const body = { course: '*', tag: 'family:test', applies: 'claim', reason: 'maintenance' };
+    expect(await keyCall(admin, path('docs'), body)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+    expect(await keyCall(owner, path('baton'), body)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+    const added = await keyCall(owner, path('docs'), body);
+    expect(added).toMatchObject({ status: 200, json: { id: expect.any(Number) } });
+  });
+
   it('S-BTN-100: only the administrator key discovers and can call the registered key revocation', async () => {
     const find = (body: { actions: ListedAction[] }) => body.actions.find(({ id }) => id === 'admin.key.revoke');
     const action = find((await read(admin, '/v1/actions')).json as { actions: ListedAction[] });

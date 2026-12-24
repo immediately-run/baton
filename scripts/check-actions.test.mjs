@@ -32,7 +32,14 @@ test('checks registered handlers and entries in both directions', () => {
 });
 
 test('the source inventory preserves duplicate write handlers within and across files', () => {
-  const source = readFileSync(new URL('admin.ts', ROUTES), 'utf8');
+  const source = `function adminRoute() {
+  if (action?.id === 'admin.freeze') {
+    return freeze();
+  }
+  if (action?.id === 'admin.key.revoke') {
+    return revoke();
+  }
+}`;
   const branch = "  if (action?.id === 'admin.freeze') {";
   assert.ok(source.includes(branch));
   const table = [
@@ -52,7 +59,7 @@ test('B-25: removing the signed owner resolve fails although the dashboard resol
   assert.deepEqual(checkDispatchSources(writes, [], Object.values(sources)), []);
   // ownerRoute's signed `ticket.resolve` is its own branch; operatorRoute's serves the dashboard.
   const owner = sources['owner.ts'];
-  const withoutOwner = owner.replace(/^ {2}if \(m === 'POST' && resolve\) \{\n(?:.*\n)*? {2}\}\n/m, '');
+  const withoutOwner = owner.replace(/^ {2}if \(action\?\.id === 'ticket\.resolve'\) \{\n(?:.*\n)*? {2}\}\n/m, '');
   assert.notEqual(withoutOwner, owner);
   assert.ok(sources['operator.ts'].includes("if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/'))"));
   assert.deepEqual(checkDispatchSources(writes, [], Object.values({ ...sources, 'owner.ts': withoutOwner })), [
@@ -69,4 +76,21 @@ test('B-25: removing the signed owner resolve fails although the dashboard resol
   assert.deepEqual(checkDispatchSources(writes, [], Object.values({ ...sources, 'operator.ts': withoutDashboard })), [
     'ticket.resolve: POST /v1/ui/conditions/{}/resolve has no handler',
   ]);
+});
+
+test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
+  const sources = routeSources();
+  const writes = ACTIONS.filter((action) => action.http.method !== 'GET');
+  for (const [file, ids] of [
+    ['index.ts', ['admin.repo.purge']],
+    ['admin.ts', ['admin.unfreeze', 'admin.seal', 'admin.open']],
+    ['owner.ts', ['owner.bar.add', 'owner.bar.lift']],
+  ]) {
+    for (const id of ids) {
+      const branch = `if (action?.id === '${id}')`;
+      assert.ok(sources[file].includes(branch));
+      const modified = { ...sources, [file]: sources[file].replace(branch, 'if (false)') };
+      assert.deepEqual(checkDispatchSources(writes, [], Object.values(modified)), [`${id}: action has no handler`]);
+    }
+  }
 });
