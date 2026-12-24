@@ -6,7 +6,7 @@ import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
 import { readRoster } from './roster';
 import { withWaiting, type Inherited } from './waits';
-import type { BoardOutputFilter, SqlValue } from './ports';
+import type { BoardOutputFilter } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -118,11 +118,19 @@ function boardOutputs(core: Pick<BatonCore, 'sql'>, repo: string, { leg, name, s
   return { truncated: rows.length > max, rows: rows.slice(0, max).map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) as unknown })) };
 }
 
+type ReadyItem = {
+  id: string; repository_id: string; local_id: string; path: string; title: string; project: string | null;
+  node: string | null; queue: string | null; requires_clause: string; requires: string[]; operator_only: number;
+  ord: string | null; rank: number | null; expedite: number; snapshot_sha: string; last_written_by: string | null;
+  brief: string | null; station: string; next_leg: string; inherited_expedite: string | null;
+  inherited_rank: number | null; inherited_rank_from: string | null;
+};
+
 /** R-BTN-370's `inherited?` from a row carrying `inherited_expedite`, `inherited_rank` and
  *  `inherited_rank_from`. */
-function inheritedField(r: Record<string, SqlValue>): { inherited?: Inherited } {
-  const inherited: Inherited = { ...(r.inherited_expedite ? { expedite: r.inherited_expedite as string } : {}),
-    ...(r.inherited_rank != null && r.inherited_rank_from ? { rank: { rank: r.inherited_rank as number, from: r.inherited_rank_from as string } } : {}) };
+function inheritedField(r: ReadyItem): { inherited?: Inherited } {
+  const inherited: Inherited = { ...(r.inherited_expedite ? { expedite: r.inherited_expedite } : {}),
+    ...(r.inherited_rank != null && r.inherited_rank_from ? { rank: { rank: r.inherited_rank, from: r.inherited_rank_from } } : {}) };
   return Object.keys(inherited).length ? { inherited } : {};
 }
 
@@ -131,10 +139,21 @@ function inheritedField(r: Record<string, SqlValue>): { inherited?: Inherited } 
  *  repository when `repository_id` is given (B-90's board), every one otherwise. */
 function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof uiRepo>[], repository_id?: string) {
   const byId = new Map(repositories.map((r) => [r.id, r]));
-  const items = core.sql<Record<string, SqlValue>>(
-    `SELECT t.id, t.repository_id, t.local_id, t.path, t.title, t.project, t.status, t.node, t.queue, t.tags, t.requires_clause, t.operator_only, t.ord, t.rank,
-            t.expedite, t.snapshot_sha, t.last_written_by, t.brief, s.station, s.next_leg, s.to_end,
-            u.expedite_from AS inherited_expedite, u.rank AS inherited_rank, u.rank_from AS inherited_rank_from
+  // S-BTN-170 / G-BTN-77: pass one JSON value per ticket across the SQLite
+  // boundary. Bind requirements to that row via the (ticket_id, name) key
+  // instead of sending the entire board's ids back for a second read.
+  // json() restores the array subtype that a scalar subquery can lose
+  // on SQLite versions used by the local host.
+  const rows = core.sql<{ item: string }>(
+    `SELECT json_object(
+       'id', t.id, 'repository_id', t.repository_id, 'local_id', t.local_id, 'path', t.path,
+       'title', t.title, 'project', t.project, 'node', t.node, 'queue', t.queue, 'requires_clause', t.requires_clause,
+       'operator_only', t.operator_only, 'ord', t.ord, 'rank', t.rank, 'expedite', t.expedite,
+       'snapshot_sha', t.snapshot_sha, 'last_written_by', t.last_written_by, 'brief', t.brief,
+       'station', s.station, 'next_leg', s.next_leg, 'inherited_expedite', u.expedite_from,
+       'inherited_rank', u.rank, 'inherited_rank_from', u.rank_from,
+       'requires', json((SELECT json_group_array(name) FROM
+         (SELECT name FROM ticket_requires WHERE ticket_id = t.id ORDER BY name)))) AS item
      FROM tickets t JOIN repositories p ON p.id = t.repository_id
      JOIN ticket_stations s ON s.ticket_id = t.id
      JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg AND a.state = 'ready'
@@ -144,45 +163,45 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
        CASE WHEN t.expedite OR COALESCE(o.expedite, 0) THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC, s.to_end,
        COALESCE(u.rank, t.rank) IS NULL, COALESCE(u.rank, t.rank), a.ready_since, t.repository_id, t.id`,
     ...(repository_id ? [repository_id] : []));
-  const requires = new Map<string, string[]>();
-  for (const r of core.sql<{ ticket_id: string; name: string }>('SELECT ticket_id, name FROM ticket_requires WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(items.map((t) => t.id)))) {
-    requires.set(r.ticket_id, [...(requires.get(r.ticket_id) ?? []), r.name]);
-  }
-  const positions = new Map<SqlValue, number>();
-  const repositoryPosition = (id: SqlValue): number | null => {
+  const positions = new Map<string, number>();
+  const repositoryPosition = (id: string): number => {
     const position = (positions.get(id) ?? 0) + 1;
     positions.set(id, position);
     return position;
   };
-  return items.map((r) => ({
-    id: r.id,
-    repository_id: r.repository_id,
-    local_id: r.local_id,
-    title: r.title,
-    url: ((w) => fileUrl(w.forge, w.web_base, w.default_branch, r.path as string))(byId.get(r.repository_id as string)!),
-    project: r.project,
-    // The commit that last changed the ticket's row.
-    changed_in: r.snapshot_sha,
-    // B-126 (R-BTN-194): the pusher of the commit that last changed the ticket's file, and
-    // B-127's brief mark (signed, and by whom), so a privileged session can see whose words
-    // steer it before it reads them.
-    ...((w) => (w ? { last_written_by: w } : {}))(writtenBy(r.last_written_by)),
-    ...((b) => (b ? { brief: b } : {}))(briefMark(r.brief)),
-    queue: r.queue,
-    node: r.node,
-    rank: r.rank,
-    // R-BTN-370: a dependency target's inherited keys, the rank marked as inherited.
-    ...inheritedField(r),
-    // This section is the posted-ready set, not the Tickets state projection.
-    posted_position: repositoryPosition(r.repository_id),
-    station: r.station,
-    leg: r.next_leg,
-    rank_reason: r.node ? (r.node === 'ready-expedite' ? 'expedite lane' : `${r.queue} queue · order ${r.ord ?? '—'}`)
-      : `${r.expedite ? 'expedite lane · ' : ''}${r.next_leg} from ${r.station} · rank ${r.rank ?? '—'}`,
-    requires_clause: r.requires_clause,
-    requires: requires.get(r.id as string) ?? [],
-    operator_only: r.operator_only === 1,
-  }));
+  return rows.map(({ item }) => {
+    const r = JSON.parse(item) as ReadyItem;
+    const repo = byId.get(r.repository_id)!;
+    return {
+      id: r.id,
+      repository_id: r.repository_id,
+      local_id: r.local_id,
+      title: r.title,
+      url: fileUrl(repo.forge, repo.web_base, repo.default_branch, r.path),
+      project: r.project,
+      // The commit that last changed the ticket's row.
+      changed_in: r.snapshot_sha,
+      // B-126 (R-BTN-194): the pusher of the commit that last changed the ticket's file, and
+      // B-127's brief mark (signed, and by whom), so a privileged session can see whose words
+      // steer it before it reads them.
+      ...((w) => (w ? { last_written_by: w } : {}))(writtenBy(r.last_written_by)),
+      ...((b) => (b ? { brief: b } : {}))(briefMark(r.brief)),
+      queue: r.queue,
+      node: r.node,
+      rank: r.rank,
+      // R-BTN-370: a dependency target's inherited keys, the rank marked as inherited.
+      ...inheritedField(r),
+      // This section is the posted-ready set, not the Tickets state projection.
+      posted_position: repositoryPosition(r.repository_id),
+      station: r.station,
+      leg: r.next_leg,
+      rank_reason: r.node ? (r.node === 'ready-expedite' ? 'expedite lane' : `${r.queue} queue · order ${r.ord ?? '—'}`)
+        : `${r.expedite ? 'expedite lane · ' : ''}${r.next_leg} from ${r.station} · rank ${r.rank ?? '—'}`,
+      requires_clause: r.requires_clause,
+      requires: r.requires,
+      operator_only: r.operator_only === 1,
+    };
+  });
 }
 
 /** `GET /v1/admin/state` (R-BTN-57, R-BTN-179; B-118, B-216's Decision 4a): the state in one
