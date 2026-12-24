@@ -1,0 +1,49 @@
+---
+id: B-679
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-679 — Record a publisher’s intent and consume dispatch permission exactly once
+depends_on: []
+project: baton
+repos: [baton]
+description: A local runner journal cannot tell another host which write was authorized after a claim or manual window expires.
+---
+
+**Depends on:** none.
+
+**Spec:** [Claim ownership](../spec/BATON_SPEC/09-claims.md#sec-9-1), [policy](../spec/BATON_SPEC/12-security.md#sec-12-8) and [external effects](../spec/BATON_SPEC/07-conditions.md#sec-7-8).
+
+**Proposal:** [HQ #144 · Shared write recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md).
+
+### Why
+
+A local runner journal cannot tell another host which write was authorized after a claim or manual window expires.
+
+B-651 journals a single runner. B-65 owns queued withdrawals and runner delivery. This is a receipt for a publisher-initiated operation. Use a compatible identity for any future outbox entry and introduce no second delivery queue.
+
+### What to build
+
+1. Model the prepare, cancel and dispatch races briefly, then add a generic transactional operation store and internal API on both backends. Index by tenant, canonical resource and affected ticket lineage. Scope IDs across arena and ticket number reuse. Keep a revision and terminal deduplication record.
+2. Bind the immutable request to the authenticated actor, claim and run or manual turn, generation, expiry, policy and evidence revisions. The course supplies validated target identifiers and a digest over forge, repository, full ref, expected base, approved head, exact commit and tree. Provide authorized readers enough immutable identifiers to check the original candidate after a crash.
+3. Serialize prepare with competing dispatches. Recheck current authority, generation and reservation through the caller’s transactional interface when moving prepared to outstanding. Only one caller can obtain permission. Cancellation or preemption may retire an unused preparation. A lost reply leaves an outstanding write. Keep the interface internal until the guards and resolver are connected.
+
+### Trust
+
+Validate identifiers and sizes before SQL. Derive actor and scope from authenticated state. A reservation, repeated ID or client-supplied generation grants no privilege. No credentials, ticket text or forge calls enter core.
+
+### Invariants
+
+[R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) keeps the record in Baton. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still fences the sender. Expiry never clears an outstanding operation or extends a lease.
+
+### Exit criteria
+
+- [ ] Exercise both real stores with a test reservation authority. Race two dispatches, expiry, revocation and cancellation on the same operation. Exactly one transition wins. Missing authority fails closed.
+- [ ] Drop the reply before and after commit, reopen the store and replay from a second host. An identical ID returns state only. Changed inputs fail. Unrelated targets remain independent.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

@@ -1,0 +1,59 @@
+---
+id: B-694
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-694 — Replay held tickets and test whether a dependency can cause a first exhaustion
+depends_on: [B-691]
+project: baton
+repos: [baton]
+description: The reported incidents show divergent retry outcomes and none establishes a qualifying early retry.
+---
+
+**Depends on:** B-691.
+
+**Spec:** [Prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), [retries](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [verification](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+**Proposal:** [HQ #144 · Blocker recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/blocker-recovery.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+The reported incidents show divergent retry outcomes and none establishes a qualifying early retry.
+
+B-462 concerns red default branches. B-621 proposes a pin-change retry for non-retryable failures. Neither qualifies a case here.
+
+### What to build
+
+1. Build disposable fixtures from the incident sequences. Capture the projection before each ordinary decision and compare predicted station, queued or displaced leg, fallback, actual claim and subsequent movement. Keep gaps in the historical record explicit.
+2. Run a single-arena course with one attempt. Add an accepted same-arena completion prerequisite while a leg runs. Check whether an admitted source can tie a retryable transient failure to that precise dependency. Confirm the target completes after the failure.
+3. Record each gate and require the first unanswered `attempts-exhausted` decision with the failed leg still queued and allowance available. Report an unsuccessful example if the normal path blocks, suspends, changes decisions or lacks trustworthy proof. Preserve the negative result as a regression fixture.
+
+### Trust
+
+Use ordinary sync, attestations, claims, ends, owner answers and alarm ticks with disposable keys. Never edit a hold, manufacture writer admission from ticket text or infer cause from event order.
+
+### Invariants
+
+Preserve [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) and [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4). An unmet prerequisite can prevent a claim. Suspending for an outside need spends no attempt. No fixture changes production eligibility.
+
+**Not needed:** B-10 — The coordinator records this prerequisite work as complete. Use the existing edge and leg checks.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+**Not needed:** B-11 — Use current failure classification and backoff as the baseline. This scope adds no per-leg retry policy.
+
+**Not needed:** B-523 — The person-leg routing work is complete and the current behavior remains unchanged.
+
+**Not needed:** B-549 — Account exhaustion handling is already present. Do not treat provider recovery as dependency proof.
+
+### Exit criteria
+
+- [ ] Run `npm test` with `test/integration` scenarios on both hosts for B-576 entering reconciliation, B-456 returning unchanged and B-514 repeating adjudication after an ordinary retry. Report any difference between a historical result and the current graph.
+- [ ] Extend S-BTN-72 and S-BTN-7. Contrast the mid-claim edge with a known unmet edge and an outside need. In the B-403 replay, verified completion of B-471 cannot clear a non-retryable failure without explicit approval. B-636's unidentified second failure defeats a common cause even after a base fix.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

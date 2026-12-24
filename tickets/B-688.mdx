@@ -1,0 +1,51 @@
+---
+id: B-688
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-688 — Carry the tested commit from final test to a fenced publisher
+depends_on: [B-686, fieldhouse:FLDH-147, fieldhouse:FLDH-148]
+project: baton
+repos: [baton]
+description: The current merge path reconstructs a commit after testing and retries transient push failures without resolving the first send.
+---
+
+**Depends on:** B-686, fieldhouse:FLDH-147, fieldhouse:FLDH-148.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8), [BATON_SPEC §9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+The current merge path reconstructs a commit after testing and retries transient push failures without resolving the first send.
+
+B-607 proposes an in-merge test, B-599 covers ordinary merge decisions and B-140 owns the general trusted runner. Exercise the dedicated path with disposable adapters and existing policy inputs. Leave B-643 rollout untouched. Keep the split route mutually exclusive with the single-claim route proposed in B-607. Never run two final gates for one route.
+
+### What to build
+
+1. Wire the opt-in `create-pr` path in `src/defaults/` with local adapters. Fetch the exact approved head and fresh base inside the turn. Construct one clean candidate with base first and head second, preserve that object through isolated testing and hand off its identity to the named publisher.
+2. Recheck scope, exact approval or applicable owner acceptance, CI, policy, claim, generation, turn and tip. Bound pending CI by remaining budget. Route red and conflicts using the evidence reader. On a changed base before dispatch rebuild and retest at most twice within the original budget. Require a new decision on changed head or withdrawn approval.
+3. Prepare and dispatch the same commit once through the shared contract. On uncertainty request immediate readback, bypass `retryPush` and preserve unrelated holds. Refuse unavailable effect checks and opaque merge methods.
+4. Provide a stop control for the disposable route that refuses new admissions, drains active work, preserves unresolved guards and permits restoration only to compatible settings.
+
+### Trust
+
+No agent response can authorize a write. Use existing authorization decisions and exclude human-only paths. A dedicated publisher performs no repository-code execution.
+
+### Invariants
+
+One tested object is the only publishable commit. A transfer cannot reset time or the retest count. Existing course pins and production settings remain unchanged. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still fences a lost lease.
+
+### Exit criteria
+
+- [ ] Run `npm test` with `test/integration/create-pr-forge.test.ts`. Verify the published object ID equals the isolated candidate after suspension, delayed CI and a new publisher claim. Exercise red CI, approval loss, control paths and an unavailable enforcer.
+- [ ] Move the base three times across a transfer. Assert at most three total tests, no fourth attempt and bounded yield. Lose the push response and confirm a single dispatch followed by readback.
+- [ ] In `test/integration/` stop the route with an outstanding write. Verify no new admissions or unsafe restoration and successful settlement under the existing guard.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

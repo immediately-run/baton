@@ -1,0 +1,49 @@
+---
+id: B-682
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-682 — Resolve uncertain pushes from verified history and escalate ambiguous outcomes
+depends_on: [B-679]
+project: baton
+repos: [baton]
+description: An unchanged tip or lost reply cannot establish whether a delayed publication can still succeed.
+---
+
+**Depends on:** B-679.
+
+**Spec:** [Forge reads](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [course facts](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) and [conditions](../spec/BATON_SPEC/07-conditions.md#sec-7-3).
+
+**Proposal:** [HQ #144 · Shared write recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md).
+
+### Why
+
+An unchanged tip or lost reply cannot establish whether a delayed publication can still succeed.
+
+B-403 discovers merged PRs. B-644 tracks refused arrivals. Reuse those observations when available. Resolve one registered write by its exact identity, without building another forge crawler or changing arrival policy.
+
+### What to build
+
+1. Add a course reader for one registered operation. Check the exact candidate, parents, tree, target history and required publication receipt even after the tip advances. Submit a scoped attestation to a revision-checked resolver. Deliver evidence once through the ordinary arrival rules.
+2. Accept non-delivery only with authoritative rejection or durable cancellation before send by the sole publisher, fencing any late completion. Freeze on conflicting evidence. Keep timeouts, missing history and possible in-flight sends unresolved. A fresh attempt needs a new identity.
+3. Start readback on reply loss. Bound subsequent retries and record age, last observation, next check, responsible responder and deadline. Expose a restricted CLI view and an escalation through the existing condition and notification boundary. Require responder coverage before enabling dispatch. Audit actor, reason, time and evidence references.
+
+### Trust
+
+Only a policy-admitted reader supplies forge facts and an arena-authorized resolver settles an operation. Validate scope, freshness and expected revision. Core performs no network reads. Redact raw responses and hidden work.
+
+### Invariants
+
+[R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) preserves decisions independently of forge evidence. A delivered operation cannot by itself close a ticket, lift another hold or grant the next dispatch.
+
+### Exit criteria
+
+- [ ] Use a scripted forge and both backends. Accept a push, drop the reply and advance the branch again. Prove one resolution and arrival across competing readers, replays and restart.
+- [ ] Cover wrong parents, unavailable history, conflicting receipts, late sends and definitive rejection. Advance the test clock through bounded backoff and escalation. Only positive proof can unblock a target.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._
