@@ -992,9 +992,6 @@ export class RunnerApi {
     const now = this.c.now();
     this.exec(`DELETE FROM runner_reports WHERE insertion_order IN (
       SELECT rr.insertion_order FROM ${REPORTS_FROM} WHERE (${REPORT_AGE_FROM}) <= ?)`, now - REPORT_HORIZON_MS);
-    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-      WHERE type = ? AND outcome = 'open'
-      AND EXISTS (SELECT 1 FROM runners WHERE id = CAST(conditions.ref AS INTEGER) AND reaped_at IS NOT NULL)`, now, RUNNER_PIN_STUCK);
     // B-236: driven from the open messages (`messages_by_status`), each runner read by its key —
     // never from the reaped runners, whose rows are kept forever (R-BTN-3).
     this.exec(`UPDATE messages SET status = 'expired' WHERE status IN ('pending','delivered')

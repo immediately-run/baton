@@ -69,6 +69,7 @@ describe('the Runners list (B-211 item 1)', () => {
     }));
     mockFetch({ '/v1/repositories/docs/runners': { ...LIST, runners } });
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
+    fireEvent.click(await screen.findByRole('button', { name: /Inactive sessions/ }));
     const rollouts = await screen.findAllByRole('region', { name: 'Runner pin rollout' });
     expect(rollouts).toHaveLength(4);
     for (const status of ['draining', 'gone', 'current', 'stuck']) {
