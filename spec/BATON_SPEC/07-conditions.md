@@ -174,7 +174,14 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
     closes:
     - every open condition, with its type, restarts, default, detail and `url`;
-    - every queued person's leg, with its question (R-BTN-116).
+    - every queued person's leg, with its question (R-BTN-116);
+    - every open decision a ticket's sync posted (§13's `ticket_decisions`), with its question
+      and what each option does. The ticket's page draws the same decision.
+
+    An administrator's session answers a posted decision only with an option that grants runs or
+    holds the ticket, acts its role already has, and the record names the administrator. Every
+    other option, one that waives a review for example, is the owner's word: it takes an owner
+    key (R-BTN-57), and the page shows the command instead of a button.
 
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
     listing: a rule raises a condition `baton.<sub>`. The computed sync diagnostics

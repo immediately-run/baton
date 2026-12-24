@@ -4,7 +4,7 @@ import { textOf } from '../../lib/Text';
 import type { Action } from '../../lib/types';
 import { kindOf, QUESTION_KIND } from './kit';
 import { RESOLVE_ACTION, RESOLVE_VIEW, restartTargets } from './RestartControls';
-import type { Condition, NeedsYou, Question } from './types';
+import type { Condition, NeedsYou, PostedDecision, Question } from './types';
 
 export const AUTHORITY = {
   here: 'Available in this session',
@@ -72,6 +72,14 @@ export function inboxOf(data: NeedsYou, filter: InboxFilter, actions: readonly A
     groups.set(key, group);
   }
   return [...groups.values()];
+}
+
+/** The posted decisions a filter leaves: they have no condition type, so a type filter hides
+ *  them, and each can be acted on here when the session may take one of its options. */
+export function postedOf(data: NeedsYou, { type, ticket, questions, authority, group }: InboxFilter): PostedDecision[] {
+  if (type || questions || group !== null) return [];
+  return (data.decisions ?? []).filter((d) => (!ticket || d.ticket_id === ticket || d.ticket_id === `${data.repository}:${ticket}`)
+    && (!authority || authority === (d.options.some((o) => o.answerable) ? 'here' : 'elsewhere')));
 }
 
 export function entryKind(entry: InboxEntry) {

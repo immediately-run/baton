@@ -1,3 +1,4 @@
+import { sessionMayAnswer } from '../blocks';
 import { decisionWriters } from '../policy';
 // reads/conditions.ts — the Conditions screens' reads (BATON_SPEC §7.3 R-BTN-163, §6.4
 // R-BTN-116; B-195, B-219): one condition (`condition.show`), what waits on a person in one
@@ -27,6 +28,7 @@ export const resolvePath = (repository: string, id: number): string => `/reposit
 /** What a condition row cannot carry yet, by the ticket or rule that builds it. */
 const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'R-BTN-161' } as const;
 const resolveAction = ACTIONS.find((a) => a.id === 'ticket.resolve')!;
+const answerAction = ACTIONS.find((a) => a.id === 'ticket.answer-decision')!;
 
 const SEVERITY_ORDER = `CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END`;
 const severityRank = (s: unknown): number => (s === 'critical' ? 0 : s === 'high' ? 1 : 2);
@@ -102,6 +104,14 @@ async function questionsOf(cx: ReadCtx, call: ReadCall, repository: string, wait
   return withWaiting(waits, cx.core.questions.queuedQuestions(repository))
     .sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0))
     .map((q) => ({ ...q, answerable: word.answerable, why: word.why, human_only: word.human_only }));
+}
+
+/** The open sync-posted decisions, with the options this caller may take: an owner key's of the
+ *  repository, all; an administrator's session, those `sessionMayAnswer` admits; anyone else's, none. */
+export function openDecisions(cx: ReadCtx, principal: ReadPrincipal, repository: string, ticket?: string) {
+  const owns = principal.kind === 'key' && principal.role === 'owner' && cx.core.admin.owns(principal.cred, repository);
+  const session = principal.kind === 'session' && admitsSession(answerAction, principal.role);
+  return cx.core.blocks.openDecisions(repository, (o) => owns || (session && sessionMayAnswer(o)), ticket);
 }
 
 export const isAdministrator = (p: ReadPrincipal): boolean => (p.kind === 'session' ? p.role === 'administrator' : p.role === 'admin');
@@ -208,6 +218,7 @@ export const CONDITION_READS: ReadRoute[] = [
         repository,
         conditions,
         questions: await questionsOf(cx, call, repository, waits),
+        decisions: openDecisions(cx, call.principal, repository),
         diagnostics: cx.core.syncDiagnostics(now, repository),
         retry_decisions: cx.core.claims.retryDecisions(repository),
         held_posts: cx.sql<{ n: number }>('SELECT COUNT(*) AS n FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NULL', repository)[0].n,
