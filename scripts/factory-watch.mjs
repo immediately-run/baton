@@ -34,6 +34,28 @@ async function input(limit) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+// A private pipe from one approved reader. Require complete, bounded JSON
+// lines. Neither a parse error nor a partial final line is an observation.
+export async function ingest(stream, state, clock = Date.now) {
+  let pending = Buffer.alloc(0);
+  for await (const chunk of stream) {
+    let start = 0;
+    while (start < chunk.length) {
+      const end = chunk.indexOf(10, start);
+      const part = chunk.subarray(start, end === -1 ? chunk.length : end);
+      check(pending.length + part.length <= 16384);
+      pending = Buffer.concat([pending, part]);
+      if (end === -1) break;
+      const packet = JSON.parse(pending.toString('utf8'));
+      if (packet.unavailable === true) state.unavailable(packet, clock());
+      else state.observe('course', packet, clock(), { streaming: true });
+      pending = Buffer.alloc(0);
+      start = end + 1;
+    }
+  }
+  check(!pending.length);
+}
+
 const print = data => console.log(JSON.stringify(data));
 async function main([command, settings, path, extra, ...rest]) {
   process.umask(0o077);
@@ -44,7 +66,7 @@ async function main([command, settings, path, extra, ...rest]) {
     check(!path);
     return print(project(scope, await input(8 * 1024 * 1024)));
   }
-  check(path && ['observe', 'watch', 'status', 'brief', 'record', 'withdraw', 'history', 'capture', 'baseline'].includes(command));
+  check(path && ['observe', 'ingest', 'watch', 'status', 'brief', 'record', 'withdraw', 'history', 'capture', 'baseline'].includes(command));
   check(!extra || ['status', 'brief', 'watch', 'withdraw'].includes(command));
   const body = ['observe', 'record', 'capture'].includes(command) ? await input(16384) : null;
   const readOnly = ['brief', 'status', 'baseline', 'history'].includes(command);
@@ -57,6 +79,10 @@ async function main([command, settings, path, extra, ...rest]) {
     if (command === 'withdraw') return publisher(db, scope).withdraw(extra, Date.now());
     if (command === 'history') return print(reviewHistory(db, scope));
     const state = journal(db, scope, readOnly);
+    if (command === 'ingest') {
+      await ingest(process.stdin, state);
+      return;
+    }
     if (command === 'observe') return state.observe('course', body, Date.now());
 
     const report = now => {

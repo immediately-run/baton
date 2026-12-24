@@ -40,7 +40,7 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const body = (await get('roadmap-pr')).json;
     const packet = project(scope, { ...envelope, body });
     expect(packet).toMatchObject({ time: T0, depth: body.legs[0].queue.depth, ready: body.legs[0].state.ready,
-      running: 1, fleet: { live: body.metrics.capacity.live } });
+      running: 1, admission: { intake: body.intake, stations: Array.isArray(body.entries) }, fleet: { live: body.metrics.capacity.live } });
     expect(JSON.stringify(packet)).not.toMatch(/docs:|hostname|session_name|ticket_id|runner_id|credential|handoff/);
     const summary = (await get('roadmap-pr?summary=1')).json;
     expect(() => project(scope, { ...envelope, body: summary })).toThrow();

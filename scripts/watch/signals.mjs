@@ -67,12 +67,22 @@ export function project(scope, envelope) {
   if (retry) check(latest.tickets.every(t => typeof t.started === 'boolean'));
   const sample = { scope, time, depth: queue.depth, limit: queue.max_queue, held: state.held ?? 0,
     ready: state.ready, running: state.running, courseStalls: stalled, fleet: capacity(fleet, scope.leg), hours, retry };
+  if (body.intake !== undefined && body.intake !== null) {
+    check(body.entries === undefined || Array.isArray(body.entries));
+    sample.admission = { intake: body.intake, stations: Array.isArray(body.entries) };
+  }
   validateCourse(scope, sample);
   return sample;
 }
 
 export function validateCourse(scope, s) {
-  exact(s, ['scope', 'time', 'depth', 'limit', 'held', 'ready', 'running', 'courseStalls', 'fleet', 'hours', 'retry']);
+  const fields = ['scope', 'time', 'depth', 'limit', 'held', 'ready', 'running', 'courseStalls', 'fleet', 'hours', 'retry'];
+  if (Object.hasOwn(s, 'admission')) {
+    fields.push('admission');
+    exact(s.admission, ['intake', 'stations']);
+    check(['open', 'closed'].includes(s.admission.intake) && typeof s.admission.stations === 'boolean');
+  }
+  exact(s, fields);
   check(scopeKey(s.scope) === scopeKey(scope) && [s.time, s.depth, s.held, s.ready, s.running, s.courseStalls].every(count) &&
     (s.limit === null || count(s.limit)) && s.held + s.ready <= s.depth);
   const f = s.fleet;
@@ -97,6 +107,7 @@ export function validateCourse(scope, s) {
 
 // signal -> [source, consecutive readings, suggested check, limitation]
 export const rules = {
+  holds: ['course', 1, 'Review holds before investigating capacity. Held work alone exceeds the queue limit.', 'Lifting a hold leaves the ticket queued. Check for actual departures.'],
   congestion: ['course', 3, 'Compare arrivals with departures and check held work.', 'A warning alone does not prove intake is closed.'],
   capacity: ['course', 2, 'Inspect offer checks for the sampled ready tickets.', 'A refusal may be ticket-specific. Full sessions only explain the tickets they fit.'],
   rework: ['course', 1, 'Compare repeated runs and their recorded destinations.', 'A return can follow an abandoned run or an expected cycle.'],
@@ -120,6 +131,7 @@ export function signals(source, s) {
   const [a, b] = s.hours;
   const { fleet: f, retry: r } = s;
   return {
+    holds: s.limit !== null && s.held > s.limit,
     congestion: s.limit !== null && s.depth > s.limit,
     capacity: !s.ready ? false : f.live !== f.sampled || !f.checked ? null
       : f.withoutOffer > 0 ? true : f.checked === s.ready ? false : null,
