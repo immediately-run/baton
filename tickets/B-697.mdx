@@ -1,0 +1,58 @@
+---
+id: B-697
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-697 — Stress the single retry allowance and bounded dependency processing in disposable traces
+depends_on: [B-695, B-681]
+project: baton
+repos: [baton]
+description: Competing alarms, duplicate dependency changes and runner corrections could spend a retry twice or release the wrong leg.
+---
+
+**Depends on:** B-695, B-681.
+
+**Spec:** [Prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), [retries](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [authority](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+**Proposal:** [HQ #144 · Blocker recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/blocker-recovery.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+Competing alarms, duplicate dependency changes and runner corrections could spend a retry twice or release the wrong leg.
+
+B-360 supplies the ordinary timed retry. B-621 covers a distinct non-retryable class. These fixtures do not authorize either an exception or an additional allowance.
+
+### What to build
+
+1. Write test-only trace checks alongside real timer and correction scenarios. Require an open ticket's first unanswered exhaustion, one admitted cause for every charge and positive proof for the saved target, leg, selector, predicate, course and evidence revision. Reject deletion, retargeting, withdrawal, revoked consent and mixed causes.
+2. Require approver rights for opt-in, earlier release and any later causal binding. Check policy separately from effective settings. Exercise atomic checks of decision sequence, cause, eligibility, unresolved writes and the single timed allowance. Defer on intake or capacity. Audit the trigger, bind it to the leg and keep the decision open.
+3. Require a fresh check at claim. On invalidation or disablement cancel unclaimed releases without restoring the spent allowance. Return to held review unless superseded, preserving active claims, owner actions and runner-fault corrections. A counted repeat failure holds immediately.
+4. Stress a disposable work queue with one indexed target and durable cursor per source change, committed together. Coalesce repeats, page reverse edges fairly and measure total reads and work per tick across arenas. Keep network calls outside transactions. Add no production queue, alarm, setting or release path.
+
+### Trust
+
+Use test keys, a controlled clock and admitted fixture statements. A runner, delegate, observer or ticket author cannot authorize a retry. Require a demonstrated qualifying population, benefit over the timer and separate policy approval before building automation.
+
+### Invariants
+
+Preserve [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [R-BTN-147](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) and [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8). Never grant a second allowance, start the wrong leg or transfer history to a reused ID. Passing trace checks alone cannot authorize expansion.
+
+**Not needed:** B-11 — Use current failure classification and backoff as the baseline. This scope adds no per-leg retry policy.
+
+**Not needed:** B-523 — The person-leg routing work is complete and the current behavior remains unchanged.
+
+**Not needed:** B-549 — Account exhaustion handling is already present. Do not treat provider recovery as dependency proof.
+
+**Not needed:** B-124 — Use existing credential checks. The action registry change is already recorded as complete.
+
+### Exit criteria
+
+- [ ] Run `npm test` on both hosts with `test/integration` fixtures alongside S-BTN-336. Race duplicate proof with the timer, a manual park, changed settings or policy, lost consent, a second pending fact and disablement before claim. Renumber and reuse an ID before an alarm or refund. Assert that unsafe traces fail.
+- [ ] Flood several arenas including one high-fan-out target. Interrupt a batch, restart and replay after rollback. Assert the configured global read and work limits, continued progress for small queues and no missed continuation. Keep `test/integration/B-236.alarm-reads.test.ts` unchanged and green.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

@@ -28,10 +28,12 @@ import type { HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { changesBaton, courseDiffBlock, resolvedCourseDiff } from './course-diff';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkLegNeeds, checkOutsideNeed } from '../core/validate';
+import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
@@ -292,6 +294,38 @@ function ownerGateQuestion(leg: string, reached: string, name: 'merge-question' 
   return { reached, next: 'decide', suspend: true as const, outputs: [ownerQuestionOutput(leg, name, question)] };
 }
 
+/** S-BTN-447: quote the independently resolved candidate in the human landing hand-off. */
+async function handOffControlChange(root: string, { base, head, candidate, branch }: { base: string; head: string; candidate: string; branch: string },
+  comment?: (body: string) => Promise<string>) {
+  if (!changesBaton(root, base, candidate)) return;
+  const reason = `Leave ${branch} open: .baton/ changes require a person to land them after required checks pass.`;
+  let block: string;
+  try { block = courseDiffBlock(await resolvedCourseDiff(root, base, candidate)); }
+  catch (error) { throw new LegError('error.blocked', `${reason} Could not resolve its course diff: ${verificationCause(error)}`); }
+  // The runner reports only the last line, bounded by END_DETAIL_MAX.
+  if (comment) {
+    let url: string;
+    try {
+      url = await comment(`Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${base}\`; PR head: \`${head}\`\n\n${block}`);
+    } catch (error) {
+      throw new LegError('error.blocked', `${block}\n\n${reason} Could not post the course diff to the PR: ${verificationCause(error)}`);
+    }
+    const summary = 'Person must land .baton/ changes. Course diff:';
+    const direct = `${summary} ${url}`;
+    if (isFreeText(direct, END_DETAIL_MAX)) throw new LegError('error.blocked', direct);
+    // Keep an intact URL if it fits alone. Otherwise the home PR and fragment
+    // identify the same comment without repeating the repository URL.
+    if (isFreeText(url, END_DETAIL_MAX)) throw new LegError('error.blocked', `${summary}\n${url}`);
+    const { pathname, hash } = new URL(url);
+    const pr = pathname.split('/').at(-1);
+    const reference = `${summary} open home PR #${pr} and append ${hash}`;
+    const detail = isFreeText(reference, END_DETAIL_MAX) ? reference
+      : `${summary} see the Resolved course diff comment for head ${head} on home PR #${pr}`;
+    throw new LegError('error.blocked', `${direct}\n${detail}`);
+  }
+  throw new LegError('error.blocked', `${block}\n\n${reason}`);
+}
+
 function gateAsk(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
   return { checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, repositories, prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
@@ -303,7 +337,7 @@ async function gateBranch(ctx: LegCtx, entry: CourseSettings, repositories: stri
   if (!gitAt(ctx.workdir, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]), ready: undefined, oid: undefined, headChecks: undefined } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined, headChecks: undefined, comment: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -586,6 +620,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     if (selected?.ready || (selected && await selected.ci() !== 'green')
       || await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun) !== 'green') {
       throw new LegError('error.transient', 'refusing to merge: the PRs must be ready and their live checks green');
+    }
+    if (selected && homeLanding) {
+      const { gate, branch } = homeLanding;
+      await handOffControlChange(ctx.workdir, { base: gate.base, head: gate.head, candidate: gate.tree, branch }, selected.comment);
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
@@ -1003,37 +1041,48 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
  *  when npm could not give one (finding 14: not every failure is the script's red). */
 type TestsVerdict = { tests: 'green'; hostFlaky?: HostFlaky } | { tests: 'red'; tail: string; reported?: true; failures?: ReturnType<typeof readGateFailures> };
 
-function verdictOf(cwd: string, script: string, bound: TestsBound, env: Record<string, string>): TestsVerdict {
+function testCommand(value: unknown, script: string) {
+  const argv = value === undefined ? ['npm', 'run', script] : value;
+  if (!Array.isArray(argv) || !argv.length || !argv.every(arg => typeof arg === 'string' && arg.trim() && !/[\0\r\n]/.test(arg))) {
+    throw new LegError('error.spec', 'test_command must be a nonempty array of nonblank strings');
+  }
+  const [executable, ...args] = argv as string[];
+  const npm = executable === 'npm';
+  const npmScript = npm && args.length === 2 && args[0] === 'run' ? args[1] : undefined;
+  return { executable, args, npm, npmScript, label: argv.join(' ') };
+}
+
+function verdictOf(cwd: string, command: ReturnType<typeof testCommand>, bound: TestsBound, env: Record<string, string>): TestsVerdict {
   // B-464: the leg's bound, or the larger one the host's operator set; a value that did not
   // apply is said on stderr, which the runner's log carries.
   if (bound.ignored) process.stderr.write('baton: ' + bound.ignored + '\n');
   try {
-    // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), npm
+    // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), the child
     // inheriting git's non-interactive environment (B-94): a credential prompt or a host-key
     // question fails the run rather than waiting on a terminal the runner does not have.
-    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX, env });
+    execRaw(command.executable, command.args, cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX, env });
     return { tests: 'green' as const };
   } catch (error) {
     const e = error as (NodeJS.ErrnoException & { status?: number; signal?: string; stderr?: string; stdout?: string }) | null;
     // The last lines of both streams, one paragraph (blank lines dropped), so the marker's
     // trailer block stays the message's last.
     const tail = [String(e?.stdout ?? ''), String(e?.stderr ?? '')].join('\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20).join('\n');
-    const named = (why: string, failures?: ReturnType<typeof readGateFailures>) => ({ tests: 'red' as const, tail: 'npm run ' + script + ' ' + why + (tail ? '; its last lines:\n' + tail : '; it printed nothing'), failures });
+    const named = (why: string, failures?: ReturnType<typeof readGateFailures>) => ({ tests: 'red' as const, tail: command.label + ' ' + why + (tail ? '; its last lines:\n' + tail : '; it printed nothing'), failures });
     // B-230: a run that never reached the tests is no verdict — red would send a fix leg after
     // code that was never tested (B-167: five red markers, every one `vitest: not found`). The
     // shell's own 126/127 (a command not executable, or not found: the test runner, a missing
     // dependency's bin) and npm's missing script fail the leg naming that, as npm that cannot
     // start does; so does the bound: per-test timeouts catch a hung test as a failure the script
     // reports, so a whole run that outlives the bound says the environment or the bound is short.
-    const setup = (why: string) => new LegError('error.spec', 'npm run ' + script + ' ' + why + ' — the tests never ran: no verdict, no marker' + (tail ? '; its last lines:\n' + tail : ''));
+    const setup = (why: string) => new LegError('error.spec', command.label + ' ' + why + ' — the tests never ran: no verdict, no marker' + (tail ? '; its last lines:\n' + tail : ''));
     if (missingTool(e)) throw setup(e?.message ?? 'could not start');
     if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + boundWords(bound) + ' (a slower host raises it with ' + RUN_TESTS_TIMEOUT_ENV + '; a suite that needs longer everywhere raises it in its own copy of this leg)');
     if (e?.code === 'ENOBUFS') return named('printed more than ' + OUTPUT_MAX + ' bytes');
     if (e?.status === 126 || e?.status === 127) throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)');
-    if (/\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
+    if (command.npm && /\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
     if (typeof e?.status === 'number') return { ...named('exited ' + e.status), reported: true, failures: readGateFailures(env[GATE_REPORT]) };
-    if (e?.signal) throw new Error('npm run ' + script + ' was killed by ' + e.signal + ', which the gate did not send — no verdict, no marker');
-    throw new Error('npm run ' + script + ' could not run (' + (e?.code ?? e?.message ?? String(e)) + ') — no verdict, no marker');
+    if (e?.signal) throw new Error(command.label + ' was killed by ' + e.signal + ', which the gate did not send — no verdict, no marker');
+    throw new Error(command.label + ' could not run (' + (e?.code ?? e?.message ?? String(e)) + ') — no verdict, no marker');
   }
 }
 /** The course's own run of this leg: what `run` does with no override, and what an override may call. */
@@ -1059,7 +1108,7 @@ function lockfileChanged(home: string, tree: string, snapshot: string): boolean 
 
 function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'], sha: string): string {
   // The course file at the snapshot names the script; absent or malformed, the default. The
-  // settings never name it: the course owns the gate, not the repository's agent settings.
+  // repository may replace the entire invocation with test_command.
   let script = 'test';
   try {
     // B-139: a sourced course's home holds no course file; the shipped course's script stands.
@@ -1078,11 +1127,16 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const sha = ctx.pinnedSnapshot?.sha;
   if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read the course file at');
-  const script = gateScript(ctx, course, shipped, sha);
+
   const heading = `baton: ${course}/${leg} ticket ${ctx.item.id}: `;
   // The mapped open PR in the home repository, or the branch pattern for a plain-git home.
   let settings: BatonJson = {};
   try { settings = JSON.parse(show(ctx.workdir, sha, '.baton/baton.json', 1024 * 1024)); } catch { /* none: the default pattern */ }
+  // The executable follows the same signed settings as agent_command (B-127).
+  const signed = ctx.signedControl?.agent_command;
+  const control: BatonJson = signed ? JSON.parse(show(ctx.workdir, signed, '.baton/baton.json', 1024 * 1024)) : settings;
+  const command = testCommand(control.test_command, gateScript(ctx, course, shipped, sha));
+  const script = command.npmScript ?? command.label;
   const id = bareTicketId(ctx.item);
   const entry = courseSettings(ctx, settings, course, sha);
   const ticketText = ticketTextOf(ctx);
@@ -1128,8 +1182,9 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
-  const timeout = entry.test_rerun?.timeout;
-  const candidate = await checkCandidate(ctx, selected, sha, script, !reviewed && typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
+  const timeout = command.npmScript && !reviewed ? entry.test_rerun?.timeout : undefined;
+  const candidate = await checkCandidate(ctx, selected, sha, command,
+    typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
   const { base, tested, verdict, candidateTree } = candidate;
   if (candidate.shared) return defaultRedEnd(ctx, station, branch, candidate, script);
   const verifyHome = () => {
@@ -1173,15 +1228,22 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
     ...(flaky ? [`Baton-Tests-Host-Flaky: ${flaky.files.map(({ file, seconds }) => `${/\s/.test(file) ? JSON.stringify(file) : file} ${seconds}`).join(' ')}`,
       `Baton-Tests-Host: ${flaky.host}`] : []),
     ...(ctx.nonce ? ['Baton-Claim: ' + ctx.nonce] : [])].join('\n');
-  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.item), ...(verdict.tests === 'red' ? [verdict.tail] : []),
+  // The tail can start after the first failure. Keep the complete validated
+  // index, without copying arbitrary exception text or test names into Git.
+  // Each line is a separate argument so even 200 long paths fit execve.
+  const index = verdict.tests === 'red' && verdict.failures
+    ? verdict.failures.map(({ file, fingerprint }, i, all) =>
+      `Failure ${i + 1}/${all.length} ${file ?? '(no file)'} ${fingerprint}`) : [];
+  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.item), ...index, ...(verdict.tests === 'red' ? [verdict.tail] : []),
     ...(shared ? [`Reproduced at default ${base}: ${shared.names}`, shared.tail] : []), trailers];
   const marker = gitAt(ctx.workdir, ['commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])]).trim();
   return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
 }
 
-async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, script: string,
+async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, command: ReturnType<typeof testCommand>,
   rerun?: { timeout: string; ceiling: number }) {
   const { branch } = selected;
+  const script = command.npmScript ?? command.label;
   const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.workdir, branch, selected.oid);
   const git = (...args: string[]) => gitAt(ctx.workdir, args);
@@ -1200,10 +1262,10 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
       const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
       candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
       const bound = runTestsBound();
-      prepareCandidateTests(ctx.workdir, tree, sha, script, branch);
+      if (command.npm) prepareCandidateTests(ctx.workdir, tree, sha, script, branch);
       const report = rerun && join(dir, 'tests.xml');
       if (report) rmSync(report, { force: true });
-      verdict = verdictOf(tree, script, bound, {
+      verdict = verdictOf(tree, command, bound, {
         [GATE_REPORT]: join(dir, 'candidate.json'), [GATE_FILES]: '', BATON_TEST_REPORT: report || '',
       });
       if (rerun && report && verdict.tests === 'red' && verdict.reported) {
@@ -1219,7 +1281,7 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
             files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
             const file = files[i];
             if (!file || !fits(bound.ms * (lockfileChanged(ctx.workdir, isolated, sha) ? 2 : 1))) break;
-            prepareCandidateTests(ctx.workdir, isolated, sha, script, branch);
+            if (command.npm) prepareCandidateTests(ctx.workdir, isolated, sha, script, branch);
             if (!fits(bound.ms)) break;
             const result = await rerunFile(isolated, script, file, bound, ctx.abortSignal);
             if (!result) break;
@@ -1242,8 +1304,8 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
           // A repository without a default gate must never acquire a wait it cannot lift.
           if ((await selected.headChecks(base)).length) {
             git('worktree', 'add', '-q', '--detach', baseline, base);
-            prepareCandidateTests(ctx.workdir, baseline, sha, script, 'default branch');
-            const compared = verdictOf(baseline, script, bound, {
+            if (command.npm) prepareCandidateTests(ctx.workdir, baseline, sha, script, 'default branch');
+            const compared = verdictOf(baseline, command, bound, {
               BATON_TEST_REPORT: '',
               [GATE_REPORT]: join(dir, 'base.json'), [GATE_FILES]: JSON.stringify(failingFiles(failures)),
             });

@@ -35,7 +35,7 @@ const MAX_RECEIPT_BYTES = 128 * 1024;
 /** Host lookup only. No reply is authority to dispatch a replacement call. */
 export type ExecutorReceiptReader = (id: {
   operation_id: string; claim_id: number; run_id: string; session_id: string;
-}, signal: AbortSignal) => Promise<string | null>;
+}, signal: AbortSignal, kind?: RecoveryOperation['kind']) => Promise<string | null>;
 
 export function boundedResult(result: unknown): { result: unknown } | undefined {
   try {
@@ -61,7 +61,7 @@ export async function operationResult(p: PersistedClaim, read?: ExecutorReceiptR
   const id = { operation_id: op.id, claim_id: p.id, run_id: p.run_id, session_id: op.session_id };
   const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
   try {
-    const raw = await Promise.race([read(id, signal), new Promise<null>((resolve) => {
+    const raw = await Promise.race([op.kind === 'exec' ? read(id, signal) : read(id, signal, op.kind), new Promise<null>((resolve) => {
       signal.addEventListener('abort', () => resolve(null), { once: true });
     })]);
     if (typeof raw !== 'string' || Buffer.byteLength(raw) > MAX_RECEIPT_BYTES) return;

@@ -10,6 +10,10 @@ import type { AdvanceAnswer, ClaimAnswer, NextLegs } from '../shared/runner-wire
 import type { CapabilityWithdrawal } from '../core/validate';
 
 export interface RunnerState {
+  /** Private supervisor record. Never included in hookView. */
+  controller?: { target: string; generation: number };
+  confirmed_runs?: { at: number; runs: Record<number, string> };
+  event_cursors?: Record<string, number>;
   runner_id: number | null;
   incarnation: number | null;
   secret: string;
@@ -83,6 +87,8 @@ export interface PersistedClaim {
   /** The station the running leg leaves. */
   at?: string | null;
   handle?: Record<string, unknown> | null;
+  /** Host path copied into this leg's sandbox when the executor allocated it. */
+  session_wrapper?: string;
   ctx?: Record<string, unknown> | null;
   /** S-BTN-210: the saved handle/ctx still name the finished leg, not this successor. */
   kept?: {

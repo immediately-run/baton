@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync, type Stats } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { API_KEY, requestCredential } from '../client/sign.mjs';
@@ -78,6 +78,13 @@ function checkFile(path: string): boolean {
   return true;
 }
 
+export function readApprovals(name: string): string {
+  if (!INSTANCE.test(name)) return fail('invalid instance');
+  const dir = join(installationRoot(process.env), name);
+  privateDir(dir);
+  return readPrivate(join(dir, 'approvals.json'));
+}
+
 function readPrivate(path: string): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -138,6 +145,8 @@ function hookResult(v: unknown): boolean {
 }
 function claim(v: unknown): boolean {
   return object(v) && id(v.id) && typeof v.ticket_id === 'string' && typeof v.nonce === 'string'
+    && (v.session_wrapper === undefined || (typeof v.session_wrapper === 'string' && isAbsolute(v.session_wrapper)
+      && basename(v.session_wrapper) === 'legProcess.mjs' && resolve(v.session_wrapper) === v.session_wrapper))
     && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || (object(v.kept)
       && (v.kept.advance_at === undefined || Number.isFinite(v.kept.advance_at))
       && (v.kept.evidence === undefined || typeof v.kept.evidence === 'string')))
@@ -163,6 +172,8 @@ function parseState(text: string, secret?: string): RunnerState {
   const parsed: unknown = JSON.parse(text);
   if (!object(parsed)) return fail('invalid snapshot');
   const s = { ...parsed, secret: secret ?? parsed.secret };
+  if (parsed.controller !== undefined && (!object(parsed.controller) || !id(parsed.controller.generation)
+    || typeof parsed.controller.target !== 'string' || !isAbsolute(parsed.controller.target))) return fail('invalid controller generation');
   if (typeof s.secret !== 'string' || !SECRET.test(s.secret)
     || !(parsed.runner_id === null || id(parsed.runner_id)) || !(parsed.incarnation == null || id(parsed.incarnation))
     || !(parsed.last_ok === null || id(parsed.last_ok)) || !(parsed.lease_timeout_s === null || id(parsed.lease_timeout_s))

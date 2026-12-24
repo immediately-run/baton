@@ -1,7 +1,7 @@
 // sign.mjs — a request signed by an SSH key, as Baton's one verifier checks it (BATON_SPEC §10.1
 // R-BTN-13 as amended; §10.6): an RFC 9421 `Signature-Input` and `Signature` over `@method`,
 // `@authority`, `@path`, `@query` and `content-digest`, whose value is an SSHSIG in the namespace
-// `baton-request`, made by `ssh-keygen -Y sign`. The key is the file `-i` names — an administrator's
+// `baton-request`, made by `ssh-keygen -Y sign`. The selected file holds an administrator's
 // or an owner's key, kept out of every agent's ssh-agent (R-BTN-57) — or a public key whose private
 // half ssh-agent holds. The private key never reaches stdout, stderr or an argument list.
 import { spawnSync } from 'node:child_process';

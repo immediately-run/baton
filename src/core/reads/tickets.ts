@@ -4,6 +4,7 @@
 // (`ticket.show`), the read B-126 built — every field it served kept as it was (R-BTN-179: the
 // CLI reads them) — extended with the ticket's list row and what its page draws. The rows are
 // src/core/tickets.ts's; this module is the query, the page and the caller's `allowed`.
+import { offerCapacity } from '../courseMetrics';
 import { BatonError } from '../http';
 import { MISSING_NEXT, NO_LEG_QUEUED } from '../conditions';
 import { qualify, repositoryOf, TICKET_ID } from '../validate';
@@ -131,6 +132,8 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       // R-BTN-370: a dependency target's inherited urgency, beside its own.
       ...(row.inherited ? { inherited: row.inherited } : {}),
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),
+      ...(row.course && row.state === 'ready' && row.eligible_runners?.length === 0
+        ? { capacity: offerCapacity(cx, repo, row.course, [id], cx.now()) } : {}),
       ...(row.protocol_refusals ? { protocol_refusals: row.protocol_refusals } : {}),
     } : {}),
     ...detail,

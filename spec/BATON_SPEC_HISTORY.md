@@ -18,6 +18,27 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-24 — R-BTN-79, S-BTN-289.** A separate production reader streams
+  course measurements and outages to the private supervisor. The briefing
+  separates held work and queue limits from station admission.
+
+- **2026-12-24 — R-BTN-79, S-BTN-289.** The optional local supervisor tracks
+  course and host signals separately and consults reviewed outcomes without a model.
+
+- **2026-12-23 — R-BTN-79, S-BTN-289.** The course read separates runner
+  compatibility from ceilings and records queue changes by UTC hour. Retry and
+  park decisions keep a batch reference for measuring later outcomes.
+
+- **2026-12-23 — R-BTN-79: intake recovery (S-BTN-289).**
+  Course reads distinguish holds from readiness and show how far each queue is over
+  its limit. A person can confirm a selection of current retry decisions. An optional
+  observer can investigate aggregate evidence before the dashboard opens.
+
+- **2026-12-22 — R-BTN-159: API keys behind signing proxies (S-BTN-126).**
+  A Web Bot Auth signature added in transit used to send a bearer request to the
+  SSH signature verifier. Baton now distinguishes that proxy metadata before selecting
+  the verifier. The API key still has to pass every check.
+
 - **2026-12-21 — R-BTN-127: proxy-supplied owner API keys (S-BTN-126).**
   `--proxy-bearer` lets a CLI behind an HTTPS proxy present a placeholder without
   reading the owner's API key. The server still authenticates the substituted bearer

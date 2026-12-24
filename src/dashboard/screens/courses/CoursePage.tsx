@@ -3,11 +3,11 @@
 // block was found (R-BTN-126), its window's runs with session links only as the server passed
 // them and log directories as text (R-BTN-128) — and choosing a station opens its resting
 // tickets. Below: the tickets on the course, loaded a page at a time by cursor; the off-graph
-// rows; the stats tables. `?since=` in the URL is the window. Read-only; every value is
+// rows; the stats tables. `?since=` in the URL is the window. Every value is
 // `course.show`'s text (§12.3) and every station, leg and course name is data.
 import { useEffect, useState } from 'react';
 import { ReadGate } from '../../app/Refusal';
-import { Link, pathOf, pathOrNull, useSearch } from '../../app/router';
+import { Link, navigate, pathOf, pathOrNull, useSearch } from '../../app/router';
 import { ExtLink } from '../../lib/links';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
@@ -16,8 +16,11 @@ import type { ScreenProps } from '../contract';
 import { WindowPicker } from '../runners/RunnerScreen';
 import { sinceOf, windowWords } from '../runners/types';
 import { CourseGraph, queueWords, type Picked } from './CourseGraph';
+import { CourseFocus, selection } from './CourseFocus';
 import { RefusedNotice } from './CoursesScreen';
 import { LegTable } from './LegTable';
+import { FactoryHealth } from './FactoryHealth';
+import { RecoveryPlan } from './Recovery';
 import { fileLeg, localOf, seconds, type CourseAnswer, type CourseLeg, type CourseStation, type CourseTicket, type Durations } from './types';
 import './courses.css';
 
@@ -42,6 +45,7 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
         ['timeout', f.timeoutS != null ? seconds(f.timeoutS) : <span className="mut">none</span>],
         ['outputs', f.outputs.length ? <Text mono value={f.outputs.join(', ')} /> : <span className="mut">none named</span>],
         ['queue', queueWords(leg) ?? <>{leg.queue.depth} queued, no bound</>],
+        ['slots held', leg.max_concurrency ? `${leg.slots_held} of ${leg.max_concurrency}` : 'no bound'],
       ]} />
       <h4>Blocked tickets</h4>
       <Table
@@ -88,6 +92,10 @@ function StationPanel({ repository, station, tickets, more }: { repository: stri
     <div className="course-panel" role="region" aria-label="The chosen station">
       <h3>Station <Text mono value={station.station} /></h3>
       <p className="course-line">{station.resting} resting · {station.claimed} under a claim{station.end ? <> · {station.arrived_today} arrived in 24 h</> : null}</p>
+      {station.high_watermark != null && <p className="course-line">
+        {station.occupancy} admitted · pause at {station.high_watermark} · resume at {station.low_watermark}
+        {station.paused && <strong> · producers paused</strong>}
+      </p>}
       {here.length ? (
         <ul className="course-resting">
           {here.map((t) => <li key={t.ticket_id}><TicketLink repository={repository} id={t.ticket_id} /> <Text value={t.title} /></li>)}
@@ -101,7 +109,19 @@ function StationPanel({ repository, station, tickets, more }: { repository: stri
 const dur = (d: Durations | undefined) => (d && d.count ? <>{seconds(d.median_s)} <span className="mut">(max {seconds(d.max_s)}, n {d.count})</span></> : <span className="mut">—</span>);
 
 function Body({ repository, course, first, since }: { repository: string; course: string; first: CourseAnswer; since: string | null }) {
-  const [picked, setPicked] = useState<Picked | null>(null);
+  const search = new URLSearchParams(useSearch());
+  const focus = selection(first, search.get('focus'));
+  const { picked, leg, station } = focus;
+  const [expanded, setExpanded] = useState(!!picked);
+  useEffect(() => {
+    if (picked) setExpanded(true);
+  }, [picked?.id, picked?.kind]);
+  const setPicked = (p: Picked | null) => {
+    if (p && (p.kind !== picked?.kind || p.id !== picked.id)) search.set('focus', `${p.kind}:${p.id}`);
+    else search.delete('focus');
+    const here = pathOrNull('repository/courses/{course}', { repository, course });
+    if (here) navigate(here + (search.size ? `?${search}` : ''));
+  };
   // The pages after the first, each read by the cursor the page before it gave.
   const [cursors, setCursors] = useState<string[]>([]);
   useEffect(() => setCursors([]), [since, course, repository]);
@@ -114,23 +134,28 @@ function Body({ repository, course, first, since }: { repository: string; course
   const next = last?.next_cursor;
   const pending = pages.length > loaded.length;
   const file = first.course.file;
-  const leg = picked?.kind === 'leg' ? first.legs.find((l) => l.leg === picked.id) : undefined;
-  const station = picked?.kind === 'station' ? first.stations.find((s) => s.station === picked.id) : undefined;
   const stats = first.stats.course;
   return (
     <>
       <RefusedNotice course={first} />
-      <p className="course-line">
-        runners <strong>{first.runners.declaring}</strong> declaring, <strong>{first.runners.alive}</strong> alive
-        {' '}· {first.counts.tickets} tickets · window {windowWords(first.window.until - first.window.since)}
-        {first.intake === 'closed' ? <span className="tone-warn"> · ▲ intake closed</span> : null}
-      </p>
-      {file != null ? (
-        <CourseGraph file={file} stations={first.stations} legs={first.legs} size="large" picked={picked} onPick={setPicked} label={`Course ${course}: its stations and legs`} />
-      ) : <p className="empty">No file of this course was ever accepted.</p>}
-      {leg ? <LegPanel repository={repository} file={file} leg={leg} /> : station ? <StationPanel repository={repository} station={station} tickets={tickets} more={!!next} /> : (
-        <p className="mut course-hint">Choose a leg for its runs and blocked tickets, or a station for the tickets resting there.</p>
-      )}
+      <p className="course-line">Activity window {windowWords(first.window.until - first.window.since)}</p>
+      <details className="course-detail" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+      <summary>Course map and configuration</summary>
+      <dl className="course-tiles">
+        <div><dt>Runners</dt><dd>{first.runners.declaring} declaring · {first.runners.alive} alive</dd></div>
+        <div><dt>On the course</dt><dd>{first.counts.tickets}</dd></div>
+        {first.stations.filter(s => s.end).slice(0, 2).map(s =>
+          <div key={s.station}><dt><Text mono value={s.station} /> · 24 h</dt><dd>{s.arrived_today}</dd></div>)}
+      </dl>
+      {file != null ? (<>
+        {first.entries?.filter(e => !e.paused.length).map(e =>
+          <p key={e.leg}>Entry <Text mono value={e.leg} />: {e.pending} pending · open</p>)}
+        <div className="course-explorer">
+          <CourseGraph file={file} stations={first.stations} legs={first.legs} picked={picked} onPick={setPicked} faded={focus.faded} label={`Course ${course}: its stations and legs`} />
+          <CourseFocus course={first} focus={focus} choose={setPicked} />
+        </div>
+      </>) : <p className="empty">No file of this course was ever accepted.</p>}
+      {leg ? <LegPanel repository={repository} file={file} leg={leg} /> : station ? <StationPanel repository={repository} station={station} tickets={tickets} more={!!next} /> : null}
       {first.runs_truncated ? <p className="mut">The window holds more runs than are listed: the newest are shown.</p> : null}
 
       <Section title="Legs">
@@ -154,6 +179,9 @@ function Body({ repository, course, first, since }: { repository: string; course
       </Section>
       </div>
 
+      </details>
+      <details className="course-detail">
+      <summary>Ticket history and paths · {first.counts.tickets}</summary>
       <Section title="Tickets on the course" count={first.counts.tickets} hint="by station, then Baton’s order">
         <Table
           label="The tickets on the course"
@@ -180,6 +208,9 @@ function Body({ repository, course, first, since }: { repository: string; course
         </p>
       </Section>
 
+      </details>
+      <details className="course-detail">
+      <summary>Statistics, overrides and off-graph transitions · {first.off_graph.count} off graph</summary>
       <Section title="Off-graph transitions" count={first.off_graph.count} hint="in the window" tone={first.off_graph.count ? 'warn' : 'mut'}>
         {first.off_graph.tickets.length
           ? <ul className="course-resting">{first.off_graph.tickets.map((id) => <li key={id}>▲ <TicketLink repository={repository} id={id} /></li>)}</ul>
@@ -235,6 +266,7 @@ function Body({ repository, course, first, since }: { repository: string; course
         <p className="mut">The ends, suspensions and overrides are the repository’s, as its stats read gives them.</p>
       </Section>
       </div>
+      </details>
     </>
   );
 }
@@ -256,7 +288,9 @@ export function CoursePage({ params }: ScreenProps) {
           >
             <WindowPicker path={here} since={since} />
           </PageHeader>
-          <Body repository={repository} course={course} first={data} since={since} />
+          {!read.error && <FactoryHealth key={`health:${repository}:${course}`} course={data} repository={repository} />}
+          <RecoveryPlan key={`recovery:${repository}:${course}`} course={data} repository={repository} stale={!!read.error} fold />
+          <Body key={`${repository}:${course}`} repository={repository} course={course} first={data} since={since} />
         </>
       )}
     </ReadGate>

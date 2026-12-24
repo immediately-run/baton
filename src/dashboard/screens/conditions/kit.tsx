@@ -3,27 +3,13 @@
 // CLI line that answers it, and a condition's restarts. Presentation only — no read and no
 // call is made here, and every value drawn is a read's text (§12.3).
 import type { ReactNode } from 'react';
-import { Link, pathOrNull } from '../../app/router';
+import { TicketLink } from '../../lib/TicketLabel';
+export { TicketLink } from '../../lib/TicketLabel';
 import { ExtLink } from '../../lib/links';
 import { Text, textOf } from '../../lib/Text';
 import { Badge, CliLine, type Tone } from '../../lib/ui';
 import type { Condition, Question } from './types';
 import './conditions.css';
-
-/** A qualified ticket id's two halves; a bare id is its own local id. */
-export function splitTicket(id: string, repository: string): { repository: string; local: string } {
-  const at = id.indexOf(':');
-  return at > 0 ? { repository: id.slice(0, at), local: id.slice(at + 1) } : { repository, local: id };
-}
-
-/** A ticket id from a read: a link to its page when it is id-shaped, else its text. */
-export function TicketLink({ id, repository, children }: { id: unknown; repository: string; children?: ReactNode }) {
-  if (typeof id !== 'string' || id === '') return <span className="mut">—</span>;
-  const t = splitTicket(id, repository);
-  const to = pathOrNull('repository/tickets/{ticket}', { repository: t.repository, ticket: t.local });
-  const label = children ?? <Text mono value={id} />;
-  return to ? <Link to={to}>{label}</Link> : <>{label}</>;
-}
 
 export interface Kind {
   /** Baton's plain name for the kind. Null for a course's own type: its name is the data. */
@@ -39,8 +25,10 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['interact', { name: 'Interaction request', glyph: '◆', tone: 'run' }],
   ['hitl', { name: 'Waiting on a person', glyph: '▲', tone: 'warn' }],
   ['baton.retries', { name: 'Retries exhausted', glyph: '■', tone: 'bad' }],
+  ['baton.person-need', { name: 'Person need', glyph: '▲', tone: 'warn' }],
   ['baton.dependents-on-hold', { name: 'Other tickets are waiting on this hold', glyph: '▲', tone: 'warn' }],
   ['baton.missing-next', { name: 'No leg is queued', glyph: '▲', tone: 'warn' }],
+  ['baton.dependency-unconsented', { name: 'Dependency needs consent', glyph: '▲', tone: 'warn' }],
   ['baton.contract', { name: 'Contract refused', glyph: '■', tone: 'bad' }],
   ['baton.unranked', { name: 'Tickets missing a rank', glyph: '▲', tone: 'warn' }],
   ['baton.stalled', { name: 'Stalled', glyph: '▲', tone: 'warn' }],
@@ -48,6 +36,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['baton.course-changed', { name: 'Course changed under a queued leg', glyph: '▲', tone: 'warn' }],
   ['baton.capability-missing', { name: 'Capability missing', glyph: '▲', tone: 'warn' }],
   ['baton.queue-over', { name: 'Queue over its limit', glyph: '▲', tone: 'warn' }],
+  ['baton.deadlock', { name: 'Course deadlock check', glyph: '▲', tone: 'warn' }],
   ['baton.unconfirmed', { name: 'Completion not confirmed', glyph: '▲', tone: 'warn' }],
   ['baton.queue-health', { name: 'Queued legs waiting 15 minutes or more', glyph: '▲', tone: 'warn' }],
   ['baton.old-form', { name: 'Legacy courier forms still in use', glyph: '▲', tone: 'warn' }],
@@ -58,9 +47,15 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
 /** The kind a condition is drawn under: core's by its type, a course's own by its disposition's
  *  mark and no name of Baton's. */
 export function kindOf(c: Pick<Condition, 'type' | 'disposition'>): Kind {
-  const type = textOf(c.type);
-  for (const [t, kind] of CORE_KINDS) if (type === t || type.startsWith(`${t}.`)) return kind;
+  const key = conditionKind(c.type);
+  for (const [t, kind] of CORE_KINDS) if (key === t) return kind;
   return c.disposition === 'suspend' ? { name: null, glyph: '▲', tone: 'warn' } : { name: null, glyph: '○', tone: 'mut' };
+}
+
+/** Shared grouping key for the Board and the inbox. Unknown types form exact groups. */
+export function conditionKind(value: unknown): string {
+  const type = textOf(value);
+  return CORE_KINDS.find(([t]) => type === t || type.startsWith(`${t}.`))?.[0] ?? type;
 }
 
 export function UnrankedDetail({ condition, repository }: { condition: Condition; repository: string }) {
@@ -122,16 +117,16 @@ export function Options({ question }: { question: Question }) {
       <ul className="needs-options" aria-label="Options">
         {options.map((o) => (
           <li key={textOf(o.id)}>
-            <span className="needs-option"><Text mono value={o.id} />{o.label ? <> — <Text value={o.label} /></> : null}{o.recommended ? ' (recommended)' : null}{o.action ? <> — <Text value={o.action} /></> : null}</span>
+            <span className="needs-option"><Text mono value={o.id} />{o.label ? <> — <Text value={o.label} /></> : null}{o.recommended ? ' (recommended)' : null}{o.action ? <> — <Text value={o.action} /></> : o.reached ? <> — moves to <Text value={o.reached} /></> : null}</span>
             <CliLine>baton decision answer -i KEY <Text value={question.ticket_id} /> <Text value={o.id} /></CliLine>
           </li>
         ))}
       </ul>
       <p className="mut needs-why">
-        {question.answerable
+        {typeof question.answerable !== 'boolean' ? 'Baton did not report who can answer this question.' : question.answerable
           ? 'Your key may answer: run the line where the key is.'
           : <>This page cannot answer it{question.why ? <> — <Text value={question.why} /></> : null}. </>}
-        {question.answerable ? null : question.human_only
+        {question.answerable !== false ? null : question.human_only
           ? 'KEY is a human-only key: this repository’s policy counts a person’s answer from one alone.'
           : 'KEY is an owner key of this repository, or a human-only key.'}
       </p>
