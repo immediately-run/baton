@@ -3281,6 +3281,9 @@ export class Claims {
    *  the bounded recent history. */
   syncRecord(repo: string) {
     const local = (id: string) => id.slice(id.indexOf(':') + 1);
+    // S-BTN-243. `+l.leg` keeps these reads on each ticket's own claims. A bare `l.leg` lets SQLite
+    // enter through an index that leads with the leg (0218's `course_finishes`) and walk every
+    // run of that leg once per ticket, which outlasts the request on a real history.
     const live = `t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`;
     // A question on the current arrival is live state, not rolling history. Only the
     // last completed arrival can supply it; a superseded run cannot revive its question.
@@ -3292,7 +3295,7 @@ export class Claims {
        JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE ${live} AND o.schema = ? AND o.name = 'review-question' AND o.value_json IS NOT NULL
          AND l.evidence IS NOT NULL AND l.to_station = s.station
-         AND l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
+         AND +l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
@@ -3300,7 +3303,7 @@ export class Claims {
     // are live placement evidence. Keep that suffix even if other tickets fill the journal.
     const fixedWindow = `fixed AS (
       SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-        WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
+        WHERE c.ticket_id = t.id AND +l.leg = 'fix' AND l.to_station = s.station
           AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1) AS fix_id
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
       WHERE ${live} AND s.station = 'fixed' AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
@@ -3309,14 +3312,14 @@ export class Claims {
       `WITH ${fixedWindow}
        SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
-         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
+         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ?)
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
        WHERE a.ticket_id IN (SELECT value FROM json_each(?))
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
        WHERE f.fix_id IS NOT NULL AND a.decision_id IN (
          'fix-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'fix'),
          'review-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'review'))
-       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       ORDER BY answered_at DESC`, repo, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     // S-BTN-385: a suspension at the current station can be live before the first sync sees it.
@@ -3324,12 +3327,12 @@ export class Claims {
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
       `WITH ${fixedWindow}, reviewed AS (
          SELECT f.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-           WHERE c.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+           WHERE c.ticket_id = f.id AND +l.leg = 'review' AND l.id < f.fix_id
              AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), f.fix_id) AS review_id
          FROM fixed f WHERE f.fix_id IS NOT NULL
        ), anchors AS (
          SELECT r.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-           WHERE c.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
+           WHERE c.ticket_id = r.id AND +l.leg = 'run-tests' AND l.id < r.review_id
              AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), r.review_id) AS first_id
          FROM reviewed r
        ), recent AS (
@@ -3347,7 +3350,7 @@ export class Claims {
            AND k.end_reason = 'suspended:' || s.station
        ), retained AS (
          SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
-         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
+         WHERE l.id >= a.first_id AND +l.leg IN ('run-tests', 'review', 'merge', 'fix')
            AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
        )
        SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,

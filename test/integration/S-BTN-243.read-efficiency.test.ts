@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { schedulingVersion } from '../../src/core/stateVersion';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
 import {
-  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, placed, register, rows, runnerCall, sessionCall,
+  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, placed, register, rows, runnerCall, sessionCall, syncCall,
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
@@ -560,6 +560,21 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect((await git.refresh()).status).toBe(200);
     expect(await rows("SELECT version FROM tickets WHERE id='docs:NEW'")).toEqual([{ version: 'tracker-v2' }]);
     await sameProjection();
+  });
+
+  it('B-678 / S-BTN-243: the sync record reads each ticket\'s own runs, never every run of a leg', async () => {
+    const git = new Git().add('F').place('F', placed('fixed', [
+      ['implement', 'pr-open'], ['run-tests', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
+    ], [['run-tests', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    const sync = await measure(() => syncCall('/v1/sync/observation', {}));
+    expect(sync.value.status).toBe(200);
+    const reads = sync.log.filter((q) => /JOIN claim_legs/.test(q.sql) && /'review-question'|fixed AS/.test(q.sql));
+    expect(reads).toHaveLength(3); // the questions, the answers and the legs
+    for (const q of reads) {
+      const plan = await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${q.sql}`, ...q.params);
+      expect(plan.map((p) => p.detail).filter((d) => /\(leg=\?/.test(d))).toEqual([]);
+    }
   });
 
   it('isolates a session read’s ETag from activities, and reads latest pointers without history scans', async () => {
