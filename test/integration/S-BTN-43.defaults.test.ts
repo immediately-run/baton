@@ -38,6 +38,7 @@ const init = async (root: string, ...argv: string[]) => {
   return result;
 };
 import type { PrFact } from '../../src/defaults/course-pr';
+import { postedTicketWaits, type IndexedDependencyInput } from '../../src/core/ticketWaits';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
 import { ORIGIN, cutover, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, seedPosition, placed, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
@@ -156,6 +157,23 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 }
 
 describe('S-BTN-43 a repository with no course code', () => {
+  it('S-BTN-72 / S-BTN-241: translates both Markdown wait origins without collapsing their scopes', async () => {
+    await init(repo.dir, '--own');
+    repo.write('tickets/A-1.mdx', '---\nid: A-1\ndepends_on: [A-2]\nwaits_for: [docs:A-2]\n---\n');
+    repo.write('tickets/A-2.mdx', '---\nid: A-2\n---\n');
+    repo.commit();
+    await repo.sync();
+    const [row] = await rows<{ depends_at: string }>('SELECT depends_at FROM tickets WHERE id = ?', 'docs:A-1');
+    const causes = postedTicketWaits('docs', 'A-1', JSON.parse(row.depends_at) as IndexedDependencyInput[]);
+    expect(causes.map(({ waiting, target, predicate, originHint }) => ({ waiting, target, predicate, originHint }))).toEqual([
+      { waiting: { ticket: 'docs:A-1', phases: ['claim', 'advance'], scope: { kind: 'leg', leg: 'implement' } }, target: { kind: 'ticket', id: 'docs:A-2', declaredId: 'A-2' }, predicate: { done: true }, originHint: 'depends_on' },
+      { waiting: { ticket: 'docs:A-1', phases: ['claim', 'advance'], scope: { kind: 'all' } }, target: { kind: 'ticket', id: 'docs:A-2', declaredId: 'docs:A-2' }, predicate: { done: true }, originHint: 'waits_for' },
+    ]);
+    expect(await rows('SELECT leg, ref FROM ticket_blocks WHERE ticket_id = ? ORDER BY leg', 'docs:A-1')).toEqual([
+      { leg: '', ref: 'docs:A-2@done' }, { leg: 'implement', ref: 'docs:A-2@done' },
+    ]);
+  });
+
   it('S-BTN-426: only committed removal of the Baton status coordinator disables closure', async () => {
     expect(await initMain(['--own'], { root: repo.dir, log: () => {} })).toBe(0);
     repo.commit();
@@ -200,6 +218,10 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect(await rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs'), repo.logs.join('\n')).toEqual([{ baton_closure: 1 }]);
     expect(await rows('SELECT leg, on_ticket, why FROM ticket_dependents WHERE ticket_id = ?', 'docs:T-2'))
       .toEqual(expect.arrayContaining([{ leg: 'review', on_ticket: 'docs:T-1', why: 'not-at' }]));
+    const [row] = await rows<{ depends_at: string }>('SELECT depends_at FROM tickets WHERE id = ?', 'docs:T-2');
+    expect(postedTicketWaits('docs', 'T-2', JSON.parse(row.depends_at) as IndexedDependencyInput[])).toContainEqual(
+      expect.objectContaining({ originHint: undefined, predicate: { at: ['merged'] } }),
+    );
   });
   it('Baton’s Markdown override posts whole-ticket waits without rewriting depends_on', async () => {
     await init(repo.dir, '--own');
@@ -600,7 +622,7 @@ describe('S-BTN-43 --latest, as the workflow runs it', () => {
       const newest = execFileSync('git', ['-C', other, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
       await repo.sync('--latest', 'main');
       expect(await rows('SELECT id, depends_at FROM tickets WHERE id = ?', 'docs:T-5')).toEqual([
-        { id: 'docs:T-5', depends_at: JSON.stringify([{ ticket: 'T-1', done: true }]) },
+        { id: 'docs:T-5', depends_at: JSON.stringify([{ ticket: 'T-1', done: true, originHint: 'waits_for' }]) },
       ]);
       // The checkout now sits at the newest main, detached: the commit it posted.
       expect(execFileSync('git', ['-C', repo.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(newest);

@@ -1,5 +1,6 @@
 import type { AttestationBlock } from './attestationRequirements';
 import type { FlowRefusal } from './courseFlow';
+import type { BlockKind } from './blocks';
 // gates.ts — what stays a gate (BATON_SPEC §7.2, R-BTN-45): the rules refused at a claim and at an
 // advance whatever the runner decides, in one pure function. The matching query (claims.ts) is
 // its mirror, and G-BTN-40 checks the two against each other. Everything else Baton says about
@@ -103,9 +104,8 @@ export interface GateContext {
   lastEndObservation: number;
   /** At an advance, the tags the holder bars from the new leg itself (R-BTN-63). */
   holderBars?: string[];
-  /** R-BTN-75, R-BTN-78: the ticket's stored `ticket` and `decision` blocks — the kinds that
-   *  refuse (`leg` '' for the whole ticket). `capability` refuses through rule 4. */
-  blocks?: { kind: string; leg: string }[];
+  /** Rule 1 rows, already filtered to the phase (R-BTN-75 / R-BTN-78). */
+  blocks?: { kind: BlockKind; leg: string }[];
   attestationBlocks?: AttestationBlock[];
   /** R-BTN-106: the legs the asking runner's credential has run on the ticket, in any claim
    *  (`claim_legs` through each claim's runner to its credential), as current leg names. */
@@ -118,6 +118,19 @@ export interface GateContext {
 }
 
 export type Phase = 'claim' | 'advance';
+
+/** An exhaustive inventory at the refusal boundary, including the kinds outside the graph. */
+export const RULE_ONE_BLOCKS = {
+  ticket: 'ticket-wait',
+  condition: 'dependency-or-non-ticket-condition',
+  decision: 'outside-graph',
+  need: 'outside-graph',
+  capability: 'separate-gate',
+  attestation: 'separate-gate',
+} as const satisfies Record<BlockKind, string>;
+
+export const RULE_ONE_BLOCK_KINDS_SQL = Object.entries(RULE_ONE_BLOCKS)
+  .filter(([, cause]) => cause !== 'separate-gate').map(([kind]) => `'${kind}'`).join(', ');
 
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
 export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions' | 'runner-protocol' | FlowRefusal['code'];
@@ -177,16 +190,14 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
   const runner = session ? null : asker as GateRunner | null;
   // Rule 1's blocks (R-BTN-75, R-BTN-78): an open dependency refuses a claim; an open decision on
   // the whole ticket or on the leg refuses a claim of it and an advance into it — never fails open.
-  const blocks = facts.blocks ?? [];
-  const decided = blocks.some((b) => (b.kind === 'decision' || b.kind === 'condition') && (b.leg === '' || b.leg === leg.name));
-  const dependency = blocks.some((b) => (b.kind === 'ticket' || b.kind === 'need') && (b.leg === '' || b.leg === leg.name));
+  const blocked = facts.blocks?.some((b) => Object.hasOwn(RULE_ONE_BLOCKS, b.kind) && RULE_ONE_BLOCKS[b.kind] !== 'separate-gate' && (b.leg === '' || b.leg === leg.name));
   const attestation = facts.attestationBlocks?.filter((b) => b.binds === 'gate') ?? [];
   if (attestation.length) return { ...refuse(1, 'blocked'), blocks: attestation };
   if (phase === 'claim') {
     if (leg.state !== 'ready') return refuse(1);
-    if (decided || dependency) return refuse(1, 'blocked');
+    if (blocked) return refuse(1, 'blocked');
     if (facts.claims.some(claimHolds)) return refuse(3);
-  } else if (decided || dependency) {
+  } else if (blocked) {
     return refuse(1, 'blocked');
   }
   if (facts.override?.hold) return refuse(3, 'held');

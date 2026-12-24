@@ -21,6 +21,21 @@ beforeEach(async () => {
 const why = (ticket: string, query = '') => signed(owner, `/v1/repositories/docs/tickets/${ticket}/prerequisites${query}`);
 const review = placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
 
+it('S-BTN-72: a legacy block refuses a fresh claim but not the held advance', async () => {
+  const git = new Git().add('P').add('A').add('B');
+  expect(await git.post()).toMatchObject({ status: 200 });
+  await cutover(now);
+  const w = await grantedRunner(owner, 'docs', 'runner', []);
+  const claim = await w.call('/v1/runner/claim', { request_id: 'held-before-block', ticket_id: 'docs:A' });
+  expect(claim.status).toBe(200);
+  const advance = (body: Record<string, unknown>) => w.call(`/v1/runner/claims/${claim.json.claim_id}/advance`, body);
+  expect((await advance({ leg: 'implement' })).status).toBe(200);
+  git.add('A', { blocked_by: ['P'] }).add('B', { blocked_by: ['P'] });
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect((await w.call('/v1/runner/claim', { request_id: 'legacy-block', ticket_id: 'docs:B' })).json).toMatchObject({ code: 'blocked' });
+  expect((await advance({ leg: 'review', reached: 'pr-open' })).status).toBe(200);
+});
+
 it('S-BTN-72: replays a posted prerequisite that gates review but not implement', async () => {
   const git = new Git().add('P').add('B', { depends_at: [{ ticket: 'P', at: ['pr-open'], leg: 'review' }] });
   expect(await git.post()).toMatchObject({ status: 200 });

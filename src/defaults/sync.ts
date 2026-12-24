@@ -19,7 +19,8 @@ import { builtInSource, resolveSource } from './local-course-source';
 export { builtInSource, resolveSource } from './local-course-source';
 export { CourseSourceUnavailable } from './resolved-course';
 import { verificationCause } from './verification-cause';
-import { WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
+import { checkTicketDependencyFields, WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
+import { completionEntries, localDependencyId } from '../core/ticketWaits';
 import { stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
 
@@ -228,6 +229,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     });
     result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items, at));
   }
+  for (const ticket of result.tickets) checkTicketDependencyFields(ticket);
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
     if (t.rank == null && !closedIds.has(t.id)) log(`baton.unranked: ${t.id}${t.path ? ` (${t.path})` : ''} has no order`);
@@ -247,12 +249,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const qualified = [...new Set(result.tickets.filter((t) => !closedIds.has(t.id)).flatMap((t) => [
     ...t.depends_on, ...(markdownWaits || settings.batonClosure ? (t.depends_at ?? []).map((d) => d.ticket) : []),
   ].filter((d) => d.includes(':'))))];
-  if (ownRepoId != null && qualified.some((d) => d.startsWith(`${ownRepoId}:`))) {
-    for (const d of qualified) {
-      if (d.startsWith(`${ownRepoId}:`) && doneIds.has(d.slice(ownRepoId.length + 1))) doneIds.add(d);
-    }
+  for (const d of qualified) {
+    if (doneIds.has(localDependencyId(ownRepoId, d))) doneIds.add(d);
   }
-  const foreign = qualified.filter((d) => ownRepoId == null || !d.startsWith(`${ownRepoId}:`));
+  const foreign = qualified.filter((d) => localDependencyId(ownRepoId, d) === d);
   if (foreign.length) {
     if (!resolveDeps) throw new Error(`tickets name cross-repository dependencies (${foreign.join(', ')}) that this run cannot resolve — the sync's dependencies read was not given (B-113)`);
     for (const d of await resolveDeps(foreign)) if (d.done) doneIds.add(d.ticket);
@@ -449,10 +449,13 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     if (startLeg) scopedDependencies.add(c.id);
     if (markdownWaits || settings.batonClosure) for (const t of tickets) {
       if (!startLeg && !t.depends_at) continue;
-      t.depends_at = [
-        ...(startLeg ? [...new Set(t.depends_on)].filter((id) => !doneIds.has(id)).map((ticket) => ({ ticket, done: true as const, leg: startLeg })) : []),
-        ...(t.depends_at ?? []).filter((d) => settings.batonClosure || !doneIds.has(d.ticket)),
-      ];
+      const start = completionEntries(startLeg ? t.depends_on.filter((id) => !doneIds.has(id)) : [], 'depends_on', startLeg);
+      const existing = (t.depends_at ?? []).flatMap((d, i) => settings.batonClosure || !doneIds.has(d.ticket)
+        ? [{ entry: d, origin: t.depends_at_origins?.[i] ?? null } as const] : []);
+      t.depends_at = [...start.entries, ...existing.map((d) => d.entry)];
+      const origins = [...start.origins, ...existing.map((d) => d.origin)];
+      if (origins.some(Boolean)) t.depends_at_origins = origins;
+      else delete t.depends_at_origins;
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
     const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, defaultChecks, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };

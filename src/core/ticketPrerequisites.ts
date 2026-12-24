@@ -1,8 +1,9 @@
 import { logEvent } from './db';
 import { atLeastAsVisible, hasConsent, prerequisitePosition, type Sql } from './dependencies';
 import type { Store } from './ports';
-import type { PostedDependency, TicketRequirement, TicketSelector } from './ticketRequirement';
-import { qualify, repositoryOf, TICKET_ID } from './validate';
+import type { TicketRequirement, TicketSelector } from './ticketRequirement';
+import { repositoryOf } from './validate';
+import { postedTicketWaits, selectedTicketWaits, type IndexedDependencyInput } from './ticketWaits';
 
 type Entry = { selector: string; leg: string; on_ticket: string; predicate: TicketRequirement; course?: string; skip_withdrawn?: boolean; allow_empty?: boolean };
 type Edge = { selector: string; ticket_id: string; on_ticket: string; leg: string; ref: string; predicate: string; target_course: string | null; skip_withdrawn: number; allow_empty: number; why: string | null; station: string | null; cycle: number };
@@ -95,19 +96,18 @@ export class TicketPrerequisites {
       `SELECT t.id, t.course_id, t.parent, t.depends_at FROM tickets t JOIN courses c ON c.repository_id = t.repository_id AND c.id = t.course_id
        WHERE t.repository_id = ? AND (t.depends_at <> '[]' OR instr(c.course_json, '"tickets"') > 0
          OR EXISTS (SELECT 1 FROM ticket_dependents d WHERE d.ticket_id = t.id))`, repo)) {
-      const deps = JSON.parse(t.depends_at) as PostedDependency[];
-      const id = (raw: string) => TICKET_ID.test(raw) ? raw : qualify(repo, raw);
-      const legs = files.get(t.course_id) ?? {};
-      const entries: Entry[] = deps.map((d) => ({ selector: '', leg: d.leg ?? '', on_ticket: id(d.ticket), predicate: d }));
-      for (const [leg, def] of Object.entries(legs)) for (const [index, s] of (def.requires?.tickets ?? []).entries()) {
-        const selector = `${s.select}:${index}`;
-        if (s.select === 'parent') entries.push({ ...s, selector, leg, on_ticket: t.parent ?? '', predicate: s, course: s.course ?? t.course_id });
-        else {
-          const selected = deps.filter((d) => !d.leg || d.leg === leg);
-          if (!selected.length) entries.push({ ...s, selector, leg, on_ticket: '', predicate: s });
-          else for (const d of selected) entries.push({ ...s, selector, leg, on_ticket: id(d.ticket), predicate: s });
-        }
+      const posted = postedTicketWaits(repo, t.id, JSON.parse(t.depends_at) as IndexedDependencyInput[]);
+      const causes = [...posted];
+      for (const [leg, def] of Object.entries(files.get(t.course_id) ?? {})) {
+        causes.push(...selectedTicketWaits(leg, def.requires?.tickets ?? [], { ticket: t.id, course: t.course_id, parent: t.parent, posted }));
       }
+      // Project onto B-10's existing index. Equivalent causes may share one index row;
+      // keep the input declarations intact so they can be independently explained.
+      const entries: Entry[] = causes.flatMap((cause) => cause.predicate === 'source-removes-block' ? [] : [{
+        selector: cause.selection?.group ?? '', leg: cause.waiting.scope.kind === 'all' ? '' : cause.waiting.scope.leg ?? '',
+        on_ticket: cause.target.kind === 'ticket' ? cause.target.id : '', predicate: cause.predicate,
+        course: cause.selection?.course, skip_withdrawn: cause.selection?.skip_withdrawn, allow_empty: cause.selection?.allow_empty,
+      }]);
       const want = new Map(entries.map((e) => {
         const ref = `${e.on_ticket || (e.course ? 'parent' : 'posted')}@${suffix(e.predicate)}`;
         return [`${e.leg}\0${ref}\0${e.selector}`, { ...e, ref }];

@@ -18,7 +18,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bodyDependencies, checkPayload, dependsCycle, dependsCycles } from '../core/board';
+import { bodyDependencies, checkPayload, checkTicketDependencyFields, dependsCycle, dependsCycles } from '../core/board';
+import { localDependencyId, legacyTicketWaits, postedTicketWaits } from '../core/ticketWaits';
 import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited below (§4.4)
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
@@ -267,15 +268,21 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // alone — in the cycle graph here, in `checkPayload` (which the board's own judgment passes
   // the repository's id), and in the known-ticket finding below.
   const ownId = ownRepositoryId(root, used.repos ?? {});
-  const selfAsLocal = (d: string): string => ownId != null && d.startsWith(`${ownId}:`) ? d.slice(ownId.length + 1) : d;
+  const selfAsLocal = (d: string): string => localDependencyId(ownId, d);
   const liveIds = new Set(result.tickets.map((t) => t.id));
   for (const c of result.closed) liveIds.delete(c.id);
   const live = result.tickets.filter((t) => liveIds.has(t.id));
   const fileOf = new Map(result.tickets.map((t) => [t.id, t.path]));
-  const dependencyFields = (t: (typeof live)[number]) => ({
-    depends_on: t.depends_on ?? [],
-    waits_for: markdownWaits ? (t.depends_at ?? []).map((d) => d.ticket) : [],
-  });
+  const dependencyFields = (t: (typeof live)[number]) => {
+    try { checkTicketDependencyFields(t); } catch { return { depends_on: [], waits_for: [] }; } // checkPayload reports the malformed input below.
+    const arena = ownId ?? ''; // no forge-to-arena mapping in a detached/offline store
+    const ids = (waits: ReturnType<typeof postedTicketWaits>) =>
+      waits.flatMap((w) => w.target.kind === 'ticket' ? [w.target.declaredId] : []);
+    return {
+      depends_on: ids(legacyTicketWaits(arena, t.id, { depends_on: t.depends_on })),
+      waits_for: markdownWaits ? ids(postedTicketWaits(arena, t.id, t.depends_at ?? [], t.depends_at_origins)) : [],
+    };
+  };
   const declaredIds = (t: (typeof live)[number]) => Object.values(dependencyFields(t)).flat().map(selfAsLocal);
   const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: declaredIds(t) })));
   const cycles = loops.map((loop) => `a dependency cycle: ${loop.join(' → ')}`);
