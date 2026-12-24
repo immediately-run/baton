@@ -25,9 +25,9 @@ repos: [baton]
 
 This is an operator ticket: a person runs it, no runner can.
 
-1. **Rehearsal.** Once phase A has merged and deployed, start a 72-hour window on bering with the runner at its normal concurrency, and log every intervention in `docs/interventions.mdx` as `AGENTS.md` says. At the end run `baton report soak baton --from <start> --to <end>`. The rehearsal does not release anything. It shows what phase B and any new tickets must fix: file each failure as a ticket, ranked before the remaining work.
+1. **Rehearsal.** Once phase A has merged and deployed, start a 72-hour window on bering with the runner at its normal concurrency, and log every intervention in [HQ’s intervention log](https://github.com/immediately-run/hq/tree/main/factory/interventions) as `AGENTS.md` says. At the end run `baton report soak baton --from <start> --to <end>`. The rehearsal does not release anything. It shows what phase B and any new tickets must fix: file each failure as a ticket, ranked before the remaining work.
 2. **Release soak.** When the tickets this ticket depends on have merged and deployed, start a fresh 72-hour window with no change to the host, the grants or the course during it. Any intervention restarts the window, once its cause has a fix merged.
-3. **Decide.** The window passes when `baton report soak` prints `PASS` with the thresholds the owner set (decision D3), and `docs/interventions.mdx` has no entry dated inside it.
+3. **Decide.** The window passes when `baton report soak` prints `PASS` with the thresholds the owner set (decision D3), and [HQ’s intervention log](https://github.com/immediately-run/hq/tree/main/factory/interventions) has no entry dated inside it.
 4. **Release.** Tag and publish 0.1 the way B-135 says production releases are made (a human act). Record the soak report's output and the window in the release notes.
 
 ### Exit criteria

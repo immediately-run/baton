@@ -65,12 +65,12 @@ the record on the PR without changing the approved head.
 **This section is for the agent that supervises Baton's runners** — the session that checks the
 runners, their legs and their PRs, and steps in when they cannot go on. An agent running a
 ticket's leg (implement, run-tests, review, fix, merge) is not the supervisor: skip this
-section, and never edit `docs/interventions.mdx` from a leg.
+section, and leave supervision records to the supervisor.
 
 Baton is meant to run unattended. Every time it does not, record it:
 
-- **Keep [docs/interventions.mdx](docs/interventions.mdx).** Append one entry for each
-  intervention — anything you or the owner, through you, had to do before the runners could
+- **Create one MDX file in [HQ’s intervention folder](https://github.com/immediately-run/hq/tree/main/factory/interventions) per intervention.**
+  Include anything you or the owner, through you, had to do before the runners could
   make progress: a retry or park answered, a PR merged or rebased by hand, a ticket closed by
   hand, a revert, a re-run job, a course or setting changed, a workflow edited, a
   diagnosis the runners could not make themselves. Monitoring that finds nothing wrong is not
@@ -101,9 +101,7 @@ Baton is meant to run unattended. Every time it does not, record it:
   in about a minute, so keep ticket filings apart from docs changes. The owner asked for this
   rule on 2026-12-15, after `main` moved every 15 to 25 minutes and an expedited ticket
   exhausted its attempts without one run failing on its own change
-  ([interventions, 2026-12-15 14:08](docs/interventions.mdx)).
-- The page goes to main by pull request, like any other doc. Its MDX must compile
-  (`npm run check:wiki`): code-like text such as `<sha>` goes in backticks.
+  ([interventions, 2026-12-15 14:08](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-15-1408-b-611-s-attempts-exhausted-hold-lifted-by-hand-and-a-quiet.mdx)).
+- Submit each record through an HQ pull request. Keep code-like text such as `<sha>` in backticks.
 - A surprise about how Baton behaves also gets a `docs/lessons.mdx` entry (CLAUDE.md, *Log
-  what a run taught*). The interventions page counts the interventions; the lessons page keeps
-  the understanding.
+  what a run taught*). Keep the operational record in HQ.

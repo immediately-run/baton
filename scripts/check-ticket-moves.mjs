@@ -3,7 +3,7 @@
 // code can link to them"). Baton records a ticket's completion at its end station and the file
 // stays where it is; `tickets/archive/` holds only the tickets closed before that, and nothing
 // moves into it. On 2026-12-12 a supervising session still moved 52 closed tickets there by hand,
-// and the links to their old paths broke (`docs/interventions.mdx`, 2026-12-13).
+// and the links to their old paths broke (HQ factory/interventions, 2026-12-13).
 //
 // Against a base, this fails for:
 //   - a ticket file the base holds that is renamed or deleted (a withdrawal is a status a ticket

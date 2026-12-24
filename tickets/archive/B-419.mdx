@@ -27,7 +27,7 @@ On 2026-11-30 the owner answered "yes, your proposed order is good" to item 4 be
 
 ### What is wrong today
 
-- `placeOf` and `timelineOf` (`src/defaults/course-pr.ts`) merge verdicts with no content push between them into one round. B-136's findings sat on a merged change and its open PR was in another repository, so `fix` pushed nothing: 22 reviews on Fieldhouse #50, 19 of them on head `545a0fe0`, and never an owner question ([the interventions log](../../docs/interventions.mdx), 2026-11-29).
+- `placeOf` and `timelineOf` (`src/defaults/course-pr.ts`) merge verdicts with no content push between them into one round. B-136's findings sat on a merged change and its open PR was in another repository, so `fix` pushed nothing: 22 reviews on Fieldhouse #50, 19 of them on head `545a0fe0`, and never an owner question ([the interventions log](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-29-1049-b-136-reviewed-again-and-again-on-a-head-nobody-can-move.mdx), 2026-11-29).
 - `round` reviews the head the last review refused. B-8's and B-361's last findings needed one more `fix`, which no answer gives.
 
 - **The rounds are spent but the ticket rests at `fixed`.** A push moves it there; a green gate queues `review` whatever the rounds (`placeOf`), `review` has run its 8 times, and the advance is refused `max-runs`. The question is asked only at `reviewed`, so nobody is asked. The runner claims it again about every two hours, spends a full `run-tests`, and ends `suspended:fixed` (B-361 and B-8 on 2026-11-30; B-131 ends the same way without a gate run). That the refusal is `max-runs` is read from the code; no log line names it.
