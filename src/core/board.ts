@@ -16,7 +16,8 @@ import { sha256HexSync } from './policy';
 import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
-import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
+import { dependencyOrigins, localDependencyId, type DependencyOrigin } from './ticketWaits';
+import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE } from './validate';
 import type { Step } from './graph';
 import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, releaseSpec, type OutsideNeed } from './validate';
 
@@ -78,6 +79,8 @@ export interface PostedTicket {
   depends_on: string[];
   blocked_by: string[];
   depends_at?: PostedDependency[];
+  /** Optional, untrusted origin hints aligned with depends_at. Never influence a gate. */
+  depends_at_origins?: (DependencyOrigin | null)[];
   outside_needs?: OutsideNeed[];
   repos: string[];
   rank?: number | null;
@@ -520,12 +523,30 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
  *  interim post still sends short names. */
 const REPO = /^[A-Za-z0-9._-]{1,100}(\/[A-Za-z0-9._-]{1,100}){0,3}$/;
 
-/** A `depends_on` entry as the one-board cycle graph takes it (B-113 round 1, §3.1): the
- *  posting repository's own id spelled qualified (`docs:T-2` posted by docs) is read as it reads
- *  the local id alone, so a loop however spelled is a node and an edge of this graph; another
- *  repository's qualified edge is no node of it — the cross-board walk judges it (§4.4). */
-const selfAsLocal = (repo: string | undefined, d: string): string =>
-  repo != null && d.includes(':') && repositoryOf(d) === repo ? d.slice(d.indexOf(':') + 1) : d;
+/** Validate source fields before constructing waits or translating them. */
+export function checkTicketDependencyFields(t: PostedTicket): void {
+  for (const k of ['depends_on', 'blocked_by'] as const) {
+    if (!isObjArr(t[k], DEP_MAX)) fail(`${t.id}.${k}`, `must be a list of at most ${DEP_MAX}`);
+    // B-113 (§4.4): a `depends_on` entry is a local id or a qualified one naming another
+    // registered repository's ticket; `blocked_by` (a parent's children, R-BTN-47) stays local.
+    list(t[k], k === 'depends_on' ? DEPENDENCY_ID : ID, `${t.id}: ${k}`);
+  }
+  if (t.depends_at !== undefined) {
+    if (!isObjArr(t.depends_at, DEP_MAX)) fail(`${t.id}.depends_at`, `must be a list of at most ${DEP_MAX}`);
+    else for (const [i, d] of t.depends_at.entries()) {
+      if (!isObj(d) || typeof d.ticket !== 'string' || !DEPENDENCY_ID.test(d.ticket)
+        || ('leg' in d && (typeof d.leg !== 'string' || !LEG_ID.test(d.leg)))
+        || Object.keys(d).some((k) => !['ticket', 'leg', ...requirementKeys].includes(k)) || !requirementOf(d, LEG_ID)) {
+        fail(`${t.id}.depends_at.${i}`, 'must name a ticket, one of at, reached, done, withdrawn, closed, and optionally a leg');
+      }
+    }
+  }
+  if (t.depends_at_origins !== undefined && (!isObjArr(t.depends_at_origins, DEP_MAX)
+    || t.depends_at_origins.length !== t.depends_at?.length
+    || !t.depends_at_origins.every((origin) => origin === null || dependencyOrigins.includes(origin)))) {
+    fail(`${t.id}.depends_at_origins`, 'must align with depends_at and contain only depends_on, waits_for or null');
+  }
+}
 
 function checkInterim(p: BoardPayload, repo?: string) {
   if (!p.state || !Array.isArray(p.state.items)) throw new BatonError('invalid-params', 'state.items is required');
@@ -557,7 +578,7 @@ function checkInterim(p: BoardPayload, repo?: string) {
   // it — no ticket source can hold its tickets out of the default order unseen (§4.4, round 1).
   // B-113 round 1: a self-qualified edge reads as its local id (§3.1), so a loop however
   // spelled is named here; another repository's qualified edge is no node of this graph.
-  const loop = dependsCycle(p.state.items.map((it) => ({ id: it.id, depends_on: (it.dependsOn ?? []).map((d) => selfAsLocal(repo, d)) })));
+  const loop = dependsCycle(p.state.items.map((it) => ({ id: it.id, depends_on: (it.dependsOn ?? []).map((d) => localDependencyId(repo, d)) })));
   if (loop) throw new BatonError('invalid-params', `state.items: a dependency cycle: ${loop.join(' → ')}`);
 }
 
@@ -578,10 +599,11 @@ const WAITING_ON = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const OPTION_ID = LEG_ID;
 const isObjArr = (v: unknown, max: number) => Array.isArray(v) && v.length <= max;
 
+function fail(field: string, why: string): never {
+  throw new BatonError('invalid-params', `${field}: ${why}`);
+}
+
 function checkNormative(p: BoardPayload, repo?: string) {
-  const fail = (field: string, why: string): never => {
-    throw new BatonError('invalid-params', `${field}: ${why}`);
-  };
   if (!isObjArr(p.tickets, TICKETS_MAX)) fail('tickets', `must be a list of at most ${TICKETS_MAX}`);
   const seen = new Set<string>();
   const seenKeys = new Set<string>();
@@ -624,22 +646,7 @@ function checkNormative(p: BoardPayload, repo?: string) {
     // capability could never be posted in the shape every repository but docs uses.
     list(t.requires, new RegExp(`^(?:${NAME.source}|${HOLDING_TYPE}:${HOLDING_VALUE})$`), `${t.id}: requires`);
     if (typeof t.operator_only !== 'boolean' || typeof t.expedite !== 'boolean') fail(`${t.id}`, 'operator_only and expedite are booleans');
-    for (const k of ['depends_on', 'blocked_by'] as const) {
-      if (!isObjArr(t[k], DEP_MAX)) fail(`${t.id}.${k}`, `must be a list of at most ${DEP_MAX}`);
-      // B-113 (§4.4): a `depends_on` entry is a local id or a qualified one naming another
-      // registered repository's ticket; `blocked_by` (a parent's children, R-BTN-47) stays local.
-      list(t[k], k === 'depends_on' ? DEPENDENCY_ID : ID, `${t.id}: ${k}`);
-    }
-    if (t.depends_at !== undefined) {
-      if (!isObjArr(t.depends_at, DEP_MAX)) fail(`${t.id}.depends_at`, `must be a list of at most ${DEP_MAX}`);
-      else for (const [i, d] of t.depends_at.entries()) {
-        if (!isObj(d) || typeof d.ticket !== 'string' || !DEPENDENCY_ID.test(d.ticket)
-          || ('leg' in d && (typeof d.leg !== 'string' || !LEG_ID.test(d.leg)))
-          || Object.keys(d).some((k) => !['ticket', 'leg', ...requirementKeys].includes(k)) || !requirementOf(d, LEG_ID)) {
-          fail(`${t.id}.depends_at.${i}`, 'must name a ticket, one of at, reached, done, withdrawn, closed, and optionally a leg');
-        }
-      }
-    }
+    checkTicketDependencyFields(t);
     if (t.outside_needs !== undefined && (!isObjArr(t.outside_needs, OUTSIDE_NEEDS_MAX) || !t.outside_needs.every(checkOutsideNeed))) {
       fail(`${t.id}.outside_needs`, `must be a list of at most ${OUTSIDE_NEEDS_MAX} release or person needs`);
     }
@@ -716,7 +723,7 @@ function checkNormative(p: BoardPayload, repo?: string) {
   // qualified is (§3.1, round 1: `T-1 depends_on: [docs:T-2]` posted by docs is the local edge).
   const live = new Set(p.tickets!.map((t) => t.id));
   for (const c of p.closed ?? []) live.delete(c.id);
-  const loop = dependsCycle(p.tickets!.filter((t) => live.has(t.id)).map((t) => ({ id: t.id, depends_on: t.depends_on.map((d) => selfAsLocal(repo, d)) })));
+  const loop = dependsCycle(p.tickets!.filter((t) => live.has(t.id)).map((t) => ({ id: t.id, depends_on: t.depends_on.map((d) => localDependencyId(repo, d)) })));
   if (loop) fail('tickets.depends_on', `a dependency cycle: ${loop.join(' → ')}`);
   if (p.stations !== undefined) {
     if (!isObj(p.stations) || Object.keys(p.stations).length > TICKETS_MAX) fail('stations', 'must be an object of local ids');
@@ -942,7 +949,10 @@ export function rowForTicket(t: PostedTicket): TicketRow {
     operator_only: t.operator_only ? 1 : 0,
     depends_on: JSON.stringify(t.depends_on),
     blocked_by: JSON.stringify(t.blocked_by),
-    ...(t.depends_at?.length ? { depends_at: JSON.stringify(t.depends_at) } : {}),
+    ...(t.depends_at?.length ? { depends_at: JSON.stringify(t.depends_at.map((d, i) => {
+      const originHint = t.depends_at_origins?.[i];
+      return originHint ? { ...d, originHint } : d;
+    })) } : {}),
     ...(t.outside_needs !== undefined ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
     repos: JSON.stringify(t.repos),
     ord: null,

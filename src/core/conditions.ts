@@ -11,6 +11,7 @@
 // (R-BTN-163). A `suspend` raise is recorded and listed; nothing waits on it yet.
 import { BatonError } from './http';
 import { logEvent } from './db';
+import { dependencyConditionWait, dependencyId } from './ticketWaits';
 import { checkConditionReport, localOf, repositoryOf, type ConditionReport } from './validate';
 import { dispositionOf, type ConditionDeclaration } from './conditionTypes';
 import { resolveStation, type Graph, type Step } from './graph';
@@ -520,7 +521,10 @@ export class Conditions {
     for (const row of this.rows<{ id: number; ticket_id: string; ref: string }>(`SELECT id, ticket_id, ref FROM conditions
       WHERE repository_id = ? AND type = ? AND outcome = 'open' AND (? IS NULL OR ref = ? OR ticket_id = ?)`,
     repo, DEPENDENCY, changed ?? null, changed ?? null, changed ?? null)) {
-      if (this.dependencyEnded(row.ref) || this.dependencyEnded(row.ticket_id)) this.closeBlocking(row.ticket_id, DEPENDENCY, row.id);
+      const cause = dependencyConditionWait(row.ticket_id, row.ref, row.id);
+      if (this.dependencyEnded(cause.target.id) || this.dependencyEnded(cause.waiting.ticket)) {
+        this.closeBlocking(cause.waiting.ticket, DEPENDENCY, cause.condition);
+      }
     }
   }
 
@@ -573,7 +577,7 @@ export class Conditions {
     if (!offered || !Object.hasOwn(offered, restart)) throw new BatonError('invalid-params', 'the condition does not offer that restart');
     if (row.type === DEPENDENCY && restart === 'depend') {
       const deps = this.rows<{ depends_on: string }>('SELECT depends_on FROM tickets WHERE id = ?', row.ticket_id)[0]?.depends_on;
-      if (!(JSON.parse(deps ?? '[]') as string[]).some((id) => id === row.ref || (!id.includes(':') && row.ref === `${row.repository_id}:${id}`))) {
+      if (!(JSON.parse(deps ?? '[]') as string[]).some((id) => dependencyId(row.repository_id, id) === row.ref)) {
         throw new BatonError('conflict', `land and sync ${localOf(row.ref!)} in depends_on before answering depend`);
       }
     }

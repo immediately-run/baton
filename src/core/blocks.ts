@@ -18,6 +18,7 @@ import { underWebBase } from '../shared/links.mjs';
 import type { PostedDecisionOption, PostedStation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
+import { legacyTicketWaits, stationTicketWait } from './ticketWaits';
 import { TicketPrerequisites } from './ticketPrerequisites';
 import { isDependencyAnswerId } from './decisionTypes';
 import { GATE_CODES, meetsCourseFloor } from './gates';
@@ -330,7 +331,8 @@ export class Blocks {
     if (kind === 'ticket') {
       // The posted list taken as given: the course's sync knows what is still open (R-BTN-75).
       return [
-        ...[...new Set(JSON.parse(blockedBy) as string[])].map((local) => ({ kind, ref: TICKET_ID.test(local) ? local : qualify(repo, local), leg: '', until: null })),
+        ...legacyTicketWaits(repo, id, { blocked_by: JSON.parse(blockedBy) as string[] }).flatMap((cause) =>
+          cause.target.kind === 'ticket' ? [{ kind, ref: cause.target.id, leg: '', until: null }] : []),
         ...this.rows<{ leg: string; ref: string }>('SELECT DISTINCT leg, ref FROM ticket_dependents WHERE ticket_id = ? AND why IS NOT NULL', id)
           .map((r) => ({ ...r, kind, until: null })),
       ];
@@ -864,7 +866,10 @@ export class Blocks {
         other.push({ kind: GATE_CODES[9], detail: versions ?? { version: null, min_runner_version: null }, ...refusalEnvelope(GATE_CODES[9]) });
       }
     }
-    if (at?.state === 'waiting' && at.waiting_on) other.push({ kind: 'waiting_on', detail: { leg, on: at.waiting_on }, ...refusalEnvelope('not-ready') });
+    if (leg != null && at?.state === 'waiting' && at.waiting_on) {
+      const cause = stationTicketWait(id, leg, at.waiting_on);
+      other.push({ kind: 'waiting_on', detail: { leg, on: cause.target.label }, ...refusalEnvelope('not-ready') });
+    }
     for (const h of this.rows<{ id: number; status: string }>(`SELECT id, status FROM claims WHERE ticket_id = ? AND
       (status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1)) ORDER BY id`, id)) {
       other.push({ kind: h.status === 'active' ? 'claimed' : h.status === 'completed' ? 'unconfirmed-end' : 'fence-pending', detail: { claim_id: h.id }, ...refusalEnvelope('claimed') });
