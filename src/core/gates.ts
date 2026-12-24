@@ -129,8 +129,13 @@ export const RULE_ONE_BLOCKS = {
   attestation: 'separate-gate',
 } as const satisfies Record<BlockKind, string>;
 
-export const RULE_ONE_BLOCK_KINDS_JSON = JSON.stringify(Object.entries(RULE_ONE_BLOCKS)
-  .filter(([, cause]) => cause !== 'separate-gate').map(([kind]) => kind));
+type RuleOneBlockKind = { [K in BlockKind]: typeof RULE_ONE_BLOCKS[K] extends 'separate-gate' ? never : K }[BlockKind];
+
+// Bind one value per kind in the hot SQL predicates: expanding JSON there adds
+// reads to the candidate scan (S-BTN-243). Keep these bindings exhaustive.
+export const RULE_ONE_BLOCK_BINDINGS = {
+  block_ticket: 'ticket', block_condition: 'condition', block_decision: 'decision', block_need: 'need',
+} as const satisfies { [K in RuleOneBlockKind as `block_${K}`]: K };
 
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
 export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions' | 'runner-protocol' | FlowRefusal['code'];
