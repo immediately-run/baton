@@ -53,6 +53,14 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
+  it('S-BTN-467: shows the capability upgrade guidance once, as text', async () => {
+    const reason = `A runner operator can upgrade ${HOSTILE} to a supporting build.`;
+    renderList(needs({ conditions: [condition(1, { type: 'baton.capability-missing', disposition: 'notify',
+      restarts: null, detail: { capability: 'runner:std:review-question.1', reason } })] }));
+    expect(await screen.findAllByText(reason)).toHaveLength(1);
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
   it('S-BTN-289: surfaces the over-limit queue above the repository-wide batch', async () => {
     renderList(needs({ conditions: [condition(4, { type: 'baton.queue-over', disposition: 'notify', restarts: null,
       detail: { course: 'course-a', leg: 'test', depth: 28, max_queue: 15 } })] }));

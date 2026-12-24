@@ -45,7 +45,7 @@ function CurrentOffer({ repository, focus }: { repository: string; focus: QueueF
           b.kind === 'capability' && (!b.leg || !leg || b.leg === leg)) ?? [];
         if (capabilities.length) return <ul>{capabilities.map((b, i) => <li key={i}>
           {b.binds === 'advice' ? 'Advisory: ' : null}
-          {reasonOf({ ...ticket, state: 'blocked', detail: { kind: b.kind, ref: b.ref } }, repository, false)}
+          {b.why ? <Text value={b.why} /> : reasonOf({ ...ticket, state: 'blocked', detail: { kind: b.kind, ref: b.ref } }, repository, false)}
           {b.leg && <> · for <Text mono value={b.leg} /></>}
         </li>)}</ul>;
         if (focus.leg && ticket.position?.next_leg !== focus.leg) {
@@ -94,6 +94,7 @@ export function QueueHealthScreen({ params }: ScreenProps) {
               : <>Runner operators can bring a runner online; arena owners can check its grant.</>}</p>
           {entries.length ? <ul>{entries.map((q) => <li key={q.ticket_id}>
             <TicketLink id={q.ticket_id} repository={repository} /> · <Text mono value={q.leg} /> · waiting {span(q.queued_ms)}
+            {q.protocol_blocks?.map((why) => <p key={why}><Text value={why} /></p>)}
             {q.codes.length ? <details><summary>{q.codes.reduce((sum, c) => sum + c.count, 0)} observations by reason</summary>
               <ul>{q.codes.map((c) => <li key={c.code}><Observation {...c} /></li>)}</ul></details> : ' · No observations recorded for this queue episode'}
           </li>)}</ul> : <Empty>{focus ? 'No matching queue entry. The leg may be too recent or the ticket may have moved on.' : 'No leg has been waiting that long.'}</Empty>}

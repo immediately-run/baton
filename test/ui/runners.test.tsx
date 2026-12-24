@@ -28,6 +28,7 @@ const props = (id: string, params: Record<string, string>) => ({ screen: screenO
 const runner = (id: number, over: Partial<RunnerRow> = {}): RunnerRow => ({
   runner_id: id, hostname: 'host-a', session_name: `s-${id}`, alive: true, last_seen_at: NOW - MIN, last_activity_at: NOW - 5 * MIN, reaped_at: null,
   harness: 'opencode', kind: 'vm', isolation: 'process',
+  client_version: null, protocol_capabilities: [], missing_protocol: [],
   capabilities: [{ capability: 'cap-one', declared: 'cap-one' }, { capability: 'cap-two', declared: 'role-x' }], granted: ['cap-one'], tags: [],
   courses: [{ course: 'course-a', version: 3, min_runner_version: 3 }], lease_timeout_s: 900,
   credential: { kind: 'runner', granted: true }, last_report: null, transcript_url: null,
@@ -53,6 +54,16 @@ afterEach(() => {
 });
 
 describe('the Runners list (B-211 item 1)', () => {
+  it('S-BTN-467: shows the client build, declared messages and the message ready work needs', async () => {
+    mockFetch({ '/v1/repositories/docs/runners': { ...LIST, runners: [runner(1, {
+      client_version: '0.1.15+dev.012345abcdef', protocol_capabilities: ['ctx:claim.offered_leg@1'], missing_protocol: ['std:review-question@1'],
+    })] } });
+    renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
+    expect(await screen.findByText('0.1.15+dev.012345abcdef')).toBeTruthy();
+    expect(screen.getByText('ctx:claim.offered_leg@1')).toBeTruthy();
+    expect(screen.getByText('std:review-question@1').parentElement?.textContent).toContain('Ready work needs std:review-question@1. A runner operator can upgrade');
+  });
+
   it('tells a runner’s state from the read, and groups by hostname in state order', () => {
     expect(FLEET.map((r) => stateOf(r, NOW))).toEqual(['idle', 'dead', 'working', 'silent', 'working']);
     const groups = groupByHost(FLEET, NOW);

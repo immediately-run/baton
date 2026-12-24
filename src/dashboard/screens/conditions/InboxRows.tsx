@@ -80,12 +80,13 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
             : entry.authority === 'elsewhere' ? <span>This session offers no restart control; an authorized role must resolve it.</span> : null}
           {interact && !condition.url ? <span>No session link was provided to this session.</span> : null}
         </div>
+        {condition.type === 'baton.capability-missing' && condition.detail?.reason ? <p><Text value={condition.detail.reason} /></p> : null}
         <details className="inbox-detail">
           <summary>{hasChoices ? 'Details and restarts' : 'Details'}</summary>
           <div className="needs-detail">
             <Text mono value={condition.type} />
             {personNeed ? <span>Need <Text value={condition.detail?.index} />: <Text value={condition.detail?.text} />. Acknowledge it with <code>baton owner need met</code>.</span> : null}
-            {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
+            {condition.type !== 'baton.capability-missing' && condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
             {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
               {condition.detail.leg ? <> · leg <Text mono value={condition.detail.leg} /></> : null}
               {condition.detail.version != null ? <> · refused version <Text value={condition.detail.version} /></> : null}

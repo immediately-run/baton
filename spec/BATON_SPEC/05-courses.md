@@ -536,6 +536,7 @@ Designs for this section that are not built are on the proposal page
     offer, not inferred from later runner declarations. If no runner has asked, counts are empty.
     A claim or departure from the queue ends the episode. The report includes the arena's live
     runners; it identifies a runner only where the arena's runner read shows it (R-BTN-3).
+    Protocol block explanations come from R-BTN-75.
     At each alarm, Baton raises one `baton.queue-health` advisory for each arena with any such
     leg and closes it when none remains (R-BTN-163). Nothing gates or reorders on this report.
 

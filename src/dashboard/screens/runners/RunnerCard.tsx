@@ -128,6 +128,12 @@ export function RunnerCard({ repository, row, now, heading, notBuilt, compact = 
         {' '}· last seen <RelTime at={row.last_seen_at} />
         {row.last_report ? <> · last report <RelTime at={row.last_report.sent_at} /></> : null}
       </p>
+      <p className="runner-note">Client build: {row.client_version ? <Text mono value={row.client_version} /> : 'not reported'}</p>
+      <p className="runner-note">Declared protocol messages: {row.protocol_capabilities?.length
+        ? <Text mono value={row.protocol_capabilities.join(', ')} /> : 'none reported'}</p>
+      {row.missing_protocol?.length ? <p className="runner-note tone-warn">
+        Ready work needs <Text mono value={row.missing_protocol.join(', ')} />. A runner operator can upgrade this build to support these messages.
+      </p> : null}
       {row.claim ? <ClaimBlock repository={repository} claim={row.claim} now={now} compact={compact} live={row.alive} /> : null}
       {row.claims.length > 1 ? (
         <p className="runner-note">and {row.claims.length - 1} more: {row.claims.slice(1).map((c, i) => <span key={c.claim_id}>{i ? ', ' : ''}<TicketLink repository={repository} id={c.ticket_id} /></span>)}</p>

@@ -1,0 +1,10 @@
+---
+title: B-478 review round 1
+description: Findings and fixes for protocol upgrade guidance in Baton's reads and dashboard.
+---
+
+Reviewed head: `2430cbc4328247a32cd6fbc32f362e96cf93f89c`. [Forge review](https://github.com/immediately-run/baton/pull/955#pullrequestreview-6385538980). Verdict: changes.
+
+- [Blocking: stale live-runner lists](https://github.com/immediately-run/baton/pull/955#discussion_r4957609949). Fixed: open notices compute the ticket block's explanation at read time, without changing when notices open or close. S-BTN-467 checks the Conditions list, detail, Needs you and admin state after a lease expires but before another alarm.
+- [Blocking: guessed protocol IDs](https://github.com/immediately-run/baton/pull/955#discussion_r4957609958). Fixed: a newer version uses a canonical name only when the local manifest has an unambiguous match. Otherwise the label identifies an unknown capability by its exact ref. The protocol tests cover both paths.
+- [Should-fix: duplicated guidance](https://github.com/immediately-run/baton/pull/955#discussion_r4957609965). Fixed: the Conditions card renders the upgrade paragraph once. The UI test checks that it remains text.
