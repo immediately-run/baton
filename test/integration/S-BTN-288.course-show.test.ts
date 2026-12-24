@@ -54,7 +54,7 @@ describe('S-BTN-288 one course, joined (B-197)', () => {
   it('the file, the refusal, the legs’ queues and states, the stations, the paged tickets, the runs and the stats', async () => {
     const { status, json } = await show();
     expect(status).toBe(200);
-    expect(Object.keys(json).sort()).toEqual(['counts', 'course', 'intake', 'legs', 'next_cursor', 'off_graph', 'refused', 'runners', 'server_time', 'stations', 'stats', 'tickets', 'window']);
+    expect(Object.keys(json).sort()).toEqual(['counts', 'course', 'intake', 'legs', 'metrics', 'next_cursor', 'off_graph', 'refused', 'runners', 'server_time', 'stations', 'stats', 'tickets', 'window']);
     expect(json.course).toMatchObject({ id: 'roadmap-pr', version: 3, min_runner_version: 3 });
     expect(json.course.file).toEqual(FILE);
     expect(json.refused).toMatchObject({ version: 4, refused_at: T0 });

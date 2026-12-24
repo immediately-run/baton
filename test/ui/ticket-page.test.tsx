@@ -87,6 +87,19 @@ it.each([
   expect(link.title).toBe(failed_rule);
 });
 
+it('S-BTN-289: keeps both evidence links beside runner checks', async () => {
+  serve(show({ state: 'ready', claim: null, eligible_runners: [], failed_rule: 'station-pressure',
+    capacity: { live: 1, sampled: 1, groups: [{ leg: 'leg-b', tickets: ['docs:T-1'], sessions: [
+      { runner_id: 6, version: 7, full: false, key_full: false, busy_elsewhere: false, code: 'station-pressure' },
+    ] }] } }));
+  renderApp('/repositories/docs/tickets/T-1');
+  const status = await screen.findByRole('region', { name: 'Current status' });
+  expect(within(status).getByRole('link', { name: 'Claim gate: Station paused' }).getAttribute('href'))
+    .toBe('/repositories/docs/queue-health?ticket=docs%3AT-1&leg=leg-b');
+  expect(within(status).getByRole('link', { name: 'Review recovery plan' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+  expect(status.textContent).toContain('1 waiting for station space');
+});
+
 describe('S-BTN-465 ticket status and timeline', () => {
   it.each([
     ['T-1 — The first ticket', 'docs:T-1 The first ticket'],

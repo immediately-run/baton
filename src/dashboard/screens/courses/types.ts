@@ -14,6 +14,9 @@ export interface LegState {
 }
 
 export interface LegRun {
+  runner_activity_at?: number | null;
+  session_join?: boolean;
+  stalled?: boolean;
   run: number;
   claim: number;
   leg: string;
@@ -91,6 +94,7 @@ export interface CourseTicket {
 export interface Durations { count: number; median_s: number | null; max_s: number | null }
 
 export interface CourseAnswer {
+  metrics?: import('../../../shared/courseMetrics').CourseMetrics;
   course: { id: string; version: number | null; file: unknown; min_runner_version: number | null };
   refused: { version: number; reason: string; refused_at?: number } | null;
   runners: { declaring: number; alive: number };

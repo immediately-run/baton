@@ -1,0 +1,49 @@
+.factory-summary, .factory-card, .course-detail {
+  font-size: 14px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere;
+  border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius);
+  padding: 16px 18px; margin: 0 0 12px;
+}
+.factory-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.factory-grid > :only-child { grid-column: 1 / -1; }
+.factory-row, .factory-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.factory-row { justify-content: space-between; }
+.factory-row h2 { font-size: 20px; margin: 0; }
+.factory-row h3, .factory-card h3 { font-size: 15px; margin: 0; }
+.factory-row select { max-width: 100%; color: var(--fg); background: var(--sunk); font: 13px var(--mono); border: 1px solid var(--line2); border-radius: var(--radius-s); padding: 5px 8px; }
+.factory-row > span { font-weight: 600; }
+.factory-summary p, .factory-card p { margin: 5px 0; }
+.factory-links { margin: 10px 0 0; }
+.factory-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; padding: 12px 0; margin: 12px 0; border-block: 1px solid var(--line); }
+.factory-numbers strong { margin-right: 7px; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.factory-numbers small { display: block; color: var(--mut); font-size: 13px; }
+.factory-fold { margin-top: 6px; }
+.factory-fold summary, .course-detail > summary, .factory-card summary { font-weight: 500; cursor: pointer; color: var(--link); padding: 6px 0; }
+.factory-fold details { border-top: 1px solid var(--line); padding: 4px; }
+.course-detail { padding-block: 8px; }
+.course-detail > summary { font-size: 15px; font-weight: 600; }
+.factory-result { margin-top: 6px; }
+.factory-card ul { padding-left: 18px; margin: 8px 0 12px; }
+.factory-card li { margin-bottom: 5px; }
+.factory-card { font-size: 13px; }
+.flow-key { display: flex; gap: 4px 14px; flex-wrap: wrap; margin: 10px 0; font-size: 12px; }
+.flow-key i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; }
+.flow-key .flow-line { background: var(--link); width: 14px; height: 2px; vertical-align: middle; }
+.flow-chart { width: 100%; display: block; fill: var(--mut); font: 13px var(--mono); }
+.factory-runs { max-height: 22rem; overflow: auto; }
+@media (max-width: 920px) {
+  .factory-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 620px) {
+  .factory-summary, .factory-card, .course-detail { padding: 10px 12px; }
+  .factory-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .factory-numbers strong { font-size: 20px; }
+  .factory-row h2 { font-size: 17px; }
+  .factory-runs .table, .factory-runs tbody { display: block; }
+  .factory-runs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .factory-runs tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .factory-runs .table tbody :is(td, th) { padding: 3px; border: 0; overflow-wrap: anywhere; white-space: normal; }
+  .factory-runs td:nth-child(4)::before { content: 'Elapsed '; }
+  .factory-runs td:nth-child(5)::before { content: 'Median '; }
+  .factory-runs td:nth-child(6)::before { content: 'Activity '; }
+  .factory-runs td:last-child { grid-column: 1 / -1; }
+}
