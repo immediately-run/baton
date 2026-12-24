@@ -97,10 +97,10 @@ These are separate decisions, not three names for one graph:
 | Diagnosis of stalled work | Start from the real refusal and its clearing events. A whole-ticket legacy `blocked_by` may apply to `reconcile`; a start-leg wait does not. A retained file is not a producer after confirmed closure. [S-BTN-426](../../spec/scenarios/S-BTN-426.md) distinguishes a confirmed `done`, a withdrawal, and an unconfirmed end. The proposed diagnosis is not a new gate. |
 
 The historical incident maps B-574's `reconcile` to A's first leg and B-590's `implement`
-to B's. B's start wait needed A's confirmed completion; the reader's derived legacy gate
-added A's wait for B. A merged change alone did not clear B's wait. Removing the redundant
-legacy gate let A start while preserving B's requirement. The model captures those directions
-and scopes, not Markdown, the real merge, or course selection.
+to B's, in the same arena. B's start wait needed A's confirmed completion; the reader's
+derived legacy gate added A's wait for B. A merged change alone did not clear B's wait.
+Removing the redundant legacy gate let A start while preserving B's requirement. The model
+captures those directions and scopes, not Markdown, the real merge, or course selection.
 
 ## Archived experiment
 
@@ -113,11 +113,13 @@ archive, not a CI gate, solver dependency, or test of the implementation.
 node docs/review/ticketWaitModel.mjs
 ```
 
-**State and action bounds.** Every fixture has exactly three tickets (A and C in one arena,
-B in another), five phases per ticket (`start`, `next`, `pending`, `done`, `withdrawn`),
-two heads drawn from 0 through 2, and two last-accepted observation numbers. The maximum
-posted number is 3; confirmations increment their arena's number at most once per ticket,
-so neither number exceeds 5. There are at most four candidate post payloads per fixture;
+**State and action bounds.** Every fixture has three tickets and two arenas. A and B share
+an arena in the incident and literal-retention fixtures; otherwise A and C share an arena and
+B is in the other. Each ticket has five phases (`start`, `next`, `pending`, `done`, `withdrawn`).
+Each arena has a head drawn from 0 through 2 and a last-accepted observation number. The
+maximum posted number is 3; confirmations increment their arena's number at most once per
+ticket in the reference model, so neither number exceeds 5. There are at most four candidate
+post payloads per fixture;
 each changes one ticket's rule row while other rows carry forward. Every rule row is a
 disjunction of ways to run (at most two in these fixtures), filtered by leg, with conjunctive
 predicates inside each way. A breadth-first worklist tries every action at every reachable
@@ -127,21 +129,31 @@ trace-depth cutoff. Counts include refused actions.
 **Abstraction.** A post is a pre-read candidate; its parent and observation are checked at
 commit, then its admission edges are checked against the candidate and the other committed
 board. A refused operation leaves both boards, positions, and inputs to diagnosis unchanged.
-This omits issuance and cleanup of observation windows and any transport or SQL behavior.
+The competing fixture uses qualified `depends_on` edges across arenas. A literal `blocked_by`
+entry names a local ticket and gates every leg for as long as it is listed; even target
+confirmation does not clear it. A later source post must remove the entry. This omits
+issuance and cleanup of observation windows and any transport or SQL behavior.
 `run` represents a gated claim or advance with the leg's successful result; `return` is an
 independent course move back to `start`, making that station predicate reversible. Ending the
 last leg leaves `pending`; `confirm` represents a later matching observation with the same
-head, producing `done` independently of further gated work. An authorized `withdraw` is an
-outside move that satisfies `closed`, not `done`. There is no reopening. The model keeps
-posted rules separate from terminal phase, which stand in for the retained source and Baton's
-closure record respectively. It does not model historical `reached` paths.
+head, producing Baton-owned `done` independently of further gated work. An authorized
+`withdraw` is an outside move that satisfies `closed`, not `done`. An accepted live post can
+clear that source-owned withdrawal and place the ticket at `start`. Confirmed `done` is final
+even when a later live post retains or changes the source row. The model keeps posted rules
+separate from phase, which stand in for the retained source and Baton's position or closure
+record respectively. It does not model historical `reached` paths.
 
 For the automatic-work projection, compare mandatory cycle edges found via return-path search
 against positive-length transitive closure over edges found by withholding one internal
-producer at a time. This projection treats `done` and automatic `closed` on active targets as
-potential internal waits; it omits dynamic `at`, already-pending confirmations, terminal
-targets, and outside withdrawal. A cycle here concerns automatic work under the current
-rules; a later post, withdrawal, or other independent clearing move can invalidate it.
+target at a time. This projection includes unmet `done` and automatic `closed` on active
+targets, plus literal gates naming active targets. A literal edge captures the reader's
+ordinary child-wait direction: if the reader drops the edge only after the child closes,
+that closure is necessary but not sufficient. The gate clears only when Baton accepts the
+updated list. A retained literal pointing to a terminal target still gates the waiter, but
+has no remaining producer to put in the cycle. The projection omits dynamic `at`,
+already-pending confirmations, terminal targets, and outside withdrawal. A cycle here
+concerns automatic work under the current rules and those clearing assumptions; a later
+post, withdrawal, or other independent clearing move can invalidate it.
 The gate check is separate: it compares each run result to
 predicate evaluation plus the modeled scoped-cycle policy, so suppressing a real gate cannot
 pass as a repair. Recompute from the current state; there is no modeled cache, event stream, or
@@ -150,13 +162,14 @@ them or that every semantic stall has a mandatory edge witness.
 
 | Fixture | Reachable states | Action attempts | Trace checked |
 |---|---:|---:|---|
-| Competing posts | 905 | 14,480 | Either cross-arena post wins; the second is refused. Also checks a stale parent, a stale observation after confirmation, and a self-loop. |
-| Incident | 195 | 2,730 | Both runs blocked and both cycle edges diagnosed; remove the legacy edge and only A can start. |
+| Competing posts | 845 | 13,520 | Either cross-arena post wins; the second is refused. Also checks a stale parent, a stale observation after confirmation, and a self-loop. |
+| Incident | 220 | 3,080 | Both runs blocked and both cycle edges diagnosed in one arena; remove the legacy edge and only A can start. |
+| Retained literal block | 420 | 5,880 | Confirming B does not clear A's literal gate. A starts only once a post removes it. |
 | Retained file | 155 | 2,015 | B's pending end is not `done`; confirmation followed by a retained reciprocal row still allows A. |
 | Alternative | 29 | 348 | C can run and be confirmed independently; then A can finish and unblock B. |
 | Station | 125 | 1,500 | A leaves `start`, B is refused, A returns to `start`, B can run. |
 | Accepted policy cycle | 30 | 360 | A's met predicate is policy-blocked; B's return edge is on a future leg, so B can start. |
-| Withdrawal | 47 | 564 | Withdrawing C satisfies A's `closed`, not B's `done`. |
+| Withdrawal | 112 | 1,456 | Withdrawing C satisfies A's `closed`, not B's `done`; a live post lets C run again and restores A's gate. |
 
 The script injects one fault at a time. Its shortest counterexample traces (within their
 fixtures, in printed action order) include:
@@ -167,7 +180,7 @@ fixtures, in printed action order) include:
 | Retain a closed producer in the scoped graph | Run B once, post `B -> A` for B's start leg, run B's next leg, confirm B. Now A's run is wrongly refused even though B is `done`. |
 | Treat any-of as all-of | Run C twice, confirm C, try A. The C branch clears A; the broken gate still demands B. This independent escape disproves unconditional deadlock in the fixture. |
 | Leak a refused post | Post `A -> B`, then `B -> A`. The refusal changes committed state. |
-| Reopen a closed ticket | Withdraw B, then post a retained B row. Its terminal phase must not change. |
+| Reopen a confirmed ticket | Run B twice, confirm B, then post the retained `B -> A` row. Confirmed `done` must survive the live post. |
 
 ## What still needs implementation tests
 
