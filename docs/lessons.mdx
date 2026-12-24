@@ -1127,3 +1127,17 @@ matching the merge commit on `main`. After `retry`, bering took B-576 for `recon
 and B-514 for `adjudicate`. The latter returned the same incomplete result described in
 [B-627](../tickets/B-627.mdx). Leave condition 2378 in place until the failed path is fixed
 or Baton can reconcile the merge directly. The evidence alone cannot predict the next leg.
+
+## 2026-12-24 — A dashboard index changed the board sync query plan
+
+**Check the observation query with overlapping test, review and fix histories when
+adding a leg index.** The last accepted board at 08:22 UTC preceded the
+[course metrics deployment](https://github.com/immediately-run/baton/actions/runs/51537415913).
+The [next push sync](https://github.com/immediately-run/baton/actions/runs/51546447032)
+and [subsequent retry](https://github.com/immediately-run/baton/actions/runs/51566567927/attempts/2)
+failed while requesting an observation. Neither issued a new number. Both test hosts
+chose the new `course_finishes` index for ticket-specific lookups. SQLite repeatedly
+searched unrelated runs while finding the test before a review. The sync now selects
+finished runs through each relevant ticket's claims and computes the retained history
+from that set. S-BTN-243 checks the plan and the surviving evidence after 2,000 newer
+runs. Verify live recovery by comparing the accepted board revision with the merge.
