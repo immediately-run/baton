@@ -2,18 +2,25 @@
 
 No agent runs this leg — no model, no session, nothing to instruct. Baton's own stub finds the
 ticket's PR branch in the home repository, fetches its head and the current default branch,
-and merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)
+and merges them in a scratch worktree. It runs the repository’s test command
 on that candidate, bounded and non-interactive. A conflict is red with the reason
 “conflicts with the default branch”; no tests run. Green advances to the review round, or back to
 merge after approval or the owner’s `merge` answer; red routes to
 `fix` — never back to `implement` — and the marker names the failing script and its last lines,
 so the log alone says what failed. The home checkout's own branch and working tree are never
-touched. If the candidate's npm lockfile differs from the checkout's, the stub runs
+touched. For npm commands, if the candidate's npm lockfile differs from the checkout's, the stub runs
 `npm ci --ignore-scripts` in the candidate; otherwise it links the home `node_modules` if present.
 Both `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge
 reports every PR merged and Git confirms each merge commit is on its default branch.
 
-For the first-review gate, a course entry in `.baton/baton.json` may opt in with `"test_rerun": {"timeout": "<pattern>"}`.
+Set `test_command` in the repository’s pinned `.baton/baton.json` to an array of the
+executable and its arguments. The runner passes each argument literally without a shell.
+Use `"test_command": ["cargo", "test"]` for Rust or `"test_command": ["npm", "run", "test:unit"]`
+for a TypeScript package with a `test:unit` script. Omitting the field keeps
+`npm run <test_script>`, where the course’s `test_script` defaults to `test`.
+An invalid array fails the leg before any verdict. Only npm commands use npm dependency setup.
+
+For an `npm run <script>` first-review gate, a course entry in `.baton/baton.json` may opt in with `"test_rerun": {"timeout": "<pattern>"}`.
 The test script must accept a file argument and write JUnit XML to `BATON_TEST_REPORT` when
 set. The gate clears the path first. If every failure message matches the timeout pattern and
 at most five files within the scratch tree failed, it runs `npm run <test_script> -- <file>`
@@ -40,8 +47,8 @@ What you will see of it:
 - **several PRs at home** — the gate cannot choose one: the ticket is listed under Needs you
   (`run-tests-unreachable`) instead of looping; the owner answers `skip` through Baton to waive
   the first-review gate only.
-- **no verdict** — npm that cannot start, or a kill the gate's own bound did not send, fails the
-  leg without a marker; a timeout or output past the bound is red, named.
+- **no verdict** — a command that cannot start, or a kill the gate's own bound did not send, fails the
+  leg without a marker; a timeout produces no marker. Excess output is red.
 
-A repository that runs its tests differently replaces this leg's run, never its close:
+For custom logic beyond selecting the command, override the run function with
 `npx baton repo init --course create-pr --override run-tests`.

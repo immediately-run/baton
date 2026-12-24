@@ -317,7 +317,7 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--'])).toThrow('exact need text');
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--', '--approve', 'release'])).toThrow('one exact need text');
   });
-  it('S-BTN-456 reads runners and sets or clears the arena target', () => {
+  it('S-BTN-469 reads runners and sets or clears the arena target', () => {
     const cli = 'a'.repeat(40), course = 'b'.repeat(40), executor = `sha256:${'c'.repeat(64)}`;
     expect(plan('runners', ['docs'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/runners' });
     expect(plan('owner', ['settings', 'docs', '--runner-target', [cli, executor, course].join(',')])).toEqual({
@@ -636,6 +636,8 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries', 'retry', 'extra'], key)).toThrow('no further argument');
     expect(plan('ticket', ['history', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1/history' });
     expect(plan('ticket', ['history', 'docs:R3-1', '--before', '40', '--limit', '20'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?before=40&limit=20');
+    expect(plan('ticket', ['history', 'docs:R3-1', '--stream', 'overrides'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?stream=overrides');
+    expect(() => plan('ticket', ['history', 'docs:R3-1', '--stream', 'other'], key)).toThrow('--stream');
     expect(() => plan('ticket', ['history', 'R3-1'], key)).toThrow('<repository>:<id>');
     // B-126 (R-BTN-194): the ticket itself, provenance first.
     expect(plan('ticket', ['show', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1' });
@@ -725,6 +727,7 @@ describe('S-BTN-126: owner API key supplied by a proxy', () => {
   const placeholder = 'proxy-placeholder_123';
   beforeEach(() => {
     vi.stubEnv('BATON_OWNER_KEY', placeholder);
+    vi.stubEnv('BATON_KEY_FILE', undefined);
     vi.stubEnv('BATON_URL', ORIGIN);
     vi.stubEnv('BATON_HOME', undefined);
   });
@@ -734,6 +737,7 @@ describe('S-BTN-126: owner API key supplied by a proxy', () => {
   });
 
   it('uses the placeholder for reads and writes; the substituted key determines permission', async () => {
+    vi.stubEnv('BATON_KEY_FILE', 'unused-when-proxy-selected');
     const admin = await makeApiKey();
     const owner = await makeApiKey();
     await setAdminKeys(admin.line);

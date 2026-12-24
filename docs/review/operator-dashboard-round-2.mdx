@@ -1,0 +1,12 @@
+---
+title: "Operator dashboard review, round 2"
+description: "Check capability link destinations and running work on shared legs."
+---
+
+[Review on #1025](https://github.com/immediately-run/baton/pull/1025#issuecomment-7998362684)
+against `4295be3c0eb5185c90b98ca47a2156b02ab239b8`: **changes requested**.
+
+- Queue health now reads all stored capabilities for the selected leg before
+  checking the queued leg. The regression follows the link from ticket detail.
+- Course reads include active runs by station on the running leg. Map checks and
+  rework tags show those counts. The held legend appears once.

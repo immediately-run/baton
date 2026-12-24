@@ -1,0 +1,15 @@
+---
+title: B-655 review round 1
+description: Findings and disposition for the Conditions inbox PR.
+---
+
+Reviewed `1727da52d30fe5e464aa4ae388573bfb087cd89c` in [PR #987, round 1](https://github.com/immediately-run/baton/pull/987#pullrequestreview-6452702319). Verdict: changes requested.
+
+| Severity | Finding | Disposition |
+| --- | --- | --- |
+| Blocking | An unmet person need appears as Informational. | Group it under Needs action elsewhere, show how to acknowledge it, and cover the no-restart read shape. |
+| Should-fix | Showing closed history disables the retry batch. | Keep the history toggle separate from inbox filters; test the batch with history enabled. |
+| Should-fix | An unknown authority filter looks like All entries. | Show an explicit unknown-filter option and keep the batch disabled until it is cleared. |
+| Should-fix | The empty inbox claims nothing needs attention when posts are held. | Point to Sync in the empty state without counting held posts as inbox entries. |
+| Should-fix | Keyboard and responsive behavior were not verified in a browser. | Checked the built dashboard in headless Chromium at 375 px and 1440 px with mixed reads: no horizontal page overflow, native Tab and visible focus, Enter and Space disclosures, and a restart control only on the allowed entry. |
+| Nit | The PR body cites the wrong scenario. | Corrected to S-BTN-455. |

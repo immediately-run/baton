@@ -3,7 +3,7 @@
 // principal for the path, applies the R-BTN-16 rules, serves the dashboard's static files, and
 // forwards the API to the core — through the Durable Object on Cloudflare, through the request
 // queue locally (R-BTN-55). Every response leaves with the security headers.
-import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
+import { API_KEY, isWebBotSignature, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
 import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, json, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
 import { runnerErrorResponse } from './runnerRefusal';
 import { publicJoinKeys } from './legJoin';
@@ -250,14 +250,17 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   // a bearer is that key's, and its cookie decides nothing. R-BTN-16's checks of every session
   // request apply. `/v1/ui/*` keeps its own branch below.
   const read = (req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/ui/');
+  // A proxy can add its own HTTP signature to an API-key request. Only the
+  // core's verification of the bearer establishes a principal in that case.
+  const apiKey = apiKeyOf(req);
+  const signed = isSigned(req) && !(apiKey && isWebBotSignature(req.headers));
   if (pathname === '/v1/register' && req.method === 'POST') {
     return under('private', async () => {
-      if (isSigned(req)) return forwardSigned(req, env, to);
-      const apiKey = apiKeyOf(req);
+      if (signed) return forwardSigned(req, env, to);
       return forward(req, to, apiKey ? { 'X-Baton-Api-Key': apiKey } : {});
     });
   }
-  if (read && sessionReadable(pathname) && !isSigned(req) && !req.headers.has('Authorization') && cookie(req, SESSION_COOKIE)) {
+  if (read && sessionReadable(pathname) && !signed && !req.headers.has('Authorization') && cookie(req, SESSION_COOKIE)) {
     return under('private', async () => {
       checkSessionRequest(req, env);
       return forward(req, to, { 'X-Baton-Session': cookie(req, SESSION_COOKIE)! });
@@ -265,9 +268,8 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   }
   if (sharedOperatorRoute(req.method, pathname)) {
     return under('private', async () => {
-      if (isSigned(req)) return forwardSigned(req, env, to);
+      if (signed) return forwardSigned(req, env, to);
       if (req.headers.has('Authorization')) {
-        const apiKey = apiKeyOf(req);
         if (!apiKey) throw new BatonError('unauthenticated', 'an administrator or owner credential is required');
         return forward(req, to, { 'X-Baton-Api-Key': apiKey });
       }
@@ -282,9 +284,8 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   const keyRead = read && !pathname.startsWith('/v1/admin/') && !pathname.startsWith('/v1/owner/') && !pathname.startsWith('/v1/session/') && (keyReadable(pathname) || sessionReadable(pathname));
   if (keyRead || pathname.startsWith('/v1/runner/') || /^\/v1\/repositories\/[^/]+\/(stats|blocked|board|policy|attestations(?:\/[^/]+)?|conditions|sequences\/[^/]+\/next|tickets\/[^/]+(\/(blocks|history|children|legs\/[^/]+\/runs))?)$/.test(pathname)) {
     return under('private', async () => {
-      if (isSigned(req)) return forwardSigned(req, env, to);
+      if (signed) return forwardSigned(req, env, to);
       // R-BTN-159: a runner's (or, on the reads, an owner's or administrator's) API key.
-      const apiKey = apiKeyOf(req);
       if (apiKey) return forward(req, to, { 'X-Baton-Api-Key': apiKey });
       // The transition (R3-1239): a bearer token still serves until every runner signs.
       const credential = await verifyRunner(req, env);
@@ -297,8 +298,7 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
     // key (R-BTN-159) — comes as a bearer; the core checks which, and for which repository.
     // R-BTN-372: a person's session claim, the same way.
     return under('private', async () => {
-      if (isSigned(req)) return forwardSigned(req, env, to);
-      const apiKey = apiKeyOf(req);
+      if (signed) return forwardSigned(req, env, to);
       // R-BTN-372: a dashboard session holds no session claim — the person's own key does.
       if (!apiKey && pathname.startsWith('/v1/session/') && cookie(req, SESSION_COOKIE)) throw new BatonError('forbidden', 'a dashboard session holds no session claim: sign with your own key (R-BTN-372)');
       if (!apiKey) throw new BatonError('unauthenticated', 'sign with an administrator or owner key, or send its API key as a bearer (R-BTN-13, R-BTN-159)');

@@ -619,7 +619,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
   }, 40_000);
 });
 
-describe('S-BTN-456 arena runner target', () => {
+describe('S-BTN-469 arena runner target', () => {
   const settingsPath = '/v1/owner/docs/settings';
   let owner: Awaited<ReturnType<typeof makeKey>>;
   let cli: string;

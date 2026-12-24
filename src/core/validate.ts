@@ -778,6 +778,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
   const id = (v: unknown): boolean => typeof v === 'string' && COURSE_ID.test(v);
   const n = (v: unknown): boolean => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
   if (typeof row.ticket_id !== 'string' || !TICKET_ID.test(row.ticket_id) || row.next_source !== 'baton'
+    || (row.admitted !== undefined && row.admitted !== 0 && row.admitted !== 1)
     || !id(row.station) || (row.next_leg !== null && !id(row.next_leg))
     || !Array.isArray(path) || row.path_len !== path.length || path.some((step) => !isObj(step) || !id(step.leg) || !id(step.reached)
       || Object.keys(step).some((key) => !['leg', 'reached', 'adopted'].includes(key)) || (step.adopted !== undefined && typeof step.adopted !== 'boolean'))
@@ -1502,11 +1503,33 @@ export function checkDecisionAnswer(body: unknown) {
   return bad('decision', 'must name a legacy decision');
 }
 
+/** S-BTN-289: a selection must never degrade to the unfiltered action. */
+function recoverySelection(value: unknown) {
+  if (!isObj(value) || Object.keys(value).some(k => !['course', 'leg', 'notice', 'reraised', 'reason', 'tickets'].includes(k)))
+    return bad('selection', 'expected a queue and selected retry decisions');
+  const { course, leg, notice, reraised, reason, tickets } = value;
+  if (typeof course !== 'string' || !COURSE_ID.test(course) || typeof leg !== 'string' || !COURSE_ID.test(leg) ||
+      typeof notice !== 'number' || !Number.isSafeInteger(notice) || notice < 1 ||
+      typeof reraised !== 'number' || !Number.isSafeInteger(reraised) || reraised < 0 ||
+      typeof reason !== 'string' || !/^(attempts-exhausted|non-retryable:(blocked|spec|capability|contract-output))$/.test(reason))
+    return bad('selection', 'invalid queue, notice or retry reason');
+  if (!Array.isArray(tickets) || !tickets.length || tickets.length > 50) return bad('selection.tickets', 'select 1 to 50 tickets');
+  const seen = new Set<string>();
+  const selected = tickets.map(t => {
+    if (!isObj(t) || Object.keys(t).length !== 2 || typeof t.ticket_id !== 'string' || !TICKET_ID.test(t.ticket_id) ||
+        seen.has(t.ticket_id) || typeof t.condition_id !== 'number' || !Number.isSafeInteger(t.condition_id) || t.condition_id < 1)
+      return bad('selection.tickets', 'expected distinct tickets with condition ids');
+    seen.add(t.ticket_id);
+    return { ticket_id: t.ticket_id, condition_id: t.condition_id };
+  });
+  return { course, leg, notice, reraised, reason, tickets: selected };
+}
+
 /** B-360: repository-scoped filters on open retry decisions. */
 export function checkRetryDecisions(body: unknown) {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
-  for (const k of Object.keys(b)) if (!['decision', 'answer', 'station', 'since', 'dry_run', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
+  for (const k of Object.keys(b)) if (!['decision', 'answer', 'station', 'since', 'dry_run', 'confirm', 'selection'].includes(k)) bad(`body.${k}`, 'unknown field');
   const { decision, answer, station, since, dry_run, confirm } = b;
   if (decision !== 'baton.retries') bad('decision', 'bulk resolve only answers baton.retries');
   if (answer !== 'retry' && answer !== 'park') bad('answer', 'must be retry or park');
@@ -1519,7 +1542,9 @@ export function checkRetryDecisions(body: unknown) {
   }
   if (dry_run !== undefined && typeof dry_run !== 'boolean') bad('dry_run', 'must be a boolean');
   if (confirm !== undefined && confirm !== true) bad('confirm', 'must be true');
-  return { answer: answer as 'retry' | 'park', station: (station as string | undefined) ?? null,
+  const selection = b.selection === undefined ? null : recoverySelection(b.selection);
+  if (selection && (station !== undefined || since !== undefined)) bad('selection', 'cannot combine a selection with station or since');
+  return { answer: answer as 'retry' | 'park', station: (station as string | undefined) ?? null, selection,
     since: cutoff, dry_run: dry_run === true, confirm: confirm === true };
 }
 
@@ -1579,6 +1604,23 @@ export function checkWorkAttestation(body: unknown, repository: string): WorkAtt
   if (lapses_at !== undefined && (typeof lapses_at !== 'number' || !Number.isSafeInteger(lapses_at) || lapses_at < 0)) return bad('lapses_at', 'must be a timestamp in milliseconds');
   if (value === undefined || new TextEncoder().encode(JSON.stringify(value)).length > VALUE_MAX_BYTES) bad('value', 'must fit in 4 KB');
   return { type, subject: { ticket, head, ref, run }, value, nonce, lapses_at };
+}
+
+export function isFactRef(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= 200 && (GIT_SHA.test(v.toLowerCase()) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
+}
+
+/** The standard schema is checked first. Bind its ref to the stored subject and leave next to the course. */
+export function checkServiceArrival(a: WorkAttestation): { ref: string; leg: string; reached: string } {
+  const { ref, leg, reached, next } = a.value as Record<string, unknown>;
+  if (!isFactRef(ref)) return bad('value.ref', 'must be a URL or full commit SHA');
+  if (a.subject.head !== undefined || a.subject.run !== undefined || (a.subject.ref !== undefined && a.subject.ref !== ref)) {
+    return bad('subject', 'must name the ticket and match the arrival ref');
+  }
+  if (typeof leg !== 'string' || !COURSE_ID.test(leg)) return bad('value.leg', 'must be a leg id');
+  if (typeof reached !== 'string' || !COURSE_ID.test(reached)) return bad('value.reached', 'must be a station id');
+  if (next !== undefined) return bad('value.next', 'the course chooses the next leg');
+  return { ref, leg, reached };
 }
 
 /** What `POST /v1/repositories/{repository}/attestations` reads of R-BTN-181's envelope (§14):

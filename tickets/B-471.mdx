@@ -3,7 +3,7 @@ id: B-471
 status: orchestrator
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/952]
 title: "B-471 — A service key a policy names posts std:arrival@1"
 depends_on: [B-452]
 updated: 2026-12-03
@@ -37,6 +37,10 @@ Only a key the owner's policy names may write arrivals, and only for its reposit
 ### Invariants
 
 - An arrival from a key the policy does not name is refused, and nothing moves.
+
+### Tests
+
+- [S-BTN-456](../spec/scenarios/S-BTN-456.md) exercises the signed arrival route on both hosts.
 
 ### Exit criteria
 

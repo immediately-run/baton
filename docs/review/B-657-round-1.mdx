@@ -1,0 +1,10 @@
+---
+title: B-657 review round 1
+description: Findings and fixes for Board attention links, ticket totals and filter scope.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/989#pullrequestreview-6447969377) of `6cad01544c0601fb36d9aa892786832790a2ffa0`. Verdict: changes requested.
+
+- [Blocking: held-post count did not match Sync](https://github.com/immediately-run/baton/pull/989#discussion_r5007409292). Board now links to Sync with an unnumbered notice. The fixture follows the link to a list containing both a held post and an accepted post.
+- [Should-fix: totals ignored a successful closed-today read](https://github.com/immediately-run/baton/pull/989#discussion_r5007409318). Board uses any successful current ticket response before falling back to the running read. The fixture checks that totals stay current even when the running and ready lists report errors.
+- [Nit: the attention group did not filter the closed list](https://github.com/immediately-run/baton/pull/989#discussion_r5007409336). When both lists are shown, Conditions explains that the attention group filters only the Needs you list.
