@@ -21,7 +21,8 @@ The host configuration is not read from the arena checkout:
 
 Use a private state directory for each arena and include a mirror for each registered code
 repository. The command reads the pinned default-branch Markdown ticket store and course
-branch patterns without executing repository code. It fetches the latest heads and returns
+branch patterns (including sourced course settings, cached under `state`) without executing
+repository code. It fetches the latest heads and returns
 after draining the available commits. A failed read or post is retried at the same commit on
 the next run. The first run records a baseline, not a historical backfill.
 

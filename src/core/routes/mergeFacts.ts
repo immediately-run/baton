@@ -31,8 +31,10 @@ async function reader(core: BatonCore, req: Request, repository: string) {
 async function readContext(core: BatonCore, req: Request, repository: string) {
   const { home } = await reader(core, req, repository);
   const { claim_prs, claim_shas, merge_refs, positions } = outsideWorkRecord(core, home.id, null);
+  const closed = core.sql<{ local_id: string }>(`SELECT substr(ticket_id, length(?) + 2) AS local_id
+    FROM closed_tickets WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';'`, home.id, home.id, home.id);
   return json({ home: { ...forgeCoordinates(home), defaultBranch: home.default_branch }, codeRepos: codeReposOf(core.store, home.id),
-    live: Object.keys(positions), claim_prs, claim_shas, merge_refs });
+    live: Object.keys(positions), closed: closed.map((t) => t.local_id), claim_prs, claim_shas, merge_refs });
 }
 
 async function reportRewrite(core: BatonCore, req: Request, repository: string) {

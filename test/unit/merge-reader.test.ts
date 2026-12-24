@@ -30,13 +30,22 @@ it.each([
   ['ordinary merge', 'Merge pull request #7 from acme/branch', true],
   ['squash title', 'Implement work (#7)', false],
   ['edited squash', 'Implement work', false],
-  ['rebase tip', 'Last rebased commit', false],
 ])('attests the verified %s once', async (_name, message, report) => {
   const input = await setup(message);
   if (report) input.tickets = [{ ...ticket, claimPrs: [PR_URL], claimShas: [branchHead] }];
   await readMerges(input);
   expect(input.attest).toHaveBeenCalledExactlyOnceWith(input.tickets[0], PR_URL);
   expect(input.save).toHaveBeenLastCalledWith({ sha: landed });
+});
+
+it('S-BTN-468: a rebase association does not establish an earlier landing, but its exact tip does', async () => {
+  const input = await setup('Rebased work');
+  const earlier = '2'.repeat(40);
+  fake!.routes[`/repos/${CODE_REPO}/commits/${earlier}/pulls`] = [fake!.pr];
+  await readMerges({ ...input, history: { ...input.history, commits: () => [earlier, landed] } });
+  expect(input.log).toHaveBeenCalledWith(expect.stringContaining(`${earlier}: #7 did not verify`));
+  expect(input.attest).toHaveBeenCalledExactlyOnceWith(ticket, PR_URL);
+  expect(input.save.mock.calls).toEqual([[{ sha: earlier }], [{ sha: landed }]]);
 });
 
 it.each([

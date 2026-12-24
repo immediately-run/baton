@@ -732,8 +732,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     that the PR merged to the default branch and names the commit as its merge result,
     including the final landed commit of a rebase. It requires a unique live ticket mapping
     by the course's branch pattern or the ticket's PR list and excludes `baton-ticket/*` filing
-    branches. It does not infer a pusher. Plain git has ancestry but no verifiable PR URL, so
-    it never produces a `pr-merged` fact.
+    branches. A uniquely mapped ticket in the ticket store that Baton has not yet materialized
+    leaves its commit pending; closed tickets do not. It does not infer a pusher. Plain git
+    has ancestry but no verifiable PR URL, so it never produces a `pr-merged` fact.
   - The reader sends `{kind: "pr-merged", ref}`; it adds `partial: true` when the ticket's PRs
     do not satisfy the completion check shared with R-BTN-203. Baton chooses the fact leg
     from the course. If there is no unique eligible merge edge, or the merge is partial,

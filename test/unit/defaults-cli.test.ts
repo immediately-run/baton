@@ -1,3 +1,4 @@
+import { mergeReaderMain } from '../../src/defaults/merge-reader-command';
 import { splitCourseFile } from '../../src/defaults/repo-source';
 import { syncAttestations } from '../../src/defaults/output-evidence';
 // defaults-cli.test.ts — `baton repo sync`'s argument parser, `baton repo init`'s scaffolding
@@ -5038,3 +5039,140 @@ it('compares the full push to the tree from just merging the base', () => {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+it('S-BTN-468: reads pinned mappings and resumes the real cursor without counting a sibling merged by a leg', async () => {
+  const home = 'acme/home';
+  const sibling = 'acme/code';
+  const web = (repo: string) => `https://github.com/${repo}`;
+  const ref = (repo: string, n: number) => `${web(repo)}/pull/${n}`;
+  const git = (root: string, ...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = (root: string, message: string) => {
+    git(root, 'add', '.');
+    git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-m', message);
+    return git(root, 'rev-parse', 'HEAD');
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'baton-merge-reader-'));
+  const state = join(dir, 'state');
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const init = (name: string) => {
+    const root = join(dir, name);
+    mkdirSync(root);
+    git(root, 'init', '-b', 'main');
+    return root;
+  };
+  const write = (root: string, path: string, value: unknown) => writeFileSync(join(root, path), JSON.stringify(value));
+  try {
+    const source = init('source');
+    mkdirSync(join(source, '.baton/courses/external'), { recursive: true });
+    write(source, '.baton/courses/external/course.json', { branch_pattern: 'source/{ticket}-*' });
+    const pin = commit(source, 'Course source');
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', `url.${source}.insteadOf`);
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/fixture/course.git');
+    vi.stubEnv('GH_TOKEN', 'fixture-token');
+
+    const origin = init('home');
+    const code = init('code');
+    mkdirSync(join(origin, '.baton/courses/local'), { recursive: true });
+    mkdirSync(join(origin, 'work'));
+    write(origin, '.baton/baton.json', { items: 'work', default_course: 'local', courses: [
+      { id: 'local' }, { id: 'sourced', source: `github/fixture/course/${pin}/external` },
+    ] });
+    write(origin, '.baton/courses/local/course.json', { previous_branch_pattern: 'old/{ticket}-*' });
+    const ticket = (n: number, fields = '') => writeFileSync(join(origin, `work/T-${n}.MDX`), `---\nid: T-${n}\n${fields}---\n`);
+    ticket(1, 'course: sourced\nrepos: [acme/code]\n');
+    ticket(3);
+    const baseline = commit(origin, 'Initial board');
+    const siblingSha = commit(code, 'Sibling already merged');
+    const mirrors = Object.fromEntries([[home, origin], [sibling, code]].map(([repo, remote]) => {
+      const path = join(dir, `${repo.split('/')[1]}.git`);
+      git(dir, 'clone', '--mirror', remote, path);
+      return [repo, path];
+    }));
+    const key = join(dir, 'key');
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+    const cfg = join(dir, 'reader.json');
+    write(dir, 'reader.json', { url: 'http://localhost:9000', arena: 'work', key, state, mirrors });
+
+    const record = { home: { path: home, forge: 'github', webBase: web(home), defaultBranch: 'main' },
+      codeRepos: [{ path: sibling, forge: 'github', host: 'github.com', web_base: web(sibling), repo_id: '7001', owner_id: '31' }],
+      live: ['T-1', 'T-3'], closed: [] as string[], claim_prs: {}, claim_shas: {}, merge_refs: { 'T-1': [ref(sibling, 4)] } };
+    const mergedPr = (number: number, head: string, sha: string) => ({ number, state: 'closed', merged_at: '2026-01-01T00:00:00Z',
+      merge_commit_sha: sha, head: { ref: head, sha, repo: { id: 7001 } }, base: { ref: 'main', repo: { id: 7001 } } });
+    const repoInfo = { default_branch: 'main', id: 7001, owner: { id: 31 } };
+    const routes: Record<string, unknown> = {
+      [`/repos/${home}`]: repoInfo, [`/repos/${sibling}`]: repoInfo,
+      [`/repos/${sibling}/pulls?state=all`]: [mergedPr(4, 'source/T-1-sibling', siblingSha)],
+    };
+    const forge = githubFake(routes);
+    const resets: unknown[] = [];
+    const arrivals: unknown[] = [];
+    let fail = true;
+    vi.stubGlobal('fetch', (async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname !== 'localhost') return forge(url.href);
+      expect(new Headers(init?.headers).get('signature')).not.toBeNull();
+      if (url.pathname.endsWith('/merge-facts')) {
+        if (init?.method === 'GET') return Response.json(record);
+        resets.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true });
+      }
+      expect(url.pathname).toBe('/v1/repositories/work/attestations');
+      const arrival = JSON.parse(String(init?.body));
+      if (arrival.subject.ticket === 'T-3') {
+        if (fail) return Response.json({ code: 'not-found' }, { status: 404 });
+        record.live = record.live.filter((id) => id !== 'T-3');
+        record.closed.push('T-3');
+        return Response.json({ code: 'not-found' }, { status: 404 });
+      }
+      arrivals.push(arrival);
+      return Response.json({ id: arrivals.length });
+    }) satisfies typeof fetch);
+
+    const poll = () => mergeReaderMain([cfg]);
+    const cursorName = `${encodeURIComponent(home)}.json`;
+    const cursor = () => JSON.parse(readFileSync(join(state, cursorName), 'utf8'));
+    expect(await poll()).toBe(0);
+    expect(cursor()).toEqual({ sha: baseline });
+    expect(resets).toEqual([home, sibling].map((path) => ({ path, cursor: null, head: null })));
+
+    const first = commit(origin, 'Sourced work (#7)');
+    ticket(2);
+    const second = commit(origin, 'New ticket and its work (#8)');
+    const third = commit(origin, 'Previous pattern (#9)');
+    const prs = [mergedPr(7, 'source/T-1-work', first), mergedPr(8, 'claude/T-2-work', second), mergedPr(9, 'old/T-3-work', third)];
+    for (const pr of prs) routes[`/repos/${home}/pulls/${pr.number}`] = pr;
+    routes[`/repos/${home}/pulls?state=all`] = prs;
+
+    expect(await poll()).toBe(1);
+    expect(cursor()).toEqual({ sha: first });
+    expect(arrivals).toMatchObject([{ subject: { ticket: 'T-1', ref: ref(home, 7) }, value: { partial: true } }]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('waiting for Baton to materialize T-2'));
+
+    record.live.push('T-2');
+    expect(await poll()).toBe(1);
+    expect(cursor()).toEqual({ sha: second });
+    expect(arrivals).toMatchObject([
+      { subject: { ticket: 'T-1', ref: ref(home, 7) } }, { subject: { ticket: 'T-2', ref: ref(home, 8) }, value: { kind: 'pr-merged' } },
+    ]);
+    fail = false;
+    expect(await poll()).toBe(0);
+    expect(cursor()).toEqual({ sha: third });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('T-3 is no longer live'));
+    expect(await poll()).toBe(0);
+    expect(arrivals).toHaveLength(2);
+    expect(resets).toHaveLength(2);
+    expect(readdirSync(state).sort()).toEqual([cursorName, `${encodeURIComponent(sibling)}.json`, 'course-sources'].sort());
+
+    write(state, cursorName, null);
+    expect(await poll()).toBe(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('invalid cursor'));
+    expect(cursor()).toBeNull();
+    expect(resets).toHaveLength(2);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    log.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);

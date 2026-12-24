@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { ARRIVAL_TYPE } from '../../src/core/outsideWork';
 import { COOPERATIVE } from '../../src/core/policy';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
-import { course, cutover, Git, keyCall, putRunnerGrant, rows, setAdminKeys, setClock, SSH_KEYS, withCore } from '../helpers';
+import { course, cutover, Git, keyCall, putRunnerGrant, register, rows, seedClaim, setAdminKeys, setClock, SSH_KEYS, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
@@ -88,6 +88,19 @@ it('S-BTN-468: only the named reader can report and clear a registered repositor
   expect(await notices()).toEqual([{ outcome: 'open' }]);
   expect(await keyCall(service, path, { ...report, cursor: null, head: null })).toMatchObject({ status: 200 });
   expect(await notices()).toEqual([{ outcome: 'closed' }]);
+});
+
+it('S-BTN-468: exports non-GitHub claim PRs and distinguishes closed tickets from unmaterialized ones', async () => {
+  const { id } = await register();
+  const prs = ['https://gitea.example.org/acme/code/pulls/7', 'https://gitlab.example.org/acme/sub/code/-/merge_requests/8'];
+  await seedClaim({ ticket_id: 'docs:W', runner_id: id, request_id: 'reported-prs', nonce: 'reported-prs',
+    snapshot_sha: '', claimed_at: NOW, status: 'active', resume_json: JSON.stringify({ prs: [...prs, 'not-a-pr/pull/42'] }) });
+  await withCore((core) => core.store.exec("INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at) VALUES ('docs:Closed', 'done', 1, ?)", NOW));
+  const context = await keyCall(service, '/v1/repositories/docs/merge-facts', undefined, 'GET');
+  expect(context).toMatchObject({
+    status: 200, json: { live: ['W'], closed: ['Closed'], claim_prs: { W: expect.arrayContaining(prs) } },
+  });
+  expect(context.json.claim_prs.W).toHaveLength(2);
 });
 
 it('refuses a malformed value, a mismatched subject and a ticket Baton does not hold', async () => {

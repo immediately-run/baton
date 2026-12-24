@@ -1,0 +1,15 @@
+---
+title: B-403 review round 1
+description: Findings and disposition for the first review of the merge fact reader.
+---
+
+[Review of Baton #1033](https://github.com/immediately-run/baton/pull/1033#pullrequestreview-6489465104) at `68fe90d884086e9cf96f50a6fb8a77e1d27d2e67`. Verdict: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| Blocking: the completion check misses a sibling PR recorded by URL. | Fixed: the reader checks the canonical forge URL and the merge SHA. The host-command test reproduces the sibling case. |
+| Should-fix: a rebase verifies only at the final landed commit. | Answered on the thread. GitHub reports that exact landed SHA; the original PR commits and association lookup do not verify earlier rewritten SHAs. A two-commit fixture covers that distinction. |
+| Should-fix: branch patterns diverge for sourced courses and previous-only settings. | Fixed: resolve the pinned course like sync does and always include the current or default pattern. |
+| Should-fix: a ticket not live yet loses its merge. | Fixed: a uniquely mapped Markdown ticket that Baton has not materialized leaves the commit pending; closed tickets are excluded. |
+| Should-fix: non-GitHub PRs never reach the ancestry lookup. | Fixed: the sync record recognizes all supported forge PR URL shapes. |
+| Should-fix: no host-command test. | Fixed: temporary Git mirrors and the fake forge exercise pinned mappings, cursor persistence, initialization, retries, and signed requests. |

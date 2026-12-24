@@ -2,16 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARRIVAL_TYPE } from '../core/attestations';
+import { FORGE_SHAPES } from '../core/forges';
 import { GIT_BRANCH, GIT_SHA } from '../core/validate';
 import { signHeaders, signingKey } from '../client/sign.mjs';
 import { clientVersion } from '../client/version.mjs';
 import { git, gitText } from './git.mjs';
 import { forgeClient, mergeLookup, prRepo } from './forges';
 import type { ForgeRegistration } from './forges/types';
-import { matchPatterns, prRefs, sameRepo, ticketOwns } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, matchPatterns, prRefs, sameRepo, ticketOwns } from './course-pr';
 import { mappedMerges } from './outside-work';
 import { readMerges, type MergeCursor } from './merge-reader';
-import { type CourseEntry, type CourseSettings } from './repo-source';
+import type { CourseEntry } from './repo-source';
+import { resolveCourseAt } from './resolved-course';
+import { builtInSource } from './local-course-source';
 import { ticketsMarkdown, type MarkdownSettings } from './tickets-markdown';
 import type { CodeRepo } from '../core/codeRepos';
 
@@ -19,6 +22,7 @@ interface ReaderRecord {
   home: ForgeRegistration & { defaultBranch: string };
   codeRepos: CodeRepo[];
   live: string[];
+  closed: string[];
   claim_prs: Record<string, string[]>;
   claim_shas: Record<string, string[]>;
   merge_refs: Record<string, string[]>;
@@ -73,20 +77,25 @@ export async function mergeReaderMain(argv: string[]) {
   const root = mirror(home);
   const at = currentHead(root, record.home.defaultBranch);
   const settings = treeJson<MarkdownSettings & { courses?: CourseEntry[] }>(root, at, '.baton/baton.json', {});
-  const dir = settings.items ?? 'tickets';
+  const dir = (settings.items ?? 'tickets').replace(/\/$/, '');
   const live = new Set(record.live);
-  const files = git(root, ['ls-tree', '-rz', '--name-only', at, '--', dir]).split('\0').filter((path) => /\.mdx?$/.test(path));
+  const closed = new Set(record.closed);
+  const files = git(root, ['ls-tree', '-rz', '--name-only', at, '--', dir]).split('\0')
+    .filter((path) => path.startsWith(`${dir}/`) && /\.mdx?$/i.test(path));
+  const source = ticketsMarkdown(files.map((path) => ({ path: path.slice(dir.length + 1), text: git(root, ['show', `${at}:${path}`]) })),
+    { ...settings, batonClosure: true });
+  const open = source.tickets.filter((t) => !closed.has(t.id));
   const patterns = new Map<string, string[]>();
-  const tickets = ticketsMarkdown(files.map((path) => ({ path, text: git(root, ['show', `${at}:${path}`]) })), { ...settings, batonClosure: true }).tickets
-    .filter((ticket) => live.has(ticket.id)).map((ticket) => {
-      const course = ticket.course_id;
-      if (!patterns.has(course)) {
-        const defaults = treeJson<CourseSettings>(root, at, `.baton/courses/${course}/course.json`, {});
-        const effective = { ...defaults, ...settings.courses?.find(({ id }) => id === course) };
-        patterns.set(course, matchPatterns([effective.branch_pattern, effective.previous_branch_pattern].filter((p): p is string => typeof p === 'string')));
-      }
-      return { ...ticket, patterns: patterns.get(course)!, claimPrs: record.claim_prs[ticket.id] ?? [], claimShas: record.claim_shas[ticket.id] ?? [] };
-    });
+  const branchHeads = new Map<string, string>();
+  for (const id of new Set(open.map((ticket) => ticket.course_id))) {
+    const course = settings.courses?.find((c) => c.id === id) ?? { id };
+    const { entry } = await resolveCourseAt(root, at, course, { cache: join(cfg.state, 'course-sources'),
+      warn: console.error, branchHeads, localSource: builtInSource });
+    patterns.set(id, matchPatterns([entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN,
+      ...(entry.previous_branch_pattern ? [entry.previous_branch_pattern] : [])]));
+  }
+  const tickets = open.map((ticket) => ({ ...ticket, patterns: patterns.get(ticket.course_id)!,
+    claimPrs: record.claim_prs[ticket.id] ?? [], claimShas: record.claim_shas[ticket.id] ?? [] }));
   const repos = [record.home, ...record.codeRepos.map((entry) => ({ ...entry, webBase: entry.web_base, defaultBranch: undefined }))];
   const clients = new Map(repos.flatMap((r) => {
     const repo = prRepo(r);
@@ -115,9 +124,15 @@ export async function mergeReaderMain(argv: string[]) {
       const base = branches.get(repo.path)!;
       const file = join(cfg.state, `${encodeURIComponent(repo.path)}.json`);
       let cursor: MergeCursor | null = null;
-      try { cursor = JSON.parse(readFileSync(file, 'utf8')) as MergeCursor; }
+      try {
+        const value = JSON.parse(readFileSync(file, 'utf8')) as MergeCursor | null;
+        if (!value || typeof value.sha !== 'string' || !GIT_SHA.test(value.sha)
+          || (value.rewrittenTo !== undefined && (typeof value.rewrittenTo !== 'string' || !GIT_SHA.test(value.rewrittenTo)))) {
+          throw new Error('invalid cursor');
+        }
+        cursor = value;
+      }
       catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
-      if (cursor && (!GIT_SHA.test(cursor.sha) || (cursor.rewrittenTo !== undefined && !GIT_SHA.test(cursor.rewrittenTo)))) throw new Error('invalid cursor');
       if (!cursor) await request('merge-facts', { path: repo.path, cursor: null, head: null });
       const forge = prRepo(repo);
       await readMerges({ path: repo.path, home, base, webBase: repo.webBase, tickets, cursor,
@@ -140,6 +155,7 @@ export async function mergeReaderMain(argv: string[]) {
         },
         async rewrite(cursor, head) { await request('merge-facts', { path: repo.path, cursor, head }); },
         async attest(ticket, ref) {
+          if (!live.has(ticket.id)) throw new Error(`${ref}: waiting for Baton to materialize ${ticket.id}`);
           const mine = ticket;
           const mergedByLeg = record.merge_refs[ticket.id] ?? [];
           if (mergedByLeg.includes(ref)) return;
@@ -147,9 +163,10 @@ export async function mergeReaderMain(argv: string[]) {
           const facts = (await Promise.all(repos.filter((r) => sameRepo(r.path, home) || required.some((name) => sameRepo(r.path, name)))
             .map(async (r) => (await listPrs(r.path)).filter((p) => p.state && !/^baton-ticket\//i.test(p.headRefName)
               && ticketOwns(mine, { number: p.number, head: p.headRefName, repository: r.path, sameRepository: p.sameRepository === true }, mine.patterns, home))
-              .map((p) => ({ state: p.state!, repository: r.path, mergeSha: p.mergeSha, base: p.baseRefName, defaultBranch: branches.get(r.path) }))))).flat();
+              .map((p) => ({ state: p.state!, repository: r.path, mergeSha: p.mergeSha, base: p.baseRefName,
+                defaultBranch: branches.get(r.path), url: `${r.webBase}${FORGE_SHAPES[r.forge].pr}${p.number}` }))))).flat();
           const { merged, complete } = mappedMerges(facts, [...required, ...prRefs((mine.course?.prs as unknown[] | undefined) ?? [], home).flatMap((p) => p.repository ? [p.repository] : [])], home);
-          const partial = !complete || merged.some((p) => p.mergeSha && mergedByLeg.includes(p.mergeSha));
+          const partial = !complete || merged.some((p) => mergedByLeg.includes(p.url) || (p.mergeSha && mergedByLeg.includes(p.mergeSha)));
           try {
             await request('attestations', { type: ARRIVAL_TYPE, subject: { ticket: ticket.id, ref }, nonce: randomUUID(),
               value: { kind: 'pr-merged', ref, ...(partial ? { partial: true } : {}) } });
