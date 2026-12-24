@@ -10,6 +10,8 @@ depends_on: [B-427, B-645]
 project: baton
 repos: [baton]
 description: The live rollout of B-427. The bundle refresh carrying its graph, instructions and launchers, the baton-sync.yml CLI pin and both runners' course pins move together, while no run-tests claim at fixed is running; any one alone strands tickets at fixed or fails merges.
+needs:
+  - person:Owner coordinates the B-427 bundle refresh, sync CLI pin and both runner pins while no run-tests claim is active at fixed
 ---
 
 B-427 (#699) builds the two-gate create-pr course in source: `run-tests` before the first review and before merge, a fix that goes straight to its CI-waited review, and a merge stub that lands the tested candidate itself (`landTestedCandidate`). #699 lands the code, spec, docs and tests only. It keeps `main`'s bytes for Baton's own `.baton/courses/create-pr/course.json`, `legs/merge.md` and `legs/review.md`, so nothing live changes when it merges. This ticket is the cut that makes the course live.
