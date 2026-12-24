@@ -63,12 +63,13 @@ export const REPOSITORY_READS: ReadRoute[] = [
     run(cx, call) {
       const q = queryOf(call);
       if (q.cursor !== undefined && q.before !== undefined) throw new BatonError('invalid-params', 'send cursor or before, not both');
+      if (q.stream !== undefined && q.stream !== 'overrides') throw new BatonError('invalid-params', 'stream: must be overrides or omitted');
       const id = ticketOf(call.repository!, encodeURIComponent(call.params.ticket));
       const before = q.before === undefined ? cursorOf<number>(cx, call) : Number(q.before);
       const n = q.limit === undefined ? 50 : Number(q.limit);
       if (before != null && !(Number.isSafeInteger(before) && before > 0)) throw new BatonError('invalid-params', 'before: must be the next_before a page gave');
       if (!(Number.isInteger(n) && n >= 1 && n <= HISTORY_PAGE_MAX)) throw new BatonError('invalid-params', `limit: must be an integer from 1 to ${HISTORY_PAGE_MAX}`);
-      const result = cx.core.history.list(id, before, n);
+      const result = q.stream === 'overrides' ? cx.core.history.overrides(id, before, n) : cx.core.history.list(id, before, n);
       return { ...result, resume: cx.core.claims.resumeOf(id),
         ...(result.next_before === undefined ? {} : { next_cursor: nextCursorOf(cx, call, result.next_before) }) };
     },

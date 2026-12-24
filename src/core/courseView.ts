@@ -14,6 +14,7 @@ import type { SessionLinkView } from './links';
 // course's tickets (id, station, queued leg and what holds it) feeds them and the page's order;
 // the page's own detail is then read for its 100 ids alone.
 import { liveRunnerSql } from './runnerLiveness';
+import { incident, queueEvidence, stalledRuns } from './recovery';
 import type { BatonCore } from './baton';
 import type { Row } from './ports';
 import { localOf as localId } from './validate';
@@ -54,14 +55,15 @@ export function isCoursePosition(v: unknown): v is CoursePosition {
 }
 
 type Facts = {
+  admitted: number;
   id: string; station: string; next_leg: string | null; next_state: string | null; retry_after: number | null; rank: number | null;
-  claimed: number; running_leg: string | null; running_since: number | null;
+  claimed: number; running_leg: string | null; running_since: number | null; held: number; queued: number;
 };
 
 /** The course, or null when the repository's registry holds neither an accepted file nor a
  *  refused one under `course`. `after` is the position a `?cursor=` carried; `summary` leaves
  *  the tickets and the runs out (the list screen's poll). */
-export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; until: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView }) {
+export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; until: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView; operator?: boolean }) {
   const now = c.now();
   const row = c.sql<{ id: string; version: number; min_runner_version: number; course_json: string }>(
     'SELECT id, version, min_runner_version, course_json FROM courses WHERE repository_id = ? AND id = ?', repo, course)[0];
@@ -84,7 +86,8 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
 
   // Every ticket of the course: where it rests, its queued leg and what holds it.
   const facts = c.sql<Facts>(
-    `SELECT t.id, s.station, s.next_leg, n.state AS next_state, o.retry_after, t.rank,
+    `SELECT t.id, s.station, (s.admitted OR s.path_len > 0) AS admitted, s.next_leg, n.state AS next_state, o.retry_after, t.rank, o.hold AS held,
+            EXISTS (SELECT 1 FROM leg_queue_members m WHERE m.ticket_id = t.id AND m.leg = s.next_leg) AS queued,
             EXISTS (SELECT 1 FROM claims k WHERE k.ticket_id = t.id AND k.status = 'active') AS claimed,
             (SELECT l.leg FROM claims k JOIN claim_legs l ON l.claim_id = k.id
               WHERE k.ticket_id = t.id AND k.status = 'active' AND l.finished_at IS NULL AND l.abandoned_at IS NULL ORDER BY l.seq DESC LIMIT 1) AS running_leg,
@@ -96,15 +99,16 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
      WHERE t.repository_id = ? AND t.course_id = ?`, repo, course);
   const byId = new Map(facts.map((f) => [f.id, f]));
   // R-BTN-75: the blocks in force on the course's tickets, as stored.
-  const blocks = c.sql<{ ticket_id: string; leg: string; kind: string; ref: string; since: number; until: number | null }>(
-    `SELECT b.ticket_id, b.leg, b.kind, b.ref, b.since, b.until FROM ticket_blocks b JOIN tickets t ON t.id = b.ticket_id
+  const blocks = c.sql<{ ticket_id: string; leg: string; kind: string; ref: string; since: number; until: number | null; binds: string }>(
+    `SELECT b.ticket_id, b.leg, b.kind, b.ref, b.since, b.until, b.binds FROM ticket_blocks b JOIN tickets t ON t.id = b.ticket_id
      WHERE b.repository_id = ? AND t.course_id = ? AND (b.until IS NULL OR b.until > ?) ORDER BY b.ticket_id, b.kind, b.ref, b.leg`, repo, course, now);
-  const blockedTickets = new Set(blocks.map((b) => b.ticket_id));
+  const gates = blocks.filter(b => b.binds === 'gate');
+  const blockedTickets = new Set(gates.filter(b => !b.leg || b.leg === byId.get(b.ticket_id)?.next_leg).map(b => b.ticket_id));
 
   // Count a running claim under its running leg, otherwise classify the unclaimed queue:
-  // blocked before backing off before ready. Blocks are counted separately by leg and kind.
-  type QueuedCounts = { ready: number; waiting: number; backing_off: number };
-  type StationCounts = QueuedCounts & { blocked: number };
+  // Holds suppress readiness. Blocks remain independently visible even on held tickets.
+  type QueuedCounts = { ready: number; waiting: number; backing_off: number; held?: number };
+  type StationCounts = QueuedCounts & { blocked: number; running?: number };
   type LegState = QueuedCounts & { running: number; blocked: Map<string, Set<string>>; at: Map<string, StationCounts> };
   const states = new Map<string, LegState>();
   const stateOf = (leg: string): LegState => {
@@ -118,8 +122,19 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     return counts;
   };
   for (const f of facts) {
-    if (f.running_leg != null) stateOf(f.running_leg).running++;
-    else if (f.next_leg != null && !f.claimed) {
+    if (f.running_leg != null) {
+      const s = stateOf(f.running_leg);
+      s.running++;
+      const at = atStation(s, f.station);
+      at.running = (at.running ?? 0) + 1;
+    } else if (f.next_leg != null && f.queued) {
+      if (f.held) {
+        const s = stateOf(f.next_leg);
+        const at = atStation(s, f.station);
+        s.held = (s.held ?? 0) + 1;
+        at.held = (at.held ?? 0) + 1;
+        continue;
+      }
       if (blockedTickets.has(f.id)) continue;
       const state = f.retry_after != null && f.retry_after > now ? 'backing_off' : f.next_state === 'ready' ? 'ready' : 'waiting';
       const s = stateOf(f.next_leg);
@@ -127,7 +142,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
       atStation(s, f.station)[state]++;
     }
   }
-  for (const b of blocks) {
+  for (const b of gates) {
     const f = byId.get(b.ticket_id);
     if (!f) continue;
     const leg = b.leg !== '' ? b.leg : f.running_leg ?? f.next_leg;
@@ -143,6 +158,14 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
 
   const queues = new Map(c.core.queues.legs(repo, course).map((q) => [q.leg, q]));
   const intake = row ? c.core.queues.intake(repo, course) : null;
+  const graph = row ? c.core.stations.graph(repo, course) : null;
+  const pressure = new Map(c.core.flow.pressure(repo, course).map((p) => [p.station, p]));
+  const slots = graph && c.core.flow.assignments(repo, course, graph);
+  const entries = graph && pressure.size ? c.core.flow.entries(repo, course, graph) : undefined;
+  const diagnosis = c.core.flow.diagnose(repo);
+  const deadlocks = diagnosis.groups.filter((group) => group.tickets.some((id) => byId.has(id)));
+  const stalls = [...queues.values()].some(q => q.max_queue != null && q.depth > q.max_queue)
+    ? stalledRuns(c.core.store, repo, course, now) : [];
   const stats = c.core.stats.of(repo, opts.since, now, opts.until);
   const courseStats = stats.courses[course] ?? null;
 
@@ -199,12 +222,22 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     const depth = q?.depth ?? 0;
     const s = states.get(leg);
     const st = courseStats?.legs[leg] ?? null;
+    const over = maxQueue != null && depth > maxQueue;
+    const evidence = over ? queueEvidence(c.core.store, repo, course, leg, opts.summary) : null;
+    const recovery = evidence && maxQueue != null ? {
+      notice: evidence.notice, held: evidence.held, stalled: stalls.length,
+      groups: evidence.groups.map(({ examples, ...group }) => opts.summary ? group : { ...group, examples }),
+      ...(!opts.summary ? { stalled_runs: stalls.slice(0, 50) } : {}),
+      investigation: opts.operator && !opts.summary ? c.core.recovery.lookup(repo, incident(course, leg, depth, maxQueue, evidence, stalls), now) : undefined,
+    } : undefined;
     return {
       leg, from: names(def.from), to: names(def.to),
+      slots_held: slots?.get(leg)?.length ?? 0, max_concurrency: graph?.legs.get(leg)?.maxConcurrency ?? null,
       // R-BTN-79: the depth is advice; `over` is this leg past its bound, `intake` the course's.
-      queue: { depth, max_queue: maxQueue, over: maxQueue != null && depth > maxQueue, intake },
+      queue: { depth, max_queue: maxQueue, over, intake, recovery },
       state: {
         ready: s?.ready ?? 0, running: s?.running ?? 0, waiting: s?.waiting ?? 0, backing_off: s?.backing_off ?? 0,
+        ...(s?.held ? { held: s.held } : {}),
         blocked: [...(s?.blocked ?? new Map<string, Set<string>>())].map(([key, tickets]) => {
           const [kind, found] = key.split('\u0000');
           return { kind, found: found as 'before' | 'during', count: tickets.size, ...(opts.summary ? {} : { tickets: [...tickets].sort().slice(0, 50) }) };
@@ -232,8 +265,13 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   const stationIndex = new Map(stationNames.map((s, i) => [s, i]));
   const stations = stationNames.map((station) => {
     const here = facts.filter((f) => f.station === station);
+    const p = pressure.get(station);
     return {
       station, start: file?.start === station, end: ends.has(station),
+      ...(pressure.size ? {
+        occupancy: ends.has(station) ? 0 : here.filter((f) => f.admitted).length,
+        high_watermark: p?.high ?? null, low_watermark: p?.low ?? null, paused: !!p?.paused,
+      } : {}),
       resting: here.filter((f) => !f.claimed).length, claimed: here.filter((f) => f.claimed).length,
       arrived_today: arrived.get(station) ?? 0,
     };
@@ -244,6 +282,8 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     refused,
     runners: { declaring: fleet?.declaring ?? 0, alive: fleet?.alive ?? 0 },
     intake,
+    ...(entries ? { entries } : {}),
+    ...(entries || deadlocks.length || diagnosis.incomplete ? { deadlocks, detection_incomplete: diagnosis.incomplete } : {}),
     legs,
     stations,
     counts: { tickets: facts.length },

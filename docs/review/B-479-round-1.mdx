@@ -1,0 +1,13 @@
+---
+title: "B-479 review round 1"
+description: "The four blocking findings and their disposition."
+---
+
+Reviewed head: `fe3a18250c7fa49efb4c14ed5cc7337f22bf3b5e`.
+[Forge review](https://github.com/immediately-run/baton/pull/954#pullrequestreview-6381890003).
+Verdict: **changes**.
+
+- [Fixture boundaries](https://github.com/immediately-run/baton/pull/954#discussion_r4954491275): exercise result decisions, Baton's end and advance validators, and its output value checker in addition to the manifest, channel, and standard-output checks.
+- [Computed need](https://github.com/immediately-run/baton/pull/954#discussion_r4954491283): use the real review-question message, derive its need with the course generator, and verify that deleting the need from the posted graph is caught by both the kit and the skew regression.
+- [Incoming edge](https://github.com/immediately-run/baton/pull/954#discussion_r4954491290): assert that the compatible runner takes the edge and records the output, while Baton refuses the prior runner's actual advance request with `missing-capability`.
+- [Offline report](https://github.com/immediately-run/baton/pull/954#discussion_r4954491294): report the actual arena graph separately from generated needs and test the command with an arena-only need.

@@ -169,7 +169,8 @@ export async function updateOwnerSeed(path, repository, mutate) {
         put(path, next);
       }
       catch { throw new Error('owner change committed to Baton; seed write not confirmed; see the rotation runbook'); }
-      result.json = { ok: true };
+      const { owner_keys: _seedKeys, ...reply } = result.json;
+      result.json = reply;
     }
     return result;
   });

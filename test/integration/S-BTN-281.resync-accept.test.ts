@@ -29,7 +29,7 @@ const legacyResync = '/v1/ui/resync';
 
 beforeEach(async () => {
   f = await fixture();
-  sent = await captureDispatches();
+  sent = await captureDispatches({ configured: true });
 });
 
 describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
