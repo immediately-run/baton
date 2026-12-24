@@ -1,0 +1,22 @@
+---
+title: "Design review: replacing a CLI runner during a leg"
+description: "Failure cases checked against Baton's restart path and the Fieldhouse E2B executor before filing implementation work."
+---
+
+**Scope:** self-review of the [proposal](../../spec/proposals/runner-upgrades.md)
+against Baton `c9f0a4ac9` and Fieldhouse `3cafe86`. No production drill or independent
+approval is implied.
+
+| Failure considered | Evidence and amendment |
+|---|---|
+| Old and new processes both issue a stop | A SQLite write lock does not fence an already queued executor request. Require a host lock, a monotonically increasing generation and executor acknowledgement before command authority transfers. |
+| Replacement loses the response to a shorter lease | [§8.1](../../spec/BATON_SPEC/08-runners.md#sec-8-1) requires the lowest outstanding timeout. Persist and arm that bound before sending; reject a reply arriving past loss. A host-independent expiry in the execution environment covers guard failure. |
+| Session survives but the command result disappears | Fieldhouse `executor.mjs` stores command handles and output in memory and sweeps by runner PID. Require independently retained calls, final output, revocation and cleanup. An ambiguous dispatch cannot be retried blindly. |
+| Replacement silently runs new instructions | `src/runner/claimRun.ts` rejects a different course SHA on resume. Resolve the saved pin from a verified bundle for the whole claim or refuse before transfer. Exercise mixed versions concurrently. |
+| A private store leaks through a leg or a stale scan ends a live claim | `src/runner/state.ts` writes private and filtered files. Separate readers, migrate stale scans, preserve pending ends and withdrawals, deny access to the private store. |
+| Rollback repeats an acknowledged operation | Recovery must reopen current state. Gate migrations on reader compatibility. Exercise power loss before and after each commit, including completion while detached. |
+
+**Disposition:** the amended design is ready for implementation planning. Live activation
+requires the executor conformance cases and the cross-process drill. Keep drain available
+for an unsupported executor. The runner pin rollout in B-624 can continue to request a
+drain; this design adds an explicit host operation and leaves rollout policy alone.

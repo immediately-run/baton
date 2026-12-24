@@ -6,17 +6,17 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fixKind, median, tally } from './analyse.mjs';
+import { countInterventions, fixKind, median, tally } from './analyse.mjs';
 
 const USAGE = `measure.mjs --from TIME [--split TIME] [--to TIME] [-i KEY] [--cli PATH] [--repo ID]
-  [--tickets B-1,B-2] [--log-ref REF] [--json]
+  [--tickets B-1,B-2] [--hq PATH] [--log-ref REF] [--json]
 TIME is ISO (2026-12-01T08:36; local time unless it ends in Z) or a span back from now (24h, 7d).
 --split compares the window before it with the window after. Without --tickets, every ticket with a
 claude/<ID>-* branch whose PR was updated since --from is read.`;
 const { values: a } = parseArgs({ options: {
   from: { type: 'string' }, to: { type: 'string' }, split: { type: 'string' }, i: { type: 'string', short: 'i' },
   cli: { type: 'string', default: 'baton' }, repo: { type: 'string', default: 'baton' }, tickets: { type: 'string' },
-  'log-ref': { type: 'string', default: 'origin/main' }, json: { type: 'boolean' }, help: { type: 'boolean' },
+  hq: { type: 'string', default: '../hq' }, 'log-ref': { type: 'string', default: 'origin/main' }, json: { type: 'boolean' }, help: { type: 'boolean' },
 } });
 if (a.help || !a.from) { console.log(USAGE); process.exit(a.help ? 0 : 2); }
 
@@ -78,7 +78,7 @@ function classify(prev, sha) {
   }));
 }
 const result = tally(histories, windows, classify);
-const log = tryRun('git', ['show', `${a['log-ref']}:docs/interventions.mdx`]);
+const log = tryRun('git', ['-C', a.hq, 'ls-tree', '--name-only', `${a['log-ref']}:factory/interventions`]);
 for (const w of windows) {
   const merged = prs.filter((p) => p.mergedAt && Date.parse(p.mergedAt) >= w.from && Date.parse(p.mergedAt) < w.to);
   const mine = merged.filter((p) => ticketOf(p.headRefName));
@@ -86,8 +86,7 @@ for (const w of windows) {
     hours: (w.to - w.from) / 3_600_000,
     ticketPrsMerged: mine.length, otherPrsMerged: merged.length - mine.length,
     medianHoursOpen: median(mine.map((p) => (Date.parse(p.mergedAt) - Date.parse(p.createdAt)) / 3_600_000)),
-    interventions: log === null ? null : [...log.matchAll(/^## (\d{4}-\d\d-\d\d) (\d\d:\d\d)/gm)]
-      .map((m) => Date.parse(`${m[1]}T${m[2]}`)).filter((t) => t >= w.from && t < w.to).length,
+    interventions: countInterventions(log, w),
   });
 }
 

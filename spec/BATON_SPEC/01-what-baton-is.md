@@ -123,8 +123,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     view. It is not a reason to flag or stop a running leg.
   - **A fact arrival** is an arrival on a leg no claim runs: a person's leg's, from its answer, a
     `std:decision@1` (R-BTN-116); and a fact leg's (`arrives`, R-BTN-69), from the sync's
-    `std:arrival@1` (R-BTN-203). Where the policy admits no `sync` writer for that type, the
-    arrival comes from the fact reader, proposed (R-BTN-192). Baton applies an arrival
+    `std:arrival@1` (R-BTN-203) or the policy-named fact reader's (R-BTN-192). Baton applies an arrival
     in the transaction that accepts the attestation when all hold: the policy admits its writer
     for the type (R-BTN-191); the leg leaves Baton's current station, queued or not; `reached` is one of its
     outcomes; no claim is active on the ticket; and Baton holds the ticket for nothing else (§7).

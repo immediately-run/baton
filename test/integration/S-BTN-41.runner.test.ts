@@ -14,7 +14,7 @@
 // child processes and runs git.
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import { GitRepo } from '../lib/gitRepo';
-import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, runnerProtocolCapabilities, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { validate } from '../../src/shared/schema.mjs';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { build } from 'esbuild';
@@ -25,6 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { Runner, legActivity, newestWrite } from '../../src/runner/runner';
 import { runMain } from '../../src/runner/main';
+import { StateFile } from '../../src/runner/state';
 import { bundleDigest } from '../../src/runner/executor';
 import { HARNESS_ADAPTERS, type HarnessAdapter } from '../../src/runner/harness';
 import { stubSource } from '../../src/defaults/stubs';
@@ -225,7 +226,7 @@ describe('S-BTN-41 the runner', () => {
     expect(result.stdout).toContain('heartbeat authenticated=true');
   }, 30_000);
 
-  it('S-BTN-449: keeps Baton auth out of children and masks the key file and runner secret', async () => {
+  it.each(['fresh', 'c-prefixed'])('S-BTN-449: keeps Baton auth out of children and masks the key file and runner secret (%s)', async (mode) => {
     const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
     const material = `  ${bearer}  `; // The prefix masker alone would leave the spaces.
     const inline = 'synthetic-inline-first\nsynthetic-inline-second';
@@ -246,10 +247,10 @@ describe('S-BTN-41 the runner', () => {
       return { suspend: true, reached: 'built' };
     `).replace('export async function close(ctx, result) {', `export async function close(ctx, result) {
       console.error(${JSON.stringify(keyBlock)});
-      console.error('close diagnostic');`
+      console.error('close diagnostic!');`
     ).replace('export async function handoff(ctx) {', `export async function handoff(ctx) {
       console.error('inline=[' + ${JSON.stringify(inline)} + ']');
-      console.error('handoff diagnostic');`));
+      console.error('handoff diagnostic!');`));
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     vi.stubEnv('BATON_PARENT', undefined);
@@ -257,6 +258,9 @@ describe('S-BTN-41 the runner', () => {
     vi.stubEnv('BATON_KEY_FILE', keyFile);
     vi.stubEnv('BATON_TOKEN', 'unused-test-token');
     vi.stubEnv('HOME', home.dir);
+    // At EOF the masker hides a possible secret prefix. The "!" keeps the final "c" unambiguous.
+    const seeded = 'c' + '9'.repeat(63);
+    if (mode === 'c-prefixed') new StateFile(state).set({ secret: seeded });
     const requests: { path: string; secret: string | null }[] = [];
     const logs: string[] = [];
     const handlers = new Set(process.listeners('SIGTERM'));
@@ -276,6 +280,7 @@ describe('S-BTN-41 the runner', () => {
       await until(() => rows('SELECT end_reason FROM claims WHERE end_reason IS NOT NULL'), (values) => values.length > 0);
       expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
       const secret = JSON.parse(readFileSync(state, 'utf8')).secret;
+      if (mode === 'c-prefixed') expect(secret).toBe(seeded);
       expect(requests).toContainEqual({ path: '/v1/runner/heartbeat', secret });
       expect(requests).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/\/end$/), secret }));
       expect(readFileSync(hostProbe, 'utf8')).toBe('[]');
@@ -286,10 +291,10 @@ describe('S-BTN-41 the runner', () => {
       expect(output).not.toContain(bearer);
       expect(output).not.toContain(secret);
       expect(output).toContain('baton: close: ***');
-      expect(output).toContain('baton: close: close diagnostic');
+      expect(output).toContain('baton: close: close diagnostic!');
       expect(output).toContain('baton: handoff: inline=[');
       expect(output).toContain('baton: handoff: ***]');
-      expect(output).toContain('baton: handoff: handoff diagnostic');
+      expect(output).toContain('baton: handoff: handoff diagnostic!');
       expect(output).not.toContain('synthetic-key-body');
       for (const fragment of inline.split('\n')) expect(output).not.toContain(fragment);
     } finally {
@@ -1575,6 +1580,50 @@ describe('S-BTN-41 the runner', () => {
     expect(restarted.join('\n')).not.toContain('baton: declaring');
     expect(restarted.filter((l) => l.includes('which lacks create-pr'))).toHaveLength(1);
   }, 30_000);
+
+  it.each([
+    { extraNeeds: [], missing: 'nothing' },
+    { extraNeeds: ['create-pr'], missing: 'create-pr' },
+  ])('B-634: startup eligibility counts the heartbeat protocol capabilities (missing $missing)', async ({ extraNeeds }) => {
+    const protocol = runnerProtocolCapabilities();
+    expect(protocol).toContain('runner:ctx:source-course-settings.1');
+    const required = [...protocol, ...extraNeeds];
+    const graph = { ...relay, legs: { ...relay.legs, build: { ...relay.legs.build, requires: { capabilities: required } } } };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(graph, null, 2)}\n`);
+    home.commit();
+    const needs = legNeeds(home.dir, readHead(home.dir), 'relay');
+    expect(needs).toEqual(required);
+
+    const lines: string[] = [];
+    const runner = asGranted(makeRunner({ capabilities: ['llm-call'], log: (l: string) => lines.push(l), legNeeds: () => needs }));
+    await runner.tick();
+    await runner.tick();
+    expect(lines.join('\n')).toContain('baton: declaring llm-call');
+    expect(lines.filter((l) => l.includes('which lacks')).map((l) => l.split('which lacks ')[1]!.split(' — ')[0]))
+      .toEqual(extraNeeds);
+  });
+
+  it('B-634: startup eligibility does not call a temporarily unavailable capability missing', async () => {
+    home.commit();
+    const needs = legNeeds(home.dir, readHead(home.dir), 'relay');
+    expect(needs).toEqual(['create-pr']);
+    const lines: string[] = [];
+    let checkPasses = false;
+    const runner = asGranted(makeRunner({
+      capabilities: ['create-pr'], log: (l: string) => lines.push(l), legNeeds: () => needs,
+      capabilityChecks: { passes: () => checkPasses, refresh: async () => {} },
+    }));
+    const seen = recording(runner);
+    await runner.tick();
+    expect(seen.beats.at(-1)).toEqual([]);
+    expect(lines.join('\n')).toContain('baton: declaring create-pr');
+    expect(lines.filter((l) => l.includes('which lacks'))).toEqual([]);
+
+    checkPasses = true;
+    await runner.tick();
+    expect(seen.beats.at(-1)).toEqual(['create-pr']);
+    expect(lines.filter((l) => l.includes('which lacks'))).toEqual([]);
+  });
 
   it('the never-eligible line holds the literal human-operator when the declaration names it (review round 7, finding 1)', async () => {
     // Review round 6, finding 0: `human-operator` is never expanded — `capabilitiesOf` drops it,

@@ -90,7 +90,7 @@ decision there is a change to Baton, not a change in Baton.
   you, append one dated entry to `docs/lessons.mdx` — evidence links, one bold lesson,
   what changed — and read that page before the next operational work.
 - **Supervising the runners?** Read `AGENTS.md`, *The supervising agent*: every intervention
-  goes into `docs/interventions.mdx`.
+  gets a separate file in [HQ](https://github.com/immediately-run/hq/tree/main/factory/interventions).
 
 ## Commands
 

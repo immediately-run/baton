@@ -46,6 +46,12 @@ describe('parseReplayArgs: the flags, unknown ones refused', () => {
   it('takes the ticket, the leg and the key; --home and --url default to the environment', () => {
     expect(parseReplayArgs(base, ENV)).toMatchObject({ repository: 'docs', ticket: 'T-1', leg: 'implement', home: '/home/leg/docs', url: 'https://baton.test', acceptMoved: false, executor: 'builtin' });
   });
+  it('uses BATON_KEY_FILE only when -i is absent (R-BTN-127)', () => {
+    const env = { ...ENV, BATON_KEY_FILE: '/home/leg/admin.key' };
+    expect(parseReplayArgs(['docs:T-1', 'implement'], env).key).toBe(env.BATON_KEY_FILE);
+    expect(parseReplayArgs(base, env).key).toBe(key[0]);
+    expect(() => parseReplayArgs(['docs:T-1', 'implement', '-i', ''], env)).toThrow(/-i/);
+  });
   it('names the run by number or id, one of the two', () => {
     expect(parseReplayArgs([...base, '--run', '3'], ENV).run).toBe(3);
     expect(parseReplayArgs([...base, '--run-id', 'r_01J'], ENV).runId).toBe('r_01J');
