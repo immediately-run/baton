@@ -1,0 +1,13 @@
+---
+title: B-563 review round 1
+description: Findings and disposition for the first review of the courier retirement warning.
+---
+
+[Baton #883](https://github.com/immediately-run/baton/pull/883) was reviewed at `938b549d2`
+([review](https://github.com/immediately-run/baton/pull/883#pullrequestreview-6332007861),
+[verdict: changes](https://github.com/immediately-run/baton/pull/883#issuecomment-7701438302)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: an accepted heartbeat with `couriers: []` was invisible to the warning](https://github.com/immediately-run/baton/pull/883#discussion_r4914130349) | Fixed. The heartbeat records field presence separately from delivery. An empty list warns without registering delivery; omission clears the marker. S-BTN-131 covers both. |
+| [Should-fix: the alarm probed every recent runner](https://github.com/immediately-run/baton/pull/883#discussion_r4914130360) | Fixed. The alarm starts from the indexed range of legacy-field markers and expires stale evidence. B-236 checks the plan and the Cloudflare read budget with 1,000 recent runners that omit the field. |

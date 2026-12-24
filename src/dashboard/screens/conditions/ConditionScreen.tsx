@@ -23,15 +23,19 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
   const interact = textOf(c.type) === 'interact' || textOf(c.type).startsWith('interact.');
   const restarts = Object.keys(c.restarts ?? {}).length;
   const list = pathOrNull('repository/conditions', { repository });
+  const queue = c.type === 'baton.queue-over';
+  const course = queue && c.detail?.course ? pathOrNull('repository/courses/{course}', { repository, course: c.detail.course }) : null;
   const unblocks = Array.isArray(c.unblocks) ? c.unblocks : [];
   const allowed = Array.isArray(c.allowed) ? c.allowed : [];
   const facts: [ReactNode, ReactNode][] = [
     ['type', <Text mono value={c.type} />],
     ['disposition', <Text mono value={c.disposition} />],
     ['severity', <Text value={c.severity} />],
-    ['ticket', <TicketLink id={c.ticket_id} repository={repository} />],
-    ['stands at', c.ticket?.station ? <><Text mono value={c.ticket.station} />{c.ticket.next_leg ? <> · next leg <Text mono value={c.ticket.next_leg} /></> : null}</> : <span className="mut">—</span>],
-    ['raised by leg', <Text mono value={c.leg} />],
+    ...(queue ? [] : [
+      ['ticket', <TicketLink id={c.ticket_id} repository={repository} />],
+      ['stands at', c.ticket?.station ? <><Text mono value={c.ticket.station} />{c.ticket.next_leg ? <> · next leg <Text mono value={c.ticket.next_leg} /></> : null}</> : <span className="mut">—</span>],
+      ['raised by leg', <Text mono value={c.leg} />],
+    ] as [ReactNode, ReactNode][]),
     ['raised', <><RelTime at={c.raised_at} /> · <UtcTime at={c.raised_at} /></>],
     ['outcome', <Text mono value={c.outcome} />],
   ];
@@ -42,7 +46,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
     <>
       <PageHeader
         title={<span className="resolve-head"><KindMark kind={kind} type={c.type} /><Severity value={c.severity} /></span>}
-        sub={<>Condition <Text mono value={c.condition_id} /> on <TicketLink id={c.ticket_id} repository={repository} />{c.ticket?.title ? <> — <Text value={c.ticket.title} /></> : null}</>}
+        sub={<>Condition <Text mono value={c.condition_id} /> on {queue ? <Text value={c.detail?.course ?? repository} /> : <TicketLink id={c.ticket_id} repository={repository} />}{c.ticket?.title ? <> — <Text value={c.ticket.title} /></> : null}</>}
       />
       {open ? null : (
         <Band>
@@ -57,11 +61,16 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
           <p>A leg asks a person into its session. {c.url ? <ExtLink href={c.url} kind="session" showHost /> : <span className="mut">Baton holds no link for it.</span>}</p>
         </Band>
       ) : null}
+      {queue && <Band tone={open ? 'warn' : undefined}>
+        <p><Text mono value={c.detail?.leg} /> · recorded depth <Text value={c.detail?.depth} /> · limit <Text value={c.detail?.max_queue} /></p>
+        <p>This notice clears automatically when the queue returns to its limit. Check the course for station watermarks that control intake separately.</p>
+        {course && <Link to={course}>Review recovery plan</Link>}
+      </Band>}
       <Section title="The condition">
         <KeyValues rows={facts} />
         <UnrankedDetail condition={c} repository={repository} />
       </Section>
-      <Section title="Restarts" count={restarts}>
+      {!queue && <><Section title="Restarts" count={restarts}>
         {restarts === 0
           ? <Empty>{interact ? 'An interaction request takes no restart: it closes when its run ends or raises again.' : 'This condition offers no restart.'}</Empty>
           : <div className="resolve-restarts"><Restarts condition={c} /></div>}
@@ -72,7 +81,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
         {unblocks.length === 0
           ? <Empty>No ticket is blocked on it.</Empty>
           : <ul className="needs-restarts">{unblocks.map((id) => <li key={textOf(id)}><TicketLink id={id} repository={repository} /></li>)}</ul>}
-      </Section>
+      </Section></>}
       {list ? <p><Link to={list}>All conditions</Link></p> : null}
     </>
   );

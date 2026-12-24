@@ -963,12 +963,16 @@ export class Policies {
     }
     const out: string[] = [];
     for (const fp of named) {
-      const role = this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL', fp).length ? 'an owner key'
-        : this.rows('SELECT 1 FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', fp).length ? 'a runner key'
-          : this.rows('SELECT 1 FROM couriers WHERE credential_id = ?', fp).length ? 'a courier key' : null;
+      const role = this.serviceWriterConflict(fp);
       if (role) out.push(`service:${fp.slice(0, 16)}… is ${role}, and a service: writer holds no owner, runner or courier role (R-BTN-181)`);
     }
     return out;
+  }
+
+  serviceWriterConflict(fp: string): string | null {
+    return this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL', fp).length ? 'an owner key'
+      : this.rows('SELECT 1 FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', fp).length ? 'a runner key'
+        : this.rows('SELECT 1 FROM couriers WHERE credential_id = ?', fp).length ? 'a courier key' : null;
   }
 
   /** The service-writer drift of `repository`'s current policy — the same check a policy

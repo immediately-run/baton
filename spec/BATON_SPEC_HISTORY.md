@@ -18,6 +18,25 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-23 — R-BTN-79, S-BTN-289.** The course read separates runner
+  compatibility from ceilings and records queue changes by UTC hour. Retry and
+  park decisions keep a batch reference for measuring later outcomes.
+
+- **2026-12-23 — R-BTN-79: intake recovery (S-BTN-289).**
+  Course reads distinguish holds from readiness and show how far each queue is over
+  its limit. A person can confirm a selection of current retry decisions. An optional
+  observer can investigate aggregate evidence before the dashboard opens.
+
+- **2026-12-22 — R-BTN-159: API keys behind signing proxies (S-BTN-126).**
+  A Web Bot Auth signature added in transit used to send a bearer request to the
+  SSH signature verifier. Baton now distinguishes that proxy metadata before selecting
+  the verifier. The API key still has to pass every check.
+
+- **2026-12-21 — R-BTN-127: proxy-supplied owner API keys (S-BTN-126).**
+  `--proxy-bearer` lets a CLI behind an HTTPS proxy present a placeholder without
+  reading the owner's API key. The server still authenticates the substituted bearer
+  under R-BTN-159.
+
 - **2026-12-21 — Expedite and closed intake (R-BTN-79, R-BTN-370).** Clarified §6.6's
   matching summary and extended S-BTN-408 to cover a full lane with intake closed.
   The ordering change leaves the intake filter in force. No rule changed.

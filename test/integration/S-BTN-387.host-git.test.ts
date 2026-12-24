@@ -14,7 +14,17 @@ import { homeOfCheckout } from '../../src/defaults/homes';
 import { prClose } from '../../src/defaults/pr-close';
 import { dependencyGitState, reconcileAnswer, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import { reviewPrs } from '../../src/defaults/review-scope';
-import { makeLeg } from '../../src/defaults/stub-runtime';
+import { makeLeg, reconcileDestinations } from '../../src/defaults/stub-runtime';
+
+it('S-BTN-309: reconciles a sourced graph without a course file in the home', () => {
+  const to = { reviewed: 'merge', merged: null };
+  const base = { sourced: true, workdir: '/nonexistent-home', fetchedCourse: undefined };
+  const read = (sourceGraph: Parameters<typeof reconcileDestinations>[0]['sourceGraph']) =>
+    reconcileDestinations({ ...base, sourceGraph }, 'absent', 'create-pr');
+  expect(read({ legs: { reconcile: { reconciles: { to } } } })).toEqual(to);
+  expect(read({ legs: new Map([['reconcile', { reconciles: to }]]) })).toEqual(to);
+  expect(() => read(undefined)).toThrow('omits reconcile destinations');
+});
 import { repoOfUrl } from '../../src/runner/audit';
 import { verifiedArtifactBase } from '../../src/runner/contracts';
 import { homeScope } from '../../src/runner/home';

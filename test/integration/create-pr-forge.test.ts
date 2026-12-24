@@ -1,11 +1,13 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type TestContext } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
@@ -19,7 +21,13 @@ import { syncMain } from '../../src/defaults/sync';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { waitState } from '../../src/runner/protocol';
-import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
+import { PROTOCOL, protocolCapability, readProtocolStamp } from '../../src/shared/protocol.mjs';
+import { graphProtocolNeeds, withProtocolNeeds } from '../../src/defaults/protocol-needs';
+import { protocolViolations } from '../../src/local/testCourse';
+import protocolExamples from '../fixtures/protocol/messages.json';
+import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
+import { extractHistory, previousRunner } from '../../scripts/lib/previousRunner.mjs';
+import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, TOKENS, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { seedLegacyExhaustedReconcile } from '../lib/outsideWorkFixture';
 import { testRunner } from '../lib/runnerRig';
@@ -312,6 +320,169 @@ async function openForReview() {
   await sync();
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
+
+const reviewMessage = 'std:review-question@1';
+const reviewCapability = protocolCapability(PROTOCOL[reviewMessage]);
+
+async function skewRunner(root: string, version: string, fixturePrior = false) {
+  if (root === source) {
+    symlinkSync(join(source, 'node_modules'), join(dir, 'node_modules'), 'dir');
+    await buildLegProcess(dir);
+  }
+  const outfile = join(root === source ? dir : root, 'skew-runner.mjs');
+  await build({ stdin: { resolveDir: root, contents: 'export { Runner } from "./src/runner/runner.ts"; export { BatonApi } from "./src/runner/api.ts";' },
+    bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22', outfile,
+    plugins: fixturePrior ? [{ name: 'before-review-message', setup(builder) {
+      builder.onLoad({ filter: /[\/]shared[\/](protocol|std)\.mjs$/ }, ({ path }) => {
+        const text = readFileSync(path, 'utf8');
+        // Model the runner before this actual manifest entry: neither declare it nor resolve its
+        // output schema. Keep the current generator and Baton entirely outside this build.
+        const contents = path.endsWith('/protocol.mjs')
+          ? text.replace('const caps = protocolCapabilities(entries);', `const caps = protocolCapabilities(entries.filter(e => e.id !== ${JSON.stringify(reviewMessage)}));`)
+          : text.replace('=> (Object.prototype.hasOwnProperty.call(STD, id)', `=> (id !== ${JSON.stringify(reviewMessage)} && Object.prototype.hasOwnProperty.call(STD, id)`);
+        if (contents === text) throw new Error(`cannot remove the fixture entry in ${path}`);
+        return { contents };
+      });
+    } }] : [],
+  });
+  const { Runner, BatonApi } = await import(/* @vite-ignore */ pathToFileURL(outfile).href) as
+    typeof import('../../src/runner/runner') & typeof import('../../src/runner/api');
+  const declared = new Set<string>();
+  const requested: { leg: string; reached?: string; ok: boolean; rule?: string }[] = [];
+  const api = new BatonApi({ url: ORIGIN, client: `baton/${version}`, auth: (_method, _url, _body, secret) => ({
+    Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}),
+  }), transport: async (req) => {
+    const path = new URL(req.url).pathname;
+    const beat = path.endsWith('/heartbeat') ? await req.clone().json() : null;
+    const advance = path.endsWith('/advance') ? await req.clone().json() : null;
+    const reply = await hostCall(req);
+    if (reply.ok && beat) for (const cap of beat.capabilities) declared.add(cap);
+    if (advance) requested.push({ leg: advance.leg, reached: advance.reached, ok: reply.ok,
+      rule: reply.ok ? undefined : (await reply.clone().json()).rule_code });
+    return reply;
+  } });
+  const log: string[] = [];
+  const runner = new Runner({ api, home, repository: 'home', session: 'skew-runner', hostname: 'vm-a', harness: 'opencode',
+    log: (line) => log.push(line), courses: await courseReader(home, 'home')(), stateFile: join(dir, 'skew-runner.json'),
+    now: () => time, followCourseBranch: true, bounds: { maxLegs: 2 } });
+  return { runner, declared, requested, log };
+}
+
+const incompatibleEnds = () => rows("SELECT end_reason FROM claims WHERE end_reason LIKE '%contract-output%' OR end_reason = 'released:unsupported'");
+
+it('S-BTN-452: the previous runner runs the current arena course and is not offered unknown needs', async (t: TestContext) => {
+  const { commit, reason } = previousRunner(source);
+  if (!commit) {
+    console.log(`S-BTN-452: skipped: ${reason}`);
+    t.skip(reason);
+    return;
+  }
+  console.log(`S-BTN-452: running runner from ${commit}`);
+  await setup(true);
+  vi.stubEnv('TEST_VERDICT', 'changes');
+  const old = join(dir, 'previous');
+  mkdirSync(old);
+  extractHistory(source, commit, old, ['src', 'cli', 'package.json']);
+  symlinkSync(join(source, 'node_modules'), join(old, 'node_modules'), 'dir');
+  await buildLegProcess(old, old);
+  // Use the arena's declarations unchanged with the current bundles. Derive expected needs
+  // separately so a missing declaration cannot be repaired before the board sees it.
+  const path = `${coursePath}/course.json`;
+  const arena = readFileSync(join(source, path), 'utf8');
+  const graph = JSON.parse(arena) as { legs: Record<string, { from: string[]; requires?: { capabilities?: string[] } }> };
+  const bundledLegs = Object.entries(graph.legs).flatMap(([leg, def]) => {
+    const script = join(home, coursePath, 'legs', `${leg}.mjs`);
+    if (!existsSync(script)) return [];
+    const stamp = readProtocolStamp(readFileSync(script, 'utf8').split('\n', 1)[0]) ?? [];
+    const needs = def.requires?.capabilities ?? [];
+    const computed = graphProtocolNeeds(graph, leg, stamp);
+    expect(computed.unknown, `arena ${leg} uses unknown protocol entries`).toEqual([]);
+    expect(computed.capabilities.filter((cap) => !needs.includes(cap)), `arena ${leg} is missing protocol needs`).toEqual([]);
+    return [{ leg, from: def.from, needs }];
+  });
+  pushFiles('main', { [path]: arena });
+  gitText(home, 'pull', '-q', '--ff-only');
+  await sync();
+  const version = JSON.parse(readFileSync(join(old, 'package.json'), 'utf8')).version;
+  const { runner, declared, requested, log } = await skewRunner(old, `${version}+dev.${commit.slice(0, 12)}`);
+  try {
+    await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
+    const outcome = await runner.runOnce();
+    if ((graph.legs['run-tests'].requires?.capabilities ?? []).every((cap) => declared.has(cap))) {
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: expect.stringMatching(/^suspended:(pr-open|reviewed)$/) });
+      expect(requested).toContainEqual(expect.objectContaining({ leg: 'run-tests', ok: true }));
+      readPrHead();
+      await sync();
+    } else {
+      expect(outcome, log.join('\n')).toBeNull();
+    }
+    for (const { leg, from, needs } of bundledLegs) {
+      if (!needs.some((cap) => cap.startsWith('runner:') && !declared.has(cap))) continue;
+      await seedPosition(ticket, placed(from[0], [], [[leg, 'ready']]));
+      expect(await runner.runOnce(), `old runner was offered incompatible ${leg}`).toBeNull();
+      expect(requested.filter((a) => a.leg === leg && a.ok), `old runner advanced into ${leg}`).toEqual([]);
+    }
+    expect(await incompatibleEnds()).toEqual([]);
+  } finally { runner.stop(); }
+}, 60_000);
+
+it.each(['compatible', 'prior', 'missing need'] as const)('S-BTN-452: %s runner on the run-tests to review edge', async (mode) => {
+  await setup(true);
+  const path = `${coursePath}/course.json`;
+  const arena = JSON.parse(readFileSync(join(home, path), 'utf8'));
+  // The deterministic review below does not start an inference session.
+  arena.legs.review.requires.capabilities = [];
+  const graph = withProtocolNeeds('create-pr', arena);
+  const caps: string[] = graph.legs.review.requires.capabilities;
+  expect(caps).toContain(reviewCapability);
+  // A small arena-owned producer uses the existing std message through its declared output.
+  // No standard stamp guard can preempt this test of the server's advance gate.
+  const output = { name: 'review-question', schema: reviewMessage, value: protocolExamples[reviewMessage].valid[0] };
+  const lifecycle = 'export const close = () => null; export const handoff = () => null;';
+  const scripts = {
+    [`${coursePath}/legs/run-tests.mjs`]: `${lifecycle} export const run = () => ({ reached: 'pr-open', next: 'review' });`,
+    [`${coursePath}/legs/review.mjs`]: `${lifecycle} export const run = () => ({ reached: 'reviewed', next: 'fix', suspend: true, outputs: [${JSON.stringify(output)}] });`,
+  };
+  const checkKit = () => protocolViolations({ course: 'create-pr', proposed: graph, base: null,
+    proposedVersions: null, baseVersions: null, legScripts: null, live: null });
+  expect(checkKit()).toEqual([]);
+  if (mode === 'missing need') {
+    graph.legs.review.requires.capabilities = caps.filter((cap) => cap !== reviewCapability);
+    expect(checkKit()).toContainEqual({ rule: 'protocol', message: `review: missing ${reviewCapability} in requires.capabilities` });
+  }
+  pushFiles('main', { ...scripts, [path]: JSON.stringify(graph) });
+  gitText(home, 'pull', '-q', '--ff-only');
+  await sync();
+  const { runner, declared, requested, log } = await skewRunner(source, '0.1.5+dev.skew-fixture', mode !== 'compatible');
+  try {
+    if (mode === 'prior') {
+      await seedPosition(ticket, placed('pr-open', [], [['review', 'ready']]));
+      expect(await runner.runOnce(), 'prior runner was offered incompatible review').toBeNull();
+    }
+    await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
+    const outcome = await runner.runOnce();
+    expect(declared.has(reviewCapability)).toBe(mode === 'compatible');
+    expect(requested).toContainEqual(expect.objectContaining({ leg: 'run-tests', ok: true }));
+    const edge = requested.filter((item) => item.leg === 'review');
+    const assertProtected = () => expect(edge, `prior runner advanced into incompatible review\n${log.join('\n')}`).toEqual([
+      { leg: 'review', reached: 'pr-open', ok: false, rule: 'missing-capability' },
+    ]);
+    if (mode === 'prior') {
+      assertProtected();
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+    } else {
+      expect(edge, log.join('\n')).toEqual([{ leg: 'review', reached: 'pr-open', ok: true, rule: undefined }]);
+      if (mode === 'missing need') {
+        expect(assertProtected).toThrow('prior runner advanced into incompatible review');
+        expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
+        return;
+      }
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+      expect(await rows('SELECT schema FROM leg_outputs WHERE name = ?', output.name)).toEqual([{ schema: reviewMessage }]);
+    }
+    expect(await incompatibleEnds()).toEqual([]);
+  } finally { runner.stop(); }
+}, 60_000);
 
 async function review(verdict: 'approve' | 'changes', prepare = openForReview, changesNext = 'fix') {
   await prepare();
@@ -1101,6 +1272,50 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
   });
 });
 
+describe('repository test_command', () => {
+  beforeEach(() => setup());
+
+  function configure(test_command: unknown) {
+    const path = join(home, '.baton/baton.json');
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), test_command }));
+    gitText(home, 'commit', '-qam', 'Configure test command');
+  }
+
+  it('uses the pinned argv literally and skips npm setup for other tools', async () => {
+    configure(['node', 'check.cjs', 'two words; $HOME']);
+    pushFiles(branch, {
+      'check.cjs': 'require("node:assert").strictEqual(process.argv[2], "two words; $HOME")',
+      'package.json': '{"dependencies":{"unused":"1"},"scripts":{"test":"exit 1"}}',
+      '.baton/baton.json': '{"test_command":["false"]}',
+    });
+    expect(await gate()).toMatchObject({ tests: 'green', next: 'review' });
+  });
+
+  it('respects signed repository settings when required', async () => {
+    configure(['node', '-e', 'process.exit(0)']);
+    const signed = gitText(home, 'rev-parse', 'HEAD');
+    configure(['node', '-e', 'process.exit(1)']);
+    const result = await stub('run-tests', 'pr-open', false, undefined, 'main', { signed_control: { agent_command: signed } });
+    expect(result.tests).toBe('green');
+  });
+
+  it('reports the configured command on failure', async () => {
+    configure(['node', 'check.cjs']);
+    pushFiles(branch, { 'check.cjs': 'process.exit(3)' });
+    expect(await gate()).toMatchObject({ tests: 'red', next: 'fix', tail: expect.stringContaining('node check.cjs exited 3') });
+  });
+
+  it('rejects invalid argv before producing a marker', async () => {
+    configure('cargo test');
+    await expect(gate()).rejects.toMatchObject({ stderr: expect.stringContaining('test_command') });
+  });
+
+  it('keeps the existing npm default', async () => {
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+    expect(await gate()).toMatchObject({ tests: 'green', script: 'test' });
+  });
+});
+
 describe('S-BTN-382: the host-flaky test gate', () => {
   // Run under Baton's own run-tests gate, this suite inherits the gate's BATON_TEST_REPORT; the stub
   // sets a child's report path only when it has one, so clear the outer one and let each test set its own.
@@ -1538,6 +1753,7 @@ if (failures.length) {
     expect(await end()).toMatchObject({ end_detail: expect.stringContaining(`${base}: test.cjs: broken`) });
     const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
     expect(marker).toContain(`Reproduced at default ${base}`);
+    expect(marker).toContain(`Failure 1/1 test.cjs ${'a'.repeat(64)}`);
     expect(marker).toContain('Baton-Default-Red: yes');
     expect(forge!.merge.attempts).toBe(0);
     readPrHead();

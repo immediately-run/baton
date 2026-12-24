@@ -3,7 +3,7 @@ id: B-577
 status: orchestrator
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/1015]
 tags: [roadmap-item]
 title: "B-577 — CourseGraph: draw the redesigned course map (station pills, leg chips, ↻/↩ tags, toned edges, new glyphs)"
 depends_on: [B-575, B-576]
@@ -27,6 +27,10 @@ glyph lines, and a legend. Redesigned, inside a positioned box with an SVG layer
 
 - **Stations** are pill buttons: name on the left, resting count on the right (dim when 0). An end station has a
   double border (`3px double`); a picked one has a 2px solid border.
+- **Back pressure.** Colour the station pill's fill by queue saturation so a person can spot where work is
+  backing up without opening each station. Show the queue depth and threshold alongside the resting count
+  as a distinct ratio (e.g. `8/10`). Use a quiet tint below 80%, amber from 80% to below 100%, and red at
+  or above 100%. Keep the text legible in both themes and the selection and end borders visible.
 - **Forward legs** are chip buttons, 116 × 38: name above, the queue's glyphs and counts below, "idle" when empty.
   The border takes the leg's tone: dashed when blocked, `--line2` when idle.
 - **Edges** are drawn in the leg's tone: `--warn` blocked, `--ok` running, `--fg` ready, `--mut` waiting, `--dim`
@@ -40,7 +44,9 @@ glyph lines, and a legend. Redesigned, inside a positioned box with an SVG layer
   place that writes the glyph.
 - **The legend** under the map: "Arrows: forward legs, top to bottom · ↻ check: runs, ticket stays · ↩ rework: sends
   the ticket back · ▲ blocked · ● running · ○ ready · ◌ waiting · ◷ backing off · Station number: tickets resting
-  there". Over `max_queue` stays as it is today: a marked chip with "intake closed" as text.
+  there". Add a key for the station colours and ratio: "Busiest outgoing queue · below 80% · near threshold
+  (80–99%) · at or above threshold (100%+)". Keep "intake closed" on the leg chip only when `queue.over`
+  is true: reaching `max_queue` exactly leaves that queue within its threshold.
 
 The box scrolls sideways inside its panel when the course is wider than the screen.
 
@@ -52,6 +58,12 @@ never markup). Context: `docs/context/ux.mdx` rule 3 (a station's or leg's `labe
 on hover), the design brief (status by shape and label first, colour second; light and dark).
 
 **Depends on:** B-575 (`state.at`), B-576 (the layout).
+
+**Not needed:** B-21 — `course.show` already reports blocked legs; drawing them requires no new runner behaviour.
+
+**Not needed:** B-352 — the course read already supplies queue depths and thresholds.
+
+**Not needed:** B-543 — inherited urgency does not affect how the graph displays queue depth.
 
 **Used by:** B-578, B-579.
 
@@ -79,6 +91,11 @@ holds only paths built from the layout's numbers.
    drawing a graph (B-579).
 2. Style it in `src/dashboard/screens/courses/courses.css` with the dashboard's existing tokens, mapped to the
    design's `--ok`, `--warn`, `--fg`, `--mut`, `--dim`, `--line2`, `--panel` and `--bg`; both themes.
+   For each station, take the highest `queue.depth / queue.max_queue` among outgoing legs with a threshold
+   and work at this station (`state.at[station]`). Break ties in course order. A shared queue has one
+   leg-wide depth and threshold; never divide the station's resting count by a leg's threshold. Name the
+   leg and pressure in the button's accessible name and tooltip, e.g. "Review queue: 8 of 10, near threshold".
+   With no qualifying queue, keep the pill neutral and omit the ratio.
 3. Update `legMark`, `legWords`, `legMarks`, `LEG_GLYPH` and `LEG_WORD` for ◌ waiting and ◷ backing off, and their
    callers.
 4. Update `test/ui/courses.test.tsx` and the screens' fixtures for the new markup.
@@ -88,9 +105,21 @@ holds only paths built from the layout's numbers.
 - [ ] Tests: a blocked leg's chip is dashed and named "blocked" in words, and no station carries it; a check leg
       renders as a tag on each of its stations with that station's counts; a rework tag names its target; an end
       station's name says so; every station, chip and tag is a button with a name; hostile names stay text
-- [ ] A screenshot of the course page in light and dark against the fixture, attached to the PR
+- [ ] Tests: as a queue grows from `7/10` to `8/10`, `10/10` and `11/10`, the pill shows the right colour
+      and ratio, and only `11/10` marks the leg "intake closed". Draining the queue clears the warning.
+      Cover multiple outgoing queues, a shared leg with work at only one station, and an unbounded queue.
+- [ ] Light and dark screenshots on the PR show stations at different saturation levels side by side,
+      with the legend, counts and selected station readable
 - [ ] `npm test` and `npm run typecheck` green
+
+## Tests
+
+[S-BTN-457: course map pressure and leg states](../spec/scenarios/S-BTN-457.md)
 
 ## Status
 
 _filed 2026-12-08._
+
+_2026-12-21: rules re-read: R-BTN-79._
+
+_2026-12-22: orchestrator, https://github.com/immediately-run/baton/pull/1015._

@@ -112,6 +112,23 @@ function grouped<T extends { runner_id: number }>(rows: T[]): Map<number, T[]> {
   return out;
 }
 
+// Shared with course diagnostics so a claim gate cannot disclose a foreign runner.
+const VISIBLE_RUNNERS = `FROM runners w JOIN credentials k ON k.id = w.credential_id
+     LEFT JOIN runner_grants g ON g.credential_id = w.credential_id AND g.repository_id = ? AND g.revoked_at IS NULL
+     WHERE k.revoked_at IS NULL
+       AND (g.credential_id IS NOT NULL
+         OR ((k.created_by IS NULL OR (k.created_by NOT LIKE 'owner:%' AND k.created_by NOT LIKE 'admin:%'))
+           AND EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ?)))`;
+
+// Keep the lease expression identical to the runners_live index. At expiry a session
+// no longer counts, even before the alarm has marked it reaped.
+export const COURSE_FLEET_SQL = `SELECT w.id, COUNT(*) OVER () AS live, EXISTS (
+       SELECT 1 FROM claims k WHERE k.runner_id = w.id AND k.status = 'active'
+       AND substr(k.ticket_id, 1, length(?)) <> ?
+     ) AS elsewhere ${VISIBLE_RUNNERS} AND w.reaped_at IS NULL AND w.last_seen_at + w.lease_timeout_ms > ? AND w.kind <> 'legacy'
+     ORDER BY EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ? AND f.course_id = ?) DESC,
+       w.id LIMIT 64`;
+
 /** The runner rows a repository's readers see, in R-BTN-3's order (hostname, then session
  *  name); `only` narrows it to one runner. */
 function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
@@ -119,13 +136,8 @@ function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
     `SELECT w.id, w.hostname, w.session_name, w.harness, w.kind, w.isolation, w.lease_timeout_ms,
             w.last_seen_at, w.last_activity_at, w.reaped_at, w.profile_json,
             k.kind AS credential_kind, k.created_by, g.capabilities AS granted
-     FROM runners w JOIN credentials k ON k.id = w.credential_id
-     LEFT JOIN runner_grants g ON g.credential_id = w.credential_id AND g.repository_id = ? AND g.revoked_at IS NULL
-     WHERE k.revoked_at IS NULL AND (? IS NULL OR w.id = ?)
-       AND (g.credential_id IS NOT NULL
-         OR ((k.created_by IS NULL OR (k.created_by NOT LIKE 'owner:%' AND k.created_by NOT LIKE 'admin:%'))
-           AND EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ?)))
-     ORDER BY w.hostname, w.session_name, w.id`, repo, only, only, repo);
+     ${VISIBLE_RUNNERS} AND (? IS NULL OR w.id = ?)
+     ORDER BY w.hostname, w.session_name, w.id`, repo, repo, only, only);
 }
 
 /** A dashboard reader may inspect only a live runner visible in this repository. */
