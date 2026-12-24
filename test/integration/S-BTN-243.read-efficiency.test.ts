@@ -543,6 +543,16 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     await sameProjection();
   });
 
+  it("reaches a ticket's legs through its claims in the record an observation reads", async () => {
+    const record = await measure(() => withCore((c) => { c.claims.syncRecord('docs'); }));
+    const reads = record.log.filter((q) => q.sql.includes('claim_legs'));
+    expect(reads).toHaveLength(3);
+    for (const q of reads) {
+      const plan = (await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${q.sql}`, ...q.params)).map((p) => p.detail);
+      expect(plan.filter((d) => d.includes('course_finishes'))).toEqual([]);
+    }
+  });
+
   it('does not confuse a same-head tracker edit with an unchanged snapshot', async () => {
     const git = new Git().add('A', { requires: ['human-operator'] });
     await git.post(); await cutover();
