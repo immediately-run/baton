@@ -45,7 +45,7 @@ import { schedulingVersion } from './stateVersion';
 import { fleetSummary, instanceView, opaque, REPORT_AGE_FROM, REPORTS_FROM, requireFleetScope, type ViewScope } from './runnerViews';
 import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
-import type { Blocks } from './blocks';
+import { sessionMayAnswer, type Blocks } from './blocks';
 import { dependencyAnswerId, goOnLabel, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import type { NoProgress } from './noProgress';
 import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
@@ -3636,15 +3636,19 @@ export class Claims {
     });
   }
 
-  /** Compatibility for decisions still posted by older sync clients. */
-  resolveDecision(owner: string, ticket: string, body: unknown) {
+  /** Compatibility for decisions still posted by older sync clients. `role` is whose answer it is:
+   *  an administrator's session takes only the options `sessionMayAnswer` admits. */
+  resolveDecision(by: string, ticket: string, body: unknown, role: 'owner' | 'session' = 'owner') {
     const a = checkDecisionAnswer(body);
-    const actor = `owner:${owner}`;
+    const actor = `${role === 'owner' ? 'owner' : 'admin'}:${by}`;
     const d = this.c.blocks.postedDecision(ticket, a.decision);
     if (!d) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
     const option = d.options.find((o) => o.id === a.answer);
     if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
-    this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
+    if (role === 'session' && !sessionMayAnswer(option)) {
+      throw new BatonError('forbidden', `${a.answer} neither grants runs nor holds the ticket: only an owner key answers it (R-BTN-57)`);
+    }
+    this.c.blocks.answerPosted(ticket, a.decision, a.answer, role === 'owner' ? by : actor, this.c.now(), option.label);
     if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
     if (option.hold) this.hold(ticket, option.hold, actor);
     this.c.noProgress?.settle(ticket);
