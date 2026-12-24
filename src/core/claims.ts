@@ -3311,14 +3311,14 @@ export class Claims {
       `WITH ${fixedWindow}
        SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
-         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
+         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ?)
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
        WHERE a.ticket_id IN (SELECT value FROM json_each(?))
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
        WHERE f.fix_id IS NOT NULL AND a.decision_id IN (
          'fix-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'fix'),
          'review-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'review'))
-       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       ORDER BY answered_at DESC`, repo, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     // S-BTN-385: a suspension at the current station can be live before the first sync sees it.
