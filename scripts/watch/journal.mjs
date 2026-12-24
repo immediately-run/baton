@@ -93,21 +93,45 @@ export function journal(db, scope, readOnly = false) {
     source TEXT PRIMARY KEY, at INTEGER NOT NULL, received INTEGER NOT NULL, sample TEXT NOT NULL, states TEXT NOT NULL,
     gaps INTEGER NOT NULL, last_gap INTEGER
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS course_outage (
+    id INTEGER PRIMARY KEY CHECK(id=1), since INTEGER NOT NULL, latest INTEGER NOT NULL
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS incidents (
     id INTEGER PRIMARY KEY AUTOINCREMENT, signal TEXT NOT NULL, opened INTEGER NOT NULL, cleared INTEGER, previous INTEGER
   ) STRICT`);
   const get = source => db.prepare('SELECT * FROM samples WHERE source=?').get(source);
 
-  function observe(source, sample, now) {
+  // A read-only report may still be opening a pre-live journal.
+  function outage() {
+    if (readOnly && !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='course_outage'").get()) return;
+    return db.prepare('SELECT since, latest FROM course_outage WHERE id=1').get();
+  }
+
+  function unavailable(packet, now) {
+    exact(packet, ['scope', 'unavailable']);
+    check(packet.unavailable === true && scopeKey(packet.scope) === scopeKey(scope));
+    db.prepare(`INSERT INTO course_outage VALUES(1,?,?)
+      ON CONFLICT(id) DO UPDATE SET latest=max(latest,excluded.latest)`).run(now, now);
+  }
+
+  function observe(source, sample, now, { streaming = false } = {}) {
     check(Object.hasOwn(freshness, source) && Number.isSafeInteger(sample.time) && sample.time > 0 && fresh(source, sample.time, now));
     if (source === 'course') validateCourse(scope, sample);
     const values = signals(source, sample);
     return transaction(db, () => {
       const old = get(source);
       if (old && sample.time === old.at && JSON.stringify(sample) === old.sample) return false;
+      // A quick restart of the live reader can produce a valid but early
+      // reading. Drop it without refreshing evidence or breaking the pipe.
+      if (streaming && old && now >= old.received && sample.time > old.at && sample.time - old.at < interval[source]) return false;
       check(!old || (sample.time - old.at >= interval[source] && now >= old.received));
       const states = old ? JSON.parse(old.states) : {};
-      const gap = old && !fresh(source, old.at, now);
+      const lost = source === 'course' ? outage() : undefined;
+      if (lost !== undefined) {
+        check(sample.time > lost.latest);
+        db.exec('DELETE FROM course_outage');
+      }
+      const gap = lost !== undefined || (old && !fresh(source, old.at, now));
       for (const [signal, active] of Object.entries(values)) {
         const state = states[signal] ??= empty();
         // An unknown reading or a gap breaks the streak in both directions.
@@ -126,7 +150,7 @@ export function journal(db, scope, readOnly = false) {
       }
       db.prepare('INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?,?)')
         .run(source, sample.time, now, JSON.stringify(sample), JSON.stringify(states),
-          (old?.gaps ?? 0) + (gap ? 1 : 0), gap ? now : old?.last_gap ?? null);
+          (old?.gaps ?? 0) + (gap ? 1 : 0), gap ? lost?.since ?? now : old?.last_gap ?? null);
       db.exec('DELETE FROM incidents WHERE cleared IS NOT NULL AND id NOT IN (SELECT id FROM incidents ORDER BY id DESC LIMIT 256)');
       return true;
     });
@@ -136,11 +160,12 @@ export function journal(db, scope, readOnly = false) {
     const feeds = {}, alerts = [];
     for (const source of Object.keys(freshness)) {
       const row = get(source);
-      const current = row && fresh(source, row.at, now) && now >= row.received;
+      const lost = source === 'course' ? outage() : undefined;
+      const current = lost === undefined && row && fresh(source, row.at, now) && now >= row.received;
       const states = row ? JSON.parse(row.states) : {};
       const last = row ? JSON.parse(row.sample) : null;
-      feeds[source] = { status: current ? 'fresh' : row ? 'stale' : 'missing', received: row?.received ?? null,
-        gaps: row?.gaps ?? 0, lastGap: row?.last_gap ?? null, last };
+      feeds[source] = { status: lost !== undefined ? 'unavailable' : current ? 'fresh' : row ? 'stale' : 'missing', received: row?.received ?? null,
+        gaps: (row?.gaps ?? 0) + Number(lost !== undefined), lastGap: lost?.since ?? row?.last_gap ?? null, last };
       for (const [signal, [from, needed, next, uncertainty]] of Object.entries(rules)) {
         if (from !== source) continue;
         const { occurrence, streak, previous } = states[signal] ?? empty();
@@ -165,7 +190,7 @@ export function journal(db, scope, readOnly = false) {
     db.exec('BEGIN');
     try { return snapshot(now, lookup); } finally { db.exec('COMMIT'); }
   }
-  return { observe, digest };
+  return { observe, unavailable, digest };
 }
 
 // Separate voluntary, unassisted baseline. No prompts, answers, reviewer names

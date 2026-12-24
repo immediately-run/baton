@@ -1,0 +1,21 @@
+---
+title: "Live supervisor review, round 1"
+description: "Check missing credentials, admission wording and incomplete hold evidence on PR #1042."
+---
+
+The [independent review of #1042](https://github.com/immediately-run/baton/pull/1042#pullrequestreview-6494956979)
+requested changes to `ec4f2433cf98dfbfa7eb55f8f24b537075fe536a`.
+A separate Codex session reviewed this owner-requested extension.
+
+- **Missing credential.** A restart without a configured key path could leave
+  previous advice active. After validating the scope, the reader now publishes
+  an outage and stops on a missing, relative or unreadable key path.
+- **Legacy intake.** The brief now describes the pause in ordinary recommendations
+  for new tickets and explains that named claims and expedited work can continue.
+  Station watermarks remain a separate gate.
+- **Invalid held count.** The reviewer reproduced a false recovery after two null
+  counts. Only an omitted count defaults to zero. Null counts break the streak
+  and leave any open incident unresolved.
+
+The S-BTN-289 tests cover all three findings, including the first good reading
+after the two null counts.

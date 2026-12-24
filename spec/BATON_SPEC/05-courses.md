@@ -548,7 +548,12 @@ Designs for this section that are not built are on the proposal page
     grant no action and have no part in allocation, authorization or retry policy.
   - **Private supervision (S-BTN-289).** An operator can project a full current course
     read to counts for one tenant, instance, arena, course version, leg and local host.
-    A separate local monitor accepts only that scope. It records no ticket or runner
+    An optional trusted reader polls only that production course by authenticated GET.
+    It refuses redirects and sends only projected measurements or a scoped failure
+    over a private channel. A failure immediately withholds advice until a newer read.
+    The brief distinguishes held pressure and net departures from admission under
+    station watermarks. A separate local monitor accepts only that scope. It needs
+    no Baton credential and records no ticket or runner
     identity. It checks queue pressure, offer coverage, returns, finishes, course stalls
     and retry outcomes independently of local memory and filesystem headroom.
     A partial fleet cannot establish lack of capacity. Missing observations and gaps
