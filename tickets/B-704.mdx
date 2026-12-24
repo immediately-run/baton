@@ -1,0 +1,53 @@
+---
+id: B-704
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-704 — Prevent cross-arena ticket batches from blocking both board syncs
+depends_on: []
+project: baton
+repos: [baton]
+description: An acyclic ticket graph can stop every sync when each board requires the other to publish its new targets first.
+---
+
+**Depends on:** none.
+
+**Spec:** [Relations across arenas](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [dependency reads and board posts](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) and [S-BTN-241](../spec/scenarios/S-BTN-241.md).
+
+### Why
+
+On 2026-12-24 [Baton #1045](https://github.com/immediately-run/baton/pull/1045) and
+[Fieldhouse #160](https://github.com/immediately-run/fieldhouse/pull/160) added 36 tickets.
+Each batch referenced unpublished tickets in the other. The ticket graph was acyclic.
+[Baton](https://github.com/immediately-run/baton/actions/runs/51604388672) and
+[Fieldhouse](https://github.com/immediately-run/fieldhouse/actions/runs/51604405207)
+each rejected the first missing target before posting any ticket. The last accepted
+boards could no longer refresh unrelated work. A separate visibility refusal would
+have followed in one direction. The scheduler cannot detect this from accepted tickets.
+
+### What to build
+
+1. Reproduce the publication failure with two disposable arenas. For example, A1 has no dependency, B1 requires A1 and A2 requires B1. Both new tickets in A arrive together. Exercise both posting orders, retries and a previously accepted ticket in each arena.
+2. Provide an authenticated read-only check for proposed cross-arena dependencies before landing. Use the same qualification, closure, consent and cycle rules as the server. Cover both start-leg and whole-ticket waits. Distinguish an unavailable check, an unpublished target, lack of visibility and a real cycle without exposing inaccessible target data. Report all actionable references and a safe order for splitting the filings when known.
+3. Propose and specify a recovery path for already merged batches. Demonstrate on disposable boards how unrelated work keeps moving while unresolved work stays blocked. Keep each arena authoritative for its own data. Preserve existing fail-closed behavior until a reviewed protocol explicitly supports recovery. Document the response for an older pinned sync client.
+
+### Trust
+
+No automatic consent, grants, holds, dependency removal, fabricated targets or closure evidence. Recheck authorization and target state on acceptance. Never infer completion from an absent ticket. A check on one branch cannot authorize a different commit.
+
+### Invariants
+
+Every real dependency remains enforced. Named claims, automatic claims and advances respect the same gates. No partial post can delete existing tickets or confirm an unobserved end. Preserve observation fencing and compare-and-set. Bound the work on a large graph.
+
+### Exit criteria
+
+- [ ] Add both-host tests for the publication deadlock, a real cycle, a missing or withdrawn target, visibility changes, stale heads and interrupted recovery. Verify unchanged state on refused writes.
+- [ ] Verify the check reports the affected work without private data and gives a valid filing order for the acyclic example. Exercise a non-interactive CLI invocation and offline behavior.
+- [ ] Show the recovery sequence and final accepted heads on disposable fixtures, including an unrelated claim and a blocked dependent. Document any protocol change and a compatible rollout. No production changes are needed.
+- [ ] Run the targeted integration suites, ticket checks, static checks and typecheck.
+
+## Status
+
+_filed 2026-12-24._
