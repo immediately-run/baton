@@ -6,13 +6,20 @@ owns: {}
 prs: []
 tags: [roadmap-item]
 title: B-690 — Coordinate routine and emergency hand landings through the same bounded turn
-depends_on: [B-683, B-686, fieldhouse:FLDH-148]
+depends_on: [B-683, B-686]
+needs: ["person:Keep B-690 blocked until its external prerequisites are restored by a reviewed ticket edit. Do not acknowledge this need."]
 project: baton
 repos: [baton]
 description: A hand merge can invalidate expensive work without recording who displaced it or which tests need to run again.
 ---
 
-**Depends on:** B-683, B-686, fieldhouse:FLDH-148.
+**Depends on:** B-683, B-686.
+
+**External prerequisites.** `fieldhouse:FLDH-148` must still be completed.
+The two boards could not publish each other's new tickets. Keep this ticket blocked.
+After Fieldhouse publishes the targets and Baton can resolve them with the required
+visibility, restore the qualified dependencies and remove the person need in the
+same edit. Do not acknowledge the need to release work.
 
 **Spec:** [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8).
 

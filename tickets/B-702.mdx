@@ -6,13 +6,20 @@ owns: {}
 prs: []
 tags: [roadmap-item]
 title: B-702 — Checkpoint transfer and prove settlement across packaged CLI replacement
-depends_on: [B-700, B-701, fieldhouse:FLDH-151, fieldhouse:FLDH-152, fieldhouse:FLDH-153]
+depends_on: [B-700, B-701]
+needs: ["person:Keep B-702 blocked until its external prerequisites are restored by a reviewed ticket edit. Do not acknowledge this need."]
 project: baton
 repos: [baton]
 description: A successful reattachment does not establish that the next hook, end or cleanup succeeded.
 ---
 
-**Depends on:** B-700, B-701, fieldhouse:FLDH-151, fieldhouse:FLDH-152, fieldhouse:FLDH-153.
+**Depends on:** B-700, B-701.
+
+**External prerequisites.** `fieldhouse:FLDH-151`, `fieldhouse:FLDH-152`, `fieldhouse:FLDH-153` must still be completed.
+The two boards could not publish each other's new tickets. Keep this ticket blocked.
+After Fieldhouse publishes the targets and Baton can resolve them with the required
+visibility, restore the qualified dependencies and remove the person need in the
+same edit. Do not acknowledge the need to release work.
 
 **Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4), [BATON_SPEC §9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
 
