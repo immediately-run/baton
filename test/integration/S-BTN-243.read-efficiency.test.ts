@@ -7,7 +7,7 @@ import {
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
-  seedCapabilityCapacity, seedPolicyFloor, seedHistoricalFixRuns,
+  seedCapabilityCapacity, seedPolicyFloor, seedHistoricalFixRuns, seedClaimLeg, seedSyncJournal, seedPosition,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -560,6 +560,51 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect((await git.refresh()).status).toBe(200);
     expect(await rows("SELECT version FROM tickets WHERE id='docs:NEW'")).toEqual([{ version: 'tracker-v2' }]);
     await sameProjection();
+  });
+
+  it('S-BTN-309: keeps the current fix evidence without searching all course finishes for each ticket', async () => {
+    await setClock(Date.now() + 3_600_000);
+    const fixed = placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]);
+    const git = new Git().add('NEXT');
+    for (let i = 1; i <= 12; i++) git.add('F-' + i);
+    expect((await git.post()).status).toBe(200);
+    await cutover();
+    const runner = await register('vm-a');
+    // Bind the production query on both hosts before seeding history. A bad plan
+    // can otherwise spend the whole worker budget before we get an assertion.
+    const empty = await measure(() => withCore(c => c.claims.syncRecord('docs')));
+    const reads = empty.log.filter(e => e.sql.includes('fix_id'));
+    expect(reads).toHaveLength(2);
+    for (const entry of reads) {
+      const plan = await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${entry.sql}`, ...entry.params);
+      expect(plan.map(p => p.detail).filter(d => d.includes('course_finishes'))).toEqual([]);
+    }
+
+    // Only the last test before the last review and the suffix from there
+    // survive turnover. Interleave tickets so no ticket can borrow an anchor.
+    const ids = [];
+    for (let i = 1; i <= 12; i++) {
+      await seedPosition('docs:F-' + i, fixed);
+      ids.push(await seedClaim({ ticket_id: 'docs:F-' + i, runner_id: runner.id, request_id: 'past-' + i,
+        nonce: 'past-' + i, snapshot_sha: '', claimed_at: T0, status: 'released', ended_at: T0 + 5 }));
+    }
+    for (const [seq, leg] of ['run-tests', 'run-tests', 'review', 'merge', 'fix'].entries()) {
+      for (let i = 1; i <= ids.length; i++) {
+        await seedClaimLeg({ claim_id: ids[i - 1], seq: seq + 1, leg, from_station: 'reviewed', to_station: 'fixed',
+          started_at: T0 + seq, started_observation: 0, finished_at: T0 + seq + 1, evidence: i + '-' + leg + '-' + seq });
+      }
+    }
+    const other = await seedClaim({ ticket_id: 'docs:NEXT', runner_id: runner.id, request_id: 'later',
+      nonce: 'later', snapshot_sha: '', claimed_at: T0 + 6, status: 'released', ended_at: T0 + 7 });
+    await seedSyncJournal('legs', other, 'docs:NEXT', T0 + 7, 2000);
+    const result = await measure(() => withCore(c => c.claims.syncRecord('docs')));
+    expect(result.value.legs).toHaveLength(2000 + 12 * 4);
+    for (let i = 1; i <= 12; i++) {
+      expect(result.value.legs.filter(l => l.ticket === 'F-' + i).map(l => l.evidence)).toEqual([
+        i + '-fix-4', i + '-merge-3', i + '-review-2', i + '-run-tests-1',
+      ]);
+    }
+    if (HOST === 'cloudflare') expect(result.read).toBeLessThan(60000);
   });
 
   it('isolates a session read’s ETag from activities, and reads latest pointers without history scans', async () => {
