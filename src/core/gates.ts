@@ -129,8 +129,8 @@ export const RULE_ONE_BLOCKS = {
   attestation: 'separate-gate',
 } as const satisfies Record<BlockKind, string>;
 
-export const RULE_ONE_BLOCK_KINDS_SQL = Object.entries(RULE_ONE_BLOCKS)
-  .filter(([, cause]) => cause !== 'separate-gate').map(([kind]) => `'${kind}'`).join(', ');
+export const RULE_ONE_BLOCK_KINDS_JSON = JSON.stringify(Object.entries(RULE_ONE_BLOCKS)
+  .filter(([, cause]) => cause !== 'separate-gate').map(([kind]) => kind));
 
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
 export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions' | 'runner-protocol' | FlowRefusal['code'];
