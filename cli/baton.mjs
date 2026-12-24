@@ -17,8 +17,8 @@
 //   baton admin -i KEY repo add <forge path> --owner-key PUB[,PUB…] [--id ID (default: the path's last segment)]
 //                [--forge github|gitlab|gitea|git] [--remote URL] [--web-base URL] [--default-branch main]
 //                [--sync-workflow PATH] [--ci-identity none|github-actions|gitlab:<issuer>]
-//                [--sync-key PUB[,…]] [--weight N]
-//   baton admin -i KEY repo set ID [--weight N] [--remote URL] [--web-base URL]
+//                [--sync-key PUB[,…]] [--weight N] [--forge-repo-id ID]
+//   baton admin -i KEY repo set ID [--forge-repo-id ID] [--weight N] [--remote URL] [--web-base URL]
 //                [--sync-workflow PATH|none] [--ci-identity …]
 //                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--remove-sync-key FP[,…]]
 //   baton admin -i KEY repo retire ID [--yes]
@@ -237,6 +237,7 @@ export function parseArgs(argv, booleans = [], allowed = null, positionals = Inf
     }
     const value = argv[++i];
     if (value === undefined || value.startsWith('--') || value === '-i') throw new Error(`${a} needs a value`);
+    if (name === 'forge-repo-id' && flags[name] !== undefined) throw new Error('--forge-repo-id must be supplied only once');
     if (name === 'required-bar') groups.push({ leg: value });
     else if (groups.length && ['course', 'except', 'tag-prefix'].includes(name) && flags['required-bar-mode']) groups.at(-1)[name] = value;
     else flags[name] = value;
@@ -534,11 +535,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const [sub, target, ...more] = rest;
       if (sub === 'add') {
         const { flags } = parseArgs(more, [], ['id', 'forge', 'remote', 'web-base', 'default-branch', 'sync-workflow', 'ci-identity',
-          'sync-key', 'weight', 'owner-key'], 0);
+          'sync-key', 'weight', 'owner-key', 'forge-repo-id'], 0);
         const path = need(target, 'the repository (its forge path, owner/name)');
         const keys = (list(flags['sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' }));
         return { method: 'POST', path: '/v1/admin/repositories', body: {
           id: flags.id ?? path.split('/').at(-1).toLowerCase(), github: path, default_branch: flags['default-branch'] ?? 'main',
+          ...forgeRepositoryId(flags['forge-repo-id']),
           ...(flags.forge ? { forge: flags.forge } : {}), ...(flags.remote ? { remote: flags.remote } : {}), ...(flags['web-base'] ? { web_base: flags['web-base'] } : {}),
           ...(flags['sync-workflow'] ? { sync_workflow: flags['sync-workflow'] } : {}),
           ...(flags['ci-identity'] ? { ci_identity: ciIdentity(flags['ci-identity']) } : {}), ...(keys.length ? { sync_keys: keys } : {}),
@@ -548,7 +550,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       }
       if (sub === 'set') {
         const { flags } = parseArgs(more, [], ['weight', 'remote', 'web-base', 'sync-workflow', 'ci-identity',
-          'add-owner-key', 'add-sync-key', 'remove-sync-key'], 0);
+          'add-owner-key', 'add-sync-key', 'remove-sync-key', 'forge-repo-id'], 0);
         const add = (list(flags['add-sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' }));
         const workflow = (v) => (v === 'none' ? null : v);
         const body = {
@@ -559,6 +561,11 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
           ...(flags['add-owner-key'] ? { owner_keys_add: list(flags['add-owner-key']).map(readKey) } : {}), ...(add.length ? { sync_keys_add: add } : {}),
           ...(flags['remove-sync-key'] ? { sync_keys_remove: list(flags['remove-sync-key']) } : {}),
         };
+        if (flags['forge-repo-id'] !== undefined) {
+          if (Object.keys(flags).length !== 1) throw new Error('set --forge-repo-id separately from other changes');
+          return { method: 'POST', path: '/v1/admin/repositories', body: { id: body.id, ...forgeRepositoryId(flags['forge-repo-id']) },
+            confirm: { question: `permanently bind ${body.id} to forge repository ID ${flags['forge-repo-id']}?`, yes: false, terminalOnly: true } };
+        }
         if (Object.keys(body).length === 1) throw new Error('baton admin repo set ID names at least one change');
         const remove = body.sync_keys_remove;
         return { method: 'POST', path: '/v1/admin/repositories', body: remove?.length ? { ...body, confirm: true } : body,
@@ -939,9 +946,18 @@ export function codeReposSpec(value, forgeIds = null) {
   return { entries, offline };
 }
 
+/** Keep the exact decimal string, including IDs above Number.MAX_SAFE_INTEGER.
+ * @param {unknown} value */
+function forgeRepositoryId(value) {
+  if (value === undefined) return {};
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,19}$/.test(value)) throw new Error('--forge-repo-id requires a positive decimal repository ID (up to 20 digits)');
+  return { forge_repo_id: value };
+}
+
 /** @typedef {{host?: string, id: string} | {host?: string, login: string, raw: string}} PusherEntry */
 const pusherLogin = /^[a-z0-9_][a-z0-9_.-]*(?:\[bot\])?$/i;
 const pusherId = /^[1-9][0-9]{0,19}$/;
+
 const pusherHost = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$/i;
 
 /** B-573 (R-BTN-139): a comma list of `(login|id)[@host]`; a host-less entry is the home's. */

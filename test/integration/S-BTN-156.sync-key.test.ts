@@ -134,7 +134,6 @@ describe('S-BTN-156 a board posted by a sync key', () => {
   it('S-BTN-181: a real sync publishes only from the registered forge repository', async () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     await setAdminKeys(admin);
-    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', forge_repo_id: '13' })).toMatchObject({ status: 200 });
     const key = keyPair(scratch, 'roster-sync');
     await addSyncKey(key.publicKey, 'docs');
     const log: string[] = [];
@@ -152,12 +151,22 @@ describe('S-BTN-156 a board posted by a sync key', () => {
     vi.stubGlobal('fetch', forge);
     try {
       expect(await sync()).toBe(0);
+      expect(log.join('\n')).toContain('missing registered forge repository ID');
+      expect(forge).not.toHaveBeenCalled();
+      expect(await roster()).toEqual([]);
+      expect(await headSha()).not.toBe('');
+      // The next sync of the same head must publish after the administrator verifies the ID.
+      expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', forge_repo_id: '13' })).toMatchObject({ status: 200 });
+      expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', forge_repo_id: '91' })).toMatchObject({ status: 400 });
+      log.length = 0;
+      expect(await sync()).toBe(0);
       expect(await roster()).toEqual([{ members: '["42"]', at: T0 }]);
       await later();
       repoId = 91;
       userId = 99;
       forge.mockClear();
       expect(await sync()).toBe(0);
+      expect(log.join('\n')).toContain('forge repository ID mismatch');
       expect(log.join('\n')).toContain('posting the board without a roster refresh');
       expect(forge.mock.calls.map(([url]) => url)).toEqual([`https://api.github.com/repos/${SLUG}`]);
       expect(await roster()).toEqual([{ members: '["42"]', at: T0 }]);
