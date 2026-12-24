@@ -159,6 +159,9 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 describe('S-BTN-43 a repository with no course code', () => {
   it('S-BTN-72 / S-BTN-241: translates both Markdown wait origins without collapsing their scopes', async () => {
     await init(repo.dir, '--own');
+    execFileSync('git', ['-C', repo.dir, 'remote', 'add', 'origin', 'https://github.com/immediately-run/docs.git']);
+    const config = JSON.parse(readFileSync(join(repo.dir, '.baton/baton.json'), 'utf8'));
+    repo.write('.baton/baton.json', JSON.stringify({ ...config, repos: { docs: 'immediately-run/docs' } }));
     repo.write('tickets/A-1.mdx', '---\nid: A-1\ndepends_on: [A-2]\nwaits_for: [docs:A-2]\n---\n');
     repo.write('tickets/A-2.mdx', '---\nid: A-2\n---\n');
     repo.commit();

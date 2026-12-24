@@ -32,7 +32,8 @@ it('S-BTN-72: a legacy block refuses a fresh claim but not the held advance', as
   expect((await advance({ leg: 'implement' })).status).toBe(200);
   git.add('A', { blocked_by: ['P'] }).add('B', { blocked_by: ['P'] });
   expect(await git.post()).toMatchObject({ status: 200 });
-  expect((await w.call('/v1/runner/claim', { request_id: 'legacy-block', ticket_id: 'docs:B' })).json).toMatchObject({ code: 'blocked' });
+  const other = await grantedRunner(owner, 'docs', 'other-runner', []);
+  expect((await other.call('/v1/runner/claim', { request_id: 'legacy-block', ticket_id: 'docs:B' })).json).toMatchObject({ code: 'blocked' });
   expect((await advance({ leg: 'review', reached: 'pr-open' })).status).toBe(200);
 });
 
