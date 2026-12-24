@@ -1,0 +1,189 @@
+---
+title: "Proof review: When ticket waits prevent progress"
+description: "A first-mover proof for mandatory waits and a bounded experiment on board posts, closure, and alternative ways to proceed."
+tags: [review]
+---
+
+The [cycle incident review](2026-12-21-ticket-cycles.mdx) found both a missing wait and a stale
+cycle. These are different failures: a graph can omit an obligatory step, or include one that
+no longer has to happen. This report for [B-667](../../tickets/B-667.mdx) separates a proof about
+events from a policy about declarations. Neither the report nor its model changes Baton.
+
+## Mandatory waits: the first-mover theorem
+
+Fix one finite, consistent snapshot, including the selected legs, resolved targets, and
+authoritative positions and closure facts. A vertex is an **unperformed event**: a particular
+start, advance, arrival, or confirmation in this analysis, not a bare ticket id. A ticket can
+stand for a vertex only when its relevant event is unambiguous. For each gate, ask what
+**clears** it: for example, the observed confirmation which makes `done` true, not the merge
+or the runner's report of an end. A fact already established requires no producer event. An
+impossible fact on immutable history is a terminal blocker, not a wait for a new event there.
+
+Draw `u -> v` when, in every continuation under consideration that performs `u`, event `v`
+must occur **strictly before** `u`: some applicable, unmet requirement of `u` cannot be
+cleared without `v`. This condition holds even if several clearing paths exist, provided
+they all require `v`. Do not infer the edge just because one path uses `v`. Treat already
+running work, pending evidence, outside arrivals, withdrawal, and authorized changes as
+separate possible clearing events. Do not equate them with a gated future leg. The proof
+compares distinct event occurrences in a serialized order; if a protocol can produce and
+consume a fact in one atomic step, use that step as the event or model its ordering explicitly.
+
+**Cycle.** Suppose some event of a directed cycle occurs. Take the earliest such occurrence.
+Its outgoing edge on the cycle requires its successor to have occurred strictly earlier,
+a contradiction. Thus no event of the cycle can occur in the stated continuations. Every
+vertex of a cyclic strongly connected component lies on a cycle, so none can be the first
+mover. An incoming dependent can also be blocked without being a member of the cycle.
+
+**Converse for internal waits.** If the graph has no cycle, every nonempty induced subgraph
+has a sink: otherwise following outgoing edges would revisit a vertex in the finite set.
+Remove sinks in order. This is a reverse topological order (arrows point from waiter to
+producer); each event's internal predecessors have already been removed when it is chosen.
+If the edges fully express the internal gates as conjunctions of predecessor events, the
+clearing facts persist, and events can be performed once those gates hold, this order satisfies
+all internal waits. Without those assumptions it only certifies the absence of an internal
+precedence obstruction. An empty edge set is not a readiness certificate for alternatives,
+missing producers, or reversible facts.
+
+**Edge membership.** A particular edge `u -> v` lies on a directed cycle exactly when
+there is a return path from `v` to `u`. A cycle gives that path by deleting the edge;
+conversely, a shortest return path plus the edge is a cycle. For a self-loop the return path
+has length zero, but the cycle has length one. Equivalently, both endpoints must lie in the
+same cyclic strongly connected component: a component of size greater than one or a singleton
+with an actual self-loop. A witness must name directed edges and their reasons in order;
+alphabetical component membership is not a path.
+
+## Alternatives: what the least fixed point proves
+
+Let `F0` be the set of established facts. Give each event a list of sufficient ways to
+perform it, each a conjunction of input facts. An admitted independent producer is a way
+with no inputs. For `Fn`, add the outputs of every event with at least one way whose inputs
+are all in `Fn`, keeping all earlier facts. On a finite fact set the iteration stops at the
+least fixed point containing `F0`: it is increasing, and by induction every closed superset
+of `F0` contains every round. A quorum can be represented by one way for each sufficient
+subset; replacing it with a requirement for every input changes the answer.
+
+With a complete list of producers, persistent positive facts, and compatible events that
+can execute and make their stated outputs once enabled, this is **exact for possible fact
+production**. Each round is realizable by executing its events after the prior rounds;
+conversely induction on an execution shows that each fact produced is in the fixed point.
+For `A needs B or C; B needs A`, independent C seeds the chain. For `A needs B and C; B
+needs A`, C alone cannot seed it. The residual may contain missing or external inputs, or
+an internal set for which every way requires an input still unavailable in the set. A simple
+mandatory-edge graph need not detect that latter obstruction if different ways use different
+unavailable producers.
+
+`at` can be lost when a ticket leaves a station. For example, a single ticket can reach
+both `filed` and `reviewed` but can never be **at both** in one state. Accumulating its two
+`at` facts would falsely enable a conjunction. Mutually exclusive branches, consumed facts,
+shared seats, re-entry and competing posts likewise require reasoning about reachable states,
+not just accumulating facts. Use a fresh committed snapshot after a change; even a witness
+valid before that change need not be valid afterwards.
+
+| Question | What the analysis can say |
+|---|---|
+| Policy | A declaration can be refused, or an applicable gate retained on an accepted structural cycle, without proving semantic deadlock. |
+| Outside actors | Label an opaque release, person answer or forge arrival as external/unknown. An independent way to clear a wait makes a blanket deadlock claim false; its availability and authority still need evidence. |
+| Resources | Runners, seats, time and retry limits can stop an internally unblocked event. An analysis bound is not evidence that omitted edges are absent. |
+| Fairness and success | An enabled transition or a possible schedule does not imply it will be selected, run successfully, or later be confirmed. Neither proof establishes liveness. |
+
+## Correspondence to Baton
+
+These are separate decisions, not three names for one graph:
+
+| Decision | Production reference and boundary |
+|---|---|
+| Admission of `depends_on` | [Section 4.4](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [S-BTN-171](../../spec/scenarios/S-BTN-171.md) and [S-BTN-241](../../spec/scenarios/S-BTN-241.md). Local validation in `src/core/board.ts` and the qualified walk in `src/core/dependencies.ts` (`checkCrossBoardCycle`) answer a declaration question. The commit-time decision in `src/core/sync.ts` must consider the latest stored other boards, not a pre-read dependency reply. Visibility, consent and unknown targets are separate checks. |
+| Eligibility on accepted prerequisites | [Section 6.1](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) and [S-BTN-82](../../spec/scenarios/S-BTN-82.md). `src/core/ticketPrerequisites.ts` indexes selected targets and computes cycle flags; `src/core/blocks.ts` combines prerequisite and legacy gates. Preserve `prerequisite-cycle` policy: an applicable entry in an accepted structural cycle can still be gated even when its predicate is met or the return edge is on a future leg. Do not extend that policy to hypothetical alternative branches. |
+| Diagnosis of stalled work | Start from the real refusal and its clearing events. A whole-ticket legacy `blocked_by` may apply to `reconcile`; a start-leg wait does not. A retained file is not a producer after confirmed closure. [S-BTN-426](../../spec/scenarios/S-BTN-426.md) distinguishes a confirmed `done`, a withdrawal, and an unconfirmed end. The proposed diagnosis is not a new gate. |
+
+The historical incident maps B-574's `reconcile` to A's first leg and B-590's `implement`
+to B's. B's start wait needed A's confirmed completion; the reader's derived legacy gate
+added A's wait for B. A merged change alone did not clear B's wait. Removing the redundant
+legacy gate let A start while preserving B's requirement. The model captures those directions
+and scopes, not Markdown, the real merge, or course selection.
+
+## Archived experiment
+
+Run the [standalone model](ticketWaitModel.mjs) from the repository root with Node 22.13 or
+later. It imports only a Node assertion module, uses only synthetic inputs, and contacts no
+service. Under [R-BTN-68](../../spec/BATON_SPEC/15-verification.md#sec-15) this is a design
+archive, not a CI gate, solver dependency, or test of the implementation.
+
+```sh
+node docs/review/ticketWaitModel.mjs
+```
+
+**State and action bounds.** Every fixture has exactly three tickets (A and C in one arena,
+B in another), five phases per ticket (`start`, `next`, `pending`, `done`, `withdrawn`),
+two heads drawn from 0 through 2, and two last-accepted observation numbers. The maximum
+posted number is 3; confirmations increment their arena's number at most once per ticket,
+so neither number exceeds 5. There are at most four candidate post payloads per fixture;
+each changes one ticket's rule row while other rows carry forward. Every rule row is a
+disjunction of ways to run (at most two in these fixtures), filtered by leg, with conjunctive
+predicates inside each way. A breadth-first worklist tries every action at every reachable
+state until there is no new state. `return` can repeat, but deduplication terminates without a
+trace-depth cutoff. Counts include refused actions.
+
+**Abstraction.** A post is a pre-read candidate; its parent and observation are checked at
+commit, then its admission edges are checked against the candidate and the other committed
+board. A refused operation leaves both boards, positions, and inputs to diagnosis unchanged.
+This omits issuance and cleanup of observation windows and any transport or SQL behavior.
+`run` represents a gated claim or advance with the leg's successful result; `return` is an
+independent course move back to `start`, making that station predicate reversible. Ending the
+last leg leaves `pending`; `confirm` represents a later matching observation with the same
+head, producing `done` independently of further gated work. An authorized `withdraw` is an
+outside move that satisfies `closed`, not `done`. There is no reopening. The model keeps
+posted rules separate from terminal phase, which stand in for the retained source and Baton's
+closure record respectively. It does not model historical `reached` paths.
+
+For the automatic-work projection, compare mandatory cycle edges found via return-path search
+against positive-length transitive closure over edges found by withholding one internal
+producer at a time. This projection treats `done` and automatic `closed` on active targets as
+potential internal waits; it omits dynamic `at`, already-pending confirmations, terminal
+targets, and outside withdrawal. A cycle here concerns automatic work under the current
+rules; a later post, withdrawal, or other independent clearing move can invalidate it.
+The gate check is separate: it compares each run result to
+predicate evaluation plus the modeled scoped-cycle policy, so suppressing a real gate cannot
+pass as a repair. Recompute from the current state; there is no modeled cache, event stream, or
+diagnostic publication. The checks are about the model's decisions, not proof that core makes
+them or that every semantic stall has a mandatory edge witness.
+
+| Fixture | Reachable states | Action attempts | Trace checked |
+|---|---:|---:|---|
+| Competing posts | 905 | 14,480 | Either cross-arena post wins; the second is refused. Also checks a stale parent, a stale observation after confirmation, and a self-loop. |
+| Incident | 195 | 2,730 | Both runs blocked and both cycle edges diagnosed; remove the legacy edge and only A can start. |
+| Retained file | 155 | 2,015 | B's pending end is not `done`; confirmation followed by a retained reciprocal row still allows A. |
+| Alternative | 29 | 348 | C can run and be confirmed independently; then A can finish and unblock B. |
+| Station | 125 | 1,500 | A leaves `start`, B is refused, A returns to `start`, B can run. |
+| Accepted policy cycle | 30 | 360 | A's met predicate is policy-blocked; B's return edge is on a future leg, so B can start. |
+| Withdrawal | 47 | 564 | Withdrawing C satisfies A's `closed`, not B's `done`. |
+
+The script injects one fault at a time. Its shortest counterexample traces (within their
+fixtures, in printed action order) include:
+
+| Broken variant | Counterexample |
+|---|---|
+| Drop the literal source from analysis | Post legacy `A -> B` while indexed `B -> A` is present. Both gates still hold, but diagnosis gives no cycle. |
+| Retain a closed producer in the scoped graph | Run B once, post `B -> A` for B's start leg, run B's next leg, confirm B. Now A's run is wrongly refused even though B is `done`. |
+| Treat any-of as all-of | Run C twice, confirm C, try A. The C branch clears A; the broken gate still demands B. This independent escape disproves unconditional deadlock in the fixture. |
+| Leak a refused post | Post `A -> B`, then `B -> A`. The refusal changes committed state. |
+| Reopen a closed ticket | Withdraw B, then post a retained B row. Its terminal phase must not change. |
+
+## What still needs implementation tests
+
+[S-BTN-171](../../spec/scenarios/S-BTN-171.md) and [S-BTN-241](../../spec/scenarios/S-BTN-241.md)
+are the real admission and rollback precedents; exercise concurrent posts, stale observations,
+qualified aliases, visibility and consent, and persisted rows on both hosts. Extend the
+[S-BTN-334](../../spec/scenarios/S-BTN-334.md) interleaving approach to compare actual claim
+and advance decisions, block rows, explanations and cycle events after each committed mutation,
+including restart or retry. A fresh answer in this experiment says nothing about an indexed
+answer in core after a target-only change. Preserve both the policy case of
+[S-BTN-82](../../spec/scenarios/S-BTN-82.md) and the final-path and retained closure cases of
+[S-BTN-426](../../spec/scenarios/S-BTN-426.md); also exercise source translation, leg scope,
+in-flight work, pending confirmations, owner answers, and permission to use an escape against
+the real inputs. None of those implementation obligations can be discharged by the enumeration.
+
+The [project boundaries](../../tickets/projects/scheduler-correctness.mdx) leave selectors to
+B-10, legacy retirement to B-41, call settlement to B-62, and the durable mixed-source regression
+suite to [B-672](../../tickets/B-672.mdx). The proof and fixtures do not need those changes, the
+common representation in B-665, or any of the later admission and explanation work to land.
