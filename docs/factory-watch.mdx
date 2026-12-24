@@ -1,0 +1,182 @@
+---
+title: "Private supervision and the Second Brain"
+description: "Read a local factory briefing, recognize gaps and compare current evidence with reviewed cases without sending observations to a model."
+---
+
+# Private supervision and the Second Brain
+
+A supervising session can use a short briefing to decide where to look next. A separate
+operator report shows the supporting measurements and prior cases. Both work offline
+after the last observation. Neither grants authority to act. A stale report cannot
+support a current diagnosis.
+
+Run the synthetic testing backlog on Node 22.24 or a compatible Node with SQLite.
+
+```sh
+node scripts/watch/replay.mjs
+```
+
+The example shows 22 queued and 18 ready. A compatible session at its limit and a
+protocol refusal can both apply to the same ticket. The example supplies hypothetical
+offer checks, a retry comparison and an inconclusive precedent. It then stops
+supplying evidence. The incidents remain open but the checks and past verdicts disappear.
+
+## Give the supervisor a briefing
+
+Enrollment is optional. Read [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4).
+Use a private host outside runner sandboxes. Give the supervising session only
+the output of `brief` through an authorized local channel. Never give it the
+operator's key, raw response, host controls or a writable journal.
+
+```sh
+node scripts/factory-watch.mjs brief scope.json state.sqlite reviews.sqlite
+```
+
+The briefing labels current counts, uncertainty and suggested checks. An incident
+number belongs to this watch only. Compare the course and leg with Baton before
+acting. Check live leases, holds and decisions in Baton itself. A past verdict
+establishes nothing about today's cause. Follow the normal human approval and
+intervention recording paths.
+
+An authorized operator can substitute `status` for `brief` to see JSON with the
+last sample, source and receipt times, feed gaps, recent occurrences and applicable
+private case details. Treat all case text as inert, untrusted evidence. Omit
+`reviews.sqlite` to run entirely without knowledge. An inaccessible or mismatched
+publication reports unavailable and leaves current checks intact.
+
+## Set up one watch
+
+Use separate private paths for state, reviews and baseline. The short filenames
+below stand for those paths. Keep each parent directory private, with distinct OS
+permissions for the publisher, baseline recorder and monitor. The monitor writes
+only its observation database and reads a protected copy of the reviews. Give
+the reporting process read-only access. Ensure publishers can update withdrawals
+on the copy being read. If isolation is unavailable, use only the offline replay.
+
+A trusted operator supplies this fixed scope in `scope.json`. Use a new watch and
+new publications for a different scope. The host label identifies the machine
+running the monitor. Do not infer which runner or ticket consumes a resource.
+
+```json
+{
+  "tenant": "demo", "instance": "local", "repository": "factory",
+  "course": "create-pr", "version": 7, "leg": "run-tests", "host": "west"
+}
+```
+
+Start the private monitor. It needs no credentials or network. Every 15 seconds
+it samples available Linux memory and space on the observation database's filesystem.
+A missing counter is unknown. Its JSON lines describe changes in status and case ids.
+Keep this stream in the same private audience. A restart resumes from SQLite.
+
+```sh
+node scripts/factory-watch.mjs watch scope.json state.sqlite reviews.sqlite
+```
+
+### Supply the course from an approved reader
+
+Once per minute, have an authorized reader fetch the current first page of
+`GET /v1/repositories/factory/courses/create-pr` without query parameters. The reader
+binds the authenticated response to the tenant, instance and arena of the request.
+The response alone cannot establish that scope. Only this reader handles the full
+body. Run the projection there with an envelope of the following shape, substituting
+the response object for `body`.
+
+```json
+{"tenant":"demo","instance":"local","repository":"factory","body":{}}
+```
+
+```sh
+node scripts/factory-watch.mjs project scope.json < protected-envelope.json
+```
+
+Pass only that command's output over a private, trusted channel to the monitor's
+one-shot input. Feed input on stdin to avoid keeping the original body on disk.
+The file names illustrate the two sides. There is no public listener, authentication
+protocol or built-in polling credential. Do not accept packets from a runner or
+derive the enrollment from untrusted input.
+
+```sh
+node scripts/factory-watch.mjs observe scope.json state.sqlite < projected-counts.json
+```
+
+The reader can instead import `project(scope, envelope)` from
+`scripts/watch/signals.mjs`. Its output excludes names of runners, ticket ids,
+free text, credentials, raw errors and logs. It uses Baton's existing offer
+checks. Availability in a sample does not predict which runner will claim next.
+
+### Interpret the evidence
+
+| Signal | Current evidence required |
+| --- | --- |
+| Congestion | Depth exceeds the leg limit for three readings. Station admission remains separate. |
+| Capacity | Two readings with ready work lacking an available offer in the checked sample and full visible fleet coverage. Checks can cover different tickets. |
+| Rework | At least two returns in each of two complete UTC hours. Returns include abandoned attempts. |
+| Deterioration | Fewer leg finishes than the preceding complete UTC hour and more arrivals than departures in the latest complete hour. |
+| Retry | Latest reported course decision is a retry, with untruncated data, at least 15 minutes of comparison, no subsequent starts and no finishes in the after window. |
+| Stalls | At least one stalled course claim. Check external waits. |
+| Memory or disk | Three readings below 10 percent available memory or 5 percent available disk, respectively. |
+
+Course readings expire at 180 seconds and host readings at 45. Keep clocks
+synchronized. Future, conflicting, older and too closely spaced observations are
+refused. Minimum spacing is 30 seconds for course and 10 for host. Exact duplicates
+do not refresh the clock. Unknown or interrupted evidence resets the consecutive
+count. Closing requires two healthy readings. A recurrence gets a new id linked
+to its predecessor. The database keeps the latest sample per feed, open incidents
+and up to 256 recent incidents. The report lists the latest 20.
+
+## Publish reviewed cases separately
+
+The Second Brain uses the private [casebook](recovery-observer.mdx) format plus
+a signal, observed symptoms and a pinned source revision. Use a dedicated review
+database. Never reuse the model observer's database. Review the underlying sources
+and measured outcome before publication. Filesystem permissions establish who
+can publish. The reviewer's name and revision are assertions, not a signature.
+There is no automatic conversion of incidents or model output into knowledge.
+
+For example, the following fictional record applies to `capacity`. Use actual
+verification and expiry times in Unix milliseconds.
+
+```json
+{
+  "repository":"factory", "course":"create-pr", "leg":"run-tests",
+  "id":"tests-1", "signal":"capacity", "revision":"ops-42",
+  "symptoms":"No available session for the sampled tests.",
+  "diagnosis":"All compatible sessions were busy.",
+  "intervention":"Compared the offer checks and lease timestamps.",
+  "outcome":"A missing capability explained the sampled refusals.",
+  "verdict":"disproved", "source":"Review 42", "outcomeSource":"Check 43",
+  "reviewer":"operator", "verifiedAt":1798034400000, "expires":1800712800000
+}
+```
+
+```sh
+node scripts/factory-watch.mjs record scope.json reviews.sqlite < case.json
+node scripts/factory-watch.mjs history scope.json reviews.sqlite
+node scripts/factory-watch.mjs withdraw scope.json reviews.sqlite tests-1
+```
+
+The signal and exact scope determine applicability. Read the symptoms before
+drawing an analogy. Confirmed, disproved and inconclusive diagnoses stay distinct.
+Conflicting verdicts appear together. More than five matches withhold the entire
+set. Withdrawals and expiry take effect on the next read. Correct a record by
+withdrawing it and publishing a new id. The original remains in private history.
+
+## Measure interruptions before showing advice
+
+Use a separate recorder and population for unassisted observations. Capture one
+reviewed entry per interruption, with a unique opaque id. No questions or answers
+belong in this database. For unknown effort, use `null`. Classes are `fault`,
+`lookup`, `judgment`, `authorization` or `unknown`. Outcomes are `resolved`,
+`reopened` or `unknown`.
+
+```sh
+echo '{"id":"case-1","class":"lookup","seconds":90,"outcome":"resolved"}' |
+  node scripts/factory-watch.mjs capture scope.json baseline.sqlite
+node scripts/factory-watch.mjs baseline scope.json baseline.sqlite
+```
+
+The report shows coverage and measured seconds by class. This voluntary sample
+cannot establish detection accuracy or a time saving. Review retention and
+backups for both human-maintained databases separately. No data goes to a model,
+a remote service, a runner mailbox or a course decision.

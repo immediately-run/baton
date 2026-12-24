@@ -546,6 +546,18 @@ Designs for this section that are not built are on the proposal page
     unexpired and unwithdrawn cases for this arena, course and leg may inform the
     ranking. Withdrawing a case retains its history. Observation and suggestion
     grant no action and have no part in allocation, authorization or retry policy.
+  - **Private supervision (S-BTN-289).** An operator can project a full current course
+    read to counts for one tenant, instance, arena, course version, leg and local host.
+    A separate local monitor accepts only that scope. It records no ticket or runner
+    identity. It checks queue pressure, offer coverage, returns, finishes, course stalls
+    and retry outcomes independently of local memory and filesystem headroom.
+    A partial fleet cannot establish lack of capacity. Missing observations and gaps
+    break consecutive readings and never establish recovery. Two consecutive healthy
+    readings close an occurrence. The supervising session sees fixed checks and past
+    verdicts only while current supporting evidence is fresh. An operator may separately
+    inspect reviewed symptoms, provenance and outcomes in the same scope. The monitor
+    has no control or publication rights. Voluntary interruption counts and measured
+    effort stay outside retrieval. This local path sends nothing to the model.
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
     appears in its arena's queue-health report. The report shows its age and the refusal codes
     with counts for this queue episode, also grouped by runner. Baton counts exclusions at the
