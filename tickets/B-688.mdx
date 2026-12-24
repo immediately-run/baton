@@ -6,13 +6,20 @@ owns: {}
 prs: []
 tags: [roadmap-item]
 title: B-688 — Carry the tested commit from final test to a fenced publisher
-depends_on: [B-686, fieldhouse:FLDH-147, fieldhouse:FLDH-148]
+depends_on: [B-686]
+needs: ["person:Keep B-688 blocked until its external prerequisites are restored by a reviewed ticket edit. Do not acknowledge this need."]
 project: baton
 repos: [baton]
 description: The current merge path reconstructs a commit after testing and retries transient push failures without resolving the first send.
 ---
 
-**Depends on:** B-686, fieldhouse:FLDH-147, fieldhouse:FLDH-148.
+**Depends on:** B-686.
+
+**External prerequisites.** `fieldhouse:FLDH-147`, `fieldhouse:FLDH-148` must still be completed.
+The two boards could not publish each other's new tickets. Keep this ticket blocked.
+After Fieldhouse publishes the targets and Baton can resolve them with the required
+visibility, restore the qualified dependencies and remove the person need in the
+same edit. Do not acknowledge the need to release work.
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8), [BATON_SPEC §9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8).
 
