@@ -23,7 +23,7 @@ const TARGET = { repository: 'docs', ticket: 'docs:R3-1', ticket_id: 'docs:R3-1'
 
 const entry = (id: string, over: Partial<Action> = {}): Action => ({
   id, summary: `${id}: a fixture.`, effect: 'write', http: { method: 'POST', path: `/v1/ui/fixture/${id}` }, callers: SESSION,
-  input: { type: 'object', properties: {} }, ui: { view: [TICKET] }, ...over,
+  input: { type: 'object', properties: {} }, ui: { view: [TICKET] }, delegated: false, ...over,
 });
 
 afterEach(() => {

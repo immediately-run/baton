@@ -1,5 +1,5 @@
 import type { BatonCore } from '../baton';
-import { matchAction } from '../actions';
+import { matchAction, type Action } from '../actions';
 import { authorize } from '../reads/kit';
 import { BatonError, json, readJson } from '../http';
 import { checkRepositoryId, checkRepositoryPurge } from '../validate';
@@ -11,7 +11,7 @@ import { RunnerCredentialCutover } from '../runnerCredentialCutover';
 
 type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'admin' | 'config' | 'conditions' | 'runners'>;
 
-export async function purgeRoute(core: BatonCore, req: Request): Promise<Response> {
+export async function purgeRoute(core: BatonCore, req: Request, action: Action): Promise<Response> {
   const admins = await core.admin.adminFingerprints();
   // This action accepts only an administrator's credential, never a dashboard session.
   const { req: verified } = await authenticated(core, req, (fp) => admins.get(fp) ?? null).catch((e: unknown) => {
@@ -20,6 +20,7 @@ export async function purgeRoute(core: BatonCore, req: Request): Promise<Respons
     }
     throw e;
   });
+  authorize({ kind: 'key', role: 'admin' }, action, 'instance');
   const id = checkRepositoryPurge(await readJson(verified));
   const now = core.now();
   purgeRetiredRepository(core.store, id, now);
@@ -90,8 +91,14 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
     authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(core.store.transaction(() => core.ownerState.freeze(actor)));
   }
-  if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
-  if (m === 'POST' && p === '/v1/admin/seal') return json(core.store.transaction(() => core.ownerState.seal(actor)));
+  if (action?.id === 'admin.unfreeze') {
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
+    return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
+  }
+  if (action?.id === 'admin.seal') {
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
+    return json(core.store.transaction(() => core.ownerState.seal(actor)));
+  }
   if (m === 'GET' && p === '/v1/admin/export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
   if (m === 'POST' && p === '/v1/admin/import') {
     const b = await body();
@@ -106,6 +113,9 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
     authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(await core.admin.revokeKey(actor, seg(hit!.params.fingerprint), await optionalBody()));
   }
-  if (m === 'POST' && p === '/v1/admin/login-links') return json(await core.admin.loginLink(fp));
+  if (action?.id === 'admin.open') {
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
+    return json(await core.admin.loginLink(fp));
+  }
   return null;
 }

@@ -15,7 +15,6 @@ import { logEvent } from '../db';
 import { type HumanKeyMinimum } from '../policy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
-import { admitsSession } from '../actions';
 import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 import { forgeSecrets } from '../forgeSecrets';
@@ -46,6 +45,8 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
   const actor = `owner:${fp}`;
   const rest = o[2];
+  const hit = matchAction(m, p);
+  const action = hit?.action;
   if (m === 'GET' && rest === 'runner-credential-cutover') {
     return json(new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).inventory(repo));
   }
@@ -148,9 +149,16 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     core.blocks.refreshPrerequisiteVisibility();
     refreshDependencyNotices(core.store, core.now(), { dependent });
   }));
-  if (m === 'POST' && rest === 'bars') return json(core.admin.setBar(actor, repo, await body()));
-  const lift = /^bars\/(\d+)\/lift$/.exec(rest);
-  if (m === 'POST' && lift) return json(core.admin.liftBar(actor, repo, Number(lift[1])));
+  if (action?.id === 'owner.bar.add') {
+    authorize({ kind: 'key', role: 'owner' }, action, 'repository');
+    return json(core.admin.setBar(actor, repo, await body()));
+  }
+  if (action?.id === 'owner.bar.lift') {
+    authorize({ kind: 'key', role: 'owner' }, action, 'repository');
+    const raw = hit!.params.bar;
+    if (!/^\d+$/.test(raw)) throw new BatonError('not-found', `no route ${m} ${p}`);
+    return json(core.admin.liftBar(actor, repo, Number(raw)));
+  }
   if (m === 'PUT' && rest === 'settings') return json(await core.admin.setSettings(actor, repo, await body()));
   if (m === 'POST' && rest === 'couriers') return json(await core.admin.couriers(actor, repo, await body()));
   // §12.8 (B-145): the repository policy's routes (R-BTN-188, R-BTN-189). A change is one
@@ -173,9 +181,6 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const breakGlass = await core.humanBreakGlass();
     return json(core.store.transaction(() => core.policies.floorsRoute(repo, b, { credential: fp, label: actor }, new Set(breakGlass.keys()))));
   }
-  const resolve = /^tickets\/([^/]+)\/resolve$/.exec(rest);
-  const hit = matchAction(m, p);
-  const action = hit?.action;
   if (action?.id === 'owner.need-met') {
     const ticket = ticketOf(repo, hit!.params.ticket);
     const { index, text } = checkNeedMet(await body());
@@ -187,8 +192,9 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
       return result;
     }));
   }
-  if (m === 'POST' && resolve) {
-    const ticket = ticketOf(repo, resolve[1]);
+  if (action?.id === 'ticket.resolve') {
+    authorize({ kind: 'key', role: 'owner' }, action, 'repository');
+    const ticket = ticketOf(repo, hit!.params.ticket);
     const b = await body();
     return json(core.store.transaction(() => b && typeof b === 'object' && 'decision' in b && !('restart' in b)
       ? core.claims.resolveDecision(fp, ticket, b)
@@ -205,7 +211,7 @@ export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'sto
   const hit = matchAction(req.method, url.pathname);
   const action = hit?.action;
   if (action?.id === 'leg.join') {
-    if (!admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'leg.join is not this caller\'s to call');
+    authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
     await readJson(req); // R-BTN-16's JSON body, read whole; it names nothing
     const raw = pathSegment(hit!.params.claim);
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such claim');

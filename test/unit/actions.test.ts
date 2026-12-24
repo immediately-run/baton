@@ -19,8 +19,8 @@ describe('the action table', () => {
   });
 
   it('check:actions fails a view naming no screen, and a view on an entry no session can call', () => {
-    const nowhere: Action = { ...byId('ticket.hold'), id: 'fixture.nowhere', ui: { ...byId('ticket.hold').ui, view: ['repository/nowhere'] } };
-    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', callers: [{ principal: 'owner', scope: 'repository' }], ui: { view: ['repository/board'] } };
+    const nowhere: Action = { ...byId('ticket.hold'), id: 'fixture.nowhere', delegated: false, ui: { ...byId('ticket.hold').ui, view: ['repository/nowhere'] } };
+    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', delegated: false, callers: [{ principal: 'owner', scope: 'repository' }], ui: { view: ['repository/board'] } };
     expect(checkActions([nowhere], SCREEN_IDS).errors).toEqual(['fixture.nowhere: ui.view names no screen: repository/nowhere']);
     expect(checkActions([keyed], SCREEN_IDS).errors).toEqual(['fixture.keyed: ui.view is set on an entry whose callers list no session']);
     // …and an id outside the grammar, or listed twice.
@@ -46,6 +46,17 @@ describe('the action table', () => {
   it('S-BTN-100: a destructive entry must declare its required confirmation', () => {
     const stop: Action = { ...byId('leg.stop'), input: { type: 'object', properties: {} } };
     expect(checkActions([stop], SCREEN_IDS).errors).toEqual(['leg.stop: destructive actions must require confirm: true']);
+  });
+
+  it('S-BTN-100: delegated keys read as owners and cannot loosen another caller’s tightening', () => {
+    for (const [id, delegated, expected] of [
+      ['repo.board', false, true], ['actions.list', true, false], ['ticket.resolve', true, false],
+      ['ticket.hold', 'own', true], ['owner.bar.lift', true, 'own'],
+    ] as const) {
+      expect(checkActions([{ ...byId(id), delegated }], SCREEN_IDS).errors).toEqual([
+        `${id}: delegated must be ${expected} (R-BTN-186)`,
+      ]);
+    }
   });
 });
 
@@ -119,6 +130,7 @@ describe('what a session may call', () => {
     expect(none.some((a) => a.callers[0].scope === 'repository')).toBe(false);
     // The answer carries the matching caller alone, and never `delegated`.
     const marked: Action = { ...byId('repo.board'), delegated: true };
-    expect(actionsFor('owner', { ownsRepository: true }, [marked])).toEqual([{ ...byId('repo.board'), callers: [{ principal: 'session', roles: ['administrator', 'owner'], scope: 'repository' }] }]);
+    const { delegated: _delegated, ...listed } = marked;
+    expect(actionsFor('owner', { ownsRepository: true }, [marked])).toEqual([{ ...listed, callers: [{ principal: 'session', roles: ['administrator', 'owner'], scope: 'repository' }] }]);
   });
 });

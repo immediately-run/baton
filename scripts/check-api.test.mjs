@@ -199,7 +199,7 @@ describe('check:api', () => {
     const entries = [{ id: 'ticket.resolve', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/resolve' },
       ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' } } }];
     const owner = read('owner.ts');
-    const withoutOwner = owner.replace(/^ {2}if \(m === 'POST' && resolve\) \{\n(?:.*\n)*? {2}\}\n/m, '');
+    const withoutOwner = owner.replace(/^ {2}if \(action\?\.id === 'ticket\.resolve'\) \{\n(?:.*\n)*? {2}\}\n/m, '');
     expect(withoutOwner).not.toBe(owner);
     const routes = (sources) => new Set([
       ...sources.flatMap((code) => [...legacyRoutes(code)]),

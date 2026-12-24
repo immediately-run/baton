@@ -82,6 +82,7 @@ export function routeKey(method, path) {
  *  index.ts): its branches serve only the routes an action declares there. operatorRoute is
  *  reached under every surface, so its branches are confined only by their own conditions. */
 const WRITE_ROUTERS = new Map([
+  ['dispatchRoute', []],
   ['adminRoute', ['/v1/admin/']], ['ownerRoute', ['/v1/owner/']],
   ['dashboardSessionRoute', ['/v1/ui/']], ['dashboardWriteRoute', ['/v1/ui/']], ['operatorRoute', []],
 ]);
