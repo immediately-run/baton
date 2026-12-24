@@ -2,7 +2,8 @@
 // Free-form case text and source references stay in the operator-only report.
 export function brief({ scope, at, feeds, alerts }) {
   const { course, host } = feeds;
-  const lines = [`${scope.repository} / ${scope.course} v${scope.version} / ${scope.leg} · ${new Date(at).toISOString()}`];
+  const lines = [`Tenant ${scope.tenant} · instance ${scope.instance} · host ${scope.host}`,
+    `${scope.repository} / ${scope.course} v${scope.version} / ${scope.leg} · ${new Date(at).toISOString()}`];
   if (course.status === 'fresh') {
     const { depth, limit, ready, held, running, fleet: f, courseStalls, hours, retry, time } = course.last;
     lines.push(`Queue at ${new Date(time).toISOString()} · ${depth} waiting${limit === null ? '' : ' (limit ' + limit + ')'} · ${ready} ready · ${held} held · ${running} running`);

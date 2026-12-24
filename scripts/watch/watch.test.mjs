@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sampleHost } from '../factory-watch.mjs';
-import { baseline, journal, publisher, recall } from './journal.mjs';
+import { baseline, journal, publisher, recall, reviewHistory } from './journal.mjs';
 import { project } from './signals.mjs';
 
 const scope = { tenant: 'demo', instance: 'local', repository: 'baton', course: 'create-pr', version: 7, leg: 'run-tests', host: 'west' };
@@ -134,7 +134,7 @@ it('retains reviewed counterexamples separately, with live withdrawal, expiry an
   expect(view(t + 4 * minute)).toBeUndefined();
   book.withdraw(entry.id, t + 2 * minute);
   expect(view(t + 2 * minute)).toEqual({ state: 'none', cases: [] });
-  expect(book.history().find(c => c.id === entry.id)).toMatchObject({ ...entry, withdrawn: t + 2 * minute });
+  expect(reviewHistory(db, scope).find(c => c.id === entry.id)).toMatchObject({ ...entry, withdrawn: t + 2 * minute });
   for (let n = 0; n < 6; n++) book.record({ ...entry, id: 'extra-' + n }, t);
   expect(view(t + 2 * minute)).toEqual({ state: 'too-many', cases: [] });
   expect(signal(state.digest(t + minute, () => { throw Error('private-error'); }), 'capacity').precedents.state).toBe('unavailable');
@@ -174,6 +174,9 @@ it('projects, ingests and reads across CLI restarts without printing rejected in
     { input, encoding: 'utf8', env: { NODE_NO_WARNINGS: '1' } });
   try {
     writeFileSync(config, JSON.stringify(scope));
+    for (const command of ['history', 'baseline', 'brief', 'status']) {
+      expect(run(command, '', path).status).toBe(1);
+    }
     const s = run('project', JSON.stringify(read(Date.now())));
     expect(s.status).toBe(0);
     expect(run('observe', s.stdout, path).status).toBe(0);
@@ -191,6 +194,7 @@ it('keeps untrusted historical prose and stale measurements out of the supervisi
   const state = journal(database(), scope);
   for (const n of [0, 1, 2]) state.observe('course', sample(t + n * minute), t + n * minute);
   const report = now => brief(state.digest(now, recall(db, scope)));
+  expect(report(t + 5 * minute)).toContain('Tenant demo · instance local · host west');
   expect(report(t + 2 * minute)).toContain('disproved');
   expect(report(t + 2 * minute)).toContain('22 waiting');
   expect(report(t + 2 * minute)).not.toMatch(/untrusted text|private link/);
@@ -203,4 +207,29 @@ it('does not repurpose another application database', () => {
   expect(() => journal(db, scope)).toThrow();
   expect(() => publisher(db, scope)).toThrow();
   expect(() => baseline(db, scope)).toThrow();
+});
+
+it('rejects apparent offers from an empty fleet without clearing a real incident', () => {
+  const watch = journal(database(), scope);
+  const put = (n, withoutOffer) => {
+    const time = t + n * minute;
+    const fleet = { live: 0, sampled: 0, checked: 1, withoutOffer, busy: 0, protocol: 0 };
+    return watch.observe('course', { ...sample(time), ready: 1, fleet }, time);
+  };
+  put(0, 1);
+  put(1, 1);
+  const id = signal(watch.digest(t + minute), 'capacity').occurrence;
+  expect(id).toBeTruthy();
+  expect(() => put(2, 0)).toThrow();
+  expect(() => put(3, 0)).toThrow();
+  expect(signal(watch.digest(t + 3 * minute), 'capacity')).toMatchObject({ occurrence: id, status: 'observed' });
+});
+
+it('reports review history and human effort with query-only access', () => {
+  const cases = database(), effort = database();
+  publisher(cases, scope).record(entry, t);
+  baseline(effort, scope).capture({ id: 'one', class: 'fault', seconds: 45, outcome: 'resolved' }, t);
+  for (const db of [cases, effort]) db.exec('PRAGMA query_only=ON');
+  expect(reviewHistory(cases, scope)).toEqual([{ ...entry, withdrawn: null }]);
+  expect(baseline(effort, scope, true).report()).toMatchObject([{ class: 'fault', total: 1, seconds: 45 }]);
 });

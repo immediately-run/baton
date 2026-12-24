@@ -79,7 +79,8 @@ export function validateCourse(scope, s) {
   exact(f, ['live', 'sampled', 'checked', 'withoutOffer', 'busy', 'protocol']);
   check(Object.values(f).every(count) && f.sampled <= f.live && f.sampled <= 64 && f.checked <= Math.min(50, s.ready) &&
     f.busy <= f.withoutOffer && f.protocol <= f.withoutOffer && f.withoutOffer <= f.checked &&
-    ((!f.busy && !f.protocol) || f.sampled > 0));
+    (f.sampled > 0 || (!f.busy && !f.protocol && f.withoutOffer === f.checked)) &&
+    f.checked * f.sampled <= 256);
   check(Array.isArray(s.hours) && s.hours.length === 2);
   for (const h of s.hours) {
     if (h === null) continue;

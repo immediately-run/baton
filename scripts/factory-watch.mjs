@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { brief } from './watch/brief.mjs';
-import { baseline, journal, publisher, recall } from './watch/journal.mjs';
+import { baseline, journal, publisher, recall, reviewHistory } from './watch/journal.mjs';
 import { check, project, scopeKey } from './watch/signals.mjs';
 
 export function sampleHost(path, time, read = readFileSync, stat = statfsSync) {
@@ -47,15 +47,15 @@ async function main([command, settings, path, extra, ...rest]) {
   check(path && ['observe', 'watch', 'status', 'brief', 'record', 'withdraw', 'history', 'capture', 'baseline'].includes(command));
   check(!extra || ['status', 'brief', 'watch', 'withdraw'].includes(command));
   const body = ['observe', 'record', 'capture'].includes(command) ? await input(16384) : null;
-  const readOnly = command === 'status' || command === 'brief';
+  const readOnly = ['brief', 'status', 'baseline', 'history'].includes(command);
   const db = new DatabaseSync(path, { readOnly });
   db.exec('PRAGMA busy_timeout = 1000');
   try {
     if (command === 'capture') return baseline(db, scope).capture(body, Date.now());
-    if (command === 'baseline') return print(baseline(db, scope).report());
+    if (command === 'baseline') return print(baseline(db, scope, true).report());
     if (command === 'record') return publisher(db, scope).record(body, Date.now());
     if (command === 'withdraw') return publisher(db, scope).withdraw(extra, Date.now());
-    if (command === 'history') return print(publisher(db, scope).history());
+    if (command === 'history') return print(reviewHistory(db, scope));
     const state = journal(db, scope, readOnly);
     if (command === 'observe') return state.observe('course', body, Date.now());
 

@@ -49,12 +49,17 @@ export function publisher(db, scope) {
       });
     },
     withdraw: book.withdraw,
-    history() {
-      const entries = book.history();
-      const byId = new Map(db.prepare('SELECT * FROM applicability').all().map(row => [row.id, row]));
-      return entries.map(item => ({ ...item, ...byId.get(item.id) }));
-    },
   };
+}
+
+export function reviewHistory(db, scope) {
+  bind(db, scope, 'reviews', false);
+  return db.prepare(`SELECT c.entry, a.signal, a.symptoms, a.revision, w.withdrawn
+    FROM reviewed_cases c JOIN applicability a ON a.id = c.id
+    LEFT JOIN case_withdrawals w ON w.repository = c.repository AND w.id = c.id
+    WHERE c.repository = ? AND c.course = ? AND c.leg = ? ORDER BY c.verified DESC, c.id`)
+    .all(scope.repository, scope.course, scope.leg)
+    .map(({ entry, ...facts }) => ({ ...JSON.parse(entry), ...facts }));
 }
 
 export function recall(db, scope) {
@@ -165,9 +170,9 @@ export function journal(db, scope, readOnly = false) {
 
 // Separate voluntary, unassisted baseline. No prompts, answers, reviewer names
 // or free-text outcomes. Unmeasured effort stays out of the measured sum.
-export function baseline(db, scope) {
-  bind(db, scope, 'baseline', true);
-  db.exec(`CREATE TABLE IF NOT EXISTS interruptions (
+export function baseline(db, scope, readOnly = false) {
+  bind(db, scope, 'baseline', !readOnly);
+  if (!readOnly) db.exec(`CREATE TABLE IF NOT EXISTS interruptions (
     id TEXT PRIMARY KEY, class TEXT NOT NULL, seconds INTEGER, outcome TEXT NOT NULL, recorded INTEGER NOT NULL
   ) STRICT`);
   return {
