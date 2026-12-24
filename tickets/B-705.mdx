@@ -1,0 +1,46 @@
+---
+id: B-705
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-705 — Keep two tests from failing good candidates in the test gate
+depends_on: []
+project: baton
+repos: [baton]
+description: Two tests turn the run-tests gate red on candidates that are fine. One reads the gate's own BATON_PARENT, the other clicks a button that is still disabled.
+---
+
+**Brief:** On 2026-12-24 the gate marked B-630 red only because of these two tests. Both pass on the same merged tree when run by themselves.
+
+**Spec:** [S-BTN-453](../spec/scenarios/S-BTN-453.md), [S-BTN-455](../spec/scenarios/S-BTN-455.md).
+
+**Depends on:** none.
+
+### Why
+
+1. `test/unit/runner-main.test.ts`, "B-653: launches verified processes through the CLI", passes the whole environment on to `runner upgrade`. The builtin executor runs the gate as a child process with `BATON_PARENT` set, and `upgradeCommand` refuses inside a leg. The test therefore fails there every time, on unmodified `main` too.
+2. `test/ui/conditions.test.tsx`, "S-BTN-455: retains disclosures, focus and a pending batch form on refresh", clicks the batch button as soon as the answer is shown. The button stays disabled until the page's refresh ends, so on a slow run the click is lost. The gate reruns only tests that time out, and this one fails on a missing label.
+
+### What to build
+
+1. Clear `BATON_PARENT` in the upgrade test's environment, and assert that an approved target is still refused when it is set.
+2. Wait for the batch button to be enabled before the second click.
+
+### Trust
+
+No new input. Only tests change.
+
+### Invariants
+
+`runner upgrade` still refuses inside a leg.
+
+### Exit criteria
+
+- [ ] The B-653 test passes with `BATON_PARENT` set and without it.
+- [ ] The S-BTN-455 test passes when the refresh is slow.
+
+## Status
+
+_filed 2026-12-24._
