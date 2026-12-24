@@ -1,6 +1,6 @@
 // The factory-performance skill's arithmetic (.claude/skills/factory-performance).
 import { expect, it } from 'vitest';
-import { fixKind, median, tally } from '../../.claude/skills/factory-performance/analyse.mjs';
+import { countInterventions, fixKind, median, tally } from '../../.claude/skills/factory-performance/analyse.mjs';
 
 const sha = (c: string) => c.repeat(40);
 let id = 0;
@@ -46,4 +46,18 @@ it('reads a fix from its commits, and a median from its numbers', () => {
   expect(fixKind([commit('Merge main', 5, 2)])).toBe('merge only');
   expect(fixKind([commit('baton: tests green for B-1', 0)])).toBe('nothing');
   expect([median([]), median([3, 1]), median([5, 1, 3])]).toEqual([null, 2, 3]);
+});
+
+it('counts distinct HQ records by UTC start, keeping date-only entries in whole days', () => {
+  const listing = [
+    'README.md', '2026-11-24-hand-merges.mdx', '2026-11-24-1019-sync.mdx',
+    '2026-11-24-1019-gateway.mdx', '2026-11-25-0000-next.mdx',
+  ].join('\n');
+  const from = Date.parse('2026-11-24T00:00Z');
+  const to = Date.parse('2026-11-25T00:00Z');
+  const split = Date.parse('2026-11-24T10:19Z');
+  expect(countInterventions(listing, { from, to })).toBe(3);
+  expect(countInterventions(listing, { from, to: split })).toBe(0);
+  expect(countInterventions(listing, { from: split, to })).toBe(2);
+  expect(countInterventions(null, { from, to })).toBeNull();
 });

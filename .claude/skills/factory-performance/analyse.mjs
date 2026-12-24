@@ -55,3 +55,17 @@ export function fixKind(commits) {
   if (own.some((c) => c.files > 0)) return 'changed';
   return commits.some((c) => c.parents > 1) ? 'merge only' : 'nothing';
 }
+
+/** One HQ filename per event. Include date-only records when the whole UTC day fits. */
+export function countInterventions(listing, { from, to }) {
+  if (listing === null) return null;
+  let count = 0;
+  for (const file of listing.split('\n')) {
+    const match = /^(\d{4}-\d\d-\d\d)-(?:([01]\d|2[0-3])([0-5]\d)-)?.+\.mdx$/.exec(file);
+    if (!match) continue;
+    const [, day, hour, minute] = match;
+    const start = Date.parse(hour ? `${day}T${hour}:${minute}Z` : day);
+    if (start >= from && (hour ? start < to : start + 86_400_000 <= to)) count++;
+  }
+  return count;
+}
