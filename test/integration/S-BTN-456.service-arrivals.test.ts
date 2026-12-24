@@ -13,6 +13,7 @@ const arrival = { type: ARRIVAL_TYPE, subject: { ticket: 'W', ref: REF }, nonce:
 const service = SSH_KEYS['vm-ed'];
 const secondService = SSH_KEYS['vm-p256'];
 let owner: TestKey;
+let git: Git;
 
 const records = () => rows('SELECT id, subject_json, writer_class, writer_key FROM attestations WHERE type = ?', ARRIVAL_TYPE);
 const history = () => rows("SELECT reached FROM ticket_history WHERE ticket_id = 'docs:W' AND kind = 'fact-arrival'");
@@ -34,7 +35,7 @@ beforeEach(async () => {
     policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations,
       [ARRIVAL_TYPE]: ['runner', `service:${service.fingerprint}`], 'std:checks@1': [`service:${SSH_KEYS['vm-p256'].fingerprint}`] } },
   }, 'PUT')).toMatchObject({ status: 200 });
-  const git = new Git();
+  git = new Git();
   git.registry = [course(1, 1, { course: CREATE_PR_COURSE })];
   expect(await git.add('W').post()).toMatchObject({ status: 200 });
   await cutover();
@@ -91,11 +92,11 @@ it('S-BTN-468: only the named reader can report and clear a registered repositor
 });
 
 it('S-BTN-468: exports non-GitHub claim PRs and distinguishes closed tickets from unmaterialized ones', async () => {
+  expect(await git.close('Closed', 'done').post()).toMatchObject({ status: 200 });
   const { id } = await register();
   const prs = ['https://gitea.example.org/acme/code/pulls/7', 'https://gitlab.example.org/acme/sub/code/-/merge_requests/8'];
   await seedClaim({ ticket_id: 'docs:W', runner_id: id, request_id: 'reported-prs', nonce: 'reported-prs',
     snapshot_sha: '', claimed_at: NOW, status: 'active', resume_json: JSON.stringify({ prs: [...prs, 'not-a-pr/pull/42'] }) });
-  await withCore((core) => core.store.exec("INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at) VALUES ('docs:Closed', 'done', 1, ?)", NOW));
   const context = await keyCall(service, '/v1/repositories/docs/merge-facts', undefined, 'GET');
   expect(context).toMatchObject({
     status: 200, json: { live: ['W'], closed: ['Closed'], claim_prs: { W: expect.arrayContaining(prs) } },
