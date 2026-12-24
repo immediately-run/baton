@@ -3281,6 +3281,8 @@ export class Claims {
    *  the bounded recent history. */
   syncRecord(repo: string) {
     const local = (id: string) => id.slice(id.indexOf(':') + 1);
+    // S-BTN-243: unary + disqualifies the leg index for this question check.
+    // Look up the run that produced the output even on a large course.
     const live = `t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`;
     // A question on the current arrival is live state, not rolling history. Only the
     // last completed arrival can supply it; a superseded run cannot revive its question.
@@ -3292,7 +3294,7 @@ export class Claims {
        JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE ${live} AND o.schema = ? AND o.name = 'review-question' AND o.value_json IS NOT NULL
          AND l.evidence IS NOT NULL AND l.to_station = s.station
-         AND l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
+         AND +l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
@@ -3315,7 +3317,7 @@ export class Claims {
       `WITH ${fixedWindow}
        SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
-         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
+         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ?)
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
        WHERE a.ticket_id IN (SELECT value FROM json_each(?))
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
@@ -3323,7 +3325,7 @@ export class Claims {
        WHERE a.decision_id IN (
          'fix-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'fix'),
          'review-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'review'))
-       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       ORDER BY answered_at DESC`, repo, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     // S-BTN-385: a suspension at the current station can be live before the first sync sees it.

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { schedulingVersion } from '../../src/core/stateVersion';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
 import {
-  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, placed, register, rows, runnerCall, sessionCall,
+  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, placed, register, rows, runnerCall, sessionCall, syncCall,
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
@@ -562,6 +562,21 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     await sameProjection();
   });
 
+  it('B-678 / S-BTN-243: the sync record reads each ticket\'s own runs, never every run of a leg', async () => {
+    const git = new Git().add('F').place('F', placed('fixed', [
+      ['implement', 'pr-open'], ['run-tests', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
+    ], [['run-tests', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    const sync = await measure(() => syncCall('/v1/sync/observation', {}));
+    expect(sync.value.status).toBe(200);
+    const reads = sync.log.filter((q) => /JOIN claim_legs/.test(q.sql) && /'review-question'|fixed AS/.test(q.sql));
+    expect(reads).toHaveLength(3); // the questions, the answers and the legs
+    for (const q of reads) {
+      const plan = await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${q.sql}`, ...q.params);
+      expect(plan.map((p) => p.detail).filter((d) => /\(leg=\?/.test(d))).toEqual([]);
+    }
+  });
+
   it('S-BTN-309: keeps the current fix evidence without searching all course finishes for each ticket', async () => {
     await setClock(Date.now() + 3_600_000);
     const fixed = placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]);
@@ -570,16 +585,6 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect((await git.post()).status).toBe(200);
     await cutover();
     const runner = await register('vm-a');
-    // Bind the production query on both hosts before seeding history. A bad plan
-    // can otherwise spend the whole worker budget before we get an assertion.
-    const empty = await measure(() => withCore(c => c.claims.syncRecord('docs')));
-    const reads = empty.log.filter(e => e.sql.includes('fix_id'));
-    expect(reads).toHaveLength(2);
-    for (const entry of reads) {
-      const plan = await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${entry.sql}`, ...entry.params);
-      expect(plan.map(p => p.detail).filter(d => d.includes('course_finishes'))).toEqual([]);
-    }
-
     // Only the last test before the last review and the suffix from there
     // survive turnover. Interleave tickets so no ticket can borrow an anchor.
     const ids = [];

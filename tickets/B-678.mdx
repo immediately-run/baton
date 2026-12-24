@@ -1,0 +1,46 @@
+---
+id: B-678
+status: available
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/1043]
+tags: [roadmap-item]
+title: B-678 — Stop migration 0218's index from stalling every sync
+depends_on: []
+project: baton
+repos: [baton]
+description: Keep the sync record's queries on each ticket's own claims, so the course_finishes index cannot make the observation request outlast its limit.
+---
+
+**Brief:** Every sync of hq and baton has failed with `observation: internal` since `f628e0cf5` went live on 2026-12-24 at 08:23 UTC. Released tickets stay `awaiting-sync`, so both queues run empty.
+
+**Spec:** [S-BTN-243](../spec/scenarios/S-BTN-243.md).
+
+**Depends on:** none.
+
+### Why
+
+[Migration 0218](../src/migrations/0218_course_metrics.sql) added `course_finishes ON claim_legs(leg, finished_at)`. `syncRecord` looks up runs by ticket and by leg. SQLite now enters those lookups through the leg and walks every run of it, once per ticket. On a synthetic database of 2,400 tickets, 3,500 claims and 5,239 runs, the legs query takes 26 ms without the index and had not finished after 45 seconds with it.
+
+### What to build
+
+1. Make the leg conditions in `syncRecord` unusable by an index, so the reads start from the ticket's claims. Keep the index: the course metrics read uses it.
+2. Test the query plans of the observation's record on the migrated schema.
+
+### Trust
+
+No new input.
+
+### Invariants
+
+S-BTN-243: the record's rows and their order do not change.
+
+### Exit criteria
+
+- [ ] No query of the observation's record enters `claim_legs` by leg, on either host.
+- [ ] The test fails on the query as it was.
+- [ ] After the deploy, a `baton sync` run of hq ends `advanced` or `confirmed`.
+
+## Status
+
+_filed 2026-12-24._
