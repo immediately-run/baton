@@ -1,4 +1,5 @@
 import { MIGRATIONS } from '../../src/migrations';
+import { CLEAR_HELD_POSITIONS_MIGRATION } from '../../src/core/heldPosition';
 import type { Store } from '../../src/core/ports';
 
 // Rewinding a migrated database must remove views and cross-table triggers before their
@@ -187,8 +188,31 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
   });
 }
 
+/** Rewind B-635 without removing the stored held positions. */
+export function rewindClearHeldPositionsMigration(store: Store): void {
+  store.exec('DROP TRIGGER IF EXISTS prune_cleared_held_position');
+  store.exec('DROP TRIGGER IF EXISTS clear_deleted_held_position');
+  store.exec('DROP TRIGGER IF EXISTS clear_inserted_held_position');
+  store.exec('DELETE FROM _baton_migrations WHERE id = ?', CLEAR_HELD_POSITIONS_MIGRATION);
+}
+
+/** Remove the course flow and metrics additions for a pre-service-arrival export. */
+export function rewindCourseFlowAndMetrics(store: Store): void {
+  for (const { name } of store.exec<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'flow_*'",
+  ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
+  for (const index of ['history_conditions_at', 'history_routes', 'course_finishes', 'claims_assigned', 'tickets_flow']) {
+    store.exec(`DROP INDEX ${index}`);
+  }
+  for (const table of ['queue_hours', 'station_pressure', 'course_intake']) store.exec(`DROP TABLE ${table}`);
+  store.exec('ALTER TABLE ticket_stations DROP COLUMN admitted');
+  store.exec('ALTER TABLE claims DROP COLUMN slot_leg');
+  store.exec('DELETE FROM _baton_migrations WHERE id IN (217, 218)');
+}
+
 /** Rewind B-38's held positions (0206): the trigger first, then its three columns. */
 export function rewindHeldPositionsMigration(store: Store): void {
+  rewindClearHeldPositionsMigration(store);
   store.exec('DROP TRIGGER clear_held_position');
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN override_kind');
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_station');
