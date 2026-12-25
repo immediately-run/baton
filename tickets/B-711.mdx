@@ -1,0 +1,72 @@
+---
+id: B-711
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-711 — Name the same refusal in R-BTN-109 and R-BTN-116 for a person's answer that fails its schema
+depends_on: []
+order: 1083
+project: baton
+repos: [baton]
+description: "R-BTN-116 refuses such an answer invalid-params, and R-BTN-109 says not-eligible. The code returns invalid-params; the two rules should agree."
+---
+
+**Depends on:** none.
+
+**Spec:** [R-BTN-109](../spec/BATON_SPEC/05-courses.md#sec-5-5) (what a station requires of an arrival) and [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (a person's answer).
+
+**Related:** B-640 (added the sentence to R-BTN-116; a [review finding](https://github.com/immediately-run/baton/pull/973#discussion_r4990252628) left open when its PR merged).
+
+### Why
+
+Two rules name different refusals for the same fault, a person's answer that fails its output schema:
+
+- **R-BTN-116** says it is refused `invalid-params`.
+- **R-BTN-109** says a person leg's `std:decision@1` "is checked the same way" as any other arrival, and an unmet check there is refused `not-eligible` (rule `entry`).
+
+The code follows R-BTN-116 for this fault, as B-640 asked. `Questions.apply` (`src/core/questions.ts`) has two cases:
+
+| Fault | A direct answer is refused |
+|---|---|
+| The completed answer fails its schema | `invalid-params` |
+| The station's `entry` can't be met by any answer: it asks for another output, or a schema that isn't a `std:decision@1` or its refinement, or one with no bound | `not-eligible`, rule `entry` |
+
+Someone who reads only R-BTN-109 would write a client, or a later change to Baton, against the wrong code.
+
+### What to build
+
+1. **R-BTN-109 states the exception:** a person's answer that fails its schema is refused `invalid-params`, with a link to R-BTN-116. An `entry` that no answer can meet stays `not-eligible`.
+2. **R-BTN-116 names the second case too**, so that both rules agree with the table above.
+3. **A spec history entry**, as for any rule change.
+
+No code changes. If the code and the table differ when this is built, the ticket needs a new decision, not a quiet change of either.
+
+### Trust
+
+No new input.
+
+### Invariants
+
+- The refusal codes that Baton returns don't change (R-BTN-109, R-BTN-116).
+
+### Exit criteria
+
+- [ ] R-BTN-109 and R-BTN-116 give the same refusal code for each row of the table.
+- [ ] Each row is covered by a test; add the one that is missing, if any.
+- [ ] `npm run check:static` passes.
+
+**Not needed:** B-53 — it owns R-BTN-109's check of output pointers and of arrivals that the sync posts; this ticket corrects the refusal code for a direct answer, which is built.
+
+**Not needed:** B-352 — leg selection doesn't change how an answer is refused.
+
+**Not needed:** B-522 — it adds a case that queues a person's leg; refusals of the answer stay the same.
+
+**Not needed:** B-523 — it adds a way to ask a person; refusals of the answer stay the same.
+
+**Not needed:** B-564 — it retires other ways to ask a person; answers to a person's leg stay.
+
+## Status
+
+_filed 2026-12-25, from a review finding on [baton#973](https://github.com/immediately-run/baton/pull/973)._
