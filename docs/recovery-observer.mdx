@@ -83,6 +83,33 @@ only in an account where access to the Worker, its bindings and storage is restr
 to the operator. A service binding is the access control; never add a public route.
 The host name check alone cannot authenticate a caller.
 
+#### First deployment with inference disabled
+
+Use **Actions → Bootstrap private recovery observer → Run workflow** on `main`
+after the reviewed workflow lands. It is manual, creates only `baton-private-recovery`
+and refuses to replace an existing Worker. It does not enroll Baton, provision an
+OpenAI key or change the separate [read-only supervisor](factory-watch.mdx).
+
+1. In GitHub, create the `private-recovery` environment and select only the
+   `main` branch under deployment branches and tags. Restrict who can approve
+   deployments. A branch check in one workflow cannot protect an environment
+   secret from another workflow.
+2. Set environment secrets `OBSERVER_CLOUDFLARE_ACCOUNT_ID` and
+   `OBSERVER_CLOUDFLARE_API_TOKEN`. Use a dedicated short-lived token with
+   Workers Scripts Edit for the account hosting Baton. This can change other
+   Workers in that account. Revoke the token after bootstrap. Keep both secrets
+   out of repository-wide settings and the production environment.
+3. Run the workflow. It tests a local bundle with simulated credentials, checks
+   the account for Baton, runs the private Wrangler configuration and checks
+   the journal, disabled flag and URL settings. If verification fails after upload,
+   inspect the existing Worker before retrying. Do not delete the journal.
+4. In Cloudflare, confirm **Workers & Pages → baton-private-recovery** has no
+   domains, routes or preview URLs and `CREDITS_ONLY_CONFIRMED` is `no`.
+   Only then register `OPENAI_API_KEY` as a secret directly on that Worker.
+   Key registration alone cannot activate the pilot.
+
+#### Later enrollment
+
 The checked-in configuration disables inference. Before enrollment, confirm that
 the [API grant](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions)
 is active on the project's organization, covers Responses, and that spending
