@@ -18,6 +18,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-24 — R-BTN-127, R-BTN-138, S-BTN-181.** An administrator can supply
+  the immutable repository ID at registration or fill a missing ID separately.
+  The sync distinguishes a missing ID from an identity mismatch and access failures.
+
 - **2026-12-24 — R-BTN-79, S-BTN-289.** A separate production reader streams
   course measurements and outages to the private supervisor. The briefing
   separates held work and queue limits from station admission.

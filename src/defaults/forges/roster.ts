@@ -3,9 +3,29 @@ import { forgeTransport } from './index';
 import { field, immutableId } from './rest';
 import type { ForgeOptions, ForgeRepo } from './types';
 
+// Only fixed diagnostics may reach CI. Forge response bodies and thrown messages
+// can contain member data, repository URLs and credentials.
+class RosterIdentityError extends Error {
+  constructor(readonly reason: 'missing' | 'mismatch', message: string) { super(message); }
+}
+
+export function rosterReadFailure(error: unknown): string {
+  if (error instanceof RosterIdentityError) {
+    return error.reason === 'missing'
+      ? 'missing registered forge repository ID (ask an administrator to verify the registration)'
+      : 'forge repository ID mismatch (verify the repository before proceeding)';
+  }
+  if (error && typeof error === 'object' && 'status' in error) {
+    if (('limited' in error && error.limited === true) || error.status === 429) return 'forge rate limit';
+    if (error.status === 401 || error.status === 403) return 'forge denied access (check the sync credential)';
+    if (error.status === 404) return 'forge resource missing or inaccessible';
+  }
+  return 'forge read or membership verification failed';
+}
+
 /** Use registration coordinates and the owner setting, not the checkout's remote or config. */
 export async function readForgeRoster(repo: ForgeRepo, source: RosterSource, opts: ForgeOptions = {}): Promise<RosterAttestation> {
-  if (!isAccountId(repo.forge_repo_id)) throw new Error('arena has no registered immutable forge repository ID');
+  if (!isAccountId(repo.forge_repo_id)) throw new RosterIdentityError('missing', 'arena has no registered immutable forge repository ID');
   const { api, host } = forgeTransport(repo, opts);
   const gitlab = repo.forge === 'gitlab';
   const namespace = repo.path.slice(0, repo.path.lastIndexOf('/'));
@@ -14,7 +34,7 @@ export async function readForgeRoster(repo: ForgeRepo, source: RosterSource, opt
   const org = source === 'org-members';
   const readOwner = async () => {
     const raw = await api.request(base);
-    if (forgeId(field(raw, 'id')) !== repo.forge_repo_id) throw new Error('forge repository ID differs from registration (R-BTN-138)');
+    if (forgeId(field(raw, 'id')) !== repo.forge_repo_id) throw new RosterIdentityError('mismatch', 'forge repository ID differs from registration (R-BTN-138)');
     const owner = field(raw, gitlab ? 'namespace' : 'owner');
     const path = field(owner, gitlab ? 'full_path' : 'login');
     const id = forgeId(field(owner, 'id'));

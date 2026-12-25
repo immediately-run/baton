@@ -1141,3 +1141,15 @@ searched unrelated runs while finding the test before a review. The sync now sel
 finished runs through each relevant ticket's claims and computes the retained history
 from that set. S-BTN-243 checks the plan and the surviving evidence after 2,000 newer
 runs. Verify live recovery by comparing the accepted board revision with the merge.
+
+## 2026-12-24 — Board acceptance and membership freshness
+
+A [successful sync](https://github.com/immediately-run/baton/actions/runs/51660250650)
+used a [client](https://github.com/immediately-run/baton/tree/168bb8007d0fd6768cb7944429113c8c8b1375e9)
+that predates roster reads. Another sync confirmed its board after warning that it could
+not read membership. **Verify the owner’s roster state and expiry after a board sync.**
+Check the workflow pin and the sync warning. An administrator can compare
+`baton admin repos` with a trusted record of the original forge repository ID. For a
+missing ID only, the new CLI offers `baton admin repo set <arena> --forge-repo-id <id>`.
+A reused path can point to a different project. Stop on a mismatch. Once verified, run
+the usual sync and check for `fresh` and a new `expires_at` on the owner grants read.

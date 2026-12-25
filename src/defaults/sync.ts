@@ -49,7 +49,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
 /** The retired markers file's path (B-100): the sync no longer reads it — `baton repo
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
-import { readForgeRoster } from './forges/roster';
+import { readForgeRoster, rosterReadFailure } from './forges/roster';
 import { isRosterSource, type RosterAttestation, type RosterSource } from '../shared/roster';
 import { git, gitText } from './git.mjs';
 import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
@@ -860,10 +860,10 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
         try {
           const repo = prRepo(record.home);
           if (repo) roster = await readForgeRoster(repo, rosterSource);
-        } catch {
+        } catch (error) {
           // A partial/failed forge read must never renew the old membership. The ticket board
           // can still sync: roster staleness fences only roster-scoped actions.
-          log('baton: could not read the arena roster; posting the board without a roster refresh (R-BTN-66)');
+          log(`baton: could not read the arena roster (${rosterReadFailure(error)}); posting the board without a roster refresh (R-BTN-66)`);
         }
       }
       // baton.json too is read at the commit posted.

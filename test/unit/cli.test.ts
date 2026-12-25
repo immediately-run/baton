@@ -410,6 +410,23 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['repo', 'add', 'x/y'], key)).toThrow('--owner-key is required');
   });
 
+  it('S-BTN-181: binds a verified repository ID without rounding or combining a backfill with other changes', () => {
+    const id = '12345678901234567890';
+    const set = ['repo', 'set', 'ops', '--forge-repo-id', id];
+    expect(plan('admin', ['repo', 'add', 'o/ops', '--owner-key', PUB, '--forge-repo-id', id], key).body)
+      .toMatchObject({ github: 'o/ops', forge_repo_id: id });
+    expect(plan('admin', set, key)).toEqual({
+      method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', forge_repo_id: id },
+      confirm: { question: `permanently bind ops to forge repository ID ${id}?`, yes: false, terminalOnly: true },
+    });
+    for (const bad of ['', '0', '01', '-1', '1.2', '1e10', id + '1']) {
+      expect(() => plan('admin', ['repo', 'set', 'ops', '--forge-repo-id', bad], key)).toThrow('--forge-repo-id');
+    }
+    expect(() => plan('admin', [...set, '--forge-repo-id', '1'], key)).toThrow('only once');
+    expect(() => plan('admin', [...set, '--remove-sync-key', 'SHA256:fixture'], key)).toThrow('separately');
+    expect(() => plan('admin', [...set, '--yes'], key)).toThrow('not a flag');
+  });
+
   it('S-BTN-255: confirms sync-key removal without changing the admin repo set flags', async () => {
     const args = ['repo', 'set', 'ops', '--remove-sync-key', 'SHA256:fixture'];
     const request = plan('admin', args, key);

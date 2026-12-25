@@ -210,6 +210,9 @@ Enterprise hosts.
     links: `?repo=P` resolves to live arenas whose config repository's current path is `P`, and
     to one whose former path is `P` only while no live arena holds `P`. A `code_repos` entry keeps
     its own `former_paths` (latest 10), updated by id-matched deliveries. Several matches fail safe.
+  - **Existing registrations without an ID.** An administrator can supply a verified
+    `forge_repo_id` once. The change route refuses a different ID once recorded. This
+    does not establish a new owner or authorize a transfer.
   - **Administrative changes (not built, B-45).** The design allows a confirmed manual path
     change to clear a held rename using the verified rename's rewrite, removal of a former path
     with `former_paths_remove`, and re-identification after a transfer with `forge_repo_id`

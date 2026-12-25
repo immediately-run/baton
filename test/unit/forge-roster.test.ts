@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { readForgeRoster } from '../../src/defaults/forges/roster';
+import { readForgeRoster, rosterReadFailure } from '../../src/defaults/forges/roster';
 import type { ForgeRepo } from '../../src/defaults/forges/types';
 
 const github = { forge: 'github', path: 'example/project', webBase: 'https://github.com/example/project', forge_repo_id: '13' } as const;
@@ -89,4 +89,12 @@ it('S-BTN-181: refuses an incomplete permission reading or an unsafe numeric ID'
   });
   await expect(read({ id: 8 })).rejects.toThrow(/permission/);
   await expect(read({ id: Number.MAX_SAFE_INTEGER + 2, permissions: { push: true } })).rejects.toThrow(/immutable/);
+});
+
+it('S-BTN-181: reports fixed categories without forge error details', () => {
+  const err = new Error('sensitive raw data');
+  expect(rosterReadFailure(err)).toBe('forge read or membership verification failed');
+  expect(rosterReadFailure(Object.assign(err, { status: 403 }))).toBe('forge denied access (check the sync credential)');
+  expect(rosterReadFailure(Object.assign(err, { status: 404 }))).toBe('forge resource missing or inaccessible');
+  expect(rosterReadFailure(Object.assign(err, { status: 403, limited: true }))).toBe('forge rate limit');
 });
