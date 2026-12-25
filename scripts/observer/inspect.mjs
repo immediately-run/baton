@@ -10,7 +10,7 @@ export async function observerMetadata(env, get) {
   }
   // Inspect only Worker metadata. Never print an API response or pass a token on argv.
   const read = async path => {
-    const response = await get(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts${path}`, {
+    const response = await get(`https://api.cloudflare.com/client/v4/accounts/${account}/workers${path}`, {
       method: 'GET', redirect: 'error', headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` }, signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) throw new Error(`Cloudflare metadata read failed (HTTP ${response.status})`);
@@ -18,9 +18,19 @@ export async function observerMetadata(env, get) {
     if (!data?.success || !data.result) throw new Error('Cloudflare metadata unavailable');
     return data.result;
   };
-  const scripts = await read('');
+  const scripts = await read('/scripts');
   if (!Array.isArray(scripts) || !scripts.some(s => s?.id === 'baton')) throw new Error('Expected the account hosting Baton');
-  return { exists: scripts.some(s => s?.id === observerName), verify: settings => verifySettings(read, settings) };
+  return {
+    exists: scripts.some(s => s?.id === observerName),
+    verify: settings => verifySettings(path => read('/scripts' + path), settings),
+    // Wrangler can otherwise register a new account subdomain when opening a remote session.
+    async requireProxyHost() {
+      const accountHost = await read('/subdomain');
+      if (typeof accountHost.subdomain !== 'string' || !accountHost.subdomain.trim()) {
+        throw new Error('Remote binding requires an existing account workers.dev subdomain');
+      }
+    },
+  };
 }
 
 async function verifySettings(read, settings = { CREDITS_ONLY_CONFIRMED: 'no' }) {
@@ -38,11 +48,12 @@ async function verifySettings(read, settings = { CREDITS_ONLY_CONFIRMED: 'no' })
 }
 
 export async function inspect(env, get, settings) {
-  const { exists, verify } = await observerMetadata(env, get);
+  const { exists, verify, requireProxyHost } = await observerMetadata(env, get);
   if (!exists) throw new Error('Private observer is missing');
   const { key, baton } = await verify(settings);
   if (!baton) throw new Error('Expected the Baton arena');
   if (!key) throw new Error('OPENAI_API_KEY is missing or is not an encrypted Worker secret');
+  if (!settings || settings.OBSERVER_MODE === 'probe') await requireProxyHost();
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

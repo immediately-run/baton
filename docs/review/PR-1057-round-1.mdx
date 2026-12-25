@@ -1,0 +1,13 @@
+---
+title: "PR 1057 — Private recovery enrollment review"
+description: "Avoid registering an account subdomain to test the private service binding."
+---
+
+[Independent review](https://github.com/immediately-run/baton/pull/1057#pullrequestreview-6509929379)
+of `d6aed783d3092f1567addc19a255356adc680dd5` approved the change with one operational caveat.
+
+Wrangler may register a new workers.dev subdomain for the account when it opens
+a remote binding. Before deployment and again before the probe, require an
+existing account subdomain with a read-only check. A missing subdomain now
+stops enrollment. The observer keeps its own public and preview URLs disabled.
+The disable action works independently of the temporary connection.

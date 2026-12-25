@@ -10,6 +10,7 @@ const ports = () => ({ clock: () => start, check: vi.fn(), publish: vi.fn(), tes
 it('S-BTN-289: checks encrypted key metadata without using the key or writing anything', async () => {
   for (const type of ['secret_text', 'plain_text', null]) {
     const get = vi.fn(async url => {
+      if (url.endsWith('/workers/subdomain')) return Response.json({ success: true, result: { subdomain: 'fixture' } });
       const result = url.endsWith('/scripts') ? [{ id: 'baton' }, { id: 'baton-private-recovery' }]
         : url.endsWith('/subdomain') ? { enabled: false, previews_enabled: false }
         : { bindings: [{ name: 'CREDITS_ONLY_CONFIRMED', type: 'plain_text', text: 'no' },
@@ -18,9 +19,14 @@ it('S-BTN-289: checks encrypted key metadata without using the key or writing an
           ...(type ? [{ name: 'OPENAI_API_KEY', type, text: 'sensitive' }] : [])] };
       return Response.json({ success: true, result });
     });
-    if (type === 'secret_text') await expect(inspect(env, get)).resolves.toBeUndefined();
+    if (type === 'secret_text') {
+      await expect(inspect(env, get)).resolves.toBeUndefined();
+      const missing = (url, opts) => url.endsWith('/workers/subdomain')
+        ? Response.json({ success: true, result: {} }) : get(url, opts);
+      await expect(inspect(env, missing)).rejects.toThrow('existing account');
+    }
     else await expect(inspect(env, get)).rejects.toThrow('missing or is not an encrypted Worker secret');
-    expect(get).toHaveBeenCalledTimes(3);
+    expect(get).toHaveBeenCalledTimes(type === 'secret_text' ? 7 : 3);
     for (const [url, options] of get.mock.calls) {
       expect(new URL(url).origin).toBe('https://api.cloudflare.com');
       expect(options).toMatchObject({ method: 'GET', redirect: 'error' });

@@ -59,7 +59,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OBSERVER_CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
           ACTION: ${{ inputs.action }}
-          OPENAI_PROJECT: ${{ inputs.project }}
           CREDIT_EXPIRY: ${{ inputs.expiry }}
           CREDITS_ONLY_CONFIRMED: ${{ inputs.credits_only }}
         run: node scripts/observer/enroll.mjs

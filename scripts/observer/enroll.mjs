@@ -1,5 +1,6 @@
 // The deployment token stays in the protected job. The model key stays on the Worker.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { getPlatformProxy } from 'wrangler';
 import { observerConfig } from './bootstrap.mjs';
@@ -66,7 +67,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await verify();
     console.log('Verified inference disabled.');
   } else if (process.env.ACTION === 'verify-and-enable') {
-    await enroll(process.env, { check, publish: deploy, test: probe, clock: Date.now });
+    // Keep even the non-secret project id out of the Actions step's printed environment.
+    const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+    await enroll({ ...process.env, OPENAI_PROJECT: inputs.project }, { check, publish: deploy, test: probe, clock: Date.now });
     console.log('Synthetic response validated. Verified private observer in live mode.');
   } else throw new Error('Unknown action');
 }
