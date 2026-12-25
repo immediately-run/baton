@@ -46,7 +46,7 @@ import { schedulingVersion } from './stateVersion';
 import { fleetSummary, instanceView, opaque, REPORT_AGE_FROM, REPORTS_FROM, requireFleetScope, type ViewScope } from './runnerViews';
 import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
-import type { Blocks } from './blocks';
+import { sessionMayAnswer, type Blocks } from './blocks';
 import { dependencyAnswerId, goOnLabel, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import type { NoProgress } from './noProgress';
 import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
@@ -3309,6 +3309,8 @@ export class Claims {
    *  the bounded recent history. */
   syncRecord(repo: string) {
     const local = (id: string) => id.slice(id.indexOf(':') + 1);
+    // S-BTN-243: unary + disqualifies the leg index for this question check.
+    // Look up the run that produced the output even on a large course.
     const live = `t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`;
     // A question on the current arrival is live state, not rolling history. Only the
     // last completed arrival can supply it; a superseded run cannot revive its question.
@@ -3320,46 +3322,51 @@ export class Claims {
        JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE ${live} AND o.schema = ? AND o.name = 'review-question' AND o.value_json IS NOT NULL
          AND l.evidence IS NOT NULL AND l.to_station = s.station
-         AND l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
+         AND +l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
     // At fixed, the gate, review and any merge preflight leading into this series of fixes
     // are live placement evidence. Keep that suffix even if other tickets fill the journal.
-    const fixedWindow = `fixed AS (
-      SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-        WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
-          AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1) AS fix_id
+    // S-BTN-243: collect these tickets' finished runs once, in ticket → claim → leg
+    // order. Inlining nested lookups lets SQLite search the course_finishes index
+    // across every ticket repeatedly for each candidate fix, review and test.
+    const fixedWindow = `fixed_legs AS MATERIALIZED (
+      SELECT t.id AS ticket_id, l.id, l.leg, l.to_station
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+      CROSS JOIN claims c ON c.ticket_id = t.id CROSS JOIN claim_legs l ON l.claim_id = c.id
       WHERE ${live} AND s.station = 'fixed' AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
+        AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL
+    ), fixed AS (
+      SELECT ticket_id AS id, MAX(id) AS fix_id FROM fixed_legs
+      WHERE leg = 'fix' AND to_station = 'fixed' GROUP BY ticket_id
     )`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
       `WITH ${fixedWindow}
        SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
-         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
+         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ?)
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
        WHERE a.ticket_id IN (SELECT value FROM json_each(?))
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
-       WHERE f.fix_id IS NOT NULL AND a.decision_id IN (
-         'fix-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'fix'),
-         'review-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'review'))
-       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       JOIN ticket_stations s ON s.ticket_id = f.id
+       WHERE a.decision_id IN (
+         'fix-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'fix'),
+         'review-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'review'))
+       ORDER BY answered_at DESC`, repo, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     // S-BTN-385: a suspension at the current station can be live before the first sync sees it.
     // Check the newest evidence-bearing run before filtering, so an older wait cannot be revived.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
       `WITH ${fixedWindow}, reviewed AS (
-         SELECT f.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-           WHERE c.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
-             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), f.fix_id) AS review_id
-         FROM fixed f WHERE f.fix_id IS NOT NULL
+         SELECT f.id, COALESCE(MAX(l.id), f.fix_id) AS review_id
+         FROM fixed f LEFT JOIN fixed_legs l ON l.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+         GROUP BY f.id, f.fix_id
        ), anchors AS (
-         SELECT r.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-           WHERE c.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
-             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), r.review_id) AS first_id
-         FROM reviewed r
+         SELECT r.id, COALESCE(MAX(l.id), r.review_id) AS first_id
+         FROM reviewed r LEFT JOIN fixed_legs l ON l.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
+         GROUP BY r.id, r.review_id
        ), recent AS (
          SELECT l.id FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
          WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
@@ -3374,9 +3381,8 @@ export class Claims {
          WHERE ${live} AND l.from_station = s.station AND l.to_station = s.station
            AND k.end_reason = 'suspended:' || s.station
        ), retained AS (
-         SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
+         SELECT l.id FROM anchors a JOIN fixed_legs l ON l.ticket_id = a.id
          WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
-           AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
        )
        SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
@@ -3658,15 +3664,19 @@ export class Claims {
     });
   }
 
-  /** Compatibility for decisions still posted by older sync clients. */
-  resolveDecision(owner: string, ticket: string, body: unknown) {
+  /** Compatibility for decisions still posted by older sync clients. `role` is whose answer it is:
+   *  an administrator's session takes only the options `sessionMayAnswer` admits. */
+  resolveDecision(by: string, ticket: string, body: unknown, role: 'owner' | 'session' = 'owner') {
     const a = checkDecisionAnswer(body);
-    const actor = `owner:${owner}`;
+    const actor = `${role === 'owner' ? 'owner' : 'admin'}:${by}`;
     const d = this.c.blocks.postedDecision(ticket, a.decision);
     if (!d) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
     const option = d.options.find((o) => o.id === a.answer);
     if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
-    this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
+    if (role === 'session' && !sessionMayAnswer(option)) {
+      throw new BatonError('forbidden', `${a.answer} neither grants runs nor holds the ticket: only an owner key answers it (R-BTN-57)`);
+    }
+    this.c.blocks.answerPosted(ticket, a.decision, a.answer, role === 'owner' ? by : actor, this.c.now(), option.label);
     if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
     if (option.hold) this.hold(ticket, option.hold, actor);
     this.c.noProgress?.settle(ticket);

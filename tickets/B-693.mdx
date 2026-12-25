@@ -1,0 +1,63 @@
+---
+id: B-693
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-693 — Show the likely outcome and remaining barriers on each held ticket
+depends_on: [B-691, B-692]
+project: baton
+repos: [baton]
+description: A supervisor deciding whether to retry needs to see both the projected transition and how recently the forge was checked.
+---
+
+**Depends on:** B-691, B-692.
+
+**Spec:** [Ticket reads](../spec/BATON_SPEC/14-api.md#sec-14), [ticket detail](../spec/BATON_SPEC/11-people.md#sec-11-4), [private diagnostics](../spec/BATON_SPEC/05-courses.md#sec-5-4).
+
+**Proposal:** [HQ #144 · Blocker recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/blocker-recovery.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A supervisor deciding whether to retry needs to see both the projected transition and how recently the forge was checked.
+
+B-659 covers current status, B-655 covers inbox choices and B-656 covers queue health. This adds the consequence of a specific release without modifying those actions. Keep the existing aggregate-only factory watch boundary from [PR #1042](https://github.com/immediately-run/baton/pull/1042).
+
+### What to build
+
+1. Expose a scoped ticket read for any held ticket, including those outside over-limit queues. Present the same result on ticket detail and in the ticket CLI. Label the exact decision, failed leg, age, current position, new facts, expected next action, possible fallback and earliest timer action.
+2. Separate Baton's projection from dated forge verification. Show when either is unavailable or needs refreshing. Explain barriers in plain language and identify who can clear each. A new base fix, a healthy host or a free slot suggests inspection only.
+3. Show no release recommendation for another open decision, a park, active claim, unresolved write, contradictory evidence or missing required proof. Explain whether the ordinary timer could still fire. Drop stale projections when the ticket, permission or evidence changes.
+
+### Trust
+
+Check read rights and redact restricted evidence per hop, including identities and counts. Render untrusted fields as text. Never send ticket data to the private observer, factory watch or a model.
+
+### Invariants
+
+Keep [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4) and [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) intact. The preview has no write permission or confirmation token. Leave existing decision controls, batch scope and confirmations unchanged.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+**Not needed:** B-543 — The urgency work is complete. These checks do not change priority propagation.
+
+**Not needed:** B-57 — Core conditions already exist. Read their current shape.
+
+**Not needed:** B-195 — The existing ticket and decision reads suffice. No new session answer route is used.
+
+**Not needed:** B-524 — Preserve the current decision source without migrating existing decisions.
+
+**Not needed:** B-564 — No change to the format or routing of a request for human input is required.
+
+**Not needed:** B-487 — No new notification delivery path is required.
+
+### Exit criteria
+
+- [ ] Extend S-BTN-465 in `test/ui/ticket-page.test.tsx` and S-BTN-261 in `test/integration` for the same condition with different failed and queued legs, an unchanged fallback, a parked hold, a stale observation, restricted data and an unavailable offer. Compare API, CLI and accessible phone and desktop output.
+- [ ] Capture preview traffic and assert reads only. Check hostile values and an expired or superseded result. Run `npm test` including `test/unit/recovery-observer.test.ts` and `scripts/watch/watch.test.mjs` with no change to aggregate payloads.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

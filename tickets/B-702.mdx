@@ -1,0 +1,61 @@
+---
+id: B-702
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-702 — Checkpoint transfer and prove settlement across packaged CLI replacement
+depends_on: [B-700, B-701]
+needs: ["person:Keep B-702 blocked until its external prerequisites are restored by a reviewed ticket edit. Do not acknowledge this need."]
+project: baton
+repos: [baton]
+description: A successful reattachment does not establish that the next hook, end or cleanup succeeded.
+---
+
+**Depends on:** B-700, B-701.
+
+**External prerequisites.** `fieldhouse:FLDH-151`, `fieldhouse:FLDH-152`, `fieldhouse:FLDH-153` must still be completed.
+The two boards could not publish each other's new tickets. Keep this ticket blocked.
+After Fieldhouse publishes the targets and Baton can resolve them with the required
+visibility, restore the qualified dependencies and remove the person need in the
+same edit. Do not acknowledge the need to release work.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4), [BATON_SPEC §9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+**Proposal:** [HQ #144 · Runner upgrades](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/runner-upgrades.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A successful reattachment does not establish that the next hook, end or cleanup succeeded.
+
+B-653 and S-BTN-454 cover basic takeover and fallback. Extend their process fixture to verify evidence through final disposition.
+
+### What to build
+
+1. Wire `upgrade.mjs` and `hostSupervisor.mjs` to the restricted trial and executor proofs. Before disconnect atomically checkpoint transfer ID, generation, approved build digests, executor and course pins, original bounds, slots, operations, ends and cleanup references. Verify actual service identity, readers, wrappers, custody, credentials and time budget. Drain on supervisor or executor change.
+2. Reconcile earlier commits and verify exclusive ownership before continuing. Validate every required hook against trusted invocation and terminal exit evidence before acknowledgement. Preserve valid successor history and settle saved ends without new dispatch.
+3. Allow one compatible fallback with fresh generation against current records. Disqualify the candidate and leave a failed fallback in recovery-only mode. Alert on stalled hooks using measured completion latency and renewals without altering safety deadlines.
+4. Extend the packaged CLI drill in `test/integration/S-BTN-229.runner-half.test.ts` with a disposable three-pass review and controlled faults. Keep the existing multi-slot drill separate from restricted admission.
+5. Support an explicitly pinned read-only custody module via `BATON_E2B_CUSTODY`. Keep a local adapter for isolated runs and identify which one ran. A substitute cannot satisfy the cross-product proof.
+
+### Trust
+
+Read approvals from the host and verify Baton and executor evidence against the same transfer. Neither readiness IPC nor valid-looking stdout proves success.
+
+### Invariants
+
+[R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) and [R-BTN-145](../spec/BATON_SPEC/08-runners.md#sec-8-4) preserve the earliest safety bound. [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) keeps execution with the host. Never restore an older database or infer a forge effect from a hook.
+
+**Not needed:** B-9 — This test uses a controlled executor to observe the stop boundary. Extending process-group discovery is a separate task.
+
+### Exit criteria
+
+- [ ] Run `npm run build:cli` and `BATON_E2B_CUSTODY="$PWD"/../fieldhouse/sandbox/e2b/executor/custody.mjs npm run test:baton -- test/integration/S-BTN-229.runner-half.test.ts --project local`. Assert distinct release directories, blind ordinals 0 through 2, synthesis at ordinal 0, one verdict and separate close and handoff evidence.
+- [ ] Crash on both sides of each transfer checkpoint, complete during transfer, retain a wait and deliver stale controller requests after fallback. Assert no duplicate call, extended deadline, stale acknowledgement or unauthorized admission.
+- [ ] Reject wrapper substitution, wrong hook, null or failed exit and lost settlement evidence. A successful transfer and designated fresh claim each require complete confirmation and cleanup.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

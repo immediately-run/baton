@@ -1,0 +1,49 @@
+---
+id: B-698
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-698 — Fence superseded runner controllers at the Baton transaction
+depends_on: []
+project: baton
+repos: [baton]
+description: Two controllers can share a runner secret while an old heartbeat or end remains in flight.
+---
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1), [BATON_SPEC §9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+**Proposal:** [HQ #144 · Runner upgrades](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/runner-upgrades.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+Two controllers can share a runner secret while an old heartbeat or end remains in flight.
+
+B-652 and B-653 fence the executor and host IPC. This closes the server-side race at the holder check in `src/core/claims.ts`.
+
+### What to build
+
+1. Add a negotiated binding for supervised installations to the runner protocol, authenticated separately for each controller generation by the host. Serialize takeover and fallback against the current generation in Baton.
+2. Check the binding in the transaction of every controller mutation, including heartbeat, claim, advance, conditions, receipt changes and end. Audit routes under `src/core/routes/` and refuse transfer unless all participating paths enforce it.
+3. Expose authoritative generation and committed state for reconciliation after a lost switch reply. A switch alone cannot renew a lease or replay a request.
+
+### Trust
+
+Authenticate the host and bind generation proof to the installation and session. A runner secret or a larger integer alone cannot install a controller. Validate every new field before SQL.
+
+### Invariants
+
+[R-BTN-14](../spec/BATON_SPEC/08-runners.md#sec-8-1) preserves the session secret and [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) preserves lease loss. [R-BTN-146](../spec/BATON_SPEC/08-runners.md#sec-8-2) still governs arena access. Independent safety stops remain available.
+
+### Exit criteria
+
+- [ ] Run `npm run test:baton -- test/integration/controller-generation.test.ts` on both hosts. Race takeover and fallback against each mutation in both orders. Earlier commits remain observable once and delayed requests leave claims, receipts and heartbeat time unchanged.
+- [ ] In the same suite reject missing proof, another installation with the same key, lost-response replays and a legacy endpoint under a protected session. An unrelated ordinary runner still progresses.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

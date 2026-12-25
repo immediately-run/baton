@@ -1,0 +1,49 @@
+---
+id: B-689
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-689 — Exercise bounded draft readers under continuous demand for landing turns
+depends_on: [B-686, B-683]
+project: baton
+repos: [baton]
+description: A waiting writer can starve draft tests or wait forever behind newly admitted readers.
+---
+
+**Depends on:** B-686, B-683.
+
+**Spec:** [BATON_SPEC §5.4](../spec/BATON_SPEC/05-courses.md#sec-5-4), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A waiting writer can starve draft tests or wait forever behind newly admitted readers.
+
+B-607 addresses exclusive merge capacity. Reader admission is a separate conditional experiment with no change to default draft scheduling.
+
+### What to build
+
+1. Build a disposable comparison mode for targets with measured draft losses. Classify draft and uncertain home tests as shared readers. Require finite request and reader deadlines, release shared access before waiting to write and expire stale requests.
+2. Freeze new readers only when a feasible writer is waiting. Drain the active set before a routine writer. After a writer admit only the readers queued at that cutoff, up to capacity, then give eligible writers another turn.
+3. Escalate overdue readers, resume admission after an undispatched writer vanishes and keep the outstanding-operation guard intact. Export queue age and waits for comparison.
+
+### Trust
+
+Use server time, authorized scope and feasibility reports. Missing classification cannot imply a free target.
+
+### Invariants
+
+Keep reader control disabled outside fixtures pending draft-loss evidence. A missed deadline cannot prove non-delivery. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still fences a lost lease.
+
+### Exit criteria
+
+- [ ] Under `npm test` add `test/integration/` scenarios on both backends with continuous reader and writer arrivals. Assert no reader barging, bounded batches, no upgrade deadlock and progress for both classes.
+- [ ] Put an impossible request ahead of a feasible writer and queued drafts. With `setClock` verify both progress, overdue escalation, expiration before dispatch and continued protection after dispatch.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

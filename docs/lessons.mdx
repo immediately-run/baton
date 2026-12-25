@@ -338,7 +338,7 @@ B-193 (#235) merged this way.
 
 - **When an agent runs inside a server, the server's environment is the agent's environment;
   the client's env does not travel with the prompt.** What changed: recorded in
-  [interventions](interventions.mdx) (2026-11-17 20:18). *Still true until the executor starts
+  [interventions](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-17-2018-joinable-legs-ran-without-their-instructions.mdx) (2026-11-17 20:18). *Still true until the executor starts
   the server with the leg's env.*
 
 ## 2026-11-18 — a spent provider looks like 36 failing tickets
@@ -346,7 +346,7 @@ B-193 (#235) merged this way.
 At 11:02 the GLM plan's five-hour limit made every opencode leg on bering exit within seconds
 (`Usage limit reached for 5 hour`). Each end read `released:cannot-finish:transient`, so the
 runners moved to the next ticket and spent one attempt on 36 tickets in about ten minutes
-before nothing was left to claim ([interventions](interventions.mdx), 2026-11-18 11:02).
+before nothing was left to claim ([interventions](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-18-1102-the-glm-plan-s-usage-limit-one-wasted-attempt-on-36-tickets.mdx), 2026-11-18 11:02).
 
 - **A runner cannot tell a spent provider from a hard ticket: both are an agent exiting early.
   Until the runner checks its provider (B-247), a limit shows up as a burst of transient ends
@@ -357,7 +357,7 @@ before nothing was left to claim ([interventions](interventions.mdx), 2026-11-18
 
 R3-1208's runner deleted the Worker's Access settings from `wrangler.toml`, its own review leg
 passed it, and its merge leg merged it (#280) without the owner seeing it; only a flaky deploy
-kept it from production for six hours ([interventions](interventions.mdx), 2026-11-18 10:37).
+kept it from production for six hours ([interventions](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-18-1037-a-runner-s-merge-leg-landed-a-deploy-settings-change.mdx), 2026-11-18 10:37).
 
 - **The rule that deploy configuration needs the owner lives in CLAUDE.md, which binds an agent
   only as far as it reads it; nothing in create-pr enforces it.** What changed: nothing yet
@@ -390,7 +390,7 @@ rest of that request).
 
 ## 2026-11-21 — the gateway's fence dropped the host's own replies
 
-Evidence: [interventions, 2026-11-21 06:36](interventions.mdx); runner logs
+Evidence: [interventions, 2026-11-21 06:36](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-21-0636-bering-s-legs-cannot-reach-the-fieldhouse-gateway-the-runners.mdx); runner logs
 `runner-run-20261121-064346-r1.log` and `-064345-r2.log` on bering.
 
 **A fence on a NATed address must let established replies in: a host-originated connection's
@@ -404,7 +404,7 @@ repository's copy still needs it.
 
 ## 2026-11-22 — a flaky test that copies the host's environment hid a real secret leak
 
-Evidence: [interventions, 2026-11-22 13:50–17:25](interventions.mdx); #354 and its two review
+Evidence: [interventions, 2026-11-22 13:50–17:25](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-22-1350-a-flaky-masking-test-was-a-real-leak-of-secrets-into-runner.mdx); #354 and its two review
 rounds; `run-tests` archives of B-244 and B-249 on bering.
 
 **A test that fails differently on each run, on unrelated PRs, is evidence, not noise: read
@@ -416,7 +416,7 @@ fragment, which was the leak itself. What changed: #354 fixed the masker, with f
 
 ## 2026-11-23 — "reviewed" is a station, and exit 0 is not a merge
 
-Evidence: [interventions, 2026-11-22 06:42 and 2026-11-23 08:50](interventions.mdx); #357,
+Evidence: [interventions, 2026-11-22 06:42 and 2026-11-23 08:50](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-22-0642-15-tickets-parked-at-reviewed-after-three-review-rounds-the.mdx); #357,
 #385.
 
 **Read a review round's verdict, and check the forge for a merge; never infer either from a
@@ -429,7 +429,7 @@ with the forge, and the supervisor merges only after reading each check's conclu
 
 ## 2026-11-24 — a runner holds the gateway key it read at start
 
-Evidence: [interventions, 2026-11-24 10:19–13:50](interventions.mdx); B-322's run-tests at
+Evidence: [interventions, 2026-11-24 10:19–13:50](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-24-1019-the-gateway-key-was-re-issued-under-a-running-runner-every-leg.mdx); B-322's run-tests at
 10:19 in `runner-run-20261123-225903-r1.log` on bering.
 
 **Re-issuing a runner's gateway key revokes the copy the running runner holds: after
@@ -459,7 +459,7 @@ should be the agent's.
 
 ## 2026-11-24 — four failures, one shape: a component recounting or copying a fact another owns
 
-Evidence: [interventions, 2026-11-24 09:45–19:07](interventions.mdx); B-324, B-335 (#412),
+Evidence: [interventions, 2026-11-24 09:45–19:07](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-24-0945-the-runner-numbered-a-claim-s-runs-1-3-5-the-second-review.mdx); B-324, B-335 (#412),
 the two lessons above.
 
 **A runner, stub or log line that derives a fact Baton or the course file already holds will
@@ -487,7 +487,7 @@ supervisor's idle check reads `?state=` for every state and groups the reasons f
 
 ## 2026-11-24 — a fix for "ends that name nothing" released none of the 44, because they all named something
 
-Evidence: [interventions, 2026-11-24 20:00](interventions.mdx); B-39's history (claim 437, no
+Evidence: [interventions, 2026-11-24 20:00](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-24-2000-44-parked-tickets-never-confirmed-their-ends-name-evidence-and.mdx); B-39's history (claim 437, no
 event after 2026-11-21 12:30 across six accepted syncs since #400 deployed).
 
 **Before fixing a confirmation rule, read what the stuck ends actually carry, not what their leg
@@ -498,7 +498,7 @@ so ends naming a commit or a URL are confirmed by their evidence.
 
 ## 2026-11-25 — a sync change merged and deployed is not running until the workflow's pin moves
 
-Evidence: [interventions, 2026-11-24 20:00](interventions.mdx); the `baton sync` run of
+Evidence: [interventions, 2026-11-24 20:00](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-24-2000-44-parked-tickets-never-confirmed-their-ends-name-evidence-and.mdx); the `baton sync` run of
 2026-11-25 01:24 UTC (no `baton: evidence` line); `GET /v1/repositories/baton/tickets?state=unconfirmed`
 still counting 54 afterwards.
 
@@ -512,7 +512,7 @@ to `d8f10fc0`.
 
 ## 2026-11-25 — a runner that cannot place a sandbox empties the queue in minutes
 
-Evidence: [interventions, 2026-11-25 11:30–12:47](interventions.mdx);
+Evidence: [interventions, 2026-11-25 11:30–12:47](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-25-1130-bering-overloaded-the-runner-churned-43-tickets-through.mdx);
 `runner-run-20261124-210538-r1.log` on bering, 47 lines "cannot map 4096 MiB of guest memory".
 
 **A runner keeps claiming while its executor cannot run anything: every claim fails at once,
@@ -528,7 +528,7 @@ shell) and restart it once sandboxes start.
 
 ## 2026-11-26 — an exemption keyed on "any repository named" switched a guard off everywhere
 
-Evidence: [interventions, 2026-11-26 run-tests ↔ fix loops](interventions.mdx); B-322's branch
+Evidence: [interventions, 2026-11-26 run-tests ↔ fix loops](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-26-run-tests-fix-loops-on-b-322-and-b-8-b-231-s-check-was-off-for.mdx); B-322's branch
 (eight `tests red` markers in two hours, no fix commits between them); #447.
 
 **A guard's exemption must be tested on the case it exempts, and on the common case it must
@@ -542,7 +542,7 @@ code.
 
 ## 2026-11-26 — a wrapper that works beside its sibling fails where it is shipped alone
 
-Evidence: [interventions, 2026-11-26 14:20–15:18](interventions.mdx);
+Evidence: [interventions, 2026-11-26 14:20–15:18](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-26-1420-two-runner-restarts-450-s-stubs-then-a-cli-that-failed-every.mdx);
 `runner-run-20261126-154536-r1.log` on bering ("describe wrote no outcome", 14 times);
 fieldhouse `sandbox/e2b/executor/executor.mjs` (`sbx.files.write(brief.wrapper, …)`).
 
@@ -557,7 +557,7 @@ runner's CLI, run one source check by hand against it (`echo '[]' | node <wrappe
 
 ## 2026-11-27 — Baton's station is the record, but the sync could still write it, and the ticket file only copies it
 
-Evidence: [interventions, 2026-11-27](interventions.mdx) (93 tickets);
+Evidence: [interventions, 2026-11-27](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-27-93-tickets-baton-held-at-merged-whose-files-still-said-open-56.mdx) (93 tickets);
 [#468](https://github.com/immediately-run/baton/pull/468) (the 0.1 plan, corrected after it
 ranked merged tickets); [#469](https://github.com/immediately-run/baton/pull/469) (the sweep and
 its list of 33); B-374; `src/core/stations.ts` ("git wins", `git-moved`).
@@ -577,7 +577,7 @@ from. *Still true* until B-120 and B-374 land.
 
 ## 2026-11-29 — a rule and a gate that contradict each other wedge a ticket without a sound
 
-Evidence: [interventions, 2026-11-29 13:14](interventions.mdx); PR #349's hand-offs of
+Evidence: [interventions, 2026-11-29 13:14](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-29-1314-b-42-wedged-its-fix-legs-may-not-write-the-files-its-gate.mdx); PR #349's hand-offs of
 2026-11-26 and
 [2026-11-29](https://github.com/immediately-run/baton/pull/349#issuecomment-7256392127).
 
@@ -593,7 +593,7 @@ reason twice is a wedge. *Status: still true.*
 
 ## 2026-11-29 — a round that is counted by pushes cannot run out when nothing is pushed
 
-Evidence: [interventions, 2026-11-29 10:49–16:19](interventions.mdx); Fieldhouse #50 (20
+Evidence: [interventions, 2026-11-29 10:49–16:19](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-29-1049-b-136-reviewed-again-and-again-on-a-head-nobody-can-move.mdx); Fieldhouse #50 (20
 verdicts, head unchanged since 2026-11-27); `timelineOf` in `src/defaults/course-pr.ts`.
 
 **A bound that counts progress does not bound a ticket that makes none: the sync merges verdicts
@@ -1032,7 +1032,7 @@ Evidence: #714 (B-513) merged as `83ec1d6a6` at 10:17 UTC, from a supervising se
 
 ## 2026-12-15 — A raw call to a ticket sequence needs the store's highest number as its floor
 
-Evidence: on 2026-12-15 a cloud session asked `POST /v1/repositories/hq/sequences/ticket-ir/next` for five numbers with an empty body and got 1 to 5, while `hq` already held IR-1 to IR-136. The same call with `{"floor": 136}` returned 137 to 141 ([interventions, 2026-12-15 07:56](interventions.mdx)).
+Evidence: on 2026-12-15 a cloud session asked `POST /v1/repositories/hq/sequences/ticket-ir/next` for five numbers with an empty body and got 1 to 5, while `hq` already held IR-1 to IR-136. The same call with `{"floor": 136}` returned 137 to 141 ([interventions, 2026-12-15 07:56](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-15-0756-hq-ten-owner-holds-five-tickets-filed-two-prs-merged-by-hand.mdx)).
 
 **The sequence hands out `max(stored, floor) + 1`, and the caller supplies the floor: take a number through `baton tickets next` or Dibber's coordinator, which pass it, and never by a bare `POST`.** A sequence that has never been asked before starts at 0, so the first bare call in an old store collides with every existing ticket.
 
@@ -1048,7 +1048,7 @@ What changed: nothing. The eight questions are still open and the owner was told
 
 ## 2026-12-15 — A hand landing can cost a draft's test run, not only a merge leg's
 
-Evidence: on 2026-12-15 a cloud session checked Baton's board for a merge leg before each hand merge and found none. vltava2's supervisor pointed out at 11:11 UTC that a draft pull request's `run-tests` also fails at its end when `main` moved while it tested ("the default branch moved while testing; retest before marking the draft ready"); B-611 had lost 40 minutes that way at 09:21, five minutes after the session's own #918 landed while vltava2 held that run. The session's #929 at 10:55 probably cost B-425's run on bering, and its #925 at 11:12 knowingly cost B-603's on vltava2 ([interventions, 2026-12-15 10:55 and 11:12](interventions.mdx)).
+Evidence: on 2026-12-15 a cloud session checked Baton's board for a merge leg before each hand merge and found none. vltava2's supervisor pointed out at 11:11 UTC that a draft pull request's `run-tests` also fails at its end when `main` moved while it tested ("the default branch moved while testing; retest before marking the draft ready"); B-611 had lost 40 minutes that way at 09:21, five minutes after the session's own #918 landed while vltava2 held that run. The session's #929 at 10:55 probably cost B-425's run on bering, and its #925 at 11:12 knowingly cost B-603's on vltava2 ([interventions, 2026-12-15 10:55 and 11:12](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-15-1055-929-merged-by-hand-the-spotter-experiments-deferred-written.mdx)).
 
 **Before a hand landing, read every held ticket's leg and whether its pull request is a draft: a `merge` leg and a draft's `run-tests` each lose about 40 minutes when `main` moves. Say which run a landing will cost, and land between runs where nothing more urgent depends on it.** `GET /v1/repositories/<id>/board` lists the holders and each ticket's read gives `claim.leg` and `claim.claimed_at`, which is enough to see when a run started.
 
@@ -1056,7 +1056,7 @@ What changed: the session checks both before a landing and names the cost to bot
 
 ## 2026-12-15 — The refused `depend`, explained: a check reads a field the sync now always empties
 
-Evidence: the entry above this day's (`depend` refused on eight dependency questions) left the cause open. It is in [interventions, 2026-12-15 14:25](interventions.mdx): B-442's check reads the ticket row's `depends_on`, and since B-436 the sync of a Markdown source posts `depends_on: []` and carries each prerequisite as `depends_at`. A copy of the B-442 test posting that shape fails with the production refusal.
+Evidence: the entry above this day's (`depend` refused on eight dependency questions) left the cause open. It is in [interventions, 2026-12-15 14:25](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-15-1425-diagnosis-depend-cannot-be-answered-in-a-markdown-source-arena.mdx): B-442's check reads the ticket row's `depends_on`, and since B-436 the sync of a Markdown source posts `depends_on: []` and carries each prerequisite as `depends_at`. A copy of the B-442 test posting that shape fails with the production refusal.
 
 **When Baton refuses an answer the record seems to support, read what the sync posts, not what the ticket file says: the stored row is the sync's payload, and a later change can stop filling a field an earlier check still reads.** The committed test stayed green because it posts a shape the sync no longer produces, so a test of an owner's answer should build its post with the sync's own code.
 
@@ -1083,7 +1083,7 @@ review and the live ticket stayed at its recorded station.
 
 ## 2026-12-22 — Verify the actual service's group membership
 
-**Run the capability probe in the same service context as the supervisor.** On vltava2, the login shell had access to the key socket and the existing user service manager did not. The latter advertised only withheld-credential checks. A system service with the runner's existing user and key-service group restored both inference capabilities. See the [installation record](interventions.mdx) for [#1020](https://github.com/immediately-run/baton/pull/1020).
+**Run the capability probe in the same service context as the supervisor.** On vltava2, the login shell had access to the key socket and the existing user service manager did not. The latter advertised only withheld-credential checks. A system service with the runner's existing user and key-service group restored both inference capabilities. See the [installation record](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-22-1430-verified-the-service-accounts-and-started-both-supervisors.mdx) for [#1020](https://github.com/immediately-run/baton/pull/1020).
 
 ## 2026-12-22 — A ready queue can have no runner serving its course
 
@@ -1116,7 +1116,7 @@ Vltava2 had no active claim when the supervisor refused the next upgrade. Its jo
 still owed a stop for B-478 claim 3083. Matching the saved session to its launch record,
 listing the provider's sandboxes and looking up that sandbox directly established that
 it was gone. A timeout or an authentication failure would have left that question open.
-See the 08:13 UTC [intervention](interventions.mdx) for the recovery sequence.
+See the 08:13 UTC [intervention](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-23-0813-confirm-cleanup-of-an-expired-sandbox-before-restarting.mdx) for the recovery sequence.
 
 ## 2026-12-23 — Merge evidence can leave the failed leg in place
 
@@ -1127,3 +1127,17 @@ matching the merge commit on `main`. After `retry`, bering took B-576 for `recon
 and B-514 for `adjudicate`. The latter returned the same incomplete result described in
 [B-627](../tickets/B-627.mdx). Leave condition 2378 in place until the failed path is fixed
 or Baton can reconcile the merge directly. The evidence alone cannot predict the next leg.
+
+## 2026-12-24 — A dashboard index changed the board sync query plan
+
+**Check the observation query with overlapping test, review and fix histories when
+adding a leg index.** The last accepted board at 08:22 UTC preceded the
+[course metrics deployment](https://github.com/immediately-run/baton/actions/runs/51537415913).
+The [next push sync](https://github.com/immediately-run/baton/actions/runs/51546447032)
+and [subsequent retry](https://github.com/immediately-run/baton/actions/runs/51566567927/attempts/2)
+failed while requesting an observation. Neither issued a new number. Both test hosts
+chose the new `course_finishes` index for ticket-specific lookups. SQLite repeatedly
+searched unrelated runs while finding the test before a review. The sync now selects
+finished runs through each relevant ticket's claims and computes the retained history
+from that set. S-BTN-243 checks the plan and the surviving evidence after 2,000 newer
+runs. Verify live recovery by comparing the accepted board revision with the merge.

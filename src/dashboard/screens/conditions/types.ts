@@ -60,11 +60,26 @@ export interface Question {
   waiting?: Waiting;
 }
 
+/** An open decision the ticket's sync posted (`needs-you`, `ticket.show`): the options with what
+ *  each one does, and whether this caller may take it. */
+export interface PostedDecision {
+  ticket_id: string;
+  title?: string;
+  decision_id: string;
+  leg: string | null;
+  asks: string;
+  question: string | null;
+  url: string | null;
+  since: number | null;
+  options: { id: string; label?: string; recommended?: boolean; action: string; answerable: boolean }[];
+}
+
 /** `repo.needs-you`. */
 export interface NeedsYou {
   repository: string;
   conditions: Condition[];
   questions: Question[];
+  decisions?: PostedDecision[];
   diagnostics?: {
     sync_late: { kind: string; wanted_at: number }[];
     forge_secret_missing: { kind: string; use: string }[];

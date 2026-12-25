@@ -82,6 +82,25 @@ export function decisionOptionActions(options: readonly PostedDecisionOption[] |
     action: o.hold ? 'records this answer, closes the decision, and holds the ticket until an owner lifts the hold' : `records this answer, closes the decision and its notices, and unblocks the ticket${o.grants ? `, granting the leg ‘${o.grants.leg}’ ${o.grants.runs} more run${o.grants.runs === 1 ? '' : 's'} beyond the course’s max_runs` : ''}`,
   }));
 }
+/** May an administrator's session answer with this option (R-BTN-155)? Only where the answer does
+ *  what that session may already do: grant runs, or hold the ticket. Any other option is the
+ *  owner's word on the work itself (`merge` waives a review), and an administrator is never the
+ *  owner (R-BTN-57). */
+export const sessionMayAnswer = (o: Pick<PostedDecisionOption, 'grants' | 'hold'>): boolean => o.grants !== undefined || o.hold !== undefined;
+
+/** An open decision the ticket's sync posted, as the reads list it. */
+export interface OpenDecision {
+  ticket_id: string;
+  title: string;
+  decision_id: string;
+  leg: string | null;
+  asks: string;
+  question: string | null;
+  url: string | null;
+  since: number | null;
+  options: (ReturnType<typeof decisionOptionActions>[number] & { answerable: boolean })[];
+}
+
 /** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton.stalled`. */
 export const STALLED_AFTER_MS = 72 * 3_600_000;
 /** The waits Baton stores itself, which raise no `baton.stalled`: each is under Needs you
@@ -451,6 +470,22 @@ export class Blocks {
     } catch {
       return { options: [] };
     }
+  }
+
+  /** The open decisions of a repository, or of one ticket: what the dashboard draws (R-BTN-163).
+   *  `answers` says which options the caller may take; the write decides again. */
+  openDecisions(repository: string, answers: (o: PostedDecisionOption) => boolean, ticket?: string): OpenDecision[] {
+    return this.rows<Omit<OpenDecision, 'options'> & { options_json: string | null }>(
+      `SELECT d.ticket_id, t.title, d.decision_id, NULLIF(d.leg, '') AS leg, d.asks, d.question, d.url, d.options_json,
+              (SELECT MIN(b.since) FROM ticket_blocks b WHERE b.ticket_id = d.ticket_id AND b.kind = 'decision' AND b.ref = d.decision_id) AS since
+       FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id
+       WHERE t.repository_id = ? AND d.source = 'sync' AND (? IS NULL OR d.ticket_id = ?)
+       ORDER BY since IS NULL, since, d.ticket_id, d.decision_id`, repository, ticket ?? null, ticket ?? null)
+      .map(({ options_json, ...d }) => {
+        const options = options_json ? (JSON.parse(options_json) as PostedDecisionOption[]) : [];
+        const actions = decisionOptionActions(options);
+        return { ...d, options: options.map((o, i) => ({ ...actions[i], answerable: answers(o) })) };
+      });
   }
 
   /** B-110: the owner answered a sync-posted decision — recorded once, the decision and its

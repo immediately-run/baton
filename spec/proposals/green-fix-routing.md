@@ -269,7 +269,7 @@ Part 2 can be shown on B-380 only if it lands before part 3. The proposed order 
 1. **Build B-495, part 3.** Once it runs on bering, retry B-392 with the owner key (the released
    CLI's `resolve … baton:retries retry`). Expected: the fix ends `Retest: …` without an agent,
    then `run-tests`. Then retry B-380, with the same expectation. Record both here and in
-   `docs/interventions.mdx`.
+   [HQ’s intervention log](https://github.com/immediately-run/hq/tree/main/factory/interventions).
 2. **Build B-496, part 2.** Its first live case is the next fix leg that finds nothing on an
    unmoved tree.
 3. **Build B-497, part 1.** Its first live case is the next run-tests on bering that meets

@@ -61,6 +61,31 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(link.parentElement?.textContent).toContain('13 over');
   });
 
+  it('S-BTN-467: draws a posted decision with a button for what this session may answer', async () => {
+    const decision = (local: string) => ({ ticket_id: `docs:${local}`, title: `${local} — a fixture`, decision_id: 'review-rounds-3', leg: 'adjudicate', asks: 'owner', url: null, since: NOW - 60_000,
+      question: `${HOSTILE} start a 4th round?`, options: [
+        { id: 'merge', action: 'records this answer', answerable: false }, { id: 'round', action: 'grants one more run', answerable: true }] });
+    const answer = needs({ decisions: [decision('A'), decision('B')] });
+    const { calls } = renderList(answer, { 'POST /v1/ui/tickets/docs%3AB/decisions/review-rounds-3/answer': { ok: true } });
+    const list = await screen.findByRole('list', { name: 'Decisions waiting for an answer' });
+    expect(list.textContent).toContain(HOSTILE);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByText('Nothing needs you right now.')).toBeNull();
+    const b = rowsOf()[1];
+    expect(within(b).queryByRole('button', { name: /merge/ })).toBeNull();
+    expect(b.textContent).toContain('baton owner -i KEY resolve docs B review-rounds-3 merge');
+    fireEvent.click(within(b).getByRole('button', { name: /^Answer round/ }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { answer: 'round' } }));
+    // The ticket page's link lands on that ticket's decision alone.
+    for (const [query, left] of [['ticket=docs%3AA', 1], ['authority=here', 2], ['authority=elsewhere', 0], ['type=hitl', 0]] as const) {
+      cleanup();
+      goTo(`/repositories/docs/conditions?${query}`);
+      renderList(answer);
+      await screen.findByRole('heading', { name: 'Needs you' });
+      expect(rowsOf(), query).toHaveLength(left);
+    }
+  });
+
   it('S-BTN-131: explains the courier warning and shows its counts without a resolve action', async () => {
     renderList(needs({ conditions: [condition(9, { type: 'baton.old-form', disposition: 'notify', ticket_id: undefined, leg: undefined,
       restarts: null, detail: { codes: [{ code: 'personal-courier', count: 2 }, { code: 'runner-heartbeat', count: 3 }] } })] }));
@@ -381,6 +406,8 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ decision: 'baton.retries', answer: 'retry', station: 'filed', dry_run: true }]);
 
+    // The answer shows before the page's refresh ends; until then the button is disabled.
+    await waitFor(() => expect((batch as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(batch);
     expect((screen.getByLabelText('station') as HTMLInputElement).value).toBe('filed');
     fireEvent.click(screen.getByLabelText('dry run'));
