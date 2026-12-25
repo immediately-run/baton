@@ -1,0 +1,73 @@
+---
+id: B-710
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-710 — Keep a person's own answer id when a claim defers the answer
+depends_on: []
+order: 1083
+project: baton
+repos: [baton]
+description: "An answer that carries its own id loses it if a claim holds the ticket. Baton keeps the answer without the id, and fills in the default when the hold ends."
+---
+
+**Depends on:** none.
+
+**Spec:** [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (a person's answer and its `id`) and [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (an answer given during a hold is applied when the hold ends).
+
+**Related:** B-640 (gave an answer without an id a default one; a [review finding](https://github.com/immediately-run/baton/pull/973#discussion_r4990252626) left open when its PR merged).
+
+### Why
+
+A person's answer may carry its own `id`. Baton stores that id if the ticket is free, and loses it if a claim holds the ticket.
+
+Reproduced on `main` at `2cae8f3c` with a throwaway test: a person leg with no question, answered by the owner with `id: my-own-id`.
+
+| When the answer arrives | Response | Stored answer's `id` |
+|---|---|---|
+| No claim holds the ticket | 200 | `my-own-id` |
+| A runner holds the ticket; the hold then ends | 200, `deferred: true` | `decide-1` |
+
+`Questions.apply` (`src/core/questions.ts`) checks the answer with its id, then keeps the leg, option, outcome, writer and refs in the `pending_*` columns of `ticket_questions`, but not the id. `applyPending` applies the answer later with `id: ''`, so Baton fills in the default: the question's id, or `<leg>-<n>` when there is none.
+
+The caller gets a 200 both times and isn't told that the id changed. A later leg that reads the answer sees an id nobody supplied. Before B-640 the id was lost too, and the stored one was empty.
+
+Only a direct answer to a leg with no question id is affected. When there is a question id, a different one is refused at once.
+
+### What to build
+
+1. **Keep the supplied id with the deferred answer**, in a new nullable `pending_*` column of `ticket_questions`, and clear it wherever the other `pending_*` columns are cleared.
+2. **Apply the deferred answer with that id.** An answer that supplied none still gets the default when it is applied.
+
+A deferred answer stored before the migration has no recorded id. It keeps today's default.
+
+### Trust
+
+No new input. The id is already accepted from the same writers, and checked against the question and the output schema before the answer is deferred. It is checked again when it is applied.
+
+### Invariants
+
+- A direct answer stores the same `id` whether or not a claim held the ticket when it arrived (R-BTN-116, R-BTN-39).
+- An answer whose id isn't the question's is still refused (R-BTN-116).
+- A new question still drops an answer that was waiting for the old one.
+
+### Exit criteria
+
+- [ ] A test: an answer with its own id, given while a claim holds the ticket, is stored with that id after the hold ends. It fails on today's `main`.
+- [ ] A test: an answer without an id, given during a hold, still gets the default id.
+- [ ] A test: a deferred answer stored before the migration is applied with the default id.
+- [ ] `npm test` and `npm run typecheck` pass.
+
+**Not needed:** B-352 — it changes which leg Baton selects; this ticket keeps one more field of an answer already accepted.
+
+**Not needed:** B-522 — it adds a case that queues a person's leg; the answer to that leg is handled as today.
+
+**Not needed:** B-523 — it adds a way to ask a person; how the answer is kept during a hold doesn't change.
+
+**Not needed:** B-564 — it retires other ways to ask a person; answers to a person's leg stay.
+
+## Status
+
+_filed 2026-12-25, from a review finding on [baton#973](https://github.com/immediately-run/baton/pull/973)._
