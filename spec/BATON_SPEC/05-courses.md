@@ -76,6 +76,19 @@ Designs for this section that are not built are on the proposal page
     against the pinned source, with the CLI at that pin — and each committed
     `.baton/courses/standard-<id>/` source tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
     it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
+  - **`baton repo init --check --diff BASE HEAD [--course ID]`** reads only committed Git
+    snapshots, resolving listed courses as the sync does without running their code. It compares all
+    listed courses unless one is named, using one observed head per unpinned branch per comparison.
+    It prints changes to the course version and minimum runner version, start and end, and each
+    leg's capabilities and work requirements, run, duration and queue bounds, departure and
+    outcome stations, and contract version. No change to those fields prints nothing. For a PR
+    changing `.baton/`, CI compares the target with the merge candidate and requires the exact
+    result in a `text` code block under `## Resolved course diff` in the description recorded
+    by the triggering event, even when the block is empty. Editing the description alone does
+    not trigger the check or change its result; a rerun of the same event still reads the old
+    description. The standard `create-pr` merge leg leaves a home PR changing `.baton/`
+    to a person and quotes the independently computed block in a PR comment referenced in the
+    hand-off reason (S-BTN-447).
   - **Trust.** Naming a source adopts its code with the rights of where it runs: the station
     function in the sync job's environment, leg scripts on runners (R-BTN-133).
 
@@ -505,6 +518,22 @@ Designs for this section that are not built are on the proposal page
     and the course's stalled runs. Distinguish the queued leg from the last attempt.
     Lifting a hold alone leaves depth unchanged. A person can review individual decisions
     or confirm an exact selection of open retry decisions (R-BTN-122).
+  - **Operational measurements (S-BTN-289).** Count entries into and exits from each
+    queue with membership changes. Count an entry after a recorded run of that leg on
+    that ticket and course as a return. A claim can remove a ticket without starting
+    or finishing a run. Show finished runs and their most frequent recorded next legs
+    separately. Reconstruct hourly depth from
+    the current count and recorded deltas only within observed history. Estimate the
+    time to the limit only for a single over-limit legacy queue after three complete
+    hours of net drainage with finishes in each and no subsequent growth. Withhold
+    the estimate when the held tickets alone exceed the limit.
+    Explain sampled offers per visible live runner using the claim gates, checking
+    compatibility independently of runner and key ceilings. Distinguish zero
+    concurrency from occupied slots and show mixed capability, protocol and
+    permission gaps together. Preserve the representative
+    refusal on the ticket read. Show recent retry and park decisions with later
+    claims, runs, station changes, renewed holds, reconciliation and closure. Compare
+    finishes on those tickets over equal periods without attributing causation.
   - A deployment may enroll one arena for read-only investigation. On alarms at most once
     per minute, send the private observer the eight largest excesses, with aggregate hold,
     last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
@@ -517,6 +546,23 @@ Designs for this section that are not built are on the proposal page
     unexpired and unwithdrawn cases for this arena, course and leg may inform the
     ranking. Withdrawing a case retains its history. Observation and suggestion
     grant no action and have no part in allocation, authorization or retry policy.
+  - **Private supervision (S-BTN-289).** An operator can project a full current course
+    read to counts for one tenant, instance, arena, course version, leg and local host.
+    An optional trusted reader polls only that production course by authenticated GET.
+    It refuses redirects and sends only projected measurements or a scoped failure
+    over a private channel. A failure immediately withholds advice until a newer read.
+    The brief distinguishes held pressure and net departures from admission under
+    station watermarks. A separate local monitor accepts only that scope. It needs
+    no Baton credential and records no ticket or runner
+    identity. It checks queue pressure, offer coverage, returns, finishes, course stalls
+    and retry outcomes independently of local memory and filesystem headroom.
+    A partial fleet cannot establish lack of capacity. Missing observations and gaps
+    break consecutive readings and never establish recovery. Two consecutive healthy
+    readings close an occurrence. The supervising session sees fixed checks and past
+    verdicts only while current supporting evidence is fresh. An operator may separately
+    inspect reviewed symptoms, provenance and outcomes in the same scope. The monitor
+    has no control or publication rights. Voluntary interruption counts and measured
+    effort stay outside retrieval. This local path sends nothing to the model.
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
     appears in its arena's queue-health report. The report shows its age and the refusal codes
     with counts for this queue episode, also grouped by runner. Baton counts exclusions at the

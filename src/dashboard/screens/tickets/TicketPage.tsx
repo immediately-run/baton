@@ -6,7 +6,8 @@ import { Text } from '../../lib/Text';
 import { Empty, ErrorNote, Loading, PageHeader, RelTime, Section, StatusMark, Table } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 import { RunnerLink } from './parts';
-import { TicketControls } from './TicketControls';
+import { PostedDecisions } from '../conditions/PostedDecisions';
+import { TICKET_VIEW, TicketControls } from './TicketControls';
 import type { BlocksAnswer, ChildrenAnswer, LegRun, RunsAnswer, TicketShow } from './types';
 import { TicketLabel, TicketLink } from '../../lib/TicketLabel';
 import { Pointers, TicketTimeline } from './TicketTimeline';
@@ -102,6 +103,9 @@ function Body({ t, base, repository, blocks, kids }: { t: TicketShow; base: stri
     <div className="tp-page">
       <PageHeader title={<TicketLabel id={t.ticket_id} title={t.title} />} sub={<Link to={pathOf('repository/tickets', { repository })}>All tickets</Link>} />
       <TicketStatus ticket={t} repository={repository} blocks={blocks} />
+      {t.decisions?.length ? <Section title="Waiting for an answer" tone="warn" count={t.decisions.length}>
+        <PostedDecisions decisions={t.decisions} repository={repository} view={TICKET_VIEW} />
+      </Section> : null}
       <Section title="Overrides and actions"><TicketControls ticket={t} repository={repository} /></Section>
       <TicketTimeline key={base} base={base} attempts={t.attempts} repository={repository} />
       <Runs base={base} legs={legsOf(t)} repository={repository} />

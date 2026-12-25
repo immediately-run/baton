@@ -13,6 +13,7 @@ import type { SessionLinkView } from './links';
 // The counts are over every ticket of the course, never over the page: one read of the
 // course's tickets (id, station, queued leg and what holds it) feeds them and the page's order;
 // the page's own detail is then read for its 100 ids alone.
+import { courseMetrics } from './courseMetrics';
 import { liveRunnerSql } from './runnerLiveness';
 import { incident, queueEvidence, stalledRuns } from './recovery';
 import type { BatonCore } from './baton';
@@ -63,7 +64,7 @@ type Facts = {
 /** The course, or null when the repository's registry holds neither an accepted file nor a
  *  refused one under `course`. `after` is the position a `?cursor=` carried; `summary` leaves
  *  the tickets and the runs out (the list screen's poll). */
-export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; until: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView; operator?: boolean }) {
+export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; until: number; summary: boolean; current: boolean; after: CoursePosition | null; sessionLink: SessionLinkView; operator?: boolean }) {
   const now = c.now();
   const row = c.sql<{ id: string; version: number; min_runner_version: number; course_json: string }>(
     'SELECT id, version, min_runner_version, course_json FROM courses WHERE repository_id = ? AND id = ?', repo, course)[0];
@@ -121,6 +122,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     if (!counts) s.at.set(station, (counts = { ready: 0, waiting: 0, backing_off: 0, blocked: 0 }));
     return counts;
   };
+  const ready = new Map<string, string[]>();
   for (const f of facts) {
     if (f.running_leg != null) {
       const s = stateOf(f.running_leg);
@@ -138,6 +140,11 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
       if (blockedTickets.has(f.id)) continue;
       const state = f.retry_after != null && f.retry_after > now ? 'backing_off' : f.next_state === 'ready' ? 'ready' : 'waiting';
       const s = stateOf(f.next_leg);
+      if (state === 'ready') {
+        const ids = ready.get(f.next_leg) ?? [];
+        ids.push(f.id);
+        ready.set(f.next_leg, ids);
+      }
       s[state]++;
       atStation(s, f.station)[state]++;
     }
@@ -164,7 +171,8 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   const entries = graph && pressure.size ? c.core.flow.entries(repo, course, graph) : undefined;
   const diagnosis = c.core.flow.diagnose(repo);
   const deadlocks = diagnosis.groups.filter((group) => group.tickets.some((id) => byId.has(id)));
-  const stalls = [...queues.values()].some(q => q.max_queue != null && q.depth > q.max_queue)
+  const measure = !!row && !opts.summary && !opts.after && opts.current;
+  const stalls = !opts.summary || [...queues.values()].some(q => q.max_queue != null && q.depth > q.max_queue)
     ? stalledRuns(c.core.store, repo, course, now) : [];
   const stats = c.core.stats.of(repo, opts.since, now, opts.until);
   const courseStats = stats.courses[course] ?? null;
@@ -176,10 +184,10 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   let runsTruncated = false;
   if (!opts.summary && row) {
     const prefix = `${repo}:`;
-    const runs = c.sql<{ claim_id: number; seq: number; leg: string; run_id: string | null; ticket_id: string; runner_id: number; hostname: string | null; session_name: string | null;
+    const runs = c.sql<{ claim_id: number; seq: number; leg: string; run_id: string | null; ticket_id: string; runner_id: number; hostname: string | null; session_name: string | null; last_activity_at: number | null;
       from_station: string; to_station: string | null; started_at: number; finished_at: number | null; abandoned_at: number | null; head_sha: string | null; snapshot_sha: string;
       session_url: string | null; session_incarnation: number | null; leg_log_dir: string | null; status: string; end_reason: string | null; end_detail: string | null; run: number }>(
-      `SELECT l.claim_id, l.seq, l.leg, l.run_id, k.ticket_id, k.runner_id, w.hostname, w.session_name, l.from_station, l.to_station,
+      `SELECT l.claim_id, l.seq, l.leg, l.run_id, k.ticket_id, k.runner_id, w.hostname, w.session_name, w.last_activity_at, l.from_station, l.to_station,
               l.started_at, l.finished_at, l.abandoned_at, l.head_sha, k.snapshot_sha, l.session_url, l.session_incarnation, l.leg_log_dir, k.status, k.end_reason, k.end_detail,
               (SELECT COUNT(*) FROM claim_legs x JOIN claims y ON y.id = x.claim_id
                 WHERE y.ticket_id = k.ticket_id AND x.leg = l.leg AND (x.claim_id < l.claim_id OR (x.claim_id = l.claim_id AND x.seq <= l.seq))) AS run
@@ -202,6 +210,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
       const run: Run = {
         run: r.run, claim: r.claim_id, seq: r.seq, leg: r.leg, run_id: r.run_id, ticket_id: r.ticket_id,
         runner: r.runner_id, hostname: r.hostname, session_name: r.session_name,
+        ...(running ? { runner_activity_at: r.last_activity_at, stalled: stalls.some(s => s.claim_id === r.claim_id) } : {}),
         from: r.from_station, reached: r.to_station, started_at: r.started_at, ended_at: r.finished_at ?? r.abandoned_at ?? null,
         outcome: r.finished_at != null ? 'finished' : r.abandoned_at != null ? 'abandoned' : running ? 'running' : 'ended',
         // The claim's end, as `legs/{leg}/runs` gives it: null while the claim is live.
@@ -354,6 +363,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   const last = page[page.length - 1];
   return {
     ...head,
+    ...(measure ? { metrics: courseMetrics(c, repo, course, now, legs, ready, stalls.length, !pressure.size, new Set(legNames.filter(l => graph?.legs.get(l)?.person))) } : {}),
     ...(runsTruncated ? { runs_truncated: true as const } : {}),
     tickets,
     next: pageRows.length > COURSE_PAGE && last ? last.at : null,

@@ -364,6 +364,16 @@ export const ACTIONS: Action[] = [
     ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' }, view: ['repository/conditions/{condition}'] },
   },
   {
+    // The signed route is `ticket.resolve`'s, whose handler also takes a posted decision's
+    // answer: one method and path is one registered action, so this entry lists the session alone.
+    id: 'ticket.answer-decision', summary: 'Answer a posted decision with an option that grants runs or holds the ticket.',
+    effect: 'write', http: { method: 'POST', path: '/v1/ui/tickets/{ticket}/decisions/{decision}/answer' },
+    callers: [SESSION_ADMIN],
+    input: { type: 'object', required: ['answer'], properties: { answer: { type: 'string', description: 'One of the decision’s options.' } } },
+    ui: { view: ['repository/conditions', 'repository/tickets/{ticket}'] },
+    sessionOnly: 'A key answers any option through the owner’s signed resolve route; this one is the session’s, for the options its role covers.',
+  },
+  {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
     effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/resolve' },
     legacyHttp: [

@@ -1,0 +1,49 @@
+---
+id: B-686
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-686 — Resolve the full PR set before routing an approved change to a landing turn
+depends_on: [B-685, B-692]
+project: baton
+repos: [baton]
+description: A sibling PR discovered after admission can turn an apparently single-target landing into an unguarded write.
+---
+
+**Depends on:** B-685, B-692.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A sibling PR discovered after admission can turn an apparently single-target landing into an unguarded write.
+
+Reuse B-692 for mapped PR completeness. B-427 and B-645 address gate and CI checks. This adds target selection, canonical identity and binding to a turn. B-474 retains control-path decisions.
+
+### What to build
+
+1. Use the shared course reader alongside `mappedHomePr` and sibling discovery in `src/defaults/`. Resolve all mapped PRs, repository aliases, canonical forge and repository IDs, full default refs, head and approval revision before admission.
+2. Bind the scope revision to the request. Offer the dedicated final-test route only for one approved home PR. Defer multi-target work overlapping any reserved or unresolved target and withhold uncertain scope.
+3. Check again at entry, retry and publication. On drift invalidate undispatched work and reclassify. Include a local coverage check for supplied aliases, writers, grants, limits, pins and runner versions. Explain gaps without claiming exclusivity.
+
+### Trust
+
+Use fresh authenticated reads with complete pagination. Ticket text and branch names are hints only. Return opaque resource identities to core.
+
+### Invariants
+
+An unreadable repository cannot shrink the known target set. No sibling agent or legacy route may bypass a conflicting guard. [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) keeps the course record authoritative.
+
+### Exit criteria
+
+- [ ] With `npm test`, exercise `test/integration/create-pr-forge.test.ts` using aliases in two arenas, multiple home PRs, a second-page sibling and an unreadable target. Verify only complete single-home scope qualifies.
+- [ ] In `test/unit/course-pr.test.ts` and the forge fixture, introduce a sibling or change the default ref after selection, before retest and before send. Assert reclassification with no stale dispatch and retain outstanding operations.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

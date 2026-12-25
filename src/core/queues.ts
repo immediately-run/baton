@@ -90,12 +90,12 @@ export class Queues {
     if (have && want && have.repository_id === want.repository_id && have.course_id === want.course_id && have.leg === want.leg) return;
     if (have) {
       this.exec('DELETE FROM leg_queue_members WHERE ticket_id = ?', id);
-      this.move(have.repository_id, have.course_id, have.leg, -1);
+      this.move(have.repository_id, have.course_id, have.leg, -1, id);
       this.c.notifications.closeCourseChanged(have.repository_id, have.course_id, have.leg);
     }
     if (want) {
       this.exec('INSERT INTO leg_queue_members (ticket_id, repository_id, course_id, leg) VALUES (?, ?, ?, ?)', id, want.repository_id, want.course_id, want.leg);
-      this.move(want.repository_id, want.course_id, want.leg, +1);
+      this.move(want.repository_id, want.course_id, want.leg, +1, id);
     }
   }
 
@@ -131,6 +131,7 @@ export class Queues {
       this.c.notices.within(repo, ref);
       this.c.notifications.closeCore(repo, 'baton.queue-over', ref);
     }
+    this.exec('DELETE FROM queue_hours WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
     this.exec('DELETE FROM leg_queues WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
     this.exec('DELETE FROM station_pressure WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
     this.exec('DELETE FROM course_intake WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
@@ -138,11 +139,23 @@ export class Queues {
   }
 
   /** Add `delta` to a leg's depth, its row made at the course's bound when it has none. */
-  private move(repo: string, course: string, leg: string, delta: number) {
+  private move(repo: string, course: string, leg: string, delta: number, ticket: string) {
     const before = this.row(repo, course, leg);
     const bound = before ? before.max_queue : this.c.graph(repo, course)?.legs.get(leg)?.maxQueue ?? null;
     const after = { depth: Math.max(0, (before?.depth ?? 0) + delta), max_queue: bound };
     this.judge(repo, course, leg, before, after);
+    // Record membership changes only. A return means this ticket previously ran
+    // this leg, including abandoned attempts. No inference about the outcome.
+    const hour = Math.floor(this.c.now() / 3_600_000) * 3_600_000;
+    this.exec(`INSERT INTO queue_hours VALUES (?, ?, ?, ?, ?, ?,
+        CASE WHEN ? = 1 THEN EXISTS (
+          SELECT 1 FROM claims k JOIN claim_legs l ON l.claim_id = k.id
+          WHERE k.ticket_id = ? AND k.course_id = ? AND l.leg = ?
+        ) ELSE 0 END)
+      ON CONFLICT(repository_id, course_id, leg, hour) DO UPDATE SET
+        arrivals = arrivals + excluded.arrivals, departures = departures + excluded.departures,
+        returns = returns + excluded.returns`,
+      repo, course, leg, hour, Number(delta > 0), Number(delta < 0), delta, ticket, course, leg);
   }
 
   /** Write a leg's queue and act on what crossed: the leg's bound, and its course's intake. */

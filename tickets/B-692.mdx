@@ -1,0 +1,59 @@
+---
+id: B-692
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-692 — Verify coverage of mapped pull requests separately from a merge reference
+depends_on: []
+project: baton
+repos: [baton]
+description: A sibling pull request can open after sync recorded a merge, leaving Baton unable to infer current completeness from that reference.
+---
+
+**Depends on:** none.
+
+**Spec:** [Outside work](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [standard courses](../spec/BATON_SPEC/05-courses.md#sec-5-8), [writer admission](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+**Proposal:** [HQ #144 · Blocker recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/blocker-recovery.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A sibling pull request can open after sync recorded a merge, leaving Baton unable to infer current completeness from that reference.
+
+B-403 covers reading individual merges. Reuse B-471's service writer checks. This determines coverage across siblings and leaves operation delivery proof to the shared resolver.
+
+### What to build
+
+1. Factor the mapping and completeness checks in `src/defaults/outside-work.ts` and `src/defaults/pr-verify.ts` into a reusable course reader. Cover the home and every mapped repository, default branches, explicit references, branch ownership and all pages of sibling results.
+2. Define a bounded observation containing scope, mapping revision, covered repositories, result, digest, source, observation time and expiry. Extend the authenticated work-record path for an explicitly admitted course reader, independently of any preview request. A preview gets read access only.
+3. Compare substantive coverage and result independently of freshness. Recheck source admission and expiry on each read. Return unknown on missing, stale, partial, contradictory or mismatched coverage. Distinguish a known open sibling from an unread repository.
+
+### Trust
+
+Use the arena's authenticated reader and policy for the exact scope. Keep raw PR lists, ticket text and forge access outside core. Do not widen default grants or accept a digest supplied by the viewer.
+
+### Invariants
+
+Preserve [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) and [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2). No arrival, hold release or confirmation follows from this observation. A matching digest covers only the accepted observations, never a lock on future forge state.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+**Not needed:** B-483 — Use admitted reader identities without introducing a person registry.
+
+**Not needed:** B-486 — The observation contains no personal channels or sealed secrets.
+
+**Not needed:** B-580 — Writer admission uses current policy and leaves per-key claim ceilings unchanged.
+
+**Not needed:** B-394 — The board records this as complete. Reuse existing outside-work handling and test observation coverage separately.
+
+### Exit criteria
+
+- [ ] Extend S-BTN-309 and `test/integration/create-pr-forge.test.ts` against a scripted forge. Refresh after another mapped PR opens without a sync. A substantive change invalidates the comparison while a fresh reading of the same facts passes.
+- [ ] Test paginated results, a fork, a remap, an unread sibling, expiry and revoked admission on both hosts. Check the stored and returned fields exclude raw lists and a read never posts evidence. Run `npm test`.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

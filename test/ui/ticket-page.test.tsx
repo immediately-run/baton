@@ -87,6 +87,19 @@ it.each([
   expect(link.title).toBe(failed_rule);
 });
 
+it('S-BTN-289: keeps both evidence links beside runner checks', async () => {
+  serve(show({ state: 'ready', claim: null, eligible_runners: [], failed_rule: 'station-pressure',
+    capacity: { live: 1, sampled: 1, groups: [{ leg: 'leg-b', tickets: ['docs:T-1'], sessions: [
+      { runner_id: 6, version: 7, full: false, key_full: false, busy_elsewhere: false, code: 'station-pressure' },
+    ] }] } }));
+  renderApp('/repositories/docs/tickets/T-1');
+  const status = await screen.findByRole('region', { name: 'Current status' });
+  expect(within(status).getByRole('link', { name: 'Claim gate: Station paused' }).getAttribute('href'))
+    .toBe('/repositories/docs/queue-health?ticket=docs%3AT-1&leg=leg-b');
+  expect(within(status).getByRole('link', { name: 'Review recovery plan' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+  expect(status.textContent).toContain('1 waiting for station space');
+});
+
 describe('S-BTN-465 ticket status and timeline', () => {
   it.each([
     ['T-1 — The first ticket', 'docs:T-1 The first ticket'],
@@ -208,6 +221,19 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect([...runs.querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('http'))).toEqual(['https://claude.ai/code/session_1']);
     expect(runs.textContent).toContain('/var/log/baton/T-1/leg-a');
     expect(runs.textContent).toContain('example-org/sessions:a/b.jsonl');
+  });
+
+  it('S-BTN-467: asks the open decision above the actions and answers it on the page', async () => {
+    const decision = { ticket_id: 'docs:T-1', decision_id: 'review-rounds-3', leg: 'adjudicate', asks: 'owner', url: null, since: NOW - HOUR, question: 'Start a 4th round?',
+      options: [{ id: 'merge', action: 'records this answer', answerable: false }, { id: 'round', action: 'grants one more run', answerable: true }] };
+    const { calls } = serve(show({ decisions: [decision] }), 'administrator', { 'POST /v1/ui/tickets/docs%3AT-1/decisions/review-rounds-3/answer': { ok: true } });
+    renderApp('/repositories/docs/tickets/T-1');
+    const asked = within(await screen.findByRole('region', { name: /Waiting for an answer/ }));
+    expect(asked.getByText('Start a 4th round?')).toBeDefined();
+    expect(asked.getAllByRole('button')).toHaveLength(1);
+    expect(controlNames().some((name) => /[Aa]nswer/.test(name ?? ''))).toBe(false);
+    fireEvent.click(asked.getByRole('button', { name: /^Answer round/ }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { answer: 'round' } }));
   });
 
   it('orders attempts, failures, holds and changes and pages both event streams without interpreting hostile or omitted details', async () => {

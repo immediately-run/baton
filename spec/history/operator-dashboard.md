@@ -27,3 +27,9 @@ per station in the course read (§14).
 The [third review](https://github.com/immediately-run/baton/pull/1025#issuecomment-7999072197)
 found two reads that treated a different leg's block as current. Tickets and
 course readiness now apply the existing scope of R-BTN-75.
+
+2026-12-24: Needs you and the ticket's page draw the decisions a sync posted, and an
+administrator's session answers one with an option that grants runs or holds the ticket
+(S-BTN-467, R-BTN-163). Until then the ticket's page linked such a decision to a list that did
+not hold it, and only an owner key on a command line could start a fourth review round.
+Options that do neither, `merge` among them, still take an owner key (R-BTN-57).

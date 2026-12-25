@@ -45,7 +45,7 @@ export function IntakeOverview({ repository }: { repository: string }) {
 
 function Holds({ repository, course, leg, notice, group, onResult }: {
   repository: string; course: string; leg: string; notice: QueueRecovery['notice']; group: QueueRecovery['groups'][number];
-  onResult: (message: string) => void;
+  onResult: (message: React.ReactNode) => void;
 }) {
   const { actions } = useShell();
   const [picked, setPicked] = useState<number[]>([]);
@@ -83,7 +83,13 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
         buttonLabel={`${answer === 'retry' ? 'Retry' : 'Park'} ${tickets.length} selected…`}
         onDone={() => {
           setPicked([]);
-          onResult(answer === 'retry' ? `Retry accepted for ${names}. Check for a claim or another blocker.` : `Parked ${names}. These tickets still count toward the limit.`);
+          onResult(<>
+            {answer === 'retry' ? `Retry accepted for ${tickets.length === 1 ? names : tickets.length + ' tickets'}. Lifting a hold alone leaves the queue unchanged.`
+              : `Parked ${tickets.length} tickets. These tickets still count toward the limit.`}
+            <details><summary>Selected tickets · {tickets.length}</summary>
+              <div className="factory-links">{tickets.map(t => <TicketLink key={t.ticket_id} id={t.ticket_id} repository={repository} />)}</div>
+            </details>
+          </>);
         }} />)}
     </div>}
   </details>;
@@ -103,10 +109,10 @@ function Advice({ recovery }: { recovery: QueueRecovery }) {
   </div>;
 }
 
-export function RecoveryPlan({ repository, course, compact = false, stale }: {
-  repository: string; course: CourseAnswer; compact?: boolean; stale: boolean;
+export function RecoveryPlan({ repository, course, compact = false, stale, fold = false }: {
+  repository: string; course: CourseAnswer; compact?: boolean; stale: boolean; fold?: boolean;
 }) {
-  const [result, setResult] = useState('');
+  const [result, setResult] = useState<React.ReactNode>(null);
   if (stale) return <p className="tone-warn">Last refresh failed. Recovery guidance will resume with fresh data.</p>;
   const over = course.legs.filter(l => l.queue?.over && l.queue.max_queue != null && l.queue.depth > l.queue.max_queue);
   const closed = course.intake === 'closed';
@@ -114,14 +120,14 @@ export function RecoveryPlan({ repository, course, compact = false, stale }: {
   const full = course.legs.filter(l => l.max_concurrency != null && (l.slots_held ?? 0) >= l.max_concurrency);
   const feedback = course.entries != null;
   if (!closed && !stations.length && !course.deadlocks?.length && !course.detection_incomplete &&
-      !(feedback && over.length) && !full.length) return result ? <p role="status">Intake open. {result}</p> : null;
+      !(feedback && over.length) && !full.length) return result ? <div role="status">{result}</div> : null;
   const to = pathOrNull('repository/courses/{course}', { repository, course: course.course.id });
   const board = pathOrNull('repository/board', { repository });
   const health = pathOrNull('repository/queue-health', { repository });
   const evidence = over[0]?.queue.recovery;
   const runs = evidence?.stalled_runs ?? [];
   const sharedHost = runs.length > 1 && runs.length === evidence?.stalled && runs.every(r => r.hostname === runs[0].hostname);
-  return <section className="recovery" aria-label="Intake recovery">
+  const plan = <section className="recovery" aria-label="Intake recovery">
     <h3 className="tone-warn">▲ {closed ? feedback ? 'New admissions paused' : 'Automatic offers paused for new tickets'
       : 'Intake open · check affected work'}</h3>
     {closed && !feedback && <p>Existing work and expedited tickets can continue. Offers resume automatically when every queue is within its limit.</p>}
@@ -139,7 +145,7 @@ export function RecoveryPlan({ repository, course, compact = false, stale }: {
       : <>Possible owner action needed. Check for a station still draining, then inspect prerequisites.</>}
       {' '}{g.tickets.filter(id => id !== g.recovery).map(id => <span key={id}><TicketLink repository={repository} id={id} /> </span>)}</p>)}
     {full.map(l => <p key={l.leg}><Text mono value={l.leg} /> · {l.slots_held} of {l.max_concurrency} slots in use. Check current assignments before starting more work.</p>)}
-    {result && <p role="status">{result}</p>}
+    {result && <div role="status">{result}</div>}
     {closed && !feedback && !over.length && <p>Queue details unavailable. {health && <Link to={health}>Check queue health</Link>}</p>}
     {feedback && over.length > 0 && <p>Queue warnings are separate from intake. Station watermarks control admissions on this course.</p>}
     {over.map(({ leg, from, state, queue: { depth, max_queue: limit, recovery: r } }) => limit == null ? null :
@@ -193,4 +199,7 @@ export function RecoveryPlan({ repository, course, compact = false, stale }: {
       </div>;
     })}
   </section>;
+  return fold ? <details className="course-detail">
+    <summary>Recovery controls and supporting evidence</summary>{plan}
+  </details> : plan;
 }

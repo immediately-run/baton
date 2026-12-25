@@ -1,0 +1,48 @@
+---
+id: B-703
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-703 — Test lost comment and draft-promotion replies during replacement
+depends_on: [B-702]
+project: baton
+repos: [baton]
+description: An ordinary close retry can duplicate a comment and a restarted test gate can continue a partially applied promotion.
+---
+
+**Depends on:** B-702.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8), [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3).
+
+**Proposal:** [HQ #144 · Runner upgrades](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/runner-upgrades.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+An ordinary close retry can duplicate a comment and a restarted test gate can continue a partially applied promotion.
+
+B-602 concerns routing a promotion. This drill exercises delayed effects only and adds no enabled forge capability.
+
+### What to build
+
+1. Add a separate disposable forge exercise for `pr-close.ts` through `claimRun.ts` close retry and `pr-verify.ts` through `stub-runtime.ts` run-tests recovery. Keep both paths excluded from the restricted trial.
+2. Implement fixture-scoped effect identity and authorization per comment and per draft, durable deduplication and authoritative readback. Stop on ambiguous delivery or changed inputs and revalidate the remaining batch before continuation.
+
+### Trust
+
+Check the controlled forge’s authenticated operation evidence against actor, repository, PR, head and exact effect. Text equality, ready state or wrapper success alone cannot establish authorship.
+
+### Invariants
+
+[R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) keeps execution with the host. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still fences retries. Keep these effects outside core and the ref-publication ledger.
+
+### Exit criteria
+
+- [ ] Run `npm run test:baton -- test/integration/upgrade-effects.test.ts --project local`. Accept a comment then lose its reply, exercise ordinary close retry and replace the controller. Count one actual comment and no repeated completed hook.
+- [ ] Drop the reply to the first of several draft promotions and replace during run-tests recovery. Assert one mutation per proven target and no continuation with unavailable readback, altered head or revoked authority.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

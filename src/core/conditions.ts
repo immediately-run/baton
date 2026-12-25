@@ -559,7 +559,7 @@ export class Conditions {
   }
 
   /** Resolve exactly one open condition that takes a restart, checking its choices before any write. */
-  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string) {
+  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string, batch?: number) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
        WHERE (disposition = 'suspend' OR type IN ('baton.dependents-on-hold', '${MISSING_NEXT}')) AND outcome = 'open' AND ticket_id IS NOT NULL
@@ -582,7 +582,13 @@ export class Conditions {
     const boundary = row.type === NO_PROGRESS && restart === 'grant' ? this.rows<{ path_len: number; last_claim: number }>(`SELECT
       COALESCE((SELECT path_len FROM ticket_stations WHERE ticket_id = ?), 0) AS path_len,
       COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim`, row.ticket_id, row.ticket_id)[0] : {};
-    this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, ...boundary } });
+    // S-BTN-289. A claim and a renewed hold can follow in the same clock tick.
+    // Store only this ticket's boundaries. Older answers fall back to timestamps.
+    const retry = row.type === 'baton.retries' ? this.rows<{ last_claim: number; last_hold: number }>(`SELECT
+      COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim,
+      COALESCE((SELECT MAX(seq) FROM events WHERE ticket_id = ? AND kind = 'held'), 0) AS last_hold`,
+      row.ticket_id, row.ticket_id)[0] : {};
+    this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, batch, ...boundary, ...retry } });
     return { ...row, missingNext };
   }
 
