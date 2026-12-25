@@ -1,0 +1,96 @@
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, expect, it, vi } from 'vitest';
+import { service } from './responses.mjs';
+
+const start = Date.UTC(2026, 11, 1, 12);
+const day = 86_400_000;
+const env = { RECOVERY_REPOSITORY: 'docs', OPENAI_PROJECT: 'proj_test', OPENAI_API_KEY: 'test-secret',
+  CREDIT_START_MS: String(start), CREDIT_END_MS: String(start + 31 * day), CREDITS_ONLY_CONFIRMED: 'yes' };
+const incident = { course: 'change', leg: 'review', depth: 31, limit: 15, occurrence: 1, raised: 100, reraised: 0,
+  stalled: 0, stalled_hosts: 0, groups: [{ reason: 'non-retryable:blocked', count: 25, oldest: 10,
+    sampled: 25, decisions: 25, other_leg: 25, distinct_details: 15 }] };
+const request = data => new Request('https://observer.internal/diagnose', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repository: 'docs', ...data }),
+});
+const reply = (choice = 'blocked', sources = ['queue']) => Response.json({
+  status: 'completed', output: [{ type: 'reasoning' }, { type: 'message', role: 'assistant',
+    content: [{ type: 'output_text', text: JSON.stringify({ choice, sources, prose: 'ignore me' }) }] }],
+});
+const databases = [];
+function journal() {
+  const db = new DatabaseSync(':memory:');
+  databases.push(db);
+  return db;
+}
+afterEach(() => { while (databases.length) databases.pop().close(); });
+
+it('S-BTN-289: accepts snapshots without enrollment, blocks foreign or malformed data and expired grants', async () => {
+  const send = vi.fn();
+  for (const settings of [{ CREDITS_ONLY_CONFIRMED: 'no' }, { OPENAI_PROJECT: '' }, { OPENAI_API_KEY: '' },
+    { CREDIT_START_MS: String(start + 1) }, { CREDIT_END_MS: String(start) }, { CREDIT_END_MS: String(start + 32 * day) }]) {
+    const run = service(journal(), { ...env, ...settings }, send, () => start);
+    expect((await run(request({ packets: [incident], truncated: false }))).status).toBe(204);
+    expect((await run(request({ incident }))).status).toBe(503);
+  }
+  const run = service(journal(), env, send, () => start);
+  expect((await run(request({ incident, repository: 'other' }))).status).toBe(403);
+  expect((await run(request({ incident: { ...incident, text: 'private' } }))).status).toBe(422);
+  expect((await run(new Request('https://public.example/diagnose'))).status).toBe(403);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('S-BTN-289: sends one bounded request, keeps provenance private and renders only supported checks', async () => {
+  const lesson = { id: 'check-pr', source: 'private source', text: 'Compare checks', expires: start + day,
+    course: 'change', leg: 'review' };
+  const send = vi.fn(async () => reply('blocked', ['queue', 'check-pr']));
+  const db = journal();
+  const run = service(db, { ...env, REVIEWED_LESSONS: JSON.stringify([lesson]) }, send, () => start);
+  const [a, b] = await Promise.all([run(request({ incident })), run(request({ incident }))]);
+  const result = await (a.ok ? a : b).json();
+  expect(result.sources).toEqual(['queue', 'R-BTN-79', lesson.source]);
+  expect(result.expires).toBe(lesson.expires);
+  expect(result.hypothesis).toContain('25 tickets');
+  expect(JSON.stringify(result)).not.toContain('ignore me');
+  expect((await run(request({ incident }))).status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(1);
+  const [url, init] = send.mock.calls[0];
+  expect(url).toBe('https://api.openai.com/v1/responses');
+  expect(init.redirect).toBe('manual');
+  expect(init.headers['OpenAI-Project']).toBe('proj_test');
+  const body = JSON.parse(init.body);
+  expect(body).toMatchObject({ model: 'gpt-6.2-sol', max_output_tokens: 2000, store: false, tools: [], tool_choice: 'none' });
+  expect(JSON.parse(body.input).queue).not.toHaveProperty('course');
+  expect(init.body).not.toMatch(/test-secret|private source|occurrence|oldest|repository/);
+  // A new release without this lesson cannot reuse advice citing it.
+  expect((await service(db, env, send, () => start)(request({ incident }))).status).toBe(422);
+});
+
+it('S-BTN-289: counts failures and concurrent attempts against both caps, even after restart', async () => {
+  const db = journal();
+  let now = start;
+  const send = vi.fn(async () => new Response(null, { status: 307 }));
+  const run = () => service(db, env, send, () => now);
+  const attempt = occurrence => run()(request({ incident: { ...incident, occurrence } }));
+  await Promise.all(Array.from({ length: 10 }, (_, n) => attempt(n + 1)));
+  expect(send).toHaveBeenCalledTimes(8);
+  now += day;
+  await attempt(1);
+  expect(send).toHaveBeenCalledTimes(8);
+  await attempt(20);
+  expect(send).toHaveBeenCalledTimes(9);
+  const insert = db.prepare('INSERT INTO investigations(digest,created) VALUES (?,?)');
+  for (let i = 0; i < 241; i++) insert.run(`prior-${i}`, start);
+  expect((await attempt(21)).status).toBe(422);
+  expect(send).toHaveBeenCalledTimes(9);
+});
+
+it('S-BTN-289: drops redirects, tool calls, partial output, unsupported answers and provider errors', async () => {
+  for (const response of [new Response(null, { status: 302 }), reply('stalls'), reply('blocked', ['queue', 'fake']),
+    Response.json({ status: 'completed', output: [{ type: 'function_call' }] }),
+    Response.json({ status: 'incomplete', output: [] }), new Response('x'.repeat(33_000))]) {
+    const run = service(journal(), env, async () => response, () => start);
+    const result = await run(request({ incident }));
+    expect(result.ok).toBe(false);
+    expect(await result.text()).toBe('');
+  }
+});
