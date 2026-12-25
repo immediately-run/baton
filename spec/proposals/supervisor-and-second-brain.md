@@ -6,14 +6,16 @@ updated: 2026-12-23
 
 # Proposal — operational observer and second brain
 
-**Status:** Unscheduled, tickets: none yet.
+**Status:** Partially built, tickets: none yet.
 
 For the narrower queue investigation and reviewed lesson lookup, see
 [R-BTN-79](../BATON_SPEC/05-courses.md#sec-5-4) and the
-[recovery observer](../../docs/recovery-observer.mdx). The host observer,
-broader knowledge system and delegation described here remain proposed.
+[recovery observer](../../docs/recovery-observer.mdx). The [private local pilot](../../docs/factory-watch.mdx) implements the initial
+interruption baseline, aggregate host and course monitoring and scoped retrieval in
+[R-BTN-79](../BATON_SPEC/05-courses.md#sec-5-4). The remaining designs here include
+per-execution correlation, verified publication bundles, blind evaluation and delegation.
 
-No canonical rule, scenario number, gate or permission is added here. All designs, thresholds, records and test names below are proposed unless identified as existing. Example projects and measurements are fictional.
+This proposal adds no authority. The additional designs and thresholds below remain proposed unless identified as existing. Example projects and measurements are fictional.
 
 ## 1. Decision requested
 
@@ -47,7 +49,7 @@ Source reading at [Baton 7a2a1f5](https://github.com/immediately-run/baton/blob/
 
 **Current integration point.** The table above records the original source review. Since then, [R-BTN-79, §5.4](../BATON_SPEC/05-courses.md#sec-5-4) and the [private recovery observer](../../docs/recovery-observer.mdx) cover queue investigation. Reuse its stale-feed handling, journaled attempt budget and reviewed lesson lookup where applicable. Keep its private aggregate input contract and administrator-only suggestions unchanged. The additional host data below requires its own access checks and storage. Never infer a ticket identity from aggregate evidence.
 
-**Smallest integration.** Begin with host counters and an operator-approved, minimized export of existing reads. A trusted launcher can supply a per-leg consultation endpoint and lifecycle mapping without changing course semantics. Where per-leg binding or least-privilege reads cannot be established, disable that path. Only consider an additive scoped read or runner adapter after demonstrating that gap. A missing event means incomplete coverage, never proof that nothing happened. No new Baton core feature is required for the initial experiment.
+**Beyond the local pilot.** The initial host counters and minimized course export are specified in §5.4. A trusted launcher can supply a per-leg consultation endpoint and lifecycle mapping without changing course semantics. Where per-leg binding or least-privilege reads cannot be established, disable that path. Only consider an additive scoped read or runner adapter after demonstrating that gap. A missing event means incomplete coverage, never proof that nothing happened. No new Baton core feature is required for the initial experiment.
 
 ## 3. Boundaries and invariants
 

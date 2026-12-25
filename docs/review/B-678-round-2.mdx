@@ -1,0 +1,18 @@
+---
+title: "B-678 board sync integration review, round 2"
+description: "Check the combined query repair, observation tests and links to the two pull requests."
+---
+
+The [first review](https://github.com/immediately-run/baton/pull/1044#pullrequestreview-6496198733)
+approved the query repair on `9689223c1019a1fef7b4e79d050703d28aec292a`.
+The [second review](https://github.com/immediately-run/baton/pull/1044#pullrequestreview-6496210886)
+approved the combined code on `c5820cc4178de923aef859890a3d40a6a116d4a5` and
+identified a missing ticket link. A separate Codex session compared both parents,
+ran 24 selected tests on the two hosts and matched the original results in 100
+randomized SQLite comparisons.
+
+The ticket from [#1043](https://github.com/immediately-run/baton/pull/1043)
+listed only that pull request. Dibber added
+[#1044](https://github.com/immediately-run/baton/pull/1044) to the same list.
+The status is unchanged. The live check still requires an accepted sync after
+the server update.

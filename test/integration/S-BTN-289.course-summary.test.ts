@@ -14,6 +14,7 @@ import { makeKey, signedRequest } from '../lib/sshKeys';
 import { courseFixture, FILE, type CourseFixture } from '../lib/courseFixture';
 import { call as hostCall } from '#host';
 import { postSession } from '../lib/needsYouFixture';
+import { project } from '../../scripts/watch/signals.mjs';
 import { drainEstimate } from '../../src/core/courseMetrics';
 import { Recovery } from '../../src/core/recovery';
 import type { Incident, Observer, Ports } from '../../src/core/ports';
@@ -33,6 +34,18 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-289 the course summary and the course read’s refusals (B-197)', () => {
+  it('projects only leg and course counts to the private supervisor', async () => {
+    const scope = { tenant: 'demo', instance: 'local', repository: 'docs', course: 'roadmap-pr', version: 3, leg: 'implement', host: 'west' };
+    const envelope = { tenant: 'demo', instance: 'local', repository: 'docs' };
+    const body = (await get('roadmap-pr')).json;
+    const packet = project(scope, { ...envelope, body });
+    expect(packet).toMatchObject({ time: T0, depth: body.legs[0].queue.depth, ready: body.legs[0].state.ready,
+      running: 1, admission: { intake: body.intake, stations: Array.isArray(body.entries) }, fleet: { live: body.metrics.capacity.live } });
+    expect(JSON.stringify(packet)).not.toMatch(/docs:|hostname|session_name|ticket_id|runner_id|credential|handoff/);
+    const summary = (await get('roadmap-pr?summary=1')).json;
+    expect(() => project(scope, { ...envelope, body: summary })).toThrow();
+  });
+
   it('explains a mixed fleet without taking a claim or calling a full runner compatible on declaration alone', async () => {
     const paused = await register('vm-b', { session_name: 'paused', concurrency: 0 });
     const old = await register('vm-b', { session_name: 'old', courses: [{ repository: 'docs', course: 'roadmap-pr', version: 2 }] });

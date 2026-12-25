@@ -81,6 +81,8 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
     JOIN ticket_stations s ON s.ticket_id = t.id AND s.next_leg = l.leg
     LEFT JOIN ticket_questions q ON q.ticket_id = t.id AND q.leg = l.leg
     WHERE l.person = 1 AND q.answered_at IS NULL GROUP BY t.repository_id`);
+  const postedDecisions = countBy(cx, `SELECT t.repository_id AS r, COUNT(*) AS n
+    FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id WHERE d.source = 'sync' GROUP BY t.repository_id`);
   const total = countBy(cx,
     `SELECT g.repository_id AS r, COUNT(*) AS n FROM runner_grants g JOIN runners w ON w.credential_id = g.credential_id
      WHERE g.revoked_at IS NULL AND w.reaped_at IS NULL GROUP BY g.repository_id`);
@@ -102,7 +104,7 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
         mode: r.cutover_at != null ? 'cut-over' as const : 'shadow' as const,
         running: running.get(r.id) ?? 0,
         ready: countStates(ticketRows(cx, r.id)).ready,
-        needs_you: (openConditions.get(r.id) ?? 0) + (personQuestions.get(r.id) ?? 0),
+        needs_you: (openConditions.get(r.id) ?? 0) + (personQuestions.get(r.id) ?? 0) + (postedDecisions.get(r.id) ?? 0),
         runners_alive: alive.get(r.id) ?? 0,
         runners_total: total.get(r.id) ?? 0,
         discrepancies_7d: discrepancies.get(r.id) ?? 0,

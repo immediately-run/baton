@@ -20,10 +20,11 @@ function stop(id: number, ticket = 'docs:A') {
 }
 
 describe('S-BTN-323 session writes have key equivalents', () => {
-  it('lists a key route for every session write except logout and leg.join, and matches each role and discriminator', () => {
+  it('lists a key route for every session write except logout, leg.join and a decision’s answer, and matches each role and discriminator', () => {
     const writes = ACTIONS.filter((a) => a.effect !== 'read' && listsSession(a));
     // B-459: a join names the session's person, so no key mints one (R-BTN-113).
-    expect(writes.filter((a) => a.sessionOnly).map((a) => a.id)).toEqual(['leg.join', 'ui.logout']);
+    // S-BTN-467: a key answers a posted decision on ticket.resolve's signed route.
+    expect(writes.filter((a) => a.sessionOnly).map((a) => a.id)).toEqual(['ticket.answer-decision', 'leg.join', 'ui.logout']);
     for (const a of writes.filter((a) => !a.sessionOnly)) {
       const sample = (path: string) => path.replaceAll(/\{[^}]+\}/g, '1');
       const body = Object.fromEntries(Object.entries(a.http.match ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));

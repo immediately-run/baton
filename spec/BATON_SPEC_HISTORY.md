@@ -18,6 +18,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-24 — R-BTN-79, S-BTN-289.** A separate production reader streams
+  course measurements and outages to the private supervisor. The briefing
+  separates held work and queue limits from station admission.
+
+- **2026-12-24 — R-BTN-79, S-BTN-289.** The optional local supervisor tracks
+  course and host signals separately and consults reviewed outcomes without a model.
+
 - **2026-12-23 — R-BTN-79, S-BTN-289.** The course read separates runner
   compatibility from ceilings and records queue changes by UTC hour. Retry and
   park decisions keep a batch reference for measuring later outcomes.
