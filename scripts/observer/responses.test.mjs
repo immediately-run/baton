@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, it, vi } from 'vitest';
+import { checkProbe } from './probe-error.mjs';
 import { service } from './responses.mjs';
 
 const start = Date.UTC(2026, 11, 1, 12);
@@ -58,7 +59,15 @@ it('S-BTN-289: sends one bounded request, keeps provenance private and renders o
   expect(init.redirect).toBe('manual');
   expect(init.headers['OpenAI-Project']).toBe('proj_test');
   const body = JSON.parse(init.body);
-  expect(body).toMatchObject({ model: 'gpt-6.2-sol', max_output_tokens: 2000, store: false, tools: [], tool_choice: 'none' });
+  expect(body).toMatchObject({ model: 'gpt-6.2-sol', max_output_tokens: 2000, store: false, tools: [] });
+  expect(body).not.toHaveProperty('tool_choice');
+  expect(body.text.format).toEqual({
+    type: 'json_schema', name: 'recovery_check', strict: true,
+    schema: {
+      type: 'object', additionalProperties: false, required: ['choice', 'sources'],
+      properties: { choice: { type: 'string' }, sources: { type: 'array', items: { type: 'string' } } },
+    },
+  });
   expect(JSON.parse(body.input).queue).not.toHaveProperty('course');
   expect(init.body).not.toMatch(/test-secret|private source|occurrence|oldest|repository/);
   // A new release without this lesson cannot reuse advice citing it.
@@ -120,4 +129,25 @@ it('S-BTN-289: only a supported answer proves the probe, errors expose no provid
     expect(result.headers.get('X-Provider-Status')).toBe(response.ok ? null : '401');
     expect(await result.text()).toBe('');
   }
+});
+
+it('S-BTN-289: a failed synthetic request reports only recognized fields and codes, without retry', async () => {
+  for (const [param, code, details] of [
+    ['text.format', 'unsupported_value', ', field text.format, unsupported_value'],
+    ['private', 'private', ''], ['input', null, ', field input'], ['x'.repeat(9000), 'invalid_type', ''],
+  ]) {
+    const send = vi.fn(async () => Response.json({ error: { param, code, message: 'private' } }, { status: 400 }));
+    const run = service(journal(), { ...env, OBSERVER_MODE: 'probe' }, send, () => start);
+    const response = await run(request({ probe: start }));
+    expect(await response.text()).toBe('');
+    expect([...response.headers.values()].join(' ')).not.toContain('private');
+    expect(() => checkProbe(response)).toThrow(new Error(`OpenAI refused the synthetic request (HTTP 400${details})`));
+    expect((await run(request({ probe: start }))).status).toBe(422);
+    expect(send).toHaveBeenCalledTimes(1);
+  }
+  const headers = { 'X-Provider-Status': '400', 'X-Provider-Field': 'private', 'X-Provider-Code': 'private' };
+  expect(() => checkProbe(new Response(null, { status: 502, headers })))
+    .toThrow(new Error('OpenAI refused the synthetic request (HTTP 400)'));
+  expect(() => checkProbe(new Response(null, { status: 204 }))).not.toThrow();
+  expect(() => checkProbe(new Response(null, { status: 200 }))).toThrow('Private probe failed');
 });

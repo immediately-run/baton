@@ -1,0 +1,10 @@
+---
+title: "PR 1058 — Private observer request review"
+description: "The schema passed independent review. Static checks caught a filename convention."
+---
+
+[Independent review](https://github.com/immediately-run/baton/pull/1058#pullrequestreview-6510352688)
+approved `4c98681915c07bf8c4b5db777b9c41bd6a3f50f0` with no blocking findings.
+The provider's original HTTP 400 did not identify a rejected parameter.
+The local static check flagged the new helper's filename. Renamed it to
+`probe-error.mjs` and updated its imports without changing behavior.

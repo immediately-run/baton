@@ -1141,3 +1141,13 @@ searched unrelated runs while finding the test before a review. The sync now sel
 finished runs through each relevant ticket's claims and computes the retained history
 from that set. S-BTN-243 checks the plan and the surviving evidence after 2,000 newer
 runs. Verify live recovery by comparing the accepted board revision with the merge.
+
+## 2026-12-25 — A probe can reach the provider and still fail before inference
+
+The [initial verification](https://github.com/immediately-run/baton/actions/runs/51841425179)
+returned HTTP 401. The [replacement-key probe](https://github.com/immediately-run/baton/actions/runs/51847487568)
+returned HTTP 400. Both rolled back. **A status change alone cannot identify the
+rejected parameter or prove that a new key works.** The observer now requests
+a strict response schema and omits tool selection when no tools are available.
+A synthetic probe may report a recognized field and error code. Provider
+messages stay private. Activation still requires a validated answer.

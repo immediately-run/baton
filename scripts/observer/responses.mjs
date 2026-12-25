@@ -1,4 +1,5 @@
 // S-BTN-289. The service binding and the API project belong to different hosts.
+import { probeErrorHeaders } from './probe-error.mjs';
 import { analyst } from '../lib/recoveryAnalyst.mjs';
 
 const model = 'gpt-6.2-sol';
@@ -34,6 +35,15 @@ function sample(start) {
     occurrence: start, raised: start, reraised: 0, stalled: 1, stalled_hosts: 1, groups: [] };
 }
 
+// Keep data out of the schema. rankChecks still validates every id against the current evidence.
+const format = {
+  type: 'json_schema', name: 'recovery_check', strict: true,
+  schema: {
+    type: 'object', additionalProperties: false, required: ['choice', 'sources'],
+    properties: { choice: { type: 'string' }, sources: { type: 'array', items: { type: 'string' } } },
+  },
+};
+
 async function choose(messages, env, send) {
   const { queue, options, sources } = JSON.parse(messages[1].content);
   // Keep the repository, course, leg, timestamps, occurrence and provenance local.
@@ -42,8 +52,8 @@ async function choose(messages, env, send) {
     ({ reason, count, sampled, decisions, other_leg, distinct_details }));
   const input = JSON.stringify({ queue: { depth, limit, stalled, stalled_hosts, groups }, options, sources });
   const body = JSON.stringify({
-    model, instructions: messages[0].content, input, store: false, tools: [], tool_choice: 'none',
-    service_tier: 'default', max_output_tokens: 2000, text: { format: { type: 'json_object' } },
+    model, instructions: messages[0].content, input, store: false, tools: [],
+    service_tier: 'default', max_output_tokens: 2000, text: { format },
   });
   if (new TextEncoder().encode(body).length > 16_384) return null;
   const response = await send('https://api.openai.com/v1/responses', {
@@ -52,8 +62,11 @@ async function choose(messages, env, send) {
       'OpenAI-Project': env.OPENAI_PROJECT }, body,
   });
   if (!response.ok) {
+    if (env.OBSERVER_MODE === 'probe') {
+      const failure = await json(response.body, 8192).catch(() => null);
+      throw new ProviderError(response.status, failure?.error);
+    }
     await response.body?.cancel();
-    if (env.OBSERVER_MODE === 'probe') throw new ProviderError(response.status);
     return null;
   }
   const reply = await json(response.body, 32_768);
@@ -66,9 +79,10 @@ async function choose(messages, env, send) {
 }
 
 class ProviderError extends Error {
-  constructor(status) {
+  constructor(status, error) {
     super('Provider refused the test');
     this.status = status;
+    this.headers = probeErrorHeaders(status, error);
   }
 }
 
@@ -103,7 +117,7 @@ export function service(db, env, send = fetch, clock = Date.now) {
         { headers: { 'Cache-Control': 'no-store' } });
     } catch (error) {
       if (error instanceof ProviderError && [400, 401, 403, 404, 429].includes(error.status)) {
-        return new Response(null, { status: 502, headers: { 'X-Provider-Status': String(error.status) } });
+        return new Response(null, { status: 502, headers: error.headers });
       }
       return empty(503);
     }
