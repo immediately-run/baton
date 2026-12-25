@@ -80,7 +80,7 @@ export class Baton extends DurableObject<Env> {
       scheduler: { get: () => ctx.storage.getAlarm(), set: (at) => ctx.storage.setAlarm(at) },
       archiveEvents: archive && r2EventArchive(archive),
       recoveryObserver: observer && recoveryObserver(env.BATON_RECOVERY_REPOSITORY, (body, signal) =>
-        observer.fetch('https://observer.internal/diagnose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal, redirect: 'error' })),
+        observer.fetch('https://observer.internal/diagnose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal, redirect: 'manual' })),
       config: env,
       dispatch: { send: (target) => sendForgeDispatch(env, target, this.core.now()), defer: (work) => ctx.waitUntil(work) },
       adminKeys: { list: () => parseAdminKeys(env.BATON_ADMIN_KEYS ?? '') },
