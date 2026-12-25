@@ -5,6 +5,8 @@ import { SERVICE_ARRIVAL_MIGRATION } from '../core/attestations';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';
+import { CLEAR_HELD_POSITIONS_MIGRATION } from '../core/heldPosition';
+import clearHeldPositions from './0219_clear_held_positions.sql';
 import dibberVersions from './0220_dibber_versions.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
 import courseMetrics from './0218_course_metrics.sql';
@@ -439,5 +441,6 @@ export const MIGRATIONS: Migration[] = [
   { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
   { id: 217, sql: courseFlow },
   { id: 218, sql: courseMetrics },
+  { id: CLEAR_HELD_POSITIONS_MIGRATION, sql: clearHeldPositions },
   { id: DIBBER_VERSIONS_MIGRATION, sql: dibberVersions },
 ];
