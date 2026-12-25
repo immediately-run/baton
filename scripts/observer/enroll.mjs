@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { getPlatformProxy } from 'wrangler';
 import { observerConfig } from './bootstrap.mjs';
-import { checkProbe } from './probeError.mjs';
+import { checkProbe } from './probe-error.mjs';
 import { inspect, observerMetadata } from './inspect.mjs';
 
 function deploy(settings) {

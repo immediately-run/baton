@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, it, vi } from 'vitest';
-import { checkProbe } from './probeError.mjs';
+import { checkProbe } from './probe-error.mjs';
 import { service } from './responses.mjs';
 
 const start = Date.UTC(2026, 11, 1, 12);

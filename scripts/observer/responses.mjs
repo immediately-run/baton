@@ -1,5 +1,5 @@
 // S-BTN-289. The service binding and the API project belong to different hosts.
-import { probeErrorHeaders } from './probeError.mjs';
+import { probeErrorHeaders } from './probe-error.mjs';
 import { analyst } from '../lib/recoveryAnalyst.mjs';
 
 const model = 'gpt-6.2-sol';
