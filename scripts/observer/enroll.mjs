@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { getPlatformProxy } from 'wrangler';
 import { observerConfig } from './bootstrap.mjs';
+import { checkProbe } from './probeError.mjs';
 import { inspect, observerMetadata } from './inspect.mjs';
 
 function deploy(settings) {
@@ -23,11 +24,7 @@ async function probe(start) {
       redirect: 'manual', signal: AbortSignal.timeout(30000),
     });
     await response.body?.cancel();
-    const status = response.headers.get('X-Provider-Status');
-    if (response.status === 502 && ['400', '401', '403', '404', '429'].includes(status)) {
-      throw new Error(`OpenAI refused the synthetic request (HTTP ${status})`);
-    }
-    if (response.status !== 204) throw new Error(`Private probe failed (HTTP ${response.status})`);
+    checkProbe(response);
   } finally {
     await proxy.dispose();
   }

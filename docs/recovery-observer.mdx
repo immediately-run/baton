@@ -137,6 +137,9 @@ protected environment as bootstrap. The workflow never needs the OpenAI key.
    reservation. Only a valid answer allows a second deployment in live mode.
    Failed verification attempts restore disabled settings. If interrupted,
    run **disable** and check the result before retrying.
+   On HTTP 400, check any recognized request field and error code in the
+   workflow log. The probe discards the provider message. Inspect disabled
+   settings without spending another reservation while diagnosing the failure.
 4. Check a matching incident as an administrator. A reader and the summary
    view must never show the finding. **Disable** stops model requests and
    preserves the journal. Remove the binding to stop observations as well.
