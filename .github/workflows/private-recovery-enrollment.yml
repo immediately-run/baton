@@ -1,0 +1,65 @@
+name: Manage private recovery enrollment
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [inspect, verify-and-enable, disable]
+        default: inspect
+        required: true
+      project:
+        description: OpenAI project ID (never enter a key)
+        type: string
+      expiry:
+        description: 'Verified API grant cutoff in UTC (YYYY-MM-DDTHH:mm:ss.000Z)'
+        type: string
+      credits_only:
+        description: 'I verified the grant, model rates and no paid spillover. Test once and enable only on success.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-recovery
+  cancel-in-progress: false
+
+jobs:
+  manage:
+    if: github.repository == 'immediately-run/baton' && github.ref == 'refs/heads/main'
+    environment: private-recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Check encrypted binding and disabled enrollment without calling OpenAI
+        if: inputs.action == 'inspect'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OBSERVER_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OBSERVER_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/observer/inspect.mjs
+      - if: inputs.action != 'inspect'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test release with synthetic credentials
+        if: inputs.action == 'verify-and-enable'
+        run: |
+          npm run build:ui
+          ./node_modules/.bin/vitest run --project local scripts/observer/
+      - name: Apply requested action within the verified credit window
+        if: inputs.action == 'verify-and-enable' || inputs.action == 'disable'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OBSERVER_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OBSERVER_CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          ACTION: ${{ inputs.action }}
+          OPENAI_PROJECT: ${{ inputs.project }}
+          CREDIT_EXPIRY: ${{ inputs.expiry }}
+          CREDITS_ONLY_CONFIRMED: ${{ inputs.credits_only }}
+        run: node scripts/observer/enroll.mjs

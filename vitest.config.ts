@@ -73,6 +73,7 @@ const TEST_SEED = [
 function testVars(vars: Record<string, string>): Record<string, string> {
   const out = { ...vars };
   out.BATON_REPOSITORIES = JSON.stringify(TEST_SEED);
+  out.BATON_RECOVERY_REPOSITORY = ''; // No arena forwards incidents from a test host.
   out.ACCESS_AUD = 'baton-test-aud';
   out.OWNER_EMAILS = 'owner@example.com';
   return out;
@@ -217,7 +218,8 @@ export default defineConfig({
         // the local project's spread does.
         plugins: [cloudflareTest(async () => ({
           wrangler: { configPath: './wrangler.toml' },
-          miniflare: { bindings: { ...testVars(wranglerVars()), ...bindings }, r2Buckets: ['BATON_EVENT_ARCHIVE'] },
+          miniflare: { serviceBindings: { BATON_RECOVERY_OBSERVER: () => new Response(null, { status: 503 }) },
+            bindings: { ...testVars(wranglerVars()), ...bindings }, r2Buckets: ['BATON_EVENT_ARCHIVE'] },
         }))],
         resolve: { alias: host('cloudflare') },
         test: {
