@@ -1,0 +1,87 @@
+---
+id: B-709
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-709 — Offer the first review once CI passes, though the default branch has moved since the tests
+depends_on: []
+project: baton
+repos: [baton]
+description: A merge to the home repository while a ticket's first review waits on CI strands the ticket. The sync asks for a retest, Baton keeps the review and its old wait, and neither is offered again. Seen on hq IR-282.
+order: 1108
+---
+
+**Depends on:** none.
+
+**Spec:** [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (`create-pr`'s test gate: `run-tests` before the first review and before merge; other repositories use their own CI) and [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (Baton holds the position).
+
+**Related:** B-708 (the same copied wait in `Stations.apply`, for a wait on the owner), B-707.
+
+### Why
+
+A ticket can wait on CI that finished long ago, with nothing for a runner to claim.
+
+It happened to `hq:IR-282` on 2026-12-25 (times are UTC). Its home PR only links a site-main PR, whose CI takes about 20 minutes.
+
+| When | What happened |
+|---|---|
+| 21:09 | `run-tests` is green and ends `suspended:pr-open`. The review waits on site-main's CI. |
+| 21:31 | Another ticket merges to hq's `main`. |
+| 21:32 | site-main's CI passes. |
+| 22:03 | The third full sync since then ends. The ticket still reads `suspended`, `waits_for: ci`, next leg `review`. |
+
+Two pieces of code disagree:
+
+- `stationsPr` (`src/defaults/course-pr.ts`) reads the gate with `gateOfBranch`, which counts a green marker only if its `Baton-Tested-Base` is the default branch's present tip. After any merge the gate is `open`, so the sync posts `run-tests` and says nothing about the review.
+- `Stations.apply` (`src/core/stations.ts`) keeps Baton's queued `review`. The post doesn't name that leg, so its old readiness is copied: `waiting`, on `ci`.
+
+Every later post says the same. The ticket can't get out by itself, because only a new test run makes the marker current, and `run-tests` isn't the queued leg.
+
+Reproduced on `main` at `41a43c11`, on the local host, with the shipped course, a counted green marker and a second PR in another repository:
+
+| Order | The post after CI passes | What Baton stores for `review` |
+|---|---|---|
+| CI passes, then `main` moves | `review` ready | `ready`, and it stays so after `main` moves |
+| `main` moves, then CI passes | `run-tests` ready | `waiting` on `ci`, also after three more posts |
+
+So the outcome depends only on which came first. Any ticket with a PR outside the home repository can meet this, and a busy home repository makes it likely.
+
+### What to build
+
+1. **Before the first review, a green gate holds for the content that it tested.** A moved default branch alone doesn't reopen it. The sync then posts `review`, ready or waiting on CI, and Baton's next leg agrees. A new push to the PR still reopens the gate.
+2. **The gate before merge doesn't change.** It needs a green result on the PR's present head and the present default branch, as today. That is what keeps an untested combination off the default branch.
+3. **R-BTN-131 says both.**
+
+Tickets that are stranded now get out with the next sync after this ships.
+
+Queueing `run-tests` again instead would be correct but could go in circles: each retest starts from a new tip, and a repository that merges more often than CI takes would never reach the review. The result would also be out of date again by the time of the merge, which tests anyway.
+
+### Trust
+
+No new input. The marker is still counted only if Baton recorded its run.
+
+### Invariants
+
+- No home PR merges without a green gate on its present head and the present default branch.
+- No review is offered while a mapped PR's CI runs.
+- A push after the marker reopens the gate.
+
+### Exit criteria
+
+- [ ] A case posts a placement from `stationsPr` while CI runs, moves the default branch, and posts again when CI has passed: `review` is ready and can be claimed. It fails on today's `main`.
+- [ ] A case: a ticket stored as `review`, `waiting` on `ci`, by today's code gets a ready review from the next post.
+- [ ] A case: a content push after the green marker still asks for `run-tests` before the first review.
+- [ ] A case: a moved default branch still asks for `run-tests` before the merge.
+- [ ] `npm test` and `npm run typecheck` pass.
+
+**Not needed:** B-356 — it owns another part of R-BTN-131; the test gate is built.
+
+**Not needed:** B-464 — it owns the time limit of the test gate; this ticket changes when a green result counts.
+
+**Not needed:** B-352 — core leg selection changes who queues a leg; this ticket fixes the sync's post, which queues it today.
+
+## Status
+
+_filed 2026-12-25, from the session that opened IR-282's pull requests._
