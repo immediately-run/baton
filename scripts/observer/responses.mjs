@@ -27,6 +27,13 @@ function enrolled(env, now) {
     end - start <= month && start <= now && now + 15_000 < end;
 }
 
+// A probe accepts no incident input. One fixed example per enrollment window
+// uses the same reservation, provider and answer validation as normal requests.
+function sample(start) {
+  return { course: 'observer-probe', leg: 'review', depth: 22, limit: 15,
+    occurrence: start, raised: start, reraised: 0, stalled: 1, stalled_hosts: 1, groups: [] };
+}
+
 async function choose(messages, env, send) {
   const { queue, options, sources } = JSON.parse(messages[1].content);
   // Keep the repository, course, leg, timestamps, occurrence and provenance local.
@@ -46,6 +53,7 @@ async function choose(messages, env, send) {
   });
   if (!response.ok) {
     await response.body?.cancel();
+    if (env.OBSERVER_MODE === 'probe') throw new ProviderError(response.status);
     return null;
   }
   const reply = await json(response.body, 32_768);
@@ -55,6 +63,13 @@ async function choose(messages, env, send) {
   if (parts.length !== 1 || message.type !== 'message' || message.role !== 'assistant' ||
       message.content?.length !== 1 || message.content[0].type !== 'output_text') return null;
   return JSON.parse(message.content[0].text);
+}
+
+class ProviderError extends Error {
+  constructor(status) {
+    super('Provider refused the test');
+    this.status = status;
+  }
 }
 
 export function service(db, env, send = fetch, clock = Date.now) {
@@ -70,15 +85,26 @@ export function service(db, env, send = fetch, clock = Date.now) {
     try {
       const data = await json(request.body, 65_536);
       if (data.repository !== repository) return empty(403);
+      if (env.OBSERVER_MODE === 'probe') {
+        const start = Number(env.CREDIT_START_MS);
+        if (!enrolled(env, clock()) || clock() >= start + 600000 || data.probe !== start ||
+            Object.keys(data).length !== 2) return empty(403);
+        const result = await run({ repository, incident: sample(start) });
+        return empty(result && enrolled(env, clock()) ? 204 : 422);
+      }
+      if (data.probe !== undefined) return empty(403);
       if (Array.isArray(data.packets)) {
         return empty((await run(data))?.recorded ? 204 : 422);
       }
-      if (!enrolled(env, clock())) return empty(503);
+      if (env.OBSERVER_MODE !== 'live' || !enrolled(env, clock())) return empty(503);
       const result = await run(data);
       if (!result || !enrolled(env, clock())) return empty(422);
       return Response.json({ ...result, expires: Math.min(result.expires ?? Infinity, Number(env.CREDIT_END_MS)) },
         { headers: { 'Cache-Control': 'no-store' } });
-    } catch {
+    } catch (error) {
+      if (error instanceof ProviderError && [400, 401, 403, 404, 429].includes(error.status)) {
+        return new Response(null, { status: 502, headers: { 'X-Provider-Status': String(error.status) } });
+      }
       return empty(503);
     }
   };

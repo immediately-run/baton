@@ -23,7 +23,13 @@ type = "Text"
 globs = ["**/*.sql", "**/*.html", "**/*.css", "**/dashboard/dist/*.js"]
 fallthrough = false
 
+# Private, aggregate-only recovery advisor for this deployment.
+[[services]]
+binding = "BATON_RECOVERY_OBSERVER"
+service = "baton-private-recovery"
+
 [vars]
+BATON_RECOVERY_REPOSITORY = "baton"
 BATON_ORIGIN = "https://baton.immediately.run"
 # R-BTN-15: the sync principal — GitHub Actions OIDC. Which repository a token acts for, and
 # that its workflow is that repository's sync on its default branch, Baton reads from

@@ -4,7 +4,7 @@ import { service } from './responses.mjs';
 
 const start = Date.UTC(2026, 11, 1, 12);
 const day = 86_400_000;
-const env = { RECOVERY_REPOSITORY: 'docs', OPENAI_PROJECT: 'proj_test', OPENAI_API_KEY: 'test-secret',
+const env = { OBSERVER_MODE: 'live', RECOVERY_REPOSITORY: 'docs', OPENAI_PROJECT: 'proj_test', OPENAI_API_KEY: 'test-secret',
   CREDIT_START_MS: String(start), CREDIT_END_MS: String(start + 31 * day), CREDITS_ONLY_CONFIRMED: 'yes' };
 const incident = { course: 'change', leg: 'review', depth: 31, limit: 15, occurrence: 1, raised: 100, reraised: 0,
   stalled: 0, stalled_hosts: 0, groups: [{ reason: 'non-retryable:blocked', count: 25, oldest: 10,
@@ -26,7 +26,7 @@ afterEach(() => { while (databases.length) databases.pop().close(); });
 
 it('S-BTN-289: accepts snapshots without enrollment, blocks foreign or malformed data and expired grants', async () => {
   const send = vi.fn();
-  for (const settings of [{ CREDITS_ONLY_CONFIRMED: 'no' }, { OPENAI_PROJECT: '' }, { OPENAI_API_KEY: '' },
+  for (const settings of [{ OBSERVER_MODE: undefined }, { OBSERVER_MODE: 'other' }, { CREDITS_ONLY_CONFIRMED: 'no' }, { OPENAI_PROJECT: '' }, { OPENAI_API_KEY: '' },
     { CREDIT_START_MS: String(start + 1) }, { CREDIT_END_MS: String(start) }, { CREDIT_END_MS: String(start + 32 * day) }]) {
     const run = service(journal(), { ...env, ...settings }, send, () => start);
     expect((await run(request({ packets: [incident], truncated: false }))).status).toBe(204);
@@ -91,6 +91,33 @@ it('S-BTN-289: drops redirects, tool calls, partial output, unsupported answers 
     const run = service(journal(), env, async () => response, () => start);
     const result = await run(request({ incident }));
     expect(result.ok).toBe(false);
+    expect(await result.text()).toBe('');
+  }
+});
+
+it('S-BTN-289: a probe cannot process real incidents and only spends one reservation for its fixed example', async () => {
+  let now = start;
+  const db = journal();
+  const send = vi.fn(async () => reply('stalls'));
+  const run = service(db, { ...env, OBSERVER_MODE: 'probe' }, send, () => now);
+  for (const data of [{ incident }, { probe: start + 1 }, { probe: start, incident }, { packets: [], truncated: false }]) {
+    expect((await run(request(data))).status).toBe(403);
+  }
+  expect(send).not.toHaveBeenCalled();
+  for (let i = 0; i < 2; i++) expect((await run(request({ probe: start }))).status).toBe(204);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(db.prepare('SELECT count(*) AS n FROM investigations').get().n).toBe(1);
+  expect((await service(db, env, send, () => now)(request({ probe: start }))).status).toBe(403);
+  now += 600000;
+  expect((await run(request({ probe: start }))).status).toBe(403);
+});
+
+it('S-BTN-289: only a supported answer proves the probe, errors expose no provider content', async () => {
+  for (const response of [new Response('private', { status: 401 }), reply('unknown')]) {
+    const run = service(journal(), { ...env, OBSERVER_MODE: 'probe' }, async () => response, () => start);
+    const result = await run(request({ probe: start }));
+    expect(result.status).toBe(response.ok ? 422 : 502);
+    expect(result.headers.get('X-Provider-Status')).toBe(response.ok ? null : '401');
     expect(await result.text()).toBe('');
   }
 });
