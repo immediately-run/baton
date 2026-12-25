@@ -29,7 +29,7 @@ Not built, each a design its rule below still states:
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
   | `attestation` | `requires.attestations` | R-BTN-181 | type and requirement ordinal | R-BTN-181 |
-  | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
+  | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, its cause ended, or another leg is queued than the one it says has no runs left | the condition's id | the condition's type, with its restarts |
 
   ```json
   "deploy": { "from": ["approved"], "to": "deployed",

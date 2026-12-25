@@ -506,6 +506,11 @@ export class Conditions {
     if (rows.length) this.c.conditionBlocks?.(ticket);
   }
 
+  /** R-BTN-163: a `grant` question blocks its ticket only while its own leg is queued. */
+  refreshBlocks(ticket: string) {
+    this.c.conditionBlocks?.(ticket);
+  }
+
   dependencyEnded(ticket: string): boolean {
     if (this.rows('SELECT 1 FROM closed_tickets WHERE ticket_id = ?', ticket).length) return true;
     const t = this.rows<{ course_id: string; station: string | null; status: string }>(`SELECT t.course_id, t.status, s.station FROM tickets t
