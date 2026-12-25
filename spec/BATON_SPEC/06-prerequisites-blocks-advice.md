@@ -348,7 +348,8 @@ Not built, each a design its rule below still states:
   - **The answer** is a `std:decision@1` attestation (R-BTN-191), `{id, leg, option, reached,
     ref?, answered_by?, commit?}`: `leg` a `kind: person` leg leaving Baton's station, `option` one
     of its options, `reached` the outcome that option names, `id` the question's when one is
-    posted or built. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
+    posted or built. When a direct answer omits `id` and there is no question id, Baton uses
+    `<leg>-<n>` from its recorded visit count, or 1 when no visit is recorded. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
     decision answer` (R-BTN-127) or the dashboard's Needs-you entry — or attested by the sync from the answer the ticket shows (the markdown
     source's `answer:` field, R-BTN-74), where the policy's entry admits `sync` and the leg does
     not set `"answer_source": "person"`. A leg that sets it requires a direct answer and an
@@ -356,7 +357,8 @@ Not built, each a design its rule below still states:
     `protected` the entry admits `human` alone, so an answer in git does not count there
     (R-BTN-191). An answer naming a leg that is not a person's, an `option` the leg does not
     offer, a `reached` other than the option's, or an `id` other than the question's is
-    refused `invalid-params`; the sync's is dropped and logged `answer-invalid`.
+    refused `invalid-params`; the sync's is dropped and logged `answer-invalid`. The same applies
+    if the completed answer fails its output schema (R-BTN-108), including plain `std:decision@1`.
   - **Applied as an arrival.** The accepted answer is the leg's arrival under R-BTN-39's rules; it
     may carry a value or refinement the station reached requires (R-BTN-109). The applied answer
     is the leg's output `answer` (R-BTN-82), recorded with no claim, which a later leg may declare

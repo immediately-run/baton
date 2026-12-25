@@ -114,7 +114,7 @@ export async function readArtifact(home: string, envelope: Omit<Output, 'schema'
   return value;
 }
 
-export async function readLegInputs(home: string, course: CourseLoad, inputs: ResolvedInput[], reach: PointerReach) {
+export async function readLegInputs(home: string, course: Pick<CourseLoad, 'schema'>, inputs: ResolvedInput[], reach: PointerReach) {
   const checked = [];
   const meter = { steps: PATTERN_STEPS_MAX };
   for (const input of inputs) {
