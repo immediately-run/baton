@@ -73,7 +73,10 @@ OpenAI-compatible `POST /v1/chat/completions` on `127.0.0.1:11434`, with a 15-se
 timeout and 400 output tokens. Cloudflare needs the arena variable and a private
 `BATON_RECOVERY_OBSERVER` service binding implementing the same `POST /diagnose`
 protocol. The standalone process is a reference implementation for a private host.
-No binding or model is configured by default.
+The production configuration binds only the `baton` arena to
+`baton-private-recovery`. Install that Worker before deploying Baton, or omit
+both the service binding and arena variable for an independent deployment.
+The binding allows aggregate snapshots even when inference is off.
 
 ### Private Cloudflare pilot
 
@@ -97,7 +100,7 @@ OpenAI key or change the separate [read-only supervisor](factory-watch.mdx).
 2. Set environment secrets `OBSERVER_CLOUDFLARE_ACCOUNT_ID` and
    `OBSERVER_CLOUDFLARE_API_TOKEN`. Use a dedicated short-lived token with
    Workers Scripts Edit for the account hosting Baton. This can change other
-   Workers in that account. Revoke the token after bootstrap. Keep both secrets
+   Workers in that account. Revoke the token after use. Keep both secrets
    out of repository-wide settings and the production environment.
 3. Run the workflow. It tests a local bundle with simulated credentials, checks
    the account for Baton, runs the private Wrangler configuration and checks
@@ -117,19 +120,31 @@ cannot spill over to paid usage when the shared grant runs out. Project budget
 alerts alone cannot enforce this. If that guarantee is unavailable, leave
 `CREDITS_ONLY_CONFIRMED` set to `no`. The observer cannot read a grant balance.
 
-1. Configure `RECOVERY_REPOSITORY`, `OPENAI_PROJECT`, and the verified grant's
-   `CREDIT_START_MS` and `CREDIT_END_MS` (Unix milliseconds, at most 31 days apart)
-   on the observer. Provision a dedicated restricted `OPENAI_API_KEY` secret
-   there, with only Responses creation allowed. Keep it out of Baton and runner
-   environments. Set `CREDITS_ONLY_CONFIRMED` to `yes` only for that window.
-2. Optional `REVIEWED_LESSONS` is a private JSON string containing the `lessons`
-   array above. Approve excerpts and ids for external processing before enabling
-   them. Publish only reviewed excerpts from the local case history. Remove a
-   withdrawn excerpt and redeploy; the cloud journal does not sync local edits.
-3. Enroll the same arena in Baton using the variable and binding above. Verify
-   a matching incident in an administrator session and check a reader and the
-   summary view separately. Remove the binding to stop forwarding observations.
-   The next grant needs fresh confirmation. Keep the same journal across releases.
+Use **Actions → Manage private recovery enrollment** on `main` with the same
+protected environment as bootstrap. The workflow never needs the OpenAI key.
+
+1. Choose **inspect** before enrollment. This checks disabled inference, the
+   encrypted key binding, arena, journal and URL settings without a model call.
+   Wrangler needs an existing account workers.dev subdomain for its temporary
+   connection. The observer itself must keep workers.dev and previews off.
+2. Confirm current rates, credits and spillover protection. Choose
+   **verify-and-enable**, enter the project id and an exclusive UTC cutoff
+   such as `2027-01-01T00:00:00.000Z` within the verified grant, and confirm.
+   The window starts at verification and lasts at most 31 days. Use a dedicated
+   project key restricted to creating Responses.
+3. For ten minutes at most, the Worker accepts only a fixed synthetic example
+   over a temporary authenticated Wrangler service binding. The test consumes one
+   reservation. Only a valid answer allows a second deployment in live mode.
+   Failed verification attempts restore disabled settings. If interrupted,
+   run **disable** and check the result before retrying.
+4. Check a matching incident as an administrator. A reader and the summary
+   view must never show the finding. **Disable** stops model requests and
+   preserves the journal. Remove the binding to stop observations as well.
+   Disable before renewing with fresh confirmation. There is no auto-renewal.
+
+A managed deployment replaces plain variables. It does not publish private
+`REVIEWED_LESSONS` from the local case history. Only add reviewed excerpts
+approved for external processing through a separate reviewed release.
 
 Each attempt costs the budget eight cents even if the request fails. At the
 [standard short-context rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
