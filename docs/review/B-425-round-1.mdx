@@ -1,0 +1,9 @@
+---
+title: B-425 review round 1
+description: Findings and fixes for the unattended outside-need hand-off.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/927#pullrequestreview-6355842801) of `5b9ffff6622985f33e62bd1c5c8646cbbcab353d`. Verdict: changes requested.
+
+- [Home rollout](https://github.com/immediately-run/baton/pull/927#discussion_r4933193248): added the route and refusal input to the local graph ahead of bundle refresh. The refreshed stub checks the route before offering or accepting the proposal. S-BTN-468 exercises the home graph and mismatched local pins.
+- [Refusal context](https://github.com/immediately-run/baton/pull/927#discussion_r4933193273): linked direct answers to the asking run and included its bounded end detail as JSON data in the resumed instructions. S-BTN-468 checks the reference and that an unrelated proposal is not substituted.

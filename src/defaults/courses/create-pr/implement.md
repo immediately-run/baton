@@ -97,7 +97,11 @@ when present). Work only in the home and the code repositories the ticket names.
 
 ### Declare an outside prerequisite instead of failing
 
-- If work cannot proceed without an outside act, exit 0 with `need person:plain text` or
+- If this run's instructions identify it as unattended, use the `propose-need` last-line
+  format they give. The owner sees the exact proposed entry and reason under Needs you.
+  Do not open a PR, write the entry, or claim to have satisfied it. If the owner refuses,
+  the next implement run receives that answer; do not make the same proposal again.
+- Otherwise, if work cannot proceed without an outside act, exit 0 with `need person:plain text` or
   `need release:package@version` on the last line. Give only the missing prerequisite, not
   credentials, commands or the ticket body. Baton suspends this leg and blocks the ticket
   immediately; no PR or commit on the default branch is needed. A ticket dependency still
@@ -114,8 +118,8 @@ when present). Work only in the home and the code repositories the ticket names.
   using the exact entry that landed (without YAML quotes). The stub verifies the new entry
   on the default branch and suspends at `filed`, without a PR. Don't print that answer for a
   promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.
-- If neither channel is available, leave the exact proposed entry and the reason in the
-  hand-off or final report. Do not claim to have declared or satisfied the need yourself.
+- If neither channel nor the unattended answer is available, leave the exact proposed entry
+  and reason in the hand-off or final report.
 
 ### Ask the owner only when blocked
 

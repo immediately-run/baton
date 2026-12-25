@@ -49,8 +49,12 @@ export interface LegWireCtx extends CloseCtx {
   instructions?: string;
   displaced?: string;
   evidence?: unknown;
-  graph?: { legs?: Map<string, { maxRuns?: number; reconciles?: Record<string, string | null> }> |
-    Record<string, { max_runs?: number; reconciles?: { to: Record<string, string | null> } }> };
+  graph?: { legs?: Map<string, { maxRuns?: number; reconciles?: Record<string, string | null> }> | Record<string, {
+    max_runs?: number; needs_person?: string; inputs?: { answer?: { from?: string; required?: boolean } };
+    kind?: string; asks?: string; answer_source?: string; from?: string[]; to?: string[];
+    options?: { id: string; reached: string }[];
+    reconciles?: { to: Record<string, string | null> };
+  }> };
 }
 
 function used(leg: string, id: string): void {
@@ -118,9 +122,9 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
     get isReplay() { return protocolCtx(leg, 'replay', ctx, 'fallback') != null; },
     get hasDecisionLeg() { return protocolCtx(leg, 'has_decide', ctx, 'fallback'); },
     get sourceCourseSettings() { return protocolCtx(leg, 'source_course_settings', ctx, 'fallback'); },
-    decisionInput() {
+    decisionInput(fromLeg = 'decide') {
       used(leg, DECISION_TYPE_NAME);
-      return protocolCtx(leg, 'inputs', ctx, 'fallback')?.find((i) => i.name === 'answer' && i.from_leg === 'decide' && i.schema === DECISION_TYPE_NAME);
+      return protocolCtx(leg, 'inputs', ctx, 'fallback')?.find((i) => i.name === 'answer' && i.from_leg === fromLeg && i.schema === DECISION_TYPE_NAME);
     },
     reviewQuestionInput() {
       used(leg, REVIEW_QUESTION_SCHEMA);

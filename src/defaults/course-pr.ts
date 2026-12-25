@@ -137,7 +137,10 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
     delivered: { label: 'Found already delivered' }, confirmed: { label: 'Already delivered, confirmed by a person' },
   },
   legs: {
-    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
+    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA },
+      needs_person: 'declare-need', inputs: { answer: { from: 'declare-need.answer', required: false } } },
+    'declare-need': { from: ['filed'], to: ['filed'], kind: 'person', asks: 'owner', answer_source: 'person',
+      options: [{ id: 'declared', reached: 'filed' }, { id: 'refuse', reached: 'filed' }], label: 'Declare the outside need and sync, or refuse it' },
     'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open', 'reviewed', 'adjudicated'], to: ['pr-open', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },

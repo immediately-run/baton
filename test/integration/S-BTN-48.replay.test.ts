@@ -590,6 +590,16 @@ export function close() { return 'https://example.test/close'; }
     repo = new ReplayCheckout(false);
     repos.push(repo);
     await repo.setup();
+    // This case exercises runner-reported pointers. For a leg with declared inputs,
+    // Baton resolves and records those inputs itself instead of accepting run_inputs.inputs.
+    const configPath = join(repo.dir, '.baton', 'baton.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf8'));
+    delete config.courses[0].source;
+    writeFileSync(configPath, JSON.stringify(config));
+    const graphPath = join(repo.dir, '.baton', 'courses', 'create-pr', 'course.json');
+    writeFileSync(graphPath, JSON.stringify({ start: 'filed', start_leg: 'implement', end: ['done'],
+      stations: { filed: {}, done: {} }, legs: { implement: { from: ['filed'], to: 'done' } } }));
+    repo.commit('course that records runner-reported pointers');
     await repo.sync();
     // A plan beside the leg, and a run recorded by a hand-driven advance carrying the input —
     // the report a runner makes at a run's start (R-BTN-82), here with an input to check.

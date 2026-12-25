@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "min_runner_version": 3,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
@@ -56,6 +56,13 @@
       ],
       "max_duration": 10800,
       "label": "Implement it and open the PR, or find it delivered",
+      "needs_person": "declare-need",
+      "inputs": {
+        "answer": {
+          "from": "declare-need.answer",
+          "required": false
+        }
+      },
       "suspend_output": {
         "name": "implement-dependency",
         "schema": "std:ticket-dependency@1"
@@ -65,10 +72,23 @@
           "inference:codegen-implement",
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
+          "runner:ctx:graph.1",
           "runner:std:ticket-dependency.1",
           "runner:result:needs.1"
         ]
       }
+    },
+    "declare-need": {
+      "from": ["filed"],
+      "to": ["filed"],
+      "kind": "person",
+      "asks": "owner",
+      "answer_source": "person",
+      "options": [
+        { "id": "declared", "reached": "filed" },
+        { "id": "refuse", "reached": "filed" }
+      ],
+      "label": "Declare the outside need and sync, or refuse it"
     },
     "run-tests": {
       "version": 1,
