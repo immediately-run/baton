@@ -235,8 +235,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       Any owner act that clears the hold under a `baton.retries` or `baton.contract` condition
       closes the condition, R-BTN-12's unhold included.
     - **`baton.no-progress` and `baton.dependency`** are core's other `suspend` conditions, each
-      on the whole ticket with no default, holding a `condition` block (R-BTN-120) until an
-      owner resolves it or its cause ends. Core alone raises them; no sync post or course names
+      on the whole ticket with no default, open until an owner resolves it or its cause ends.
+      While open it holds a `condition` block (R-BTN-120), the question about a leg without runs
+      left only while that leg is queued. Core alone raises them; no sync post or course names
       either (§4.4).
 
       | Condition | Raised when | Restarts |
@@ -245,8 +246,13 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold `hold_reason: parked` |
       | `baton.dependency`, retiring (B-564) | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
+      The question about a leg without runs left stays open, under the same id, while that leg
+      has no runs left and the ticket rests at that station, whichever leg is queued. Another
+      runner leg the sync queues at the station (stale tests queue the gate again) is offered
+      meanwhile. A question about that other leg replaces it.
+
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
-      change to the compared state closes it and lifts only its own block. Raising it spends no
+      change to the compared state closes a repeat and lifts only its own block. Raising it spends no
       run or round and restarts no count. Unaccepted posts, runner explanations and changes
       outside Baton's record do not change the comparison. Both are listed under Needs you as
       every open condition is, and answered as *Resolving* says.

@@ -76,6 +76,90 @@ describe('S-BTN-371 no progress', () => {
     expect(await rows("SELECT leg, cause FROM run_restarts WHERE ticket_id = 'docs:A'")).toEqual([{ leg: 'review', cause: 'grant' }]);
   });
 
+  describe('while the sync queues another leg over the exhausted one', () => {
+    const spent: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
+      ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
+    const id = async () => (await ask()).map((q) => q.id);
+    const blocks = () => rows("SELECT ref FROM ticket_blocks WHERE ticket_id = 'docs:A' AND kind = 'condition'");
+    const queued = () => rows<{ next_leg: string }>("SELECT next_leg FROM ticket_stations WHERE ticket_id = 'docs:A'");
+    /** What a sync posts when the default branch moved on and the tests are stale. */
+    const stale = async (path = spent) => {
+      git.place('A', placed('fixed', path, [['run-tests', 'ready'], ['review', 'waiting', 'exhausted']]));
+      await snapshot();
+      expect(await queued()).toEqual([{ next_leg: 'run-tests' }]);
+    };
+    let opened: number;
+
+    beforeEach(async () => {
+      git.registry = [course(3, 3, { course: { ...roadmapPr, legs: {
+        ...roadmapPr.legs, 'run-tests': { from: ['pr-open', 'fixed'], to: ['pr-open', 'fixed'], max_runs: 30 },
+      } } })];
+      await seedPosition('docs:A', placed('fixed', spent, [['review', 'ready']]));
+      git.place('A', placed('fixed', spent, [['review', 'ready']]));
+      await snapshot();
+      [opened] = await id();
+      expect(await blocks()).toEqual([{ ref: String(opened) }]);
+      await stale();
+    });
+
+    it('keeps the question and its id, offers the other leg, and blocks again afterwards', async () => {
+      expect(await id()).toEqual([opened]);
+      expect(await blocks()).toEqual([]);
+      const listed = await keyCall(owner, '/v1/repositories/docs/conditions?open=1&person=1');
+      expect(listed.json.conditions).toContainEqual(expect.objectContaining({ condition_id: opened }));
+      const c = await claim(false);
+      expect(c.status, JSON.stringify(c.json)).toBe(200);
+      const base = `/v1/runner/claims/${c.json.claim_id}`;
+      expect((await w.call(`${base}/advance`, { leg: 'run-tests' })).status).toBe(200);
+      expect((await w.call(`${base}/end`, { end_reason: 'suspended:fixed', reached: 'fixed', next: 'review',
+        finished_self_loop: true, ended_at_sha: 'e'.repeat(40) })).status).toBe(200);
+      const tested: [string, string][] = [...spent, ['run-tests', 'fixed']];
+      git.place('A', placed('fixed', tested, [['review', 'ready']]));
+      await snapshot();
+      expect(await queued()).toEqual([{ next_leg: 'review' }]);
+      expect(await id()).toEqual([opened]);
+      expect(await blocks()).toEqual([{ ref: String(opened) }]);
+      expect((await claim()).json.rule_code).toBe('blocked');
+    });
+
+    it('restarts the count of the leg it names when answered meanwhile', async () => {
+      expect((await answer('grant')).status).toBe(200);
+      expect(await ask()).toEqual([]);
+      expect(await rows("SELECT leg, cause FROM run_restarts WHERE ticket_id = 'docs:A'")).toEqual([{ leg: 'review', cause: 'grant' }]);
+      const c = await claim(false);
+      expect(c.status).toBe(200);
+      const base = `/v1/runner/claims/${c.json.claim_id}`;
+      expect((await w.call(`${base}/advance`, { leg: 'run-tests' })).status).toBe(200);
+      expect((await w.call(`${base}/advance`, { leg: 'review', reached: 'fixed', evidence: 'e'.repeat(40) })).json.run).toBe(1);
+      expect(await ask()).toEqual([]);
+    });
+
+    it('closes when the ticket changes station', async () => {
+      const path: [string, string][] = [...spent, ['reopen', 'pr-open']];
+      await seedPosition('docs:A', placed('pr-open', path, [['run-tests', 'ready']]));
+      git.place('A', placed('pr-open', path, [['run-tests', 'ready']]));
+      await snapshot();
+      expect(await ask()).toEqual([]);
+    });
+
+    it('gives way to the other leg\'s own question', async () => {
+      const idle = async () => {
+        const c = await claim();
+        expect(c.status, JSON.stringify(c.json)).toBe(200);
+        expect((await w.call(`/v1/runner/claims/${c.json.claim_id}/end`, { end_reason: 'suspended:fixed', next: 'run-tests' })).status).toBe(200);
+        await stale();
+        return c.json.claim_id;
+      };
+      const first = await idle();
+      expect(await id()).toEqual([opened]);
+      const second = await idle();
+      const [repeat, ...rest] = await ask();
+      expect(rest).toEqual([]);
+      expect(JSON.parse(repeat.detail_json)).toEqual({ station: 'fixed', leg: 'run-tests', claims: [first, second] });
+      expect(await blocks()).toEqual([{ ref: String(repeat.id) }]);
+    });
+  });
+
   it('S-BTN-394: a condition on an exhausted leg also blocks a holder starting a different leg', async () => {
     const c = await claim();
     expect(c.status).toBe(200);
