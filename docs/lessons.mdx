@@ -1141,3 +1141,17 @@ searched unrelated runs while finding the test before a review. The sync now sel
 finished runs through each relevant ticket's claims and computes the retained history
 from that set. S-BTN-243 checks the plan and the surviving evidence after 2,000 newer
 runs. Verify live recovery by comparing the accepted board revision with the merge.
+
+## 2026-12-24 — Two boards can each need the other to publish first
+
+**Before landing related batches, check that each foreign target is already on its
+accepted board and visible to the dependent arena.** The 36 new tickets in
+[Baton #1045](https://github.com/immediately-run/baton/pull/1045) and
+[Fieldhouse #160](https://github.com/immediately-run/fieldhouse/pull/160)
+had no dependency cycle. Both syncs still stopped before posting. Each batch
+needed new tickets from the other. A retry sees the same two old boards.
+Publish prerequisite tickets first, verify the accepted heads, then add their
+dependents. A missing target can also mask a consent refusal. The
+[intervention record](https://github.com/immediately-run/hq/pull/148)
+describes the tested recovery and the separate visibility decision.
+[B-704](https://github.com/immediately-run/baton/pull/1048) tracks prevention.
