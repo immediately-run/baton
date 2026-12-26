@@ -433,7 +433,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const head = node.head?.nodes?.[0]?.commit;
     const suites = head?.checkSuites;
     const overflow = !!suites?.pageInfo?.hasNextPage || (suites?.nodes ?? []).some((cs) => cs?.checkRuns?.pageInfo?.hasNextPage);
-    const checks = checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow
+    const checks = pr.state !== 'open' ? []
+      : checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow
       ? await checksOf(conn, repo, pr.head.sha)
       // A run not yet completed has no conclusion: null, as the REST list gives it.
       : (suites?.nodes ?? []).flatMap((cs) => cs?.checkRuns?.nodes ?? []).map((c) => (c?.status === 'COMPLETED' && c.conclusion ? c.conclusion.toLowerCase() : null));
@@ -484,7 +485,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
 
   /** One PR's facts over REST: its head's check runs, commits, reviews and comments. */
   async function detailOf(conn: Connection, repo: string, pr: GithubPr): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
-    const checks = await checksOf(conn, repo, pr.head.sha);
+    const checks = pr.state !== 'open' ? [] : await checksOf(conn, repo, pr.head.sha);
     const commits = await restCommits(conn, repo, pr);
     const reviews = await restReviews(conn, repo, pr);
     const comments = (await all<GithubComment>(conn, `/repos/${repo}/issues/${pr.number}/comments`))

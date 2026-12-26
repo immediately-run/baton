@@ -3878,6 +3878,25 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('/repos/o/priv/pulls/7/commits?per_page=100: 403');
   });
 
+  it('reads the checks of open PRs only: a merged or closed PR has none, and costs no request for them', async () => {
+    const detail = (n: number) => ({
+      [`/repos/o/priv/actions/runs?head_sha=s${n}`]: { workflow_runs: [{ status: 'completed', conclusion: 'success' }] },
+      [`/repos/o/priv/pulls/${n}/commits`]: [{ sha: `c${n}`, commit: { committer: { date: '2026-10-02T00:00:00Z' }, message: 'x' } }],
+      [`/repos/o/priv/pulls/${n}/reviews`]: [],
+      [`/repos/o/priv/issues/${n}/comments`]: [who('MEMBER', '<!-- baton:verdict approve -->', '2026-10-05T00:00:00Z')],
+    });
+    serve({
+      '/repos/o/r/pulls?state=all': [],
+      '/repos/o/priv/pulls?state=all': [pr(7, 'claude/A-1-x', 'open'), { ...pr(8, 'claude/A-1-y', 'closed'), merged_at: '2026-10-06T00:00:00Z' }, pr(9, 'claude/A-1-z', 'closed')],
+      ...detail(7), ...detail(8), ...detail(9), ...may('o/priv', 'x', 'write'),
+    }, { checksForbidden: ['o/priv'] });
+    const facts = await githubFacts(dir, () => {}, (p) => p.repository === 'o/priv', [{ repository: 'o/priv', tickets: ['A-1'] }]);
+    expect(facts.map((f) => [f.number, f.state, f.checks])).toEqual([[7, 'open', ['success']], [8, 'merged', []], [9, 'closed', []]]);
+    // Their verdicts and commits still count: a merged PR's reviews place its ticket.
+    expect(facts.map((f) => [f.reviews.length, f.pushedAt])).toEqual(Array(3).fill([1, Date.parse('2026-10-02T00:00:00Z')]));
+    expect(calls.filter((c) => c.includes('/actions/runs') || c.includes('/check-runs'))).toEqual(['/repos/o/priv/actions/runs?head_sha=s7']);
+  });
+
   it('a plain-git home is never read: only the repositories tickets name in repos:, and with none no request and no token (B-182, S-BTN-106)', async () => {
     const plain = mkdtempSync(join(tmpdir(), 'baton-plain-'));
     try {
