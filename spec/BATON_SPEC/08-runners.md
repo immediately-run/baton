@@ -433,6 +433,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
       (R-BTN-190) — and, as hints, whether the leg is `autonomous` (R-BTN-195)
       and `reads_only` (R-BTN-183). For a leg it also holds `needs`: the `inference:*`
       capabilities the leg requires, after role expansion, which the executor resolves.
+      A timed leg also carries `deadline_at` (epoch milliseconds), the runner's conservative
+      estimate using the advance request's send time and `max_duration` (R-BTN-90, R-BTN-167).
+      The executor can use it to leave time to post a held result; Baton's claim deadline still
+      governs expiry. Untimed legs omit it.
       When the leg declares `passes` (§5.2) and this run makes more than one, it also holds
       `passes`, the number of passes this run makes, so the executor can resolve and provide
       each pass's model by its ordinal (B-433); Baton names no model or harness for a pass.

@@ -57,6 +57,10 @@ pre-merge gate. The next review still waits for CI.
 - **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete
   options and recommend one. Wait for the answer in the foreground. The harness's runner
   raises `interact` (R-BTN-195); do not raise it yourself.
+- **In the session.** If the person answers with a question or asks for context, reply in
+  plain text there, then ask again with that context. Never repeat the original question word
+  for word. Answer messages the person writes directly in the session, including after a
+  dismissal; treat a request for context as a conversation, not a decision.
 - **After an answer.** Record the answer and who gave it under **Owner answers** in the PR
   body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the
   spec still needs the owner's PR.
