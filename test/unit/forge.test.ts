@@ -378,6 +378,31 @@ it('S-BTN-106: sync and verification both resolve a literal subgroup', () => {
   expect(ticketsMarkdown([{ path: 'B-1.md', text }], { repos }).tickets[0].repos).toEqual(['o/group/r', 'o/r']);
 });
 
+it.each(['gitlab', 'gitea'] as const)('S-BTN-471: %s reads the checks of open PRs alone', async (forge) => {
+  const gl = forge === 'gitlab', path = 'o/r', base = `https://${forge}.example/${path}`;
+  const head = (n: number) => String(n).repeat(40);
+  const pr = (n: number, state: string, merged: boolean) => gl
+    ? { iid: n, source_branch: `claude/B-1-${n}`, sha: head(n), source_project_id: 17, target_project_id: 17, state: merged ? 'merged' : state === 'open' ? 'opened' : state, web_url: `${base}/-/merge_requests/${n}` }
+    : { number: n, head: { ref: `claude/B-1-${n}`, sha: head(n), repo_id: 17 }, base: { repo_id: 17 }, state, merged, html_url: `${base}/pulls/${n}` };
+  const checked: string[] = [];
+  const client = forgeReader({ log: () => {}, owns: () => true, pushers: [] })({ forge, path, webBase: base }, {
+    env: { [tokenOf(forge)]: 'fake' },
+    fetchImpl: async (url) => {
+      const endpoint = new URL(String(url)).pathname;
+      if (/\/(merge_requests|pulls)$/.test(endpoint)) return Response.json([pr(1, 'open', false), pr(2, 'closed', true), pr(3, 'closed', false)]);
+      if (/\/status(es)?$/.test(endpoint)) {
+        checked.push(endpoint);
+        return Response.json(gl ? [{ status: 'success' }] : [{ status: 'success', state: 'success' }]);
+      }
+      return Response.json([]);
+    },
+  });
+  const facts = await client.facts({ tickets: ['B-1'] });
+  expect(facts.map((f) => [f.state, f.checks.length])).toEqual([['open', 1], ['merged', 0], ['closed', 0]]);
+  expect(checked).toHaveLength(1);
+  expect(checked[0]).toContain(head(1));
+});
+
 it('S-BTN-230: a GitLab MR leaves marker trees to git, bound to the observed head', async () => {
   const content = 'a'.repeat(40), marker = 'b'.repeat(40), tree = 'c'.repeat(40), parent = 'd'.repeat(40);
   const branch = 'claude/B-1-patch', path = 'o/group/r';

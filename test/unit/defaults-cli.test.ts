@@ -3878,6 +3878,43 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('/repos/o/priv/pulls/7/commits?per_page=100: 403');
   });
 
+  it('reads the checks of open PRs alone, so finished PRs do not spend the budget (S-BTN-471)', async () => {
+    // One open PR, and more finished ones than the whole budget: a request for each would refuse.
+    const finished = Array.from({ length: 300 }, (_, i) => pr(i + 2, `claude/A-1-${i}`, 'closed', i % 2 === 0));
+    const verdict = who('MEMBER', '<!-- baton:verdict approve -->', '2026-10-05T00:00:00Z');
+    const list = [pr(1, 'claude/A-1-x', 'open'), ...finished];
+    const routes = {
+      '/repos/o/r/pulls?state=all': [],
+      '/repos/o/priv/pulls?state=all': [list.slice(0, 100), '/repos/o/priv/pulls?state=all&page=2'],
+      '/repos/o/priv/pulls?state=all&page=2': [list.slice(100, 200), '/repos/o/priv/pulls?state=all&page=3'],
+      '/repos/o/priv/pulls?state=all&page=3': [list.slice(200, 300), '/repos/o/priv/pulls?state=all&page=4'],
+      '/repos/o/priv/pulls?state=all&page=4': list.slice(300),
+      '/repos/o/priv/actions/runs?head_sha=s1': { workflow_runs: [{ status: 'completed', conclusion: 'success' }] },
+      '/repos/o/priv/pulls/2/commits': [{ sha: 'c2', commit: { committer: { date: '2026-10-02T00:00:00Z' }, message: 'x' } }],
+      '/repos/o/priv/issues/2/comments': [verdict],
+      ...may('o/priv', 'x', 'write'),
+    };
+    const read = (owned: (n: number) => boolean) => githubFacts(dir, () => {}, (p) => p.repository === 'o/priv' && owned(p.number), [{ repository: 'o/priv', tickets: ['A-1'] }]);
+    const seen = (facts: PrFact[]) => facts.slice(0, 3).map((f) => [f.number, f.state, f.checks, f.commits?.length, f.reviews.map((r) => verdictOf(r))]);
+    const expected = [[1, 'open', ['success'], 0, []], [2, 'merged', [], 1, ['approve']], [3, 'closed', [], 0, []]];
+    serve(routes, { checksForbidden: ['o/priv'] });
+    const facts = await read(() => true);
+    expect(facts).toHaveLength(301);
+    expect(seen(facts)).toEqual(expected);
+    expect(calls.filter((c) => c.includes('check-runs') || c.includes('actions/runs'))).toEqual(['/repos/o/priv/actions/runs?head_sha=s1']);
+    // Five list pages, thirteen detail batches, the open head's runs and one permission.
+    expect(calls).toHaveLength(5 + 13 + 1 + 1);
+    // Where the token does read check suites, a finished PR still carries none.
+    const suites = { ...routes, '/repos/o/priv/commits/s1/check-runs': { check_runs: [{ conclusion: 'success' }] }, '/repos/o/priv/commits/s2/check-runs': { check_runs: [{ conclusion: 'failure' }] } };
+    serve(suites);
+    expect(seen(await read((n) => n <= 3))).toEqual(expected);
+    // The REST reader gives the same facts.
+    calls.length = 0;
+    serve(suites, { graphql: false });
+    expect(seen(await read((n) => n <= 3))).toEqual(expected);
+    expect(calls.filter((c) => c.includes('check-runs') || c.includes('actions/runs'))).toEqual(['/repos/o/priv/commits/s1/check-runs']);
+  });
+
   it('a plain-git home is never read: only the repositories tickets name in repos:, and with none no request and no token (B-182, S-BTN-106)', async () => {
     const plain = mkdtempSync(join(tmpdir(), 'baton-plain-'));
     try {

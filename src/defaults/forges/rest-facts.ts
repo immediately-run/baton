@@ -108,7 +108,7 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
           }
         }
       }
-      fact.checks = (await api.list(shape.checks(path, oid), pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      if (state === 'open') fact.checks = (await api.list(shape.checks(path, oid), pageSizeKey, shape.checkItems)).map(shape.conclusion);
       fact.pushes = commits.map((c) => c.at);
       fact.pushedAt = Math.max(0, ...fact.pushes);
     }

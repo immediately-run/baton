@@ -433,10 +433,10 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const head = node.head?.nodes?.[0]?.commit;
     const suites = head?.checkSuites;
     const overflow = !!suites?.pageInfo?.hasNextPage || (suites?.nodes ?? []).some((cs) => cs?.checkRuns?.pageInfo?.hasNextPage);
-    const checks = checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow
+    const checks = pr.state === 'open' && (checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow)
       ? await checksOf(conn, repo, pr.head.sha)
       // A run not yet completed has no conclusion: null, as the REST list gives it.
-      : (suites?.nodes ?? []).flatMap((cs) => cs?.checkRuns?.nodes ?? []).map((c) => (c?.status === 'COMPLETED' && c.conclusion ? c.conclusion.toLowerCase() : null));
+      : pr.state !== 'open' ? [] : (suites?.nodes ?? []).flatMap((cs) => cs?.checkRuns?.nodes ?? []).map((c) => (c?.status === 'COMPLETED' && c.conclusion ? c.conclusion.toLowerCase() : null));
     let commits: BranchCommit[];
     if (node.commits == null || node.commits.pageInfo?.hasNextPage) commits = await restCommits(conn, repo, pr);
     else {
@@ -465,7 +465,9 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     return facts;
   }
 
-  /** B-226: fall back only when a check read is forbidden, not on a rate limit or an outage. */
+  /** An open PR's head checks. No course waits on a merged or closed PR's, and where checks come
+   *  from Actions each read costs a request, so neither reader asks for those (S-BTN-471).
+   *  B-226: fall back only when a check read is forbidden, not on a rate limit or an outage. */
   async function checksOf(conn: Connection, repo: string, oid: string): Promise<(string | null)[]> {
     const key = `${conn.host}/${repo.toLowerCase()}`;
     if (!checksFromActions.has(key)) {
@@ -482,9 +484,9 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     return actionChecks(conn, repo, oid);
   }
 
-  /** One PR's facts over REST: its head's check runs, commits, reviews and comments. */
+  /** One PR's facts over REST: an open head's check runs, commits, reviews and comments. */
   async function detailOf(conn: Connection, repo: string, pr: GithubPr): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
-    const checks = await checksOf(conn, repo, pr.head.sha);
+    const checks = pr.state === 'open' ? await checksOf(conn, repo, pr.head.sha) : [];
     const commits = await restCommits(conn, repo, pr);
     const reviews = await restReviews(conn, repo, pr);
     const comments = (await all<GithubComment>(conn, `/repos/${repo}/issues/${pr.number}/comments`))

@@ -384,7 +384,7 @@ Enterprise hosts.
   course (R-BTN-203), not only one whose `course.json` declares `facts: ["prs"]` (R-BTN-134),
   through a **fact adapter** chosen
   by the forge of the repository it reads — the config repository's by its own, each code
-  repository's by its own (R-BTN-140) — mapped to one set of facts: a PR's head branch, state, head checks,
+  repository's by its own (R-BTN-140) — mapped to one set of facts: a PR's head branch, state, an open PR's head checks,
   verdicts on the head, its merge commit, and its title and body (read for R-BTN-203's evidence,
   never posted). Each fact carries `repository`, fork-ness and `pusher` (R-BTN-139). The
   verdict line `<!-- baton:verdict approve|changes -->` works on every forge.
@@ -411,7 +411,8 @@ Enterprise hosts.
     per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
     an hour, and at most 200 per host that reports less or none. A board that needs more fails the
     sync before it exceeds the limit.
-  - Where a token cannot read a repository's check suites, that repository's heads' checks are
+  - Only an open PR's head checks are read; a merged or closed PR's fact carries none, on every forge.
+  - Where a token cannot read a repository's check suites, that repository's open heads' checks are
     their Actions workflow runs (a completed run's conclusion, none while it runs); a token that
     cannot read those either fails the sync.
   - The `branch` course, which reads the config repository's git alone, is not built:
