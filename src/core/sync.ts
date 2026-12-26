@@ -5,7 +5,8 @@ import { validate } from '../shared/schema.mjs';
 import type { BatonCore } from './baton';
 import type { Dispatch, DispatchTarget, ForgeDispatch, Workflow } from './ports';
 import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForTicket, rowHash, stationOf, type BoardPayload, type PostedStation, type TicketRow } from './board';
-import { BatonError } from './http';
+import { BatonError, servedDibberVersions } from './http';
+import { dibberSource, settleDibberNotice } from './dibber';
 import type { CourseRefusal } from './courses';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations, type OutsideNeed } from './validate';
@@ -27,7 +28,7 @@ import { keepRoster, type RosterWriter } from './roster';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
-type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress' | 'outside' | 'readRelease'>;
+type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress' | 'outside' | 'readRelease' | 'instance' | 'config'>;
 
 /** A repository's head snapshot (R-BTN-11, per repository), or null before its first. */
 export function headOf(core: Pick<BatonCore, 'sql'>, repo: string): string | null {
@@ -157,6 +158,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       return core.store.transaction(() => {
         acceptObservation();
         core.syncWants.posted(r, n, p.sha);
+        rememberDibber(core, r, p);
         // The snapshot is identical but a later observation may now confirm a completion
         // or judge a run whose observation equalled the previous snapshot's. Read only those
         // claims' placements, preserving a Baton-owned position instead of replaying git.
@@ -213,6 +215,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       requireBranchRegistryInForce(core, r, p);
       acceptObservation();
       core.syncWants.posted(r, n, p.sha);
+      rememberDibber(core, r, p);
       if (readAtHead) {
         rememberClosureMode(core, r, p);
         rememberSource(core, repo, p, at);
@@ -329,6 +332,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // raises nothing new: the head it would name has not moved.
     applyControl(core, r, p, at, head);
     rememberSource(core, repo, p, at);
+    rememberDibber(core, r, p);
     // A hold is against one head (R3-1223): when the head moves — an accepted rewrite or a
     // plain fast-forward — every row held against the head it leaves is retired, answered or
     // not. Left in place, an accepted row would accept a NEW rewrite silently whenever the
@@ -620,6 +624,17 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'sql' | 'conditions' | '
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
   if (prior !== p.source.kind) core.policies.migrateLegacyPolicy(r, repo.forge);
   if (p.source.kind !== 'markdown') core.policies.enforceArenaFloors(r);
+}
+
+function rememberDibber(core: Pick<BatonCore, 'store' | 'conditions' | 'instance' | 'config'>, repo: string, p: BoardPayload) {
+  const declared = p.source?.dibber;
+  const source = declared ?? dibberSource(core.store, repo);
+  if (!source) return;
+  if (declared) {
+    const raw = JSON.stringify(declared);
+    core.store.exec('UPDATE board_head SET source_dibber = ? WHERE repository_id = ? AND source_dibber IS NOT ?', raw, repo, raw);
+  }
+  settleDibberNotice(core.conditions, repo, source, servedDibberVersions(core.config, core.instance.recommendedDibber()));
 }
 
 function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {

@@ -16,7 +16,7 @@ import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuar
 import { DROP_PROTECTION_MIGRATION } from './deprecated';
 import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
-import { checkInstanceSettings } from './instanceSettings';
+import { checkInstanceSettings, DIBBER_VERSIONS_MIGRATION } from './instanceSettings';
 import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
@@ -484,7 +484,8 @@ export class OwnerState {
       const link = storedJson(row.link_hosts, 'instance_settings.link_hosts');
       const session = row.session_hosts === null ? null : storedJson(row.session_hosts, 'instance_settings.session_hosts');
       if (session === null && row.session_hosts !== null) bad('instance_settings.session_hosts', 'a reset must be SQL NULL');
-      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, recommended_client: row.recommended_client });
+      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, recommended_client: row.recommended_client,
+        ...(row.recommended_dibber != null ? { recommended_dibber: row.recommended_dibber } : {}) });
       if (canonicalJson(link) !== canonicalJson(checked.link) || canonicalJson(session) !== canonicalJson(checked.session)) bad('instance_settings row', 'hosts must be normalized');
     }
   }
@@ -511,13 +512,14 @@ export class OwnerState {
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
     // Neither active-claim receipts nor the transient arrival queue is exported.
     // 0217's admission bit is optional; old paths still prove admission.
-    // Queue measurements, the held-position repair and 0220's advisory
+    // Queue measurements, the held-position repair and the recovery
     // readings add no exported columns.
-    const compatible = [213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, 220].includes(mine);
+    // Dibber adds a nullable setting.
+    const compatible = [213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, DIBBER_VERSIONS_MIGRATION, 221].includes(mine);
     const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || compatible)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
     const olderCompatible = compatible && b.schema_version < mine &&
-      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION].includes(b.schema_version);
+      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, DIBBER_VERSIONS_MIGRATION].includes(b.schema_version);
     if (b.schema_version !== mine && !legacy && !beforeCutover && !olderCompatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }

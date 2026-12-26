@@ -5,7 +5,7 @@ description: "Why Baton holds the Dibber each arena runs to one pin, a floor and
 
 # Proposal — Dibber versions across arenas
 
-**Status:** tickets: B-629, B-630, B-631
+**Status:** tickets: B-630, B-631
 
 Drafted on 2026-12-15 in a Claude Code session, from the owner's question there: "Dibber
 versions are per arena, but they work with baton which is centralized... how could we prevent
@@ -17,7 +17,7 @@ and the `baton.dibber` notice in [R-BTN-376](../BATON_SPEC/11-people.md#sec-11-3
 and the rejected alternatives are in the history's *Decisions in full*. This page keeps what
 the rules do not: why, and the order of the work. Dibber's half is Dibber's DIB-45.
 
-## What the code does until the tickets land
+## What the code did before this work
 
 - **Where an arena names a Dibber.** An arena can name its Dibber in up to four places, and none
   of them is checked against the others:

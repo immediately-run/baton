@@ -7,11 +7,13 @@ import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';
 import { CLEAR_HELD_POSITIONS_MIGRATION } from '../core/heldPosition';
 import clearHeldPositions from './0219_clear_held_positions.sql';
+import dibberVersions from './0220_dibber_versions.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
 import courseMetrics from './0218_course_metrics.sql';
-import recovery from './0220_recovery.sql';
+import recovery from './0221_recovery.sql';
 import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
+import { DIBBER_VERSIONS_MIGRATION } from '../core/instanceSettings';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
 import { retireRunnerDistrust } from '../core/policy';
@@ -441,5 +443,6 @@ export const MIGRATIONS: Migration[] = [
   { id: 217, sql: courseFlow },
   { id: 218, sql: courseMetrics },
   { id: CLEAR_HELD_POSITIONS_MIGRATION, sql: clearHeldPositions },
-  { id: 220, sql: recovery },
+  { id: DIBBER_VERSIONS_MIGRATION, sql: dibberVersions },
+  { id: 221, sql: recovery },
 ];

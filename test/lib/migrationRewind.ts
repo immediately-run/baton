@@ -1,4 +1,5 @@
 import { MIGRATIONS } from '../../src/migrations';
+import { DIBBER_VERSIONS_MIGRATION } from '../../src/core/instanceSettings';
 import { CLEAR_HELD_POSITIONS_MIGRATION } from '../../src/core/heldPosition';
 import type { Store } from '../../src/core/ports';
 
@@ -202,7 +203,7 @@ export function rewindCourseFlowAndMetrics(store: Store): void {
   store.exec('DROP INDEX recovery_ends');
   store.exec('ALTER TABLE ticket_work_heads DROP COLUMN recovery');
   store.exec('ALTER TABLE leg_queues DROP COLUMN last_departure');
-  store.exec('DELETE FROM _baton_migrations WHERE id = 220');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 221');
   for (const { name } of store.exec<{ name: string }>(
     "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'flow_*'",
   ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
@@ -223,6 +224,15 @@ export function rewindHeldPositionsMigration(store: Store): void {
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_station');
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_leg');
   store.exec('DELETE FROM _baton_migrations WHERE id = 206');
+}
+
+/** Restore the row shape and migration stamp from before Dibber compatibility. */
+export function rewindDibberVersionsMigration(store: Store): void {
+  store.transaction(() => {
+    store.exec('ALTER TABLE instance_settings DROP COLUMN recommended_dibber');
+    store.exec('ALTER TABLE board_head DROP COLUMN source_dibber');
+    store.exec('DELETE FROM _baton_migrations WHERE id = ?', DIBBER_VERSIONS_MIGRATION);
+  });
 }
 
 /** Restore the actual pre-B-568 schema for the owner-state version check. */

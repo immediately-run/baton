@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedPosition, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { seedExpediteOverride, seedLegacyHeldPlacement, seedPreRepairHeldPositions } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
-import { rewindClearHeldPositionsMigration, rewindCourseFlowAndMetrics, rewindToLegacyArenaRetry } from '../lib/migrationRewind';
+import { rewindClearHeldPositionsMigration, rewindCourseFlowAndMetrics, rewindDibberVersionsMigration, rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { rewindRosterMigration } from '../lib/rosterFixture';
 import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
 import { rewindServiceArrivalMigration } from '../lib/serviceArrivalFixture';
@@ -115,12 +115,13 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
-  it.each([212, 213, 215, 217, 218, 219])('imports owner schema %i without receipts or queue measurements', async (version) => {
+  it.each([212, 213, 215, 217, 218, 219, 220])('imports owner schema %i without receipts or queue measurements', async (version) => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;
     expect(older.sections).not.toHaveProperty('runner_receipts');
     expect(older.sections).not.toHaveProperty('queue_hours');
+    if (version < 220) for (const settings of older.sections.instance_settings) delete settings.recommended_dibber;
     older.schema_version = version;
     if (version < 217) for (const station of older.sections.ticket_stations) delete station.admitted;
     await wipe();
@@ -130,7 +131,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(await rows('SELECT hour FROM queue_hours')).toEqual([]);
   });
 
-  it('still imports a pre-cutover export after the roster migration', async () => {
+  it('still imports a pre-cutover export after the roster and Dibber migrations', async () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const exported = await keyCall(admin, '/v1/admin/export');
@@ -141,17 +142,20 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       if (section.startsWith('runner_cutover') || section === 'roster_attestations') delete older.sections[section];
     }
     for (const repo of older.sections.repositories) delete repo.roster_source;
+    for (const settings of older.sections.instance_settings) delete settings.recommended_dibber;
 
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
     expect(await rows('SELECT collect_at FROM runner_cutover')).toEqual([{ collect_at: T0 + 60_000 }]);
     expect(await rows("SELECT roster_source FROM repositories WHERE id = 'docs'")).toEqual([{ roster_source: 'repo-writers' }]);
+    expect(await rows('SELECT recommended_dibber FROM instance_settings')).toEqual([{ recommended_dibber: null }]);
   });
 
   it('imports an export from before the service arrival queue migration', async () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    await withCore((c) => rewindDibberVersionsMigration(c.store));
     await withCore((c) => c.store.transaction(() => {
       rewindClearHeldPositionsMigration(c.store);
       rewindCourseFlowAndMetrics(c.store);
@@ -204,6 +208,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const legacy = { backoff_ms: [60_000, 180_000, 240_000, 300_000], max_failed: 5 };
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    await withCore((c) => rewindDibberVersionsMigration(c.store));
     await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
     await withCore((c) => rewindServiceArrivalMigration(c.store));
     await withCore((c) => rewindRunnerDistrust(c.store));
