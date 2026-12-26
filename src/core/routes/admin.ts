@@ -1,7 +1,8 @@
 import type { BatonCore } from '../baton';
 import { matchAction } from '../actions';
 import { authorize } from '../reads/kit';
-import { BatonError, json, readJson } from '../http';
+import { BatonError, json, readJson, servedDibberVersions } from '../http';
+import { settleDibberNotices } from '../dibber';
 import { checkRepositoryId, checkRepositoryPurge } from '../validate';
 import { stateView } from '../views';
 import { pathSegment } from './kit';
@@ -79,8 +80,9 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // capacities and their seats are read by `admin.capacity.list` (src/core/reads/tenant.ts).
   if (m === 'PUT' && p === '/v1/admin/capacities') return json(core.resources.setCapacity(actor, await body()));
   // B-4 (R-BTN-113, §13.1): the instance settings — `link_hosts`, `session_hosts` and
-  // `recommended_client`, each given replacing its own whole.
-  if (m === 'PUT' && p === '/v1/admin/settings') return json(core.instance.set(actor, await body()));
+  // the version recommendations, each given replacing its own whole.
+  if (m === 'PUT' && p === '/v1/admin/settings') return json(core.instance.set(actor, await body(),
+    (dibber) => settleDibberNotices(core.store, core.conditions, servedDibberVersions(core.config, dibber))));
   // R-BTN-88 (§4.8, R3-1258): the move — freeze, unfreeze, seal, export, import. An
   // administrator's alone, and the writes a freeze refuses do not touch them: the
   // administrator drives the move through it.

@@ -140,6 +140,12 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.queryByText(/whole instance/)).toBeNull();
   });
 
+  it('S-BTN-442: labels the arena Dibber notice in Needs you', async () => {
+    renderList(needs({ conditions: [condition(9, { type: 'baton.dibber', disposition: 'notify', ticket_id: undefined, leg: undefined, restarts: null })] }));
+    expect(await screen.findByText('Dibber compatibility notice', { selector: '.inbox-group-title' })).toBeDefined();
+    expect(within(rowsOf()[0]).getByText('Dibber compatibility notice')).toBeDefined();
+  });
+
   it('S-BTN-338: opens the arena report from its advisory and shows age, counts and runners', async () => {
     mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions },
       '/v1/repositories/docs/needs-you': needs({ conditions: [condition(9, { type: 'baton.queue-health', disposition: 'notify', ticket_id: undefined, leg: undefined, restarts: null })] }),
