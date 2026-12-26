@@ -5,7 +5,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [inspect, verify-and-enable, disable]
+        options: [inspect, verify-and-enable, disable, deploy-code]
         default: inspect
         required: true
       project:
@@ -48,10 +48,21 @@ jobs:
       - if: inputs.action != 'inspect'
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test release with synthetic credentials
-        if: inputs.action == 'verify-and-enable'
+        if: inputs.action == 'verify-and-enable' || inputs.action == 'deploy-code'
         run: |
           npm run build:ui
-          ./node_modules/.bin/vitest run --project local scripts/observer/
+          ./node_modules/.bin/vitest run --project local scripts/observer/ test/unit/recovery-observer.test.ts
+      - name: Bundle private observer without deployment credentials
+        if: inputs.action == 'deploy-code'
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: ./node_modules/.bin/wrangler deploy --dry-run --config scripts/observer/wrangler.toml --outdir "$RUNNER_TEMP/observer"
+      - name: Deploy code with the existing private bindings and enrollment
+        if: inputs.action == 'deploy-code'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OBSERVER_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OBSERVER_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/observer/deploy-code.mjs "$RUNNER_TEMP/observer/worker.js"
       - name: Apply requested action within the verified credit window
         if: inputs.action == 'verify-and-enable' || inputs.action == 'disable'
         env:

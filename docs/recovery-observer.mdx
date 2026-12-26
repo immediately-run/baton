@@ -182,6 +182,16 @@ A managed deployment replaces plain variables. It does not publish private
 `REVIEWED_LESSONS` from the local case history. Only add reviewed excerpts
 approved for external processing through a separate reviewed release.
 
+For a code update on an existing observer, run **Manage private recovery
+enrollment → deploy-code** on `main`. Leave the project, cutoff and credit
+confirmation blank. The job builds without credentials and stages a version
+inheriting the deployed bindings, journal and runtime. It compares those
+settings before moving traffic, then verifies the active version and private
+URL settings. It makes no model request and preserves the credit window.
+It refuses a split deployment, a probe or an outstanding staged upload.
+Inspect any such version in Cloudflare before proceeding. Deploy a compatible
+observer before the Baton production job switches to a new snapshot format.
+
 Each attempt costs the budget eight cents even if the request fails. At the
 [standard short-context rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
 of $2 per million input tokens and $10 per million output tokens, a 16 KiB
