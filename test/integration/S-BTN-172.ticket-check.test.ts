@@ -126,6 +126,85 @@ describe('S-BTN-172 the ticket check', () => {
     ] });
   });
 
+  it('advises on runner host needs and rollout for live tickets planning .baton/ or course pin changes', () => {
+    const plan = '### Plan\n\n1. Update `.baton/baton.json`.';
+    const after = '\n\n### After it lands\n\nRunners start using the new course.';
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1', plan),
+      'tickets/A-2.md': ticket('id: A-2\nneeds: ["person:ready the runner hosts"]', plan + after),
+      'tickets/A-3.md': ticket('id: A-3\nstatus: done', plan),
+      'tickets/A-4.md': ticket('id: A-4\nneeds: []', '### Exit criteria\n\n- [ ] Move the course\n  pin.'),
+      'tickets/A-5.md': ticket('id: A-5', '### Why\n\nSee `.baton/baton.json`.\n\n### Plan\n\n```md\nUpdate `.baton/baton.json`.\n```\nUpdate `example.baton/config.json`.'),
+      'tickets/A-6.md': ticket('id: A-6', plan + after),
+    });
+    const count = 'baton tickets check: 5 ticket(s), ✓ no findings';
+    const warning = 'filing warning: runner host needs and rollout:';
+    const result = check(dir);
+    expect(result).toMatchObject({ status: 0, stderr: '', lines: [
+      expect.stringContaining(`tickets/A-1.md: ${warning}`),
+      expect.stringContaining(`tickets/A-4.md: ${warning}`),
+      expect.stringContaining(`tickets/A-6.md: ${warning}`),
+      count,
+    ] });
+    expect(result.lines[0]).toContain('needs:');
+    expect(result.lines[0]).toContain('After it lands');
+    expect(result.lines[2]).not.toContain('After it lands');
+    expect(check(dir, 'A-1').lines).toEqual([result.lines[0], count]);
+  });
+
+  it('takes an exact Not needed answer for runner host needs and rollout', () => {
+    const plan = '### What to build\n\nEdit [the runner config](../.baton/baton.json).';
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1', `${plan}\n\n**Not needed:** runner host needs and rollout — Only a comment changes.`),
+      'tickets/A-2.md': ticket('id: A-2', `${plan}\n\n**Not needed:** runner host needs — Only a comment changes.`),
+    });
+    const count = 'baton tickets check: 2 ticket(s), ✓ no findings';
+    expect(check(dir, 'A-1')).toMatchObject({ status: 0, stderr: '', lines: [count] });
+    expect(check(dir).lines).toEqual([
+      expect.stringContaining('tickets/A-2.md: filing warning: runner host needs and rollout:'),
+      count,
+    ]);
+  });
+
+  it('recognizes pinned sources and nested headings without joining separate plan items or criteria', () => {
+    const ref = 'github/immediately-run/baton/0123456789abcdef0123456789abcdef01234567';
+    const source = `${ref}/create-pr`;
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1', `### Exit criteria\n\n- [ ] Use \`${source}\`.`),
+      'tickets/A-2.md': ticket('id: A-2', '### Plan\n\n1. Move the create-pr source pin to the new commit.'),
+      'tickets/A-3.md': ticket('id: A-3', '### Plan\n#### Update .baton/baton.json\n\nAdd the new runner setting.'),
+      'tickets/A-4.md': ticket('id: A-4', '### Plan\n\n1. Document how to choose a course\n2. Pin the Node version in .nvmrc.'),
+      'tickets/A-5.md': ticket('id: A-5', '### Exit criteria\n\n- Document how to choose a course\n- Pin the Node version in .nvmrc.'),
+      'tickets/A-6.md': ticket('id: A-6', `### Why\n#### Use ${source}\n\n### Plan\n\nEdit the guide.\n\n### Status\n#### Update .baton/baton.json`),
+      'tickets/A-7.md': ticket('id: A-7', '### Plan\n\n1. Follow `github/immediately-run/baton/main/create-pr`.'),
+      'tickets/A-8.md': ticket('id: A-8', '### Plan\n#### Exit criteria\n\n- The setting is documented.\n\n#### Update .baton/baton.json\n\nAdd the setting.'),
+      'tickets/A-9.md': ticket('id: A-9', `### Plan\n\nCopy \`${ref}/release.v2/create-pr\` into the guide.`),
+      'tickets/A-10.md': ticket('id: A-10', `### Plan\n\nPin to ${source}.`),
+    });
+    expect(check(dir)).toMatchObject({ status: 0, stderr: '', lines: [
+      ...[1, 10, 2, 3, 8].map((n) => expect.stringContaining(`tickets/A-${n}.md: filing warning: runner host needs and rollout:`)),
+      'baton tickets check: 10 ticket(s), ✓ no findings',
+    ] });
+  });
+
+  it('still asks for rollout details when the After it lands section is empty or comment-only', () => {
+    const plan = '### Plan\n\nUpdate `.baton/baton.json`.\n\n### After it lands\n\n';
+    const exit = '### Exit criteria\n\n- The new setting is documented.';
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1', plan + exit),
+      'tickets/A-2.md': ticket('id: A-2', plan + 'Runners start using the new setting.\n\n' + exit),
+      'tickets/A-3.md': ticket('id: A-3', plan + '{/* TODO: Describe the rollout. */}\n\n' + exit),
+      'tickets/A-4.md': ticket('id: A-4', plan + '<!-- TODO:\nDescribe the rollout. -->\n\n' + exit),
+    });
+    expect(check(dir)).toMatchObject({ status: 0, stderr: '', lines: [
+      expect.stringMatching(/^tickets\/A-1\.md: filing warning: runner host needs and rollout: .*After it lands section/),
+      expect.stringMatching(/^tickets\/A-2\.md: filing warning: runner host needs and rollout: [^.]+\. To answer:/),
+      expect.stringMatching(/^tickets\/A-3\.md: filing warning: runner host needs and rollout: .*After it lands section/),
+      expect.stringMatching(/^tickets\/A-4\.md: filing warning: runner host needs and rollout: .*After it lands section/),
+      'baton tickets check: 4 ticket(s), ✓ no findings',
+    ] });
+  });
+
   it('advises on undeclared open prerequisites, not ordinary mentions, without failing', () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-4]\ndescription: This needs A-7', [
