@@ -141,6 +141,13 @@ export class Questions {
     }
   }
 
+  /** Older runners end a finished leg without a person continuation. Use an unambiguous binding. */
+  continuationFromOutput(ticket: string, g: Graph, station: string, runId: string | null) {
+    const matches = [...g.legs].filter(([, def]) => def.person && def.from.includes(station)
+      && this.outputQuestion(ticket, def, runId));
+    return matches.length === 1 ? matches[0][0] : null;
+  }
+
   /** Called in the same transaction that queues the person leg on a runner arrival. */
   fromRun(ticket: string, leg: string, def: Leg, runId: string | null, fallback = false) {
     const question = this.outputQuestion(ticket, def, runId);

@@ -266,9 +266,10 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
   queues in the end's transaction, `next_source: holder` (R-BTN-83), recording the `next` in
   the position's history row; one that names any other leg — a person's, a fact or reconcile
   leg (R-BTN-69, R-BTN-39), one not leaving that station or one with no runs left — is ignored
-  and logged, and the end is then one with no `next`. A verdict
-  the end carries for the arrival, a person's leg its finishing `advance` queued, an owner's
-  route and Baton's own transitions (R-BTN-83) come first, and the `next` is then ignored and
+  and logged, and the end is then one with no `next`, subject to R-BTN-116's person continuation
+  for a suspension that finishes a runner leg. A verdict
+  the end carries for the arrival, a person's leg queued under R-BTN-116, an owner's route
+  and Baton's own transitions (R-BTN-83) come first, and the runner `next` is then ignored and
   logged; R-BTN-83's arrival left with nothing queued applies
   only to an end with neither and no `next`. A holder could instead report the self-loop as a finishing `advance`
   and post a `run` verdict for any such leg (R-BTN-205), so the `next` gives it no reach it lacks. This is
