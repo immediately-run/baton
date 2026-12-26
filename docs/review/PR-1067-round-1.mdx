@@ -1,0 +1,14 @@
+---
+title: "Manual investigation refusals — review round 1"
+description: "A prior success message could remain beside a later investigation refusal."
+---
+
+[Independent review](https://github.com/immediately-run/baton/pull/1067#pullrequestreview-6516654695)
+of `4298fb903915ea9966db5aae6f99b2471d8bc0a2` approved the change with one
+nonblocking finding. No issues were found with reservations or private error handling.
+
+After a successful investigation, the status could still say it completed
+when the next request was refused. The investigation now clears the previous
+status when its form is submitted. The course UI test reproduced the stale
+message first and now checks that only the cooldown remains after two
+submissions, with two POSTs and no holds selected.

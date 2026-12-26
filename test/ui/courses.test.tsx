@@ -398,13 +398,17 @@ describe('the course page (B-223)', () => {
     r.findings = [{ count: 2, decisions: 2, other_leg: true, runners: 1, changed: 0, reheld: 0, matches: 0, reports: 0, remedy: 'inspect' }];
     r.investigation = null;
     const path = '/v1/ui/repositories/docs/courses/course-a/investigate';
-    const { calls } = mockFetch({ ...routes, [`POST ${path}`]: () => refuse('rate-limited', 'Try again in 17 seconds.', 429) });
+    const { calls, routes: replies } = mockFetch({ ...routes, [`POST ${path}`]: { created: NOW } });
     renderApp(PAGES['repository/courses/{course}']);
     const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
     expect(plan.getByText('Requires budget for two model calls.')).toBeTruthy();
     fireEvent.click(plan.getByRole('button', { name: 'Investigate now' }));
+    await plan.findByText(/Investigation completed/);
+    replies[`POST ${path}`] = () => refuse('rate-limited', 'Try again in 17 seconds.', 429);
+    fireEvent.click(plan.getByRole('button', { name: 'Investigate now' }));
     expect((await plan.findByRole('alert')).textContent).toContain('Try again in 17 seconds.');
-    expect(calls.filter(c => c.method === 'POST')).toHaveLength(1);
+    expect(plan.queryByText(/Investigation completed/)).toBeNull();
+    expect(calls.filter(c => c.method === 'POST')).toHaveLength(2);
     expect(document.querySelector('.recovery input[type=checkbox]:checked')).toBeNull();
   });
 
