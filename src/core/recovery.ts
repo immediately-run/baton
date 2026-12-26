@@ -2,7 +2,7 @@
 // historical run windows and the (possibly different) leg that last failed.
 import { claimIsStalled, STALLED_MS } from './claims';
 import { isClaimLeaseLive } from './runnerLiveness';
-import { largestExcesses, OVER_SQL } from './queues';
+import { largestExcesses } from './queues';
 import type { Incident, Investigation, Observer, Store } from './ports';
 import { detection, examine, type Hold } from './recoveryEvidence';
 import type { Focus } from '../shared/recovery';
@@ -129,11 +129,11 @@ export class Recovery {
     const observer = this.observer;
     if (!observer || repo !== observer.repository) throw new BatonError('forbidden', 'No private observer is enrolled for this arena.');
     const { course, leg, focus } = input;
-    const q = store.exec<{ depth: number; max_queue: number | null; over_limit: number }>(
-      `SELECT depth, max_queue, (${OVER_SQL}) AS over_limit FROM leg_queues WHERE repository_id = ? AND course_id = ? AND leg = ?`, repo, course, leg).toArray()[0];
+    const q = store.exec<{ depth: number; max_queue: number | null }>(
+      `SELECT depth, max_queue FROM leg_queues WHERE repository_id = ? AND course_id = ? AND leg = ?`, repo, course, leg).toArray()[0];
     const evidence = queueEvidence(store, repo, course, leg, now);
     const stalls = stalledRuns(store, repo, course, now);
-    const p = q?.over_limit && q.max_queue != null
+    const p = q?.max_queue != null && q.depth > q.max_queue
       ? detection(store, repo, incident(course, leg, q.depth, q.max_queue, evidence, stalls), now)
       : watchedIncident(store, repo, course, leg, q?.depth ?? 0, q?.max_queue ?? null, evidence, stalls, now);
     if (p.occurrence !== input.notice || (p.watch ? !p.trigger || p.raised !== input.reraised : p.reraised !== input.reraised)) {
@@ -187,6 +187,7 @@ export class Recovery {
         if (p.trigger) packets.push(p);
       }
       // Silence and a healthy empty snapshot must be distinguishable to the independent watchdog.
+      const prior = new Map(this.latest);
       await observer.snapshot?.(packets, queues.length > limit || examined < candidates.length);
       const updated = new Map<string, { at: number; result: Investigation | null }>();
       await Promise.all(packets.map(async p => {
@@ -195,9 +196,15 @@ export class Recovery {
         // trigger this is a cache-only read, never an inference reservation.
         const result = await (p.trigger ? observer.diagnose(p) : observer.cached?.(p))?.catch(() => null) ?? null;
         const key = JSON.stringify(p);
-        const current = this.latest.get(key);
-        updated.set(key, current && current.at > now ? current : { at: now, result });
+        updated.set(key, { at: now, result });
       }));
+      // An operator may have finished a fresh investigation while the alarm
+      // awaited its snapshot or another queue's slower response.
+      for (const [key, current] of this.latest) {
+        if (current !== prior.get(key) || (!updated.has(key) && now - current.at < 180_000 && current.result?.trigger === 'manual')) {
+          updated.set(key, current);
+        }
+      }
       this.latest = updated;
     } catch {
       this.latest.clear();
