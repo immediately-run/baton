@@ -118,6 +118,7 @@ export function analyst(db, config, infer, clock = Date.now) {
     if (!reply || fingerprint(matches) !== fingerprint(active(clock()))) return null;
     const result = {
       repository, incident: p, created: now, ...(matches.length ? { expires: Math.min(...matches.map(l => l.expires)) } : {}),
+      ...(manual ? { trigger: 'manual', focus: manual.focus } : {}),
       ...reply,
     };
     db.prepare('UPDATE investigations SET result = ? WHERE digest = ?').run(JSON.stringify(result), digest);

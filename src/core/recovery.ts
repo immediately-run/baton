@@ -87,7 +87,7 @@ function watchQueues(store: Store, repo: string, now: number) {
 export function watchedIncident(store: Store, repo: string, course: string, leg: string, depth: number, limit: number | null,
   evidence: ReturnType<typeof queueEvidence>, stalls: ReturnType<typeof stalledRuns>, now: number) {
   const runs = stalls.filter(s => s.leg === leg);
-  const p = incident(course, leg, depth, depth ? limit ?? 0 : 0, evidence, runs);
+  const p = incident(course, leg, depth, depth ? limit ?? 0 : 0, evidence, stalls);
   p.watch = true;
   p.occurrence = 0;
   p.reraised = 0;
@@ -98,8 +98,10 @@ export function watchedIncident(store: Store, repo: string, course: string, leg:
 // Only this projection crosses the optional observer boundary. No ticket text,
 // operator names, hostnames, raw errors, credentials, or model-selected actions.
 export function incident(course: string, leg: string, depth: number, limit: number,
-  evidence: ReturnType<typeof queueEvidence>, stalled: ReturnType<typeof stalledRuns>): Incident {
+  evidence: ReturnType<typeof queueEvidence>, courseStalls: ReturnType<typeof stalledRuns>): Incident {
   const { notice, groups } = evidence;
+  // The dashboard lists course-wide stalls. Charge for the affected leg only.
+  const stalled = courseStalls.filter(s => s.leg === leg);
   return {
     course, leg, depth, limit, occurrence: notice?.id, raised: notice?.raised_at, reraised: notice?.reraised,
     stalled: stalled.length, stalled_hosts: new Set(stalled.map(r => r.hostname)).size,

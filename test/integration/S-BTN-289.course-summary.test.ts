@@ -16,7 +16,7 @@ import { call as hostCall } from '#host';
 import { postSession } from '../lib/needsYouFixture';
 import { project } from '../../scripts/watch/signals.mjs';
 import { drainEstimate } from '../../src/core/courseMetrics';
-import { Recovery } from '../../src/core/recovery';
+import { incident, queueEvidence, Recovery, stalledRuns } from '../../src/core/recovery';
 import type { Incident, Observer, Ports } from '../../src/core/ports';
 
 const T0 = Date.parse('2026-11-20T12:00:00Z');
@@ -107,6 +107,12 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const recovery = new Recovery({ repository: 'docs', diagnose: async p => { packets.push(p); return null; } });
     await withCore(c => recovery.observe(c.store, now));
     expect(packets).toMatchObject([{ watch: true, leg: 'implement', trigger: 'stalled', stalled: 1, occurrence: 0 }]);
+    await withCore(c => {
+      const stalls = stalledRuns(c.store, 'docs', 'roadmap-pr', now);
+      const other = queueEvidence(c.store, 'docs', 'roadmap-pr', 'review', now);
+      expect(stalls).toHaveLength(1);
+      expect(incident('roadmap-pr', 'review', 2, 1, other, stalls)).toMatchObject({ stalled: 0, stalled_hosts: 0 });
+    });
     const manual = new Recovery({ repository: 'docs', diagnose: async (p, focus) => {
       expect(p).toEqual(packets[0]);
       expect(focus).toBe('priority');
@@ -191,6 +197,14 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     await withCore(c => new Recovery({ repository: 'docs', diagnose: async p => { packets.push(p); return null; } }).observe(c.store, T0));
     expect(packets).toMatchObject([{ trigger: 'retry' }]);
     expect(JSON.stringify(packets)).not.toContain('runner environment failure');
+    await withCore(c => {
+      // A later intervention on a different leg owns the subsequent finish.
+      c.history.record(ticket, { kind: 'condition', detail: { type: 'baton.retries', reason: 'resolved',
+        restart: 'retry', queue_course: 'roadmap-pr', queue_leg: 'review' } });
+      c.history.record(ticket, { kind: 'leg-finished', leg: 'review' });
+      expect(queueEvidence(c.store, 'docs', 'roadmap-pr', 'implement', T0).findings[0].history)
+        .toEqual({ retries: 1, held: 1, finished: 0 });
+    });
   });
 
   it('orders a claim, start, transition and renewed hold at the retry timestamp', async () => {

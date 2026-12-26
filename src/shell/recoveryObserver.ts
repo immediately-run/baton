@@ -37,7 +37,11 @@ export function recoveryObserver(repository: unknown, send: (body: string, signa
       if (![hypothesis, check, uncertainty].every(short) || !Array.isArray(sources) || !sources.length ||
           sources.length > 8 || !sources.every(short)) return null;
       const order = answer.priority;
-      if (order === undefined) return { hypothesis, check, uncertainty, sources, created, expires };
+      if (order === undefined) {
+        const manual = answer.trigger === 'manual' && answer.focus === 'priority';
+        return { hypothesis, check, uncertainty, sources, created, expires,
+          ...(manual ? { trigger: 'manual' as const, focus: 'priority' as const } : {}) };
+      }
       if (!Array.isArray(order) || !order.length || order.length > 5 || new Set(order).size !== order.length ||
         order.some(i => !Number.isSafeInteger(i) || i < 0 || !incident.findings?.[i]) ||
         (answer.trigger !== 'manual' && answer.trigger !== incident.trigger) ||

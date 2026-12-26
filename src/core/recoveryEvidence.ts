@@ -49,8 +49,12 @@ function outcomes(store: Store, repo: string, course: string, leg: string, now: 
         AND detail_json ->> 'queue_course' = ? AND detail_json ->> 'queue_leg' = ?
       ORDER BY at DESC, id DESC LIMIT 100
     ), intervals AS (
-      SELECT *, LEAD(id) OVER w AS next_id, LEAD(d ->> 'last_hold') OVER w AS next_hold
-      FROM recent WINDOW w AS (PARTITION BY ticket_id ORDER BY id)
+      SELECT r.*, n.id AS next_id, n.detail_json ->> 'last_hold' AS next_hold
+      FROM recent r LEFT JOIN ticket_history n ON n.id = (
+        SELECT h.id FROM ticket_history h WHERE h.ticket_id = r.ticket_id AND h.id > r.id
+          AND h.kind = 'condition' AND h.detail_json ->> 'type' = 'baton.retries'
+          AND h.detail_json ->> 'reason' = 'resolved' ORDER BY h.id LIMIT 1
+      )
     )
     SELECT d ->> 'hold_reason' AS reason, COUNT(*) AS retries,
       SUM(EXISTS (SELECT 1 FROM ticket_history h WHERE h.ticket_id = i.ticket_id AND h.kind = 'leg-finished'

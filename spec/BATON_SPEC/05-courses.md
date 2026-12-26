@@ -541,13 +541,14 @@ Designs for this section that are not built are on the proposal page
     work evidence matches, the reading is at most 30 minutes old and it is at least
     as recent as the last attempt. Show unknowns explicitly. Compare subsequent
     finishes and renewed holds for retries of the same queue and reason among its
-    newest 100 decisions in seven days. These counts may overlap. Offer a prevention
+    newest 100 decisions in seven days. Stop counting at the ticket's next retry or
+    park decision, even on a different queue. These counts may overlap. Offer a prevention
     ticket draft for recurring failures.
   - A deployment may enroll one arena for read-only investigation. On alarms at most once
     per minute, send the private observer up to eight incidents, largest excesses first.
     In remaining slots consider up to 32 other queues with old claims, failure holds
     or paused admission. Flag incomplete coverage. Exclude ticket ids, free text and
-    runner identities. Investigate on a stalled claim, a renewed failure after retry,
+    runner identities. Investigate on a stalled claim on that leg, a renewed failure after retry,
     three matching failure signals, 15 minutes fully held and idle with intake closed,
     or 30 minutes without a departure with intake closed. An administrator session
     may request a fresh assessment with a focus, once a minute per incident.

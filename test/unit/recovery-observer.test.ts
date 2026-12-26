@@ -62,6 +62,19 @@ describe('S-BTN-289 independent recovery observer', () => {
     db.close();
   });
 
+  it('preserves a manual capacity assessment on the next cache-only alarm', async () => {
+    const db = new DatabaseSync(':memory:');
+    const infer = vi.fn(async () => ({ choice: 'capacity', sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => 1000);
+    const observer = recoveryObserver('docs', async body => Response.json(await run(JSON.parse(body))))!;
+    const queue = { ...modern, groups: [], findings: [] };
+    const manual = await observer.diagnose(queue, 'priority');
+    expect(manual).toMatchObject({ trigger: 'manual', focus: 'priority' });
+    expect(await observer.cached!(queue)).toEqual(manual);
+    expect(infer).toHaveBeenCalledTimes(1);
+    db.close();
+  });
+
   it('keeps enough budget for the second comparison across concurrent diagnoses', async () => {
     const db = new DatabaseSync(':memory:');
     const infer = vi.fn(async (_model: string, messages: { content: string }[]) => {
