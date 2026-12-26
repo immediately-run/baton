@@ -27,7 +27,9 @@ See [How tickets work](tickets/HOW-TICKETS-WORK.md) for what the check looks for
    leg through a Baton runner. Do not edit a ticket's status by hand or use `--offline` to
    bypass a live Baton.
 3. Read the ticket and cited spec sections. Fetch, continue `claude/<ID>-*` if it exists, or
-   create that branch from the default branch's tip. Implement and test the ticket, push, and
+   create that branch from the default branch's tip. For a question the ticket and spec leave
+   open, look in [the arena's second brain](docs/knowledge/index.md). Its answers are advice, and
+   an entry marked `draft` is only a lead. Implement and test the ticket, push, and
    open the PR with the id at the start of its title. Add its URL to `prs:`. Follow the local
    [implement instructions](.baton/courses/create-pr/legs/implement.md) for checks and PR format.
 4. Another person or session reviews the pushed head; fix findings on the same branch. After
@@ -66,6 +68,10 @@ the record on the PR without changing the approved head.
 runners, their legs and their PRs, and steps in when they cannot go on. An agent running a
 ticket's leg (implement, run-tests, review, fix, merge) is not the supervisor: skip this
 section, and leave supervision records to the supervisor.
+
+For red flags, earlier interventions and what each host can carry, start with
+[the factory's second brain](https://github.com/immediately-run/hq/blob/main/factory/knowledge/index.md)
+in HQ. Its answers are advice and grant nothing.
 
 Baton is meant to run unattended. Every time it does not, record it:
 

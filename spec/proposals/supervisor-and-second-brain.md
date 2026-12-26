@@ -1,7 +1,7 @@
 ---
 title: "Proposal — operational observer and second brain"
 description: "Read-only runner diagnosis and bounded consultation under independent execution, disclosure and delegation checks."
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # Proposal — operational observer and second brain
@@ -249,6 +249,23 @@ Use Principle, Source, Decision, Lesson and Question as editorial labels. Requir
 2. Resolve applicable current sources, required negative cases, supersession and conflicts first. Reject cycles, dangling mandatory references and inconsistent binding constraints. If one constraint prohibits an option, remove it. Route genuine ambiguity to the responsible owner. Never vote by document count, recency or similarity.
 3. Rank remaining examples by exact identifiers, lexical relevance, scope fit and verified source quality. Expand only bounded permitted links. Deduplicate summaries sharing a source. Pack counterexamples and excerpts with byte hashes and locations. If mandatory evidence exceeds budget, abstain. Record the ordered packet, exclusions by safe reason and retrieval version.
 4. Stage edits continuously. Build a new release and derived index off-line, compare ids, links and packet hashes on a clean rebuild, then publish atomically. Advice may follow the latest approved release. Delegation uses only its evaluated release. Ordinary additions to staging cannot change it. Withdraw unsafe, superseded or unverified support immediately, before reindexing. Block affected releases and clear cached answers. If impact is uncertain, block the whole domain. Keep prior manifests for audit. When an original is unavailable, rely only on an approved immutable copy still within validity with a live withdrawal check. Otherwise refer.
+
+**One brain per arena, and one for the factory.** Split the knowledge by the question it answers, and keep each
+bundle separate:
+
+| Bundle | Answers | Home |
+|---|---|---|
+| An arena's | What a leg must know to change that arena's code: principles, decisions, lessons, open questions. | The arena's config repository. |
+| The factory's | What an operator or the observer must know whatever the arena: runners and hosts, earlier interventions, signs that the factory is unhealthy. | `factory/knowledge/` in HQ, which is private. Its audience is operators, so a leg's retrieval never includes it. |
+
+An arena's bundle carries that arena's id in `x-baton-scope`, and never holds runner, host or incident details. A
+lesson that applies to both is written once, where its reader looks, and the other bundle links to it if its
+audience may read it.
+
+Baton's own arena has a first bundle at [`docs/knowledge/`](../../docs/knowledge/index.md). It is plain files in
+git that a leg can read, without the protected publication, signed manifest or consultation service described here.
+Its unreviewed entries are candidates in the table above, so a leg may use one only as a lead to its sources.
+A leg that reads it is no longer an unassisted case for §8 or for the baseline in §14.
 
 ### 6.4 Acquiring knowledge
 
