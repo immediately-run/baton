@@ -40,9 +40,23 @@ A claim can't correct it. Before the leg starts, `merge` is refused with `not-qu
 2. It leaves the `fix` in place when a claim holds it, when the newest verdict asks for changes, when a head has moved since the approval, or when a person queued it.
 3. The spec and the scenario say so.
 
+### Trust
+
+No new input. The sync already posts the checks of each pull request and the recorded verdicts. Only a verdict that Baton recorded, on the present heads, brings a merge back.
+
+### Invariants
+
+- A queued merge still needs a green gate and a recorded approval of the present heads (R-BTN-131).
+- An active claim keeps the leg it was offered. A sync doesn't take it away.
+- The station and the path don't change, only the next leg (R-BTN-39).
+
 ### Exit criteria
 
 - [ ] A test replays the table above: approved, red, `fix` queued, green on the same heads. The next sync offers `merge` or the test run before it, and no review round is spent.
 - [ ] A test for each case in item 2 keeps `fix`.
 - [ ] The change through `decide` (S-BTN-230) works as before.
 - [ ] `npm test` passes.
+
+## Status
+
+_filed 2026-12-26._
