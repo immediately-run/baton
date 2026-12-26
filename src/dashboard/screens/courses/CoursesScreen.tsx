@@ -1,21 +1,14 @@
-// CoursesScreen.tsx — `/repositories/{r}/courses` (B-212 item 3): one card per course of the
-// repository — `repo.courses` names them, `course.show?summary=1` (no tickets, no runs) fills
-// each: id and version, the runners declaring it and alive,
-// and each leg's state, the legs' table with the window's figures, an end station's arrivals,
-// and a refused newer file as a notice. Read-only: a course changes by a commit (§5.7).
+// S-BTN-457: `repo.courses` names the cards and `course.show?summary=1` fills them.
+// The linked course page holds the detailed graph, statistics and recovery controls.
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Band, CliLine, Empty, ErrorNote, Loading, PageHeader } from '../../lib/ui';
-import { stationRanks } from '../../lib/courseMapLayout';
-import { courseParts } from '../../lib/courseParts';
+import { courseParts, stationRanks } from '../../lib/courseParts';
 import type { ScreenProps } from '../contract';
 import type { CourseAnswer, CoursesAnswer } from './types';
 import './courses.css';
-
-/** The list's window: the mockup's "over 7 days". */
-export const LIST_WINDOW = '7d';
 
 export function RefusedNotice({ course }: { course: CourseAnswer }) {
   if (!course.refused) return null;
@@ -31,7 +24,7 @@ export function RefusedNotice({ course }: { course: CourseAnswer }) {
 
 function Progress({ course: c }: { course: CourseAnswer }) {
   const parts = courseParts(c.course.file);
-  const ranks = stationRanks(parts);
+  const ranks = stationRanks(parts, { includeCheckOutcomes: true });
   const line = [...parts.stations].sort((a, b) => ranks.get(a)! - ranks.get(b)!);
   const ends = c.stations.filter(s => s.end);
   const end = line.find(s => parts.end.has(s));
@@ -42,7 +35,7 @@ function Progress({ course: c }: { course: CourseAnswer }) {
     <p className="course-line">{line.length > 5 && end
       ? <><Text value={line[0]} /> → … → <Text value={end} /> · {line.length} stations · {c.legs.length} legs</>
       : <Text value={line.join(' → ')} />}</p>
-    <p>{c.counts.tickets} tickets on it{ends.map(s => <span key={s.station}> · {s.arrived_today} <Text mono value={s.station} /> / 24 h</span>)}</p>
+    <p>{c.counts.tickets} {c.counts.tickets === 1 ? 'ticket' : 'tickets'} on it{ends.map(s => <span key={s.station}> · {s.arrived_today} <Text mono value={s.station} /> / 24 h</span>)}</p>
     {c.intake === 'closed' && <strong className="tone-warn">Intake closed{!first && !paused.length && ' · cause unavailable'}</strong>}
     {paused.length > 0 && <span className="tone-warn">Station pause: <Text value={paused.map(s => s.station).join(', ')} /></span>}
     {first && <span className="tone-warn">Queue warning: <Text mono value={first.leg} /> · {first.queue.depth} queued, limit {first.queue.max_queue}
@@ -55,13 +48,13 @@ function CourseCard({ repository, id, read }: { repository: string; id: string; 
   const to = pathOrNull('repository/courses/{course}', { repository, course: id });
   const c = read.error ? undefined : read.data;
   const body = <>
-    <strong><Text mono value={id} /> {c?.course.version != null && <span className="mut">v{c.course.version}</span>}</strong>
+    <strong><Text mono value={id} /> {c?.course.version != null && <span className="mut">v<Text value={c.course.version} /></span>}</strong>
     {c ? <>
       {c.course.file != null ? <Progress course={c} /> : <p>No file of this course was ever accepted.</p>}
       <RefusedNotice course={c} />
     </> : read.error ? <ErrorNote error={read.error} /> : <Loading />}
   </>;
-  return <li>{to ? <Link className="course-card" to={to}>{body}</Link> : body}</li>;
+  return <li>{to ? <Link className="course-card" to={to}>{body}</Link> : <div className="course-card">{body}</div>}</li>;
 }
 
 export function CoursesScreen({ params }: ScreenProps) {
@@ -69,14 +62,14 @@ export function CoursesScreen({ params }: ScreenProps) {
   const base = `/v1/repositories/${encodeURIComponent(repository)}/courses`;
   const list = useRead<CoursesAnswer>(base);
   const ids = (list.data?.courses ?? []).map((c) => c.id).filter((id): id is string => typeof id === 'string');
-  const summaries = useReads(ids.map((id) => `${base}/${encodeURIComponent(id)}?summary=1&since=${LIST_WINDOW}`)) as Read<CourseAnswer>[];
+  const summaries = useReads(ids.map((id) => `${base}/${encodeURIComponent(id)}?summary=1`)) as Read<CourseAnswer>[];
   return (
     <>
       <PageHeader title="Courses" sub="Check which queues are slowing new work and what will reopen them." />
       <ReadGate read={list} entity="repository" id={repository}>
         {() => (ids.length === 0
           ? <Empty>This repository has no course. Its sync posts them from <CliLine>.baton/</CliLine>.</Empty>
-          : <ul className="course-cards" aria-label="Courses">{ids.map((id, i) => ({ id, read: summaries[i] }))
+          : <ul className="course-cards" role="list" aria-label="Courses">{ids.map((id, i) => ({ id, read: summaries[i] }))
             .sort((a, b) => Number(b.read.data?.intake === 'closed') - Number(a.read.data?.intake === 'closed'))
             .map(({ id, read }) => <CourseCard key={id} repository={repository} id={id} read={read} />)}</ul>)}
       </ReadGate>

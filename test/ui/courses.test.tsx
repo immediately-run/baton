@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { SCREENS } from '../../src/core/screens';
 import { actionsFor } from '../../src/core/actions';
+import { validateCourse } from '../../src/core/course';
 import { PAGES, screenRoutes } from './screenFixtures';
 import { CourseGraph, legMark, type Picked } from '../../src/dashboard/screens/courses/CourseGraph';
 import { CoursePage } from '../../src/dashboard/screens/courses/CoursePage';
@@ -217,6 +218,34 @@ describe('CourseGraph (B-212 item 2)', () => {
 });
 
 describe('the Courses list (B-212 item 3)', () => {
+  it('S-BTN-457: ranks a station reached only by an advancing check outcome before the end', async () => {
+    const file = {
+      start: 'entry', start_leg: 'begin', end: ['finish'],
+      stations: { entry: {}, work: {}, finish: {}, side: {} },
+      legs: {
+        begin: { from: ['entry'], to: ['work'] },
+        check: { from: ['work'], to: ['work', 'side'], drawn_as: 'check', max_runs: 3 },
+        complete: { from: ['side'], to: ['finish'] },
+      },
+    };
+    expect(validateCourse(file)).toEqual([]);
+    const c = course({
+      summary: true, intake: 'open',
+      course: { id: 'course-a', version: 7, file, min_runner_version: null },
+      legs: Object.entries(file.legs).map(([name, { from, to }]) => ({ ...leg(0, 0, 1), leg: name, from, to })),
+      stations: Object.keys(file.stations).map(station => ({
+        station, start: station === file.start, end: file.end.includes(station), resting: 0, claimed: 0, arrived_today: 0,
+      })),
+    });
+    mockFetch({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }] },
+      '/v1/repositories/docs/courses/course-a?summary=1': c,
+    });
+    renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
+    const card = await screen.findByRole('link', { name: /course-a v7/ });
+    expect(card.querySelector('.course-line')?.textContent).toBe('entry → work → side → finish');
+  });
+
   it('S-BTN-457: elides long progress lines and separates a station pause from multiple queue warnings', async () => {
     const c = course({ summary: true, intake: 'open' });
     c.course.file = { ...FILE, stations: { ...FILE.stations, extra: {}, another: {} } };
@@ -224,7 +253,7 @@ describe('the Courses list (B-212 item 3)', () => {
     c.legs[1].queue = { depth: 8, max_queue: 4, over: true, intake: 'open' };
     mockFetch({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }] },
-      '/v1/repositories/docs/courses/course-a?summary=1&since=7d': c,
+      '/v1/repositories/docs/courses/course-a?summary=1': c,
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
     const card = await screen.findByRole('link', { name: /6 stations/ });
@@ -235,16 +264,19 @@ describe('the Courses list (B-212 item 3)', () => {
   });
 
   it('S-BTN-457: makes each course a single link with progress, pressure and refusal', async () => {
+    const short = course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } });
+    short.course.file = { ...FILE, stations: Object.fromEntries([...STATIONS].reverse().map(s => [s, {}])) };
     const { calls } = mockFetch({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
-      '/v1/repositories/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
-      '/v1/repositories/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
+      '/v1/repositories/docs/courses/course-a?summary=1': short,
+      '/v1/repositories/docs/courses/course-b?summary=1': course({ summary: true, course: { id: 'course-b', version: null, file: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { name: 'Courses' });
     await screen.findByText(/stays in force/);
     const cards = [...document.querySelectorAll('.course-card')] as HTMLElement[];
     expect(cards.length).toBe(2);
+    expect(within(screen.getByRole('list', { name: 'Courses' })).getAllByRole('listitem')).toHaveLength(2);
     expect(within(screen.getByRole('list', { name: 'Courses' })).getAllByRole('link')).toHaveLength(2);
     expect(screen.getByRole('link', { name: /course-a v7/ }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
     expect(cards[0].querySelector('.course-line')!.textContent).toBe(STATIONS.join(' → '));
@@ -260,7 +292,29 @@ describe('the Courses list (B-212 item 3)', () => {
     expect(cards[1].textContent).toContain('No file of this course was ever accepted.');
     expect(cards[1].textContent).toContain('No version is in force.');
     // The summary read only: no full course read, no ticket page.
-    expect(calls.map((c) => c.path).sort()).toEqual(['/v1/repositories/docs/courses', '/v1/repositories/docs/courses/course-a?summary=1&since=7d', '/v1/repositories/docs/courses/course-b?summary=1&since=7d']);
+    expect(calls.map((c) => c.path).sort()).toEqual(['/v1/repositories/docs/courses', '/v1/repositories/docs/courses/course-a?summary=1', '/v1/repositories/docs/courses/course-b?summary=1']);
+  });
+
+  it('S-BTN-457: names both end counts in the card link and renders hostile station names as text', async () => {
+    const names = ['entry', 'step-one', 'step-two', 'step-three', HOSTILE, 'other-end'];
+    const c = course({
+      summary: true, intake: 'open', counts: { tickets: 1 },
+      course: { id: 'course-b', version: 2, min_runner_version: null, file: {
+        start: names[0], end: names.slice(-2), stations: Object.fromEntries([...names.slice(-2), ...names.slice(0, 4).reverse()].map(s => [s, {}])),
+        legs: Object.fromEntries(names.slice(1).map((s, i) => [`leg-${i}`, { from: names[Math.min(i, 3)], to: s }])),
+      } },
+      legs: Array.from({ length: 5 }, (_, i) => ({ ...course().legs[0], leg: `leg-${i}` })),
+      stations: names.map((station, i) => ({ station, start: i === 0, end: i >= 4, resting: 0, claimed: 0, arrived_today: i })),
+    });
+    mockFetch({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-b', version: 2 }] },
+      '/v1/repositories/docs/courses/course-b?summary=1': c,
+    });
+    renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
+    const card = await screen.findByRole('link', { name: /course-b v2 .*1 ticket on it.*5 other-end/ });
+    expect(card.querySelector('.course-line')?.textContent).toBe(`entry → … → ${HOSTILE} · 6 stations · 5 legs`);
+    expect(card.textContent).toContain(`1 ticket on it · 4 ${HOSTILE} / 24 h · 5 other-end / 24 h`);
+    expect(card.querySelector('img')).toBeNull();
   });
 
   it('says so when the repository has no course', async () => {
