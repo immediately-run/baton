@@ -164,7 +164,7 @@ function stationsResult(value: unknown, from: string): StationsResult {
 
 /** What one reading of the repository posts (§7.1): every field but the protocol's own. */
 interface Board {
-  payload: { capability_types?: BatonJson['capability_types']; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
+  payload: { capability_types: NonNullable<BatonJson['capability_types']> | null; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
     attestations?: PostedAttestation[];
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
@@ -553,7 +553,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         baton_closure: batonClosure },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
-      registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
+      registry, capability_types: arena?.definitions ?? null, tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
       closed: result.closed, stations, markers, course_data: courseData, ...controlField,
       ...(Object.keys(courseSources).length ? { course_sources: courseSources } : {}),
       ...(attestations.length ? { attestations } : {}),

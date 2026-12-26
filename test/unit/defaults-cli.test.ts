@@ -295,6 +295,32 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     if (keyDir) rmSync(keyDir, { recursive: true, force: true });
   });
 
+  it('S-BTN-73: sync posts and clears the committed arena capability types', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-capability-types-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const settings = join(dir, '.baton/baton.json');
+    const { capability_types, ...withoutTypes } = JSON.parse(readFileSync(settings, 'utf8'));
+    expect(capability_types.inference.from).toBe('executor');
+    const token = await syncToken();
+    let posted: unknown;
+    const sync = () => syncMain({ root: dir, url: ORIGIN, factsFile, token, transport: async (req) => {
+      if (new URL(req.url).pathname.endsWith('/board')) posted = await req.clone().json();
+      return hostCall(req);
+    }, log: () => {} });
+    const inForce = () => rows('SELECT capability_types FROM board_head WHERE repository_id = ?', 'docs');
+    expect(await sync()).toBe(0);
+    expect(posted).toMatchObject({ capability_types });
+    expect(JSON.parse((await inForce())[0].capability_types as string)).toEqual(capability_types);
+
+    writeFileSync(settings, JSON.stringify(withoutTypes));
+    const sha = commitAll(dir);
+    expect(await sync()).toBe(0);
+    expect(posted).toMatchObject({ sha, capability_types: null });
+    expect(await inForce()).toEqual([{ capability_types: null }]);
+  });
+
   it('S-BTN-189: sync reads the Dibber store at the posted commit, not the worktree', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));

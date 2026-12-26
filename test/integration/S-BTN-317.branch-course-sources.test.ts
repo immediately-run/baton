@@ -128,6 +128,9 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     await synced('moved', standard('moved'));
 
     const accepted = await snapshot();
+    const { json: { observation } } = await observe(token);
+    const clear = await syncCall('/v1/sync/board', { ...posted.at(-1), capability_types: null, observation }, token);
+    expect(await clear.json()).toMatchObject({ code: 'conflict', message: expect.stringContaining('arena capability_types differ') });
     standard('different facts', graph, false);
     expect(await sync()).toBe(1);
     const incompatible = posted.at(-1)!;

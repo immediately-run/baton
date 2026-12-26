@@ -762,16 +762,16 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared by the arena or the course file).** `status: partly B-354 B-642` A capability is
+- **R-BTN-121 (capability types are declared by the arena or the course file).** `status: partly B-354` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
   - **The arena may declare its types** once, as `capability_types` in `.baton/baton.json`
     (R-BTN-51), a control input (R-BTN-184), in the shape below. A course file may still declare
     a type, but only as the arena declares it: where the arena declares types, a course declaring
-    a type the arena lacks or defines differently is refused, naming the type. A declaration a
-    sync posts, once accepted, stays in force until a later sync posts another: a sync whose
-    `.baton/baton.json` no longer declares `capability_types` posts none, its courses are checked
-    against their own declarations, and the declaration in force still decides which types come
-    from the executor (clearing it: not built, B-642).
+    a type the arena lacks or defines differently is refused, naming the type. With a new registry,
+    a sync whose `.baton/baton.json` no longer declares `capability_types` clears the declaration
+    in force and Baton checks the courses against their own declarations. A post that omits the
+    field leaves the declaration in force. Replacing or clearing it is atomic with accepting the
+    registry and is refused if any listed course file is refused.
   - **The course declares its roles, and its types where the arena declares none:**
 
     ```json

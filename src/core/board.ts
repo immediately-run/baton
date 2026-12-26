@@ -178,7 +178,7 @@ export interface BoardPayload {
   course_data?: Record<string, unknown>;
   /** The course registry (R-BTN-48, §7.1); absent, the courses in force stay. */
   registry?: RegistryEntry[];
-  capability_types?: CapabilityTypes;
+  capability_types?: CapabilityTypes | null;
   /** R-BTN-131: branch-backed courses and the exact source commits used by this reading. */
   course_sources?: Record<string, { branch: string; sha: string }>;
   /** §6.8: the transcript repositories from `baton.json`; absent, the defaults stand. */
@@ -509,9 +509,11 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   }
   if (p.capability_types !== undefined) {
     if (!registry) throw new BatonError('invalid-params', 'capability_types needs a registry');
-    const { definitions, violations } = parseCapabilityTypes(p.capability_types);
-    if (violations.length) throw new BatonError('invalid-params', `${violations[0].path}: ${violations[0].message}`);
-    p.capability_types = definitions;
+    if (p.capability_types !== null) {
+      const { definitions, violations } = parseCapabilityTypes(p.capability_types);
+      if (violations.length) throw new BatonError('invalid-params', `${violations[0].path}: ${violations[0].message}`);
+      p.capability_types = definitions;
+    }
   }
   return registry === undefined ? p : { ...p, registry };
 }
