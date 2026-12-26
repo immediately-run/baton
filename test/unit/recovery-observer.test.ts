@@ -214,6 +214,10 @@ describe('S-BTN-289 independent recovery observer', () => {
       expect(result).not.toHaveProperty('action');
       expect(await start()(request)).toMatchObject(result!);
       expect(infer).toHaveBeenCalledTimes(1);
+      await expect(observer.diagnose(modern, 'priority')).rejects.toMatchObject({
+        code: 'quota', extra: { reason: 'daily' }, message: expect.stringContaining('two calls'),
+      });
+      expect(infer).toHaveBeenCalledTimes(1);
       now = 5000;
       expect(await start()(request)).toBeNull(); // now cites an expired lesson
       expect(infer).toHaveBeenCalledTimes(2);

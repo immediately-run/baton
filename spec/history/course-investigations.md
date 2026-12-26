@@ -16,3 +16,8 @@ reservation timing, the age of evidence and expiry on the course page.
 cold starts, concurrent requests, stale results and compatible versions.
 [Review round 3](../../docs/review/course-investigations-round-3.mdx) covered
 manual results that arrive while an alarm waits on a failing observer.
+
+2026-12-26 — R-BTN-79, S-BTN-289. The manual endpoint previously collapsed
+every missing result into `invalid-params`. It now distinguishes stale input,
+concurrent work, cooldowns, budget limits and unavailable assessments. An
+observer that omits its reason leaves the cause unknown.

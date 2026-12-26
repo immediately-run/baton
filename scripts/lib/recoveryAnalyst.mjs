@@ -71,7 +71,7 @@ export function analyst(db, config, infer, clock = Date.now) {
     scope TEXT PRIMARY KEY, requested INTEGER NOT NULL, evidence TEXT NOT NULL, focus TEXT NOT NULL
   ) STRICT`);
   const book = casebook(db, repository);
-  return async request => {
+  return async (request, report = () => {}) => {
     if (request?.repository !== repository) return null;
     if (request.capabilities === true && only(request, ['repository', 'capabilities'])) return { capabilities: true };
     const now = clock();
@@ -82,20 +82,28 @@ export function analyst(db, config, infer, clock = Date.now) {
       return { recorded: true };
     }
     const p = request.incident;
-    if (!model || !validIncident(p, now)) return null;
+    // A refusal belongs to this request only. Never share state between concurrent calls.
+    const refuse = (reason, amount) => {
+      if (request.focus !== undefined) report(reason, amount);
+      return null;
+    };
+    if (!model) return refuse('disabled');
+    if (!validIncident(p, now)) return refuse('evidence');
     const active = at => [...lessons.filter(l => l.course === p.course && l.leg === p.leg && l.expires > at), ...book.matches(p, at)];
     const matches = active(now);
-    if (matches.length > 5) return null;
+    if (matches.length > 5) return refuse('evidence');
     const modern = p.findings !== undefined;
     const deep = !!p.findings?.length;
     const options = deep ? null : optionsFor(p);
-    if (!deep && !Object.keys(options).length) return null;
+    if (!deep && !Object.keys(options).length) return refuse('unsupported');
     const identity = fingerprint([repository, model, deep ? planSystem : system, options, matches, p]);
     const scope = fingerprint([repository, p.course, p.leg, p.occurrence, p.reraised]);
     let manual = db.prepare('SELECT * FROM manual_investigations WHERE scope = ?').get(scope);
     if (request.focus !== undefined) {
-      if (!modern || (!deep && request.focus !== 'priority') || !['priority','retry','recurrence','runner'].includes(request.focus) ||
-          (manual && now - manual.requested < 60_000)) return null;
+      if (!modern || (!deep && request.focus !== 'priority') || !['priority','retry','recurrence','runner'].includes(request.focus)) return refuse('evidence');
+      if (manual && now - manual.requested < 60_000) {
+        return refuse('cooldown', Math.ceil((manual.requested + 60_000 - now) / 1000));
+      }
       manual = { requested: now, evidence: identity, focus: request.focus };
     }
     if (manual?.evidence !== identity) manual = undefined;
@@ -108,11 +116,21 @@ export function analyst(db, config, infer, clock = Date.now) {
     const reserve = (key, at, required = 1) => {
       const today = Math.floor(at / 86_400_000) * 86_400_000;
       const window = config.budgetWindow;
-      return db.prepare(`INSERT OR IGNORE INTO investigations(digest,created)
+      const inserted = db.prepare(`INSERT OR IGNORE INTO investigations(digest,created)
       SELECT ?,? WHERE (SELECT COUNT(*) FROM investigations WHERE created >= ?) <= ?
         AND (? IS NULL OR (SELECT COUNT(*) FROM investigations WHERE created >= ?) <= ?)`)
         .run(key, at, today, dailyLimit - required, window?.limit ?? null,
           window?.start ?? null, window ? window.limit - required : null).changes;
+      if (!inserted && request.focus !== undefined) {
+        // Only explain a failed reservation. The atomic INSERT remains the authority.
+        const remaining = (start, limit) => Math.max(0, limit - db.prepare(
+          'SELECT COUNT(*) AS used FROM investigations WHERE created >= ?').get(start).used);
+        const daily = remaining(today, dailyLimit);
+        const rolling = window && remaining(window.start, window.limit);
+        if (window && rolling < required) refuse('rolling', rolling);
+        else if (daily < required) refuse('daily', daily);
+      }
+      return inserted;
     };
     // Both hosts serialize journal operations until the first await. Concurrent
     // investigations cannot consume every slot on their planning calls.
@@ -120,7 +138,8 @@ export function analyst(db, config, infer, clock = Date.now) {
     if (!reserve(digest, now, deep ? 2 : 1) || (deep && !reserve(rank, now))) return null;
     if (request.focus) db.prepare('INSERT OR REPLACE INTO manual_investigations VALUES (?,?,?,?)').run(scope, now, identity, request.focus);
     let calls = 0;
-    const bounded = (name, messages) => {
+    let interrupted = false;
+    const bounded = async (name, messages) => {
       if (++calls > 2) return null;
       if (calls === 2) {
         const at = clock();
@@ -128,9 +147,18 @@ export function analyst(db, config, infer, clock = Date.now) {
         // Move the reservation to the actual call time, checking both caps
         // again if the planning call crossed a UTC day boundary.
         db.prepare('DELETE FROM investigations WHERE digest = ?').run(rank);
-        if (!reserve(rank, at)) return null;
+        if (!reserve(rank, at)) {
+          interrupted = true;
+          return null;
+        }
       }
-      return infer(name, messages);
+      try {
+        return await infer(name, messages);
+      } catch (error) {
+        if (request.focus === undefined) throw error;
+        interrupted = true;
+        return refuse('provider');
+      }
     };
     let reply;
     try {
@@ -138,7 +166,9 @@ export function analyst(db, config, infer, clock = Date.now) {
     } finally {
       if (deep && calls < 2) db.prepare('DELETE FROM investigations WHERE digest = ?').run(rank);
     }
-    if (!reply || fingerprint(matches) !== fingerprint(active(clock()))) return null;
+    if (interrupted) return null;
+    if (!reply) return refuse('no-answer');
+    if (fingerprint(matches) !== fingerprint(active(clock()))) return refuse('evidence');
     const result = {
       repository, incident: p, created: now, ...(matches.length ? { expires: Math.min(...matches.map(l => l.expires)) } : {}),
       ...(manual ? { trigger: 'manual', focus: manual.focus } : {}),

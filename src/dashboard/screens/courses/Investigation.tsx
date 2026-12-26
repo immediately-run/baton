@@ -163,6 +163,7 @@ export function Investigation({ recovery: r, course, leg, repository, featured }
           focus: r.findings?.length ? focus : 'priority' }}
         buttonLabel={advice ? 'Reinvestigate' : 'Investigate now'}
         onDone={() => setMessage('Investigation completed. Only matching evidence is shown.')} />
+      <span className="mut">{r.findings?.length ? 'Requires budget for two model calls.' : 'Requires budget for one model call.'}</span>
       <span role="status">{message}</span>
     </div>}
   </div>;
