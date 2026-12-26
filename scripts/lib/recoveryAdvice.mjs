@@ -5,6 +5,41 @@ export const system = `You are a read-only operator. Choose the most useful chec
 export function optionsFor(p) {
   const options = {};
   const held = p.groups.reduce((n, g) => n + g.count, 0);
+  const s = p.signals;
+  if (s?.unavailable) options.capacity = {
+    hypothesis: `No visible live session qualifies for automatic offers on ${s.unavailable} sampled ready ${s.unavailable === 1 ? 'ticket' : 'tickets'}.` +
+      (s.intake ? ` Intake is paused for ${s.intake} of them.` : '') +
+      (s.saturated ? ` For ${s.saturated}, a compatible session had reached its claim limit.` : ''),
+    check: s.saturated ? 'Check when compatible sessions will free up and compare their runner and key limits.'
+      : s.intake ? 'Check which existing tickets can leave the over-limit queues. Extra runners alone cannot reopen intake.'
+      : 'Inspect the offer checks for the sampled tickets. Check for live sessions, course declarations, permissions and missing capabilities.',
+    uncertainty: 'The sample covers up to four tickets. Other tickets can have different constraints, and session availability can change.',
+    rule: 'R-BTN-79',
+  };
+  if (s?.retry_waiting) options.retry_wait = {
+    hypothesis: `${s.retry_waiting} tickets in this queue have no recorded leg start since a retry at least an hour ago.`,
+    check: 'Compare the recent retry outcomes with current holds, prerequisites and runner availability before retrying more work.',
+    uncertainty: 'A retry lifts a hold. The ticket may have changed queues or been claimed without starting a leg.',
+    rule: 'R-BTN-79',
+  };
+  if (s?.no_drain) options.congestion = {
+    hypothesis: 'Queue depth did not fall on balance in either of the last two complete UTC hours or so far this hour.',
+    check: 'Compare entries and departures with leg finishes. Inspect holds and offer checks for work still waiting.',
+    uncertainty: 'New arrivals can offset departures even when work is progressing.',
+    rule: 'R-BTN-79',
+  };
+  if (s?.returns) options.returns = {
+    hypothesis: `${s.returns} entries in the last two complete UTC hours were returns after an earlier run of this leg.`,
+    check: 'Compare the routes and outcomes of repeated runs to check for avoidable rework.',
+    uncertainty: 'Returns count entries. One ticket can return several times, and some routes repeat by design.',
+    rule: 'R-BTN-79',
+  };
+  if (s?.finishes_before) options.slowdown = {
+    hypothesis: `Leg finishes fell from ${s.finishes_before} to ${s.finishes_after} across the last two complete UTC hours.`,
+    check: 'Compare elapsed times of active runs with typical durations and check their last activity.',
+    uncertainty: 'Two hours can reflect normal variation. A leg finish alone does not establish a successful departure.',
+    rule: 'R-BTN-79',
+  };
   const blocked = p.groups.find(g => g.reason === 'non-retryable:blocked');
   if (blocked?.count > 1 && blocked.decisions > 0) options.blocked = {
     hypothesis: `${blocked.count} tickets are held after a blocked result. A shared prerequisite or a change to the default branch could explain several holds.`,

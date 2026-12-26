@@ -44,7 +44,7 @@ export function observerServer(diagnose) {
         if (raw.length > 65_536) return res.writeHead(413).end();
       }
       const result = await diagnose(JSON.parse(raw));
-      if (result?.recorded) return res.writeHead(204).end();
+      if (result?.recorded) return res.writeHead(204, { 'Baton-Recovery-Signals': '1' }).end();
       if (!result) return res.writeHead(422).end();
       res.end(JSON.stringify(result));
     } catch {

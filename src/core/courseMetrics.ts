@@ -8,12 +8,12 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 type Leg = { leg: string; queue: { depth: number; over: boolean; max_queue: number | null }; state: { ready: number; held?: number }; window: { finished: number } | null };
 
-export function offerCapacity(c: ViewCtx, repo: string, course: string, ready: string[], now: number) {
-  const fleet = c.sql<{ id: number; elsewhere: number; live: number }>(
+export function offerCapacity({ core }: Pick<ViewCtx, 'core'>, repo: string, course: string, ready: string[], now: number) {
+  const fleet = core.sql<{ id: number; elsewhere: number; live: number }>(
     COURSE_FLEET_SQL, repo + ':', repo + ':', repo, repo, now, repo, course);
   const limit = Math.min(50, Math.floor(256 / Math.max(1, fleet.length)));
   return { live: fleet[0]?.live ?? 0, sampled: fleet.length,
-    groups: ready.length ? c.core.claims.capacity(repo, course, ready.slice(0, limit), fleet) : [] };
+    groups: ready.length ? core.claims.capacity(repo, course, ready.slice(0, limit), fleet) : [] };
 }
 
 // A pace, not a deadline. Use three complete hours with consistent net
@@ -29,23 +29,22 @@ export function drainEstimate(points: FlowPoint[], limit: number, held: number):
   return depth <= hours[2].depth! ? Math.ceil(excess / pace * HOUR) : null;
 }
 
-function flow(c: ViewCtx, repo: string, course: string, leg: Leg, now: number, legacyLimit: number | null) {
+export function flowPoints(c: Pick<ViewCtx, 'sql'>, repo: string, course: string, leg: string, depth: number, now: number) {
   const end = Math.floor(now / HOUR) * HOUR;
   const from = end - 23 * HOUR;
   const counts = c.sql<{ hour: number; arrivals: number; departures: number; returns: number }>(
     `SELECT hour, arrivals, departures, returns FROM queue_hours
      WHERE repository_id = ? AND course_id = ? AND leg = ? AND hour BETWEEN ? AND ? ORDER BY hour`,
-    repo, course, leg.leg, end - 8 * DAY, end);
+    repo, course, leg, end - 8 * DAY, end);
   const changes = new Map(counts.map(h => [h.hour, h]));
   const finishes = new Map(c.sql<{ hour: number; n: number; moved: number }>(
     `SELECT CAST(l.finished_at / 3600000 AS INTEGER) * 3600000 AS hour, COUNT(*) AS n, SUM(l.to_station <> l.from_station) AS moved
      FROM claim_legs l JOIN claims k ON k.id = l.claim_id
      WHERE l.leg = ? AND l.finished_at BETWEEN ? AND ? AND k.course_id = ?
        AND k.ticket_id >= ? AND k.ticket_id < ? GROUP BY hour`,
-    leg.leg, from, now, course, repo + ':', repo + ';').map(h => [h.hour, h]));
+    leg, from, now, course, repo + ':', repo + ';').map(h => [h.hour, h]));
   // Work backwards from authoritative depth. The first recorded hour may
   // have started before collection. Never zero-fill that or earlier hours.
-  let depth = leg.queue.depth;
   const points: FlowPoint[] = [];
   for (let hour = end; hour >= from; hour -= HOUR) {
     const row = changes.get(hour);
@@ -55,6 +54,12 @@ function flow(c: ViewCtx, repo: string, course: string, leg: Leg, now: number, l
       returns: known ? row?.returns ?? 0 : null, finished: finishes.get(hour)?.n ?? 0, moved: finishes.get(hour)?.moved ?? 0 });
     if (row) depth += row.departures - row.arrivals;
   }
+  return points;
+}
+
+function flow(c: ViewCtx, repo: string, course: string, leg: Leg, now: number, legacyLimit: number | null) {
+  const points = flowPoints(c, repo, course, leg.leg, leg.queue.depth, now);
+  const from = points[0].hour;
   // Many legs finish at their starting station. The recorded next leg
   // distinguishes different routes even on such a loop. A destination is
   // evidence of routing, never a verdict inferred from a course-specific name.

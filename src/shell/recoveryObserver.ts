@@ -6,12 +6,22 @@ const short = (s: unknown): s is string => typeof s === 'string' && s.trim().len
 
 export function recoveryObserver(repository: unknown, send: (body: string, signal: AbortSignal) => Promise<Response>): Observer | undefined {
   if (typeof repository !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(repository)) return;
+  // Baton and the observer deploy separately. Start with a snapshot that older
+  // observers accept. Renegotiate on every snapshot, including after rollback.
+  let signals = false;
   return {
     repository,
+    get supportsSignals() { return signals; },
     async snapshot(packets, truncated) {
-      const res = await send(JSON.stringify({ repository, packets, truncated }), AbortSignal.timeout(3000));
-      await res.body?.cancel();
-      if (!res.ok) throw new Error('observer unavailable');
+      try {
+        const res = await send(JSON.stringify({ repository, packets, truncated }), AbortSignal.timeout(3000));
+        await res.body?.cancel();
+        if (!res.ok) throw new Error('observer unavailable');
+        signals = res.headers.get('Baton-Recovery-Signals') === '1';
+      } catch (error) {
+        signals = false;
+        throw error;
+      }
     },
     async diagnose(incident) {
       const body = JSON.stringify({ repository, incident });

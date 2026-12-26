@@ -237,7 +237,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
       notice: evidence.notice, held: evidence.held, stalled: stalls.length,
       groups: evidence.groups.map(({ examples, ...group }) => opts.summary ? group : { ...group, examples }),
       ...(!opts.summary ? { stalled_runs: stalls.slice(0, 50) } : {}),
-      investigation: opts.operator && !opts.summary ? c.core.recovery.lookup(repo, incident(course, leg, depth, maxQueue, evidence, stalls), now) : undefined,
+      investigation: opts.operator && !opts.summary ? c.core.recovery.lookup(c.core, repo, incident(course, leg, depth, maxQueue, evidence, stalls), now) : undefined,
     } : undefined;
     return {
       leg, from: names(def.from), to: names(def.to),

@@ -18,6 +18,26 @@ const config = { repository: 'docs', model: 'pinned-release', lessons: [lesson],
 const suggestion = { hypothesis: 'External wait', check: 'Check the runner', uncertainty: 'Unconfirmed', sources: ['queue', 'check-waits'] };
 
 describe('S-BTN-289 independent recovery observer', () => {
+  it.each([
+    ['congestion', { no_drain: true }, 'did not fall'],
+    ['slowdown', { finishes_before: 6, finishes_after: 1 }, 'from 6 to 1'],
+    ['returns', { returns: 3 }, '3 entries'],
+    ['retry_wait', { retry_waiting: 16 }, '16 tickets'],
+    ['capacity', { unavailable: 2, saturated: 1 }, 'For 1'],
+  ] as const)('supports %s only while its evidence is present', async (choice, signals, hypothesis) => {
+    const db = new DatabaseSync(':memory:');
+    const infer = vi.fn(async () => ({ choice, sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => 1000);
+    const pressure = { ...incident, groups: [], stalled: 0, stalled_hosts: 0, signals };
+    const input = { ...request, incident: pressure };
+    expect(await run(input)).toMatchObject({ hypothesis: expect.stringContaining(hypothesis), sources: ['queue', 'R-BTN-79'] });
+    await run(input);
+    expect(infer).toHaveBeenCalledTimes(1);
+    expect(await run(request)).toBeNull();
+    expect(infer).toHaveBeenCalledTimes(2);
+    db.close();
+  });
+
   it('retains reviewed outcomes, confines retrieval and invalidates withdrawn evidence', async () => {
     const db = new DatabaseSync(':memory:');
     const item = { repository: 'docs', id: 'release', course: 'change', leg: 'test',
@@ -76,8 +96,10 @@ describe('S-BTN-289 independent recovery observer', () => {
       if (!address || typeof address === 'string') throw new Error('no local address');
       const observer = recoveryObserver('docs', (body, signal) =>
         fetch(`http://127.0.0.1:${address.port}/diagnose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }))!;
+      expect(observer.supportsSignals).toBe(false);
       expect(status(db, 'docs', now).stale).toBe(true);
       await observer.snapshot!([incident], false);
+      expect(observer.supportsSignals).toBe(true);
       expect(status(db, 'docs', now)).toMatchObject({ stale: false, packets: [incident] });
       expect(status(db, 'docs', now + 180_000).stale).toBe(true);
       const result = await observer.diagnose(incident);

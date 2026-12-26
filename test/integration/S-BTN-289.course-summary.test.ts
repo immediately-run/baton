@@ -17,6 +17,8 @@ import { postSession } from '../lib/needsYouFixture';
 import { project } from '../../scripts/watch/signals.mjs';
 import { drainEstimate } from '../../src/core/courseMetrics';
 import { Recovery } from '../../src/core/recovery';
+import { capacitySignals, movementSignals } from '../../src/core/recoverySignals';
+import { recoveryObserver } from '../../src/shell/recoveryObserver';
 import type { Incident, Observer, Ports } from '../../src/core/ports';
 
 const T0 = Date.parse('2026-11-20T12:00:00Z');
@@ -226,6 +228,13 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     expect(interventions.map((b: Json) => [b.answer, b.tickets.length])).toEqual([['park', 1], ['retry', 2]]);
     expect(interventions[1].tickets[0]).toMatchObject({ state: 'ready', claimed: false, moved: false });
     expect(interventions[1].comparison).toEqual({ duration: 65_000, before: 0, after: 0 });
+    const pending = async () => {
+      const packets: Incident[] = [];
+      const recovery = new Recovery({ repository: 'docs', diagnose: async p => { packets.push(p); return null; } });
+      await withCore(c => recovery.observe(c, T0 + 3_600_000));
+      return packets[0]?.signals?.retry_waiting;
+    };
+    expect(await pending()).toBe(2); // park and a ticket queued on another leg do not count
     const runner = await register('vm-b', { session_name: 'follow-up' });
     const claim = await claimItem('vm-b', runner.secret, { ticket_id: 'docs:A1' });
     expect(claim.status).toBe(200);
@@ -238,7 +247,74 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     expect(later.tickets.find((t: Json) => t.ticket_id === 'docs:A1'))
       .toMatchObject({ claimed: true, started: true, moved: true, leg: 'review', state: 'running' });
     expect(later.comparison.after).toBe(1);
+    expect(await pending()).toBeUndefined();
     expect(await withCore(c => c.claims.retryDecisions('docs').map(t => t.ticket_id))).toEqual(['docs:B1']);
+  });
+
+  it('investigates persistent pressure with no holds, and rechecks the offer evidence on a read', async () => {
+    const packets: Incident[] = [];
+    const advice = { hypothesis: 'Check offers', check: 'Read checks', uncertainty: 'Sample', sources: ['queue'], created: T0 };
+    const recovery = new Recovery({ repository: 'docs', diagnose: async p => { packets.push(p); return advice; } });
+    const hour = 3_600_000;
+    const now = T0 + 3 * hour;
+    await setClock(now);
+    await withCore(c => recovery.observe(c, now));
+    expect(packets).toHaveLength(1);
+    const { signals, ...base } = packets[0];
+    expect(base.groups).toEqual([]);
+    expect(signals).toEqual({ no_drain: true, unavailable: 4, saturated: 0 });
+    expect(JSON.stringify(packets)).not.toMatch(/docs:|vm-a|hostname|ticket_id|runner_id|credential|handoff/);
+    expect(await withCore(c => recovery.lookup(c, 'docs', base, now))).toEqual(advice);
+    await register('vm-b', { session_name: 'back' });
+    expect(await withCore(c => recovery.lookup(c, 'docs', base, now))).toBeNull();
+    await withCore(c => recovery.observe(c, now + 60_000));
+    expect(packets[1].signals).toMatchObject({ unavailable: 4, intake: 4, saturated: 0 });
+    await seedTicketOverride({ ticket_id: 'docs:A1', expedite: 1, set_by: 'test', set_at: now });
+    expect(await withCore(c => recovery.lookup(c, 'docs', base, now + 60_000))).toBeNull();
+  });
+
+  it('keeps sending compatible snapshots across independent upgrades and rollback', async () => {
+    const snapshots: Incident[][] = [];
+    let updated = false;
+    const recovery = new Recovery(recoveryObserver('docs', async body => {
+      const { packets } = JSON.parse(body);
+      if (!packets) return new Response(null, { status: 422 });
+      snapshots.push(packets);
+      if (!updated && packets.some((p: Incident) => p.signals)) return new Response(null, { status: 422 });
+      return new Response(null, { status: 204, headers: updated ? { 'Baton-Recovery-Signals': '1' } : {} });
+    }));
+    for (const [i, version] of [false, true, true, false, false].entries()) {
+      updated = version;
+      const now = T0 + 3 * 3_600_000 + i * 60_000;
+      await setClock(now);
+      await withCore(c => recovery.observe(c, now));
+    }
+    expect(snapshots.map(p => !!p[0].signals)).toEqual([false, false, true, true, false]);
+  });
+
+  it('distinguishes full sessions from missing protocols and suppresses incomplete fleet conclusions', () => {
+    const session = { version: 7, busy_elsewhere: false, full: true, key_full: false };
+    const fleet = { live: 2, sampled: 2, groups: [{ leg: 'review', tickets: ['docs:A1', 'docs:A2'], sessions: [
+      { ...session, runner_id: 1, code: 'max-claims' }, { ...session, runner_id: 2, code: 'runner-protocol' },
+    ] }] };
+    expect(capacitySignals(fleet)).toEqual({ unavailable: 2, saturated: 2 });
+    expect(capacitySignals({ ...fleet, live: 3 })).toEqual({});
+    fleet.groups[0].sessions[0].code = 'paused';
+    expect(capacitySignals(fleet)).toEqual({ unavailable: 2, saturated: 0 });
+    fleet.groups[0].sessions[0].code = 'available';
+    expect(capacitySignals(fleet)).toEqual({});
+  });
+
+  it('compares complete hours only and leaves unmeasured or recovering pressure alone', () => {
+    const points = [4, 1, 0].map((finished, i) => ({ hour: T0 + i * 3_600_000, depth: 25,
+      arrivals: 1, departures: 1, returns: 1, finished, moved: 0 }));
+    expect(movementSignals(points, T0)).toEqual({ no_drain: true, returns: 2, finishes_before: 4, finishes_after: 1 });
+    expect(movementSignals(points, T0 + 1)).toEqual({});
+    expect(movementSignals([{ ...points[0], returns: null }, ...points.slice(1)], T0)).toEqual({});
+    points[2].departures++;
+    points[1].finished = 3;
+    points[0].returns = 0;
+    expect(movementSignals(points, T0)).toEqual({});
   });
 
   it('starts on the alarm before any course read and limits advice to full administrator session reads', async () => {
@@ -303,7 +379,7 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       if (packets.length > 1) throw new Error('offline');
       return advice;
     } });
-    const observe = (now: number) => withCore(c => recovery.observe(c.store, now));
+    const observe = (now: number) => withCore(c => recovery.observe(c, now));
     await observe(T0);
     expect(packets).toHaveLength(0);
     for (const ticket_id of ['docs:A1', 'docs:T-001']) {
@@ -316,12 +392,13 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const [packet] = packets;
     expect(packet.groups[0].count).toBe(2);
     expect(JSON.stringify(packet)).not.toMatch(/A1|T-001|private/);
-    expect(recovery.lookup('docs', packet, T0 + 60_001)).toEqual(advice);
-    expect(recovery.lookup('ops', packet, T0 + 60_001)).toBeUndefined();
-    expect(recovery.lookup('docs', { ...packet, depth: 99 }, T0 + 60_001)).toBeNull();
-    expect(recovery.lookup('docs', packet, T0 + 250_000)).toBeNull();
+    const lookup = (repo: string, p: Incident, now: number) => withCore(c => recovery.lookup(c, repo, p, now));
+    expect(await lookup('docs', packet, T0 + 60_001)).toEqual(advice);
+    expect(await lookup('ops', packet, T0 + 60_001)).toBeUndefined();
+    expect(await lookup('docs', { ...packet, depth: 99 }, T0 + 60_001)).toBeNull();
+    expect(await lookup('docs', packet, T0 + 250_000)).toBeNull();
     await observe(T0 + 120_000);
-    expect(recovery.lookup('docs', packet, T0 + 120_001)).toBeNull();
+    expect(await lookup('docs', packet, T0 + 120_001)).toBeNull();
   });
 
   it('counts held queue members once across pages, keeps independent blocks and strips examples from summaries', async () => {

@@ -608,7 +608,7 @@ export class BatonCore {
     if (trailing !== null) await this.armBy(trailing);
     await this.armBy(this.blocks.nextDue());
     if (this.ports.recoveryObserver) {
-      this.ports.dispatch.defer(this.recovery.observe(this.store, this.now()).catch(() => undefined));
+      this.ports.dispatch.defer(this.recovery.observe(this, this.now()).catch(() => undefined));
     }
     // R-BTN-116: the earliest person expiry still pending, so the alarm wakes at the instant.
     await this.armBy(this.questions.nextDue());

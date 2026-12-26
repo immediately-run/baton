@@ -3,6 +3,8 @@
 import { claimIsStalled } from './claims';
 import { isClaimLeaseLive } from './runnerLiveness';
 import { largestExcesses } from './queues';
+import type { BatonCore } from './baton';
+import { withSignals } from './recoverySignals';
 import type { Incident, Investigation, Observer, Store } from './ports';
 
 type Hold = {
@@ -84,43 +86,51 @@ export function incident(course: string, leg: string, depth: number, limit: numb
 // The observer owns durable deduplication and spend. This ephemeral copy is
 // display-only, keyed again by current evidence. A cold start loses no actions.
 export class Recovery {
-  private latest = new Map<string, { at: number; result: Investigation | null }>();
+  private latest = new Map<string, { at: number; signals: Incident['signals']; result: Investigation | null }>();
   private pending = false;
   private next = 0;
   constructor(private readonly observer?: Observer) {}
 
   enabled(repo: string) { return repo === this.observer?.repository; }
 
-  lookup(repo: string, packet: Incident, now: number) {
+  lookup(core: BatonCore, repo: string, packet: Incident, now: number) {
     if (repo !== this.observer?.repository) return undefined;
     const found = this.latest.get(JSON.stringify(packet));
-    if (!found || now < found.at || now - found.at > 180_000 || (found.result?.expires != null && found.result.expires <= now)) return null;
-    return found.result;
+    if (!found?.result || now < found.at || now - found.at > 180_000 || (found.result.expires != null && found.result.expires <= now)) return null;
+    try {
+      const current = this.observer.supportsSignals === false ? packet : withSignals(core, repo, packet, now);
+      return JSON.stringify(current.signals) === JSON.stringify(found.signals) ? found.result : null;
+    } catch {
+      return null;
+    }
   }
 
-  async observe(store: Store, now: number) {
+  async observe(core: BatonCore, now: number) {
     const observer = this.observer;
     if (!observer || this.pending || now < this.next) return;
     this.pending = true;
     this.next = now + 60_000;
     try {
       const repo = observer.repository;
+      const { store } = core;
       const limit = 8;
       const queues = largestExcesses(store, repo, limit);
       const stalls = new Map<string, ReturnType<typeof stalledRuns>>();
       const packets = queues.slice(0, limit).map(q => {
         const runs = stalls.get(q.course_id) ?? stalledRuns(store, repo, q.course_id, now);
         stalls.set(q.course_id, runs);
-        return incident(q.course_id, q.leg, q.depth, q.max_queue, queueEvidence(store, repo, q.course_id, q.leg), runs);
+        const packet = incident(q.course_id, q.leg, q.depth, q.max_queue, queueEvidence(store, repo, q.course_id, q.leg), runs);
+        return observer.supportsSignals === false ? packet : withSignals(core, repo, packet, now);
       });
       // Silence and a healthy empty snapshot must be distinguishable to the independent watchdog.
       await observer.snapshot?.(packets, queues.length > packets.length);
-      const updated = new Map<string, { at: number; result: Investigation | null }>();
+      const updated: typeof this.latest = new Map();
       await Promise.all(packets.map(async p => {
-        if (!p.occurrence || (!p.stalled && !p.groups.some(g => g.count > 1 && g.decisions > 0 &&
+        if (!p.occurrence || (!p.signals && !p.stalled && !p.groups.some(g => g.count > 1 && g.decisions > 0 &&
           (g.reason === 'attempts-exhausted' || g.reason.startsWith('non-retryable:'))))) return;
         const result = await observer.diagnose(p).catch(() => null);
-        updated.set(JSON.stringify(p), { at: now, result });
+        const { signals, ...base } = p;
+        updated.set(JSON.stringify(base), { at: now, signals, result });
       }));
       this.latest = updated;
     } catch {

@@ -184,11 +184,16 @@ export type BoardProjection = (now: number, outputs: (filter: BoardOutputFilter)
 export type Incident = {
   course: string; leg: string; depth: number; limit: number; occurrence?: number; raised?: number; reraised?: number;
   stalled: number; stalled_hosts: number;
+  signals?: {
+    unavailable?: number; saturated?: number; intake?: number; retry_waiting?: number;
+    no_drain?: boolean; returns?: number; finishes_before?: number; finishes_after?: number;
+  };
   groups: { reason: string; count: number; oldest: number; sampled: number; decisions: number; other_leg: number; distinct_details: number }[];
 };
 export type Investigation = { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number; expires?: number };
 export type Observer = {
   repository: string;
+  readonly supportsSignals?: boolean;
   snapshot?: (packets: Incident[], truncated: boolean) => Promise<void>;
   diagnose: (packet: Incident) => Promise<Investigation | null>;
 };

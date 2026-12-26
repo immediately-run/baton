@@ -9,14 +9,30 @@ const count = x => Number.isSafeInteger(x) && x >= 0;
 const fingerprint = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const only = (v, keys) => v && typeof v === 'object' && Object.keys(v).every(k => keys.includes(k));
 
+function validSignals(s, depth, held) {
+  if (s === undefined) return true; // Older senders and queues without sustained pressure.
+  return only(s, ['unavailable', 'saturated', 'intake', 'retry_waiting', 'no_drain', 'returns', 'finishes_before', 'finishes_after']) &&
+    !Array.isArray(s) && Object.keys(s).length > 0 &&
+    (s.no_drain === undefined || s.no_drain === true) &&
+    (s.unavailable === undefined && s.saturated === undefined && s.intake === undefined ||
+      count(s.unavailable) && s.unavailable > 0 && s.unavailable <= Math.min(4, depth - held) &&
+      count(s.saturated) && s.saturated <= s.unavailable &&
+      (s.intake === undefined || count(s.intake) && s.intake > 0 && s.intake + s.saturated <= s.unavailable)) &&
+    (s.retry_waiting === undefined || count(s.retry_waiting) && s.retry_waiting >= 2 && s.retry_waiting <= Math.min(100, depth)) &&
+    (s.returns === undefined || count(s.returns) && s.returns >= 2) &&
+    (s.finishes_before === undefined && s.finishes_after === undefined ||
+      count(s.finishes_before) && s.finishes_before >= 2 && count(s.finishes_after) && s.finishes_after * 2 <= s.finishes_before);
+}
+
 function validIncident(p) {
-  return only(p, ['course', 'leg', 'occurrence', 'depth', 'limit', 'raised', 'reraised', 'stalled', 'stalled_hosts', 'groups']) &&
+  return only(p, ['course', 'leg', 'occurrence', 'depth', 'limit', 'raised', 'reraised', 'stalled', 'stalled_hosts', 'groups', 'signals']) &&
     validId(p.course) && validId(p.leg) && count(p.occurrence) && p.occurrence > 0 &&
     [p.depth, p.limit, p.raised, p.reraised, p.stalled, p.stalled_hosts].every(count) && p.depth > p.limit && p.limit > 0 &&
     Array.isArray(p.groups) && p.groups.length <= 32 && p.groups.every(g =>
       only(g, ['reason', 'count', 'oldest', 'sampled', 'decisions', 'other_leg', 'distinct_details']) &&
       typeof g.reason === 'string' && /^(owner|parked|other|attempts-exhausted|non-retryable:[a-z-]{1,40})$/.test(g.reason) &&
-      [g.count, g.oldest, g.sampled, g.decisions, g.other_leg, g.distinct_details].every(count));
+      [g.count, g.oldest, g.sampled, g.decisions, g.other_leg, g.distinct_details].every(count)) &&
+    validSignals(p.signals, p.depth, p.groups.reduce((n, g) => n + g.count, 0));
 }
 
 export function analyst(db, config, infer, clock = Date.now) {

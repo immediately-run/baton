@@ -7,6 +7,7 @@ import { RelTime, Section, Table, useClock } from '../../lib/ui';
 import { kindOf } from '../conditions/kit';
 import { RunnerLink, TicketLink } from '../tickets/parts';
 import { Capacity, breakdown } from './Capacity';
+import { Advice, featuredQueue } from './Recovery';
 import { Throughput, trend } from './Throughput';
 import { seconds, type CourseAnswer } from './types';
 import './factory.css';
@@ -123,6 +124,7 @@ export function FactoryHealth({ course, repository }: Props) {
     return held ? 'Check the reasons for the holds with their owner.' : null;
   }
   const action = nextStep();
+  const featured = featuredQueue(course);
   return <>
     <section className="factory-summary" aria-label="Factory health">
       <div className="factory-row">
@@ -152,6 +154,7 @@ export function FactoryHealth({ course, repository }: Props) {
         {' · '}{metrics.interventions[0].tickets.filter(t => t.started).length} started a leg since
         {' · '}{metrics.interventions[0].tickets.filter(t => t.held_again).length} held again{metrics.truncated && ' (partial history)'}</p>}
       {action && <p><strong>Next step</strong> · {action}</p>}
+      {featured?.queue.recovery && <Advice leg={featured.leg} recovery={featured.queue.recovery} />}
       <div className="factory-links">
         <Link to={pathOf('repository/runners', { repository })}>Live runners</Link>
         <Link to={pathOf('repository/queue-health', { repository })}>Queue health</Link>

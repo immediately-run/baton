@@ -538,8 +538,22 @@ Designs for this section that are not built are on the proposal page
     per minute, send the private observer the eight largest excesses, with aggregate hold,
     last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
     Repeated unexplained failures or a stalled run may prompt a bounded model suggestion.
+    When the observer advertises support, a warning open for at least an hour can
+    also prompt investigation of these aggregates:
+    - Ready work without an automatic offer across the full visible live fleet.
+      Check up to four ready tickets per queue, excluding person legs. Distinguish
+      compatible sessions at their claim limits from offers excluded by intake.
+    - At least two current members with no recorded leg start since their latest
+      retry decision at least an hour ago, among the arena's most recent 100
+      resolved retry or park decisions in 24 hours.
+    - Two complete measured UTC hours within the warning with at least two returns
+      in total, a drop of at least half from at least two finishes, or no net
+      drainage in either hour or the current partial hour.
+
     Only an administrator session sees that suggestion, labelled unverified with sources,
-    uncertainty and a check, for matching current evidence. The private observer
+    uncertainty and a check, for matching current evidence. Show the check for the
+    largest excess with a suggestion alongside the course's deterministic next step.
+    The private observer
     ranks checks whose predicates hold for the snapshot. It ignores generated prose and
     abstains on an unknown choice or citation. Reviewed cases record a diagnosis,
     intervention, observed outcome, verdict and evidence references. Only matching,
