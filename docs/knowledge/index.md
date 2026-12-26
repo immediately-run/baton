@@ -77,10 +77,10 @@ Nobody has settled these. An entry says what is known and what to do meanwhile.
 
 ## What does not belong here
 
-- **Running the factory:** runners and their hosts, the queue, interventions, keys, outages and rollouts. For now
-  that is [Lessons learned](../lessons.mdx) and [HQ's intervention
-  log](https://github.com/immediately-run/hq/tree/main/factory/interventions); they belong in a separate factory second
-  brain, which does not exist yet.
+- **Running the factory:** runners and their hosts, the queue, interventions, keys, outages and rollouts. That is
+  [the factory's second brain](https://github.com/immediately-run/hq/blob/main/factory/knowledge/index.md), in HQ. The
+  records behind it are [Lessons learned](../lessons.mdx) and [HQ's intervention
+  log](https://github.com/immediately-run/hq/tree/main/factory/interventions).
 - **Another arena's code.** Each arena keeps its own bundle in its config repository.
 - **A rule.** A rule goes in the spec, and an entry may point to it.
 - **Secrets and private material.** This repository is public.

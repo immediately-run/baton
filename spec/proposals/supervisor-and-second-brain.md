@@ -256,7 +256,7 @@ bundle separate:
 | Bundle | Answers | Home |
 |---|---|---|
 | An arena's | What a leg must know to change that arena's code: principles, decisions, lessons, open questions. | The arena's config repository. |
-| The factory's | What an operator or the observer must know whatever the arena: runners and hosts, earlier interventions, signs that the factory is unhealthy. | Not created. Its audience is operators, so a leg's retrieval never includes it. |
+| The factory's | What an operator or the observer must know whatever the arena: runners and hosts, earlier interventions, signs that the factory is unhealthy. | `factory/knowledge/` in HQ, which is private. Its audience is operators, so a leg's retrieval never includes it. |
 
 An arena's bundle carries that arena's id in `x-baton-scope`, and never holds runner, host or incident details. A
 lesson that applies to both is written once, where its reader looks, and the other bundle links to it if its

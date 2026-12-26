@@ -69,6 +69,10 @@ runners, their legs and their PRs, and steps in when they cannot go on. An agent
 ticket's leg (implement, run-tests, review, fix, merge) is not the supervisor: skip this
 section, and leave supervision records to the supervisor.
 
+For red flags, earlier interventions and what each host can carry, start with
+[the factory's second brain](https://github.com/immediately-run/hq/blob/main/factory/knowledge/index.md)
+in HQ. Its answers are advice and grant nothing.
+
 Baton is meant to run unattended. Every time it does not, record it:
 
 - **Create one MDX file in [HQ’s intervention folder](https://github.com/immediately-run/hq/tree/main/factory/interventions) per intervention.**
