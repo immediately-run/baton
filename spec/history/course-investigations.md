@@ -14,3 +14,5 @@ investigation releases the local queue while awaiting the observer.
 reservation timing, the age of evidence and expiry on the course page.
 [Review round 2](../../docs/review/course-investigations-round-2.mdx) covered
 cold starts, concurrent requests, stale results and compatible versions.
+[Review round 3](../../docs/review/course-investigations-round-3.mdx) covered
+manual results that arrive while an alarm waits on a failing observer.

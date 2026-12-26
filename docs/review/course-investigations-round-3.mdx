@@ -1,0 +1,13 @@
+---
+title: "Course investigations review, round 3"
+description: "Keep new manual assessments when an older alarm fails."
+---
+
+[Review on #1064](https://github.com/immediately-run/baton/pull/1064#issuecomment-8097606465)
+against `4478bd00a5ab7b8f0be608a46ca42967378823cb`: **changes requested**.
+
+An alarm that failed during negotiation or snapshot delivery cleared the
+display cache, including manual results received after the alarm started.
+The cleanup now removes only entries that have remained unchanged since the
+start of that alarm. The regression test exercises both failures and a
+successful refresh on both hosts.

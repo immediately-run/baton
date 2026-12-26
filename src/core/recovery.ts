@@ -180,6 +180,7 @@ export class Recovery {
     if (!observer || this.pending || now < this.next) return;
     this.pending = true;
     this.next = now + 60_000;
+    const prior = new Map(this.latest);
     try {
       const repo = observer.repository;
       const { store } = core;
@@ -205,7 +206,6 @@ export class Recovery {
         if (p.trigger) packets.push(p);
       }
       // Silence and a healthy empty snapshot must be distinguishable to the independent watchdog.
-      const prior = new Map(this.latest);
       // Pin the wire format for this batch. Always retain the full local evidence
       // for comparison, even if an older receiver needs a smaller projection.
       const legacy = packets.some(p => p.signals) && observer.supportsSignals && !await observer.supportsSignals();
@@ -232,7 +232,11 @@ export class Recovery {
       }
       this.latest = updated;
     } catch {
-      this.latest.clear();
+      // Invalidate only the entries this failed refresh set out to replace.
+      // A manual answer may have arrived during negotiation or delivery.
+      for (const [key, entry] of prior) {
+        if (this.latest.get(key) === entry) this.latest.delete(key);
+      }
     } finally {
       this.pending = false;
     }

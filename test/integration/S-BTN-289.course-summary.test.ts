@@ -131,32 +131,48 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     }
   });
 
-  it('lets a manual answer finish while the alarm waits and never overwrites it with an older assessment', async () => {
+  it.each(['success', 'negotiation failure', 'snapshot failure'])('preserves a concurrent manual answer on alarm %s', async outcome => {
     const advice = { created: T0, hypothesis: 'Capacity', check: 'Check waits', uncertainty: 'Unknown', sources: ['queue'] };
     const now = T0 + 3 * 3_600_000;
     await setClock(now);
     await withCore(async c => {
-      const observed: Incident[][] = [];
+      let manual!: Incident;
+      let probes = 0;
       let start!: () => void, finish!: () => void;
       const started = new Promise<void>(resolve => { start = resolve; });
-      const snapshot = new Promise<void>(resolve => { finish = resolve; });
+      const resume = new Promise<void>(resolve => { finish = resolve; });
       const concurrent = new Recovery({
         repository: 'docs',
-        supportsSignals: async () => true,
-        snapshot: async packets => { observed.push(packets); start(); await snapshot; },
+        supportsSignals: async () => {
+          if (++probes === 1 && outcome === 'negotiation failure') {
+            start();
+            await resume;
+            throw new Error('negotiation failed');
+          }
+          return true;
+        },
+        snapshot: async () => {
+          start();
+          await resume;
+          if (outcome === 'snapshot failure') throw new Error('delivery failed');
+        },
         diagnose: async (p, focus) => {
-          expect(p.signals).toMatchObject({ unavailable: 4 });
+          if (focus) manual = p;
           return focus ? { ...advice, focus } : advice;
         },
       });
+      const notice = queueEvidence(c.store, 'docs', 'roadmap-pr', 'implement', now).notice!;
       const alarm = concurrent.observe(c, now);
       await started;
-      const { signals, ...packet } = observed[0][0];
+      try {
+        await concurrent.investigate(c, 'docs', { course: 'roadmap-pr', leg: 'implement',
+          notice: notice.id, reraised: notice.reraised, focus: 'priority' }, now);
+      } finally {
+        finish();
+        await alarm;
+      }
+      const { signals, ...packet } = manual;
       expect(signals).toMatchObject({ unavailable: 4 });
-      await concurrent.investigate(c, 'docs', { course: packet.course, leg: packet.leg,
-        notice: packet.occurrence!, reraised: packet.reraised!, focus: 'priority' }, now);
-      finish();
-      await alarm;
       expect(concurrent.lookup(c, 'docs', packet, now)).toEqual({ ...advice, focus: 'priority' });
     });
   });
