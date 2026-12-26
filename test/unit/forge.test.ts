@@ -392,7 +392,7 @@ it.each(['gitlab', 'gitea'] as const)('S-BTN-471: %s reads the checks of open PR
       if (/\/(merge_requests|pulls)$/.test(endpoint)) return Response.json([pr(1, 'open', false), pr(2, 'closed', true), pr(3, 'closed', false)]);
       if (/\/status(es)?$/.test(endpoint)) {
         checked.push(endpoint);
-        return Response.json(gl ? [{ status: 'success' }] : [{ status: 'success', state: 'success' }]);
+        return Response.json(gl ? [{ status: 'success' }] : { statuses: [{ status: 'success' }] });
       }
       return Response.json([]);
     },
