@@ -1,0 +1,80 @@
+---
+id: B-712
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-712 — Renew the CI identity token during a sync, so that one longer than five minutes can post
+depends_on: []
+project: baton
+repos: [baton]
+description: A sync asks GitHub for one identity token at its start. GitHub's token lasts five minutes. HQ's syncs now take four to six, and the longer ones read everything and are then refused as unauthenticated. The next sync is refused too.
+order: 1080
+---
+
+**Depends on:** none.
+
+**Spec:** [R-BTN-15 / R-BTN-156](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (CI identity tokens) and [R-BTN-62 / R-BTN-150](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) (one reading in flight, and its release).
+
+**Related:** B-88 (added the sync key, which signs each call and doesn't expire).
+
+### Why
+
+`resolveSyncAuth` (`src/defaults/sync.ts`) calls `actionsToken` once, before the sync reads anything. The same token then authenticates every call, also the ones at the end. GitHub's OIDC token expires five minutes after it is issued.
+
+HQ's sync reads the pull requests of about 40 repositories and has grown past that limit. Four full runs on 2026-12-26 (UTC), timed from the start of the sync step:
+
+| Run | Time until the last call | Outcome |
+|---|---|---|
+| [51878925535](https://github.com/immediately-run/hq/actions/runs/51878925535) | 3:48 | `confirmed` |
+| [51879556477](https://github.com/immediately-run/hq/actions/runs/51879556477) | 4:08 | `confirmed` |
+| [51879741922](https://github.com/immediately-run/hq/actions/runs/51879741922) | 5:07 | `failed:unauthenticated`, `head: unauthenticated` |
+| [51881046080](https://github.com/immediately-run/hq/actions/runs/51881046080) | 5:35 | `failed:unauthenticated`, `head: unauthenticated` |
+
+The second failed run had also waited 66 seconds for another run's reading, with the same token.
+
+**One failure causes the next.** The failed run also uses the expired token to give its number back. That is refused too, and `giveBack` ignores the error. The number stays outstanding for its ten minutes, so the next run ends `busy:again`, as [51881696803](https://github.com/immediately-run/hq/actions/runs/51881696803) did.
+
+Until a run succeeds, new tickets don't reach the board, and ends of legs stay unconfirmed. The more pull requests there are, the more often this happens.
+
+### What to build
+
+1. **A sync never sends an expired identity token.** Under GitHub Actions, ask for a new token when the present one is close to its `exp`, and use it for that call. `Auth` returns its headers synchronously today, so either `Auth` may return a promise, or the token is renewed before the calls that follow a long read: `head`, each part of the `board` post, and the release.
+2. **If a token can't be renewed**, the run fails with the token request's own error. It doesn't send the old token.
+3. **A failed release is logged.** It stays best effort, but the log says that the number is held until it lapses.
+
+A credential that the caller passes, with `--token` or `BATON_SYNC_TOKEN`, is used as it is: the sync has no way to renew it.
+
+**Not the fix:** accepting expired tokens on the server for longer. That would weaken the check for everyone.
+
+### Rollout
+
+HQ's workflow pins the sync's version. The fix reaches HQ when that pin moves, in `.github/workflows/baton-sync.yml`, which the owner approves. Other arenas that pin it need the same.
+
+### Trust
+
+No new input and no new permission. The workflow already grants `id-token: write` for the whole job. Each token has the same audience, repository and workflow as the first. Tokens are never logged.
+
+### Invariants
+
+- The server checks a CI identity token as it does today (R-BTN-15).
+- One sync still has at most one reading in flight, and a post still carries the number of its own reading (R-BTN-62).
+- A sync key still signs each call, and asks for no identity token.
+
+### Exit criteria
+
+- [ ] A test with a clock: the read takes longer than the token lasts. `head`, `board` and the release each carry a token that is still valid. It fails on today's `main`.
+- [ ] A test: a run that waits for another run's reading first, and then reads, posts with a valid token.
+- [ ] A test: a renewal that fails ends the run with that error, and no call carries the expired token.
+- [ ] A test: a refused release is logged, and the run keeps its own outcome.
+- [ ] A test: with a sync key or a passed token, no identity token is requested.
+- [ ] `npm test` and `npm run typecheck` pass.
+
+**Not needed:** B-403 — it attests merges from the server; how a sync authenticates doesn't change.
+
+**Not needed:** B-704 — it orders batches across arenas; how a sync authenticates doesn't change.
+
+## Status
+
+_filed 2026-12-26, from the failed syncs of HQ's board._
