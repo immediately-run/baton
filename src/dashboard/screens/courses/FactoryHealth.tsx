@@ -7,7 +7,7 @@ import { RelTime, Section, Table, useClock } from '../../lib/ui';
 import { kindOf } from '../conditions/kit';
 import { RunnerLink, TicketLink } from '../tickets/parts';
 import { Capacity, breakdown } from './Capacity';
-import { Advice, featuredQueue } from './Recovery';
+import { Advice, useFeaturedQueue } from './Recovery';
 import { Throughput, trend } from './Throughput';
 import { seconds, type CourseAnswer } from './types';
 import './factory.css';
@@ -124,7 +124,7 @@ export function FactoryHealth({ course, repository }: Props) {
     return held ? 'Check the reasons for the holds with their owner.' : null;
   }
   const action = nextStep();
-  const featured = featuredQueue(course);
+  const featured = useFeaturedQueue(course);
   return <>
     <section className="factory-summary" aria-label="Factory health">
       <div className="factory-row">

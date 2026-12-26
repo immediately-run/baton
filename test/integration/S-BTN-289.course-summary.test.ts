@@ -275,10 +275,19 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
 
   it('keeps sending compatible snapshots across independent upgrades and rollback', async () => {
     const snapshots: Incident[][] = [];
+    const diagnoses: Incident[] = [];
+    const reason = 'attempts-exhausted';
+    for (const ticket of ['docs:A1', 'docs:T-001']) {
+      await seedTicketOverride({ ticket_id: ticket, hold: 1, hold_reason: reason, set_by: 'test', set_at: T0 });
+      await withCore(c => c.conditions.raiseCore('baton.retries', { ticket, reason }));
+    }
     let updated = false;
     const recovery = new Recovery(recoveryObserver('docs', async body => {
-      const { packets } = JSON.parse(body);
-      if (!packets) return new Response(null, { status: 422 });
+      const { packets, incident } = JSON.parse(body);
+      if (!packets) {
+        diagnoses.push(incident);
+        return new Response(null, { status: 422 });
+      }
       snapshots.push(packets);
       if (!updated && packets.some((p: Incident) => p.signals)) return new Response(null, { status: 422 });
       return new Response(null, { status: 204, headers: updated ? { 'Baton-Recovery-Signals': '1' } : {} });
@@ -290,6 +299,8 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       await withCore(c => recovery.observe(c, now));
     }
     expect(snapshots.map(p => !!p[0].signals)).toEqual([false, false, true, true, false]);
+    // Neither the upgrade snapshot nor the rejected rollback snapshot can spend a reservation.
+    expect(diagnoses).toEqual([snapshots[0][0], snapshots[2][0], snapshots[4][0]]);
   });
 
   it('distinguishes full sessions from missing protocols and suppresses incomplete fleet conclusions', () => {

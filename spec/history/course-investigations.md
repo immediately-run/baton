@@ -8,3 +8,6 @@ the holds clear. The private observer can now rank checks for that situation.
 The course page shows the leading check alongside the deterministic guidance.
 Both deployments negotiate the expanded evidence so an older observer can
 continue serving the existing checks.
+
+[Review round 1](../../docs/review/course-investigations-round-1.mdx) covered
+reservation timing, the age of evidence and expiry on the course page.

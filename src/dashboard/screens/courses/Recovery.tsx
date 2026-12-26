@@ -95,15 +95,18 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
   </details>;
 }
 
-export function featuredQueue(course: CourseAnswer) {
-  return course.legs.filter(l => l.queue.over && l.queue.max_queue != null && l.queue.recovery?.investigation)
+function currentAdvice(suggestion: QueueRecovery['investigation'], now: number) {
+  return suggestion?.expires != null && suggestion.expires <= now ? null : suggestion;
+}
+
+export function useFeaturedQueue(course: CourseAnswer) {
+  const now = useClock();
+  return course.legs.filter(l => l.queue.over && l.queue.max_queue != null && currentAdvice(l.queue.recovery?.investigation, now))
     .sort((a, b) => (b.queue.depth - b.queue.max_queue!) - (a.queue.depth - a.queue.max_queue!))[0];
 }
 
 export function Advice({ recovery, leg }: { recovery: QueueRecovery; leg?: string }) {
-  const now = useClock();
-  const suggestion = recovery.investigation;
-  const advice = suggestion?.expires != null && suggestion.expires <= now ? null : suggestion;
+  const advice = currentAdvice(recovery.investigation, useClock());
   if (!advice) return advice === null ? <p className="mut">No current model assessment. Showing recorded evidence only.</p> : null;
   return <div className="recovery-advice">
     <strong>Model suggestion · unverified</strong>{leg && <> · <Text mono value={leg} /></>} · <RelTime at={advice.created} />
@@ -121,6 +124,7 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
   repository: string; course: CourseAnswer; compact?: boolean; stale: boolean; fold?: boolean;
 }) {
   const [result, setResult] = useState<React.ReactNode>(null);
+  const featured = useFeaturedQueue(course);
   if (stale) return <p className="tone-warn">Last refresh failed. Recovery guidance will resume with fresh data.</p>;
   const over = course.legs.filter(l => l.queue?.over && l.queue.max_queue != null && l.queue.depth > l.queue.max_queue);
   const closed = course.intake === 'closed';
@@ -133,7 +137,6 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
   const board = pathOrNull('repository/board', { repository });
   const health = pathOrNull('repository/queue-health', { repository });
   const evidence = over[0]?.queue.recovery;
-  const featured = fold ? featuredQueue(course) : undefined;
   const runs = evidence?.stalled_runs ?? [];
   const sharedHost = runs.length > 1 && runs.length === evidence?.stalled && runs.every(r => r.hostname === runs[0].hostname);
   const plan = <section className="recovery" aria-label="Intake recovery">
@@ -171,7 +174,7 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
         {compact && !!r?.held && <p>{r.groups.map(g => `${g.count} ${reasons.get(g.reason) ?? g.reason}`).join(' · ')}</p>}
         {!feedback && !compact && from.includes(course.stations.find(s => s.start)?.station ?? '') &&
           <p>New tickets at the start still need a direct claim or expedite to receive work while intake is closed. Normal claim checks apply.</p>}
-        {r && !compact && leg !== featured?.leg && <Advice recovery={r} />}
+        {r && !compact && (!fold || leg !== featured?.leg) && <Advice recovery={r} />}
       </div>)}
     {!!evidence?.stalled && <div>
       <strong>{evidence.stalled} stalled on this course.</strong>{' '}

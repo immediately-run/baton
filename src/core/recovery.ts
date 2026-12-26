@@ -114,16 +114,23 @@ export class Recovery {
       const repo = observer.repository;
       const { store } = core;
       const limit = 8;
+      const extended = observer.supportsSignals !== false;
       const queues = largestExcesses(store, repo, limit);
       const stalls = new Map<string, ReturnType<typeof stalledRuns>>();
       const packets = queues.slice(0, limit).map(q => {
         const runs = stalls.get(q.course_id) ?? stalledRuns(store, repo, q.course_id, now);
         stalls.set(q.course_id, runs);
         const packet = incident(q.course_id, q.leg, q.depth, q.max_queue, queueEvidence(store, repo, q.course_id, q.leg), runs);
-        return observer.supportsSignals === false ? packet : withSignals(core, repo, packet, now);
+        return extended ? withSignals(core, repo, packet, now) : packet;
       });
       // Silence and a healthy empty snapshot must be distinguishable to the independent watchdog.
       await observer.snapshot?.(packets, queues.length > packets.length);
+      // The receiver may have just upgraded. Wait for one consistent snapshot
+      // before spending reservations on answers the read would discard.
+      if (extended !== (observer.supportsSignals !== false)) {
+        this.latest.clear();
+        return;
+      }
       const updated: typeof this.latest = new Map();
       await Promise.all(packets.map(async p => {
         if (!p.occurrence || (!p.signals && !p.stalled && !p.groups.some(g => g.count > 1 && g.decisions > 0 &&

@@ -27,7 +27,7 @@ describe('S-BTN-289 independent recovery observer', () => {
   ] as const)('supports %s only while its evidence is present', async (choice, signals, hypothesis) => {
     const db = new DatabaseSync(':memory:');
     const infer = vi.fn(async () => ({ choice, sources: ['queue'] }));
-    const run = analyst(db, config, infer, () => 1000);
+    const run = analyst(db, config, infer, () => 3 * 3_600_000);
     const pressure = { ...incident, groups: [], stalled: 0, stalled_hosts: 0, signals };
     const input = { ...request, incident: pressure };
     expect(await run(input)).toMatchObject({ hypothesis: expect.stringContaining(hypothesis), sources: ['queue', 'R-BTN-79'] });
@@ -35,6 +35,29 @@ describe('S-BTN-289 independent recovery observer', () => {
     expect(infer).toHaveBeenCalledTimes(1);
     expect(await run(request)).toBeNull();
     expect(infer).toHaveBeenCalledTimes(2);
+    db.close();
+  });
+
+  it('rejects premature signals before recording or reserving, including partial UTC hours', async () => {
+    const db = new DatabaseSync(':memory:');
+    const hour = 3_600_000;
+    const now = 5 * hour + 30_000;
+    const infer = vi.fn(async () => ({ choice: 'stalls', sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => now);
+    for (const [signals, boundary] of [
+      [{ unavailable: 2, saturated: 1 }, now - hour],
+      [{ retry_waiting: 2 }, now - hour],
+      [{ finishes_before: 4, finishes_after: 1 }, 3 * hour],
+      [{ returns: 2 }, 3 * hour],
+      [{ no_drain: true }, 3 * hour],
+    ] as const) {
+      const p = { ...incident, signals, raised: boundary + 1 };
+      expect(await run({ ...request, incident: p })).toBeNull();
+      expect(await run({ repository: 'docs', packets: [p], truncated: false })).toBeNull();
+      expect(await run({ repository: 'docs', packets: [{ ...p, raised: boundary }], truncated: false })).toEqual({ recorded: true });
+    }
+    expect(infer).not.toHaveBeenCalled();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM investigations').get()).toMatchObject({ n: 0 });
     db.close();
   });
 

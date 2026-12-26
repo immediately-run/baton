@@ -9,10 +9,15 @@ const count = x => Number.isSafeInteger(x) && x >= 0;
 const fingerprint = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const only = (v, keys) => v && typeof v === 'object' && Object.keys(v).every(k => keys.includes(k));
 
-function validSignals(s, depth, held) {
+const hour = 3_600_000;
+
+function validSignals(s, depth, held, raised, now) {
   if (s === undefined) return true; // Older senders and queues without sustained pressure.
   return only(s, ['unavailable', 'saturated', 'intake', 'retry_waiting', 'no_drain', 'returns', 'finishes_before', 'finishes_after']) &&
     !Array.isArray(s) && Object.keys(s).length > 0 &&
+    raised <= now - hour &&
+    (s.no_drain === undefined && s.returns === undefined && s.finishes_before === undefined ||
+      raised <= (Math.floor(now / hour) - 2) * hour) &&
     (s.no_drain === undefined || s.no_drain === true) &&
     (s.unavailable === undefined && s.saturated === undefined && s.intake === undefined ||
       count(s.unavailable) && s.unavailable > 0 && s.unavailable <= Math.min(4, depth - held) &&
@@ -24,7 +29,7 @@ function validSignals(s, depth, held) {
       count(s.finishes_before) && s.finishes_before >= 2 && count(s.finishes_after) && s.finishes_after * 2 <= s.finishes_before);
 }
 
-function validIncident(p) {
+function validIncident(p, now) {
   return only(p, ['course', 'leg', 'occurrence', 'depth', 'limit', 'raised', 'reraised', 'stalled', 'stalled_hosts', 'groups', 'signals']) &&
     validId(p.course) && validId(p.leg) && count(p.occurrence) && p.occurrence > 0 &&
     [p.depth, p.limit, p.raised, p.reraised, p.stalled, p.stalled_hosts].every(count) && p.depth > p.limit && p.limit > 0 &&
@@ -32,7 +37,7 @@ function validIncident(p) {
       only(g, ['reason', 'count', 'oldest', 'sampled', 'decisions', 'other_leg', 'distinct_details']) &&
       typeof g.reason === 'string' && /^(owner|parked|other|attempts-exhausted|non-retryable:[a-z-]{1,40})$/.test(g.reason) &&
       [g.count, g.oldest, g.sampled, g.decisions, g.other_leg, g.distinct_details].every(count)) &&
-    validSignals(p.signals, p.depth, p.groups.reduce((n, g) => n + g.count, 0));
+    validSignals(p.signals, p.depth, p.groups.reduce((n, g) => n + g.count, 0), p.raised, now);
 }
 
 export function analyst(db, config, infer, clock = Date.now) {
@@ -53,12 +58,12 @@ export function analyst(db, config, infer, clock = Date.now) {
     const now = clock();
     if (Array.isArray(request.packets)) {
       const { packets, truncated } = request;
-      if (typeof truncated !== 'boolean' || packets.length > 8 || !packets.every(validIncident)) return null;
+      if (typeof truncated !== 'boolean' || packets.length > 8 || !packets.every(p => validIncident(p, now))) return null;
       db.prepare('INSERT OR REPLACE INTO observation VALUES (?,?,?)').run(repository, now, JSON.stringify({ packets, truncated }));
       return { recorded: true };
     }
     const p = request.incident;
-    if (!model || !validIncident(p)) return null;
+    if (!model || !validIncident(p, now)) return null;
     const active = at => [...lessons.filter(l => l.course === p.course && l.leg === p.leg && l.expires > at), ...book.matches(p, at)];
     const matches = active(now);
     if (matches.length > 5) return null;
