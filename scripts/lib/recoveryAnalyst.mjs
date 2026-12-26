@@ -56,8 +56,9 @@ function validIncident(p, now) {
 }
 
 export function analyst(db, config, infer, clock = Date.now) {
-  const { repository, model, dailyLimit = 8, lessons = [] } = config;
+  const { repository, model, dailyLimit = 8, automaticLimit = dailyLimit, lessons = [] } = config;
   if (!validId(repository) || (model !== undefined && !short(model)) || !count(dailyLimit) || dailyLimit > 100 ||
+      !count(automaticLimit) || automaticLimit > dailyLimit ||
       !Array.isArray(lessons) || lessons.length > 32 || new Set(lessons.map(l => l.id)).size !== lessons.length ||
       lessons.some(l => !validId(l.id) || l.id === 'queue' || !validId(l.course) ||
         !validId(l.leg) || !short(l.text) || !short(l.source) || !count(l.expires))) throw new Error('invalid recovery configuration');
@@ -113,13 +114,19 @@ export function analyst(db, config, infer, clock = Date.now) {
     const cached = db.prepare('SELECT result FROM investigations WHERE digest = ?').get(digest);
     if (cached) return cached.result ? JSON.parse(cached.result) : null;
     if (modern && !p.trigger && !p.signals && !manual) return null;
+    const rank = `${digest}:rank`;
     const reserve = (key, at, required = 1) => {
       const today = Math.floor(at / 86_400_000) * 86_400_000;
+      // All calls share one ledger. Automatic requests may start only in
+      // the shared portion. A ranking slot already held in this UTC day
+      // stays valid if a manual request meanwhile used the extra capacity.
+      const rebooking = key === rank && now >= today && now < today + 86_400_000;
+      const ceiling = request.focus !== undefined || rebooking ? dailyLimit : automaticLimit;
       const window = config.budgetWindow;
       const inserted = db.prepare(`INSERT OR IGNORE INTO investigations(digest,created)
       SELECT ?,? WHERE (SELECT COUNT(*) FROM investigations WHERE created >= ?) <= ?
         AND (? IS NULL OR (SELECT COUNT(*) FROM investigations WHERE created >= ?) <= ?)`)
-        .run(key, at, today, dailyLimit - required, window?.limit ?? null,
+        .run(key, at, today, ceiling - required, window?.limit ?? null,
           window?.start ?? null, window ? window.limit - required : null).changes;
       if (!inserted && request.focus !== undefined) {
         // Only explain a failed reservation. The atomic INSERT remains the authority.
@@ -134,7 +141,6 @@ export function analyst(db, config, infer, clock = Date.now) {
     };
     // Both hosts serialize journal operations until the first await. Concurrent
     // investigations cannot consume every slot on their planning calls.
-    const rank = `${digest}:rank`;
     if (!reserve(digest, now, deep ? 2 : 1) || (deep && !reserve(rank, now))) return null;
     if (request.focus) db.prepare('INSERT OR REPLACE INTO manual_investigations VALUES (?,?,?,?)').run(scope, now, identity, request.focus);
     let calls = 0;

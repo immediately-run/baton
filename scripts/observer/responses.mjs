@@ -89,7 +89,7 @@ class ProviderError extends Error {
 
 export function service(db, env, send = fetch, clock = Date.now) {
   const repository = env.RECOVERY_REPOSITORY;
-  const config = { repository, model, dailyLimit: 8, lessons: JSON.parse(env.REVIEWED_LESSONS ?? '[]'),
+  const config = { repository, model, dailyLimit: 16, automaticLimit: 8, lessons: JSON.parse(env.REVIEWED_LESSONS ?? '[]'),
     // Keep the rolling cap across changes of credit period or project.
     get budgetWindow() { return { start: clock() - month, limit: calls }; } };
   const run = analyst(db, config, (_, messages) => enrolled(env, clock()) ? choose(messages, env, send) : null, clock);
