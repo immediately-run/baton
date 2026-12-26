@@ -22,6 +22,7 @@ export interface LegWireCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
   claim?: CloseCtx['claim'] & { station?: string; offered_leg?: string };
   decision_answers?: PostedDecisionAnswer[];
+  met_person_needs?: ClaimAnswer['met_person_needs'];
   person_answer?: ClaimAnswer['person_answer'];
   previous_attempts?: ClaimAnswer['previous_attempts'];
   forge_pushers?: ClaimAnswer['forge_pushers'];
@@ -64,7 +65,7 @@ function used(leg: string, id: string): void {
 
 type ContextKey = 'checkout' | 'ticket' | 'leg' | 'run_id' | 'snapshot' | 'signed_control' | 'signal' | 'run' | 'passes'
   | 'can_interact' | 'reads_only' | 'review_head' | 'review_store' | 'agent_activity' | 'replay' | 'sourced_course' | 'instructions'
-  | 'deadline_at' | 'runner_host' | 'inputs' | 'has_decide' | 'source_course_settings' | 'course_sha' | 'fetched_course' | 'graph';
+  | 'deadline_at' | 'runner_host' | 'inputs' | 'has_decide' | 'source_course_settings' | 'course_sha' | 'fetched_course' | 'graph' | 'met_person_needs';
 export function protocolCtx<K extends ContextKey>(leg: string, name: K, ctx: LegWireCtx, optional?: 'fallback'): LegWireCtx[K];
 export function protocolCtx(leg: string, name: 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx): string | undefined;
 export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx, optional?: 'fallback') {
@@ -117,6 +118,7 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
     get replayAgainst() { return protocolCtx(leg, 'replay', ctx, 'fallback')?.against; },
     get isReplay() { return protocolCtx(leg, 'replay', ctx, 'fallback') != null; },
     get hasDecisionLeg() { return protocolCtx(leg, 'has_decide', ctx, 'fallback'); },
+    get metPersonNeeds() { return protocolCtx(leg, 'met_person_needs', ctx, 'fallback'); },
     get sourceCourseSettings() { return protocolCtx(leg, 'source_course_settings', ctx, 'fallback'); },
     decisionInput() {
       used(leg, DECISION_TYPE_NAME);

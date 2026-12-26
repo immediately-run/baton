@@ -92,7 +92,7 @@ export interface Ctx {
    *  request's transaction has committed. */
   dispatchSync: (ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
-  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write' | 'positionChanged'>;
+  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write' | 'positionChanged' | 'outsideNeeds'>;
   noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'settleRepository'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy' | 'recordEndDetail'>;
@@ -2111,6 +2111,8 @@ export class Claims {
     const decisionAnswers = this.rows<{ decision: string; answer: string; answered_by: string; answered_at: number; answer_label: string | null }>(
       'SELECT decision_id AS decision, answer, answered_by, answered_at, answer_label FROM decision_answers WHERE ticket_id = ? ORDER BY decision_id', c.ticket_id)
       .map(({ answer_label, ...a }) => ({ ...a, ...(answer_label !== null ? { label: answer_label } : {}) }));
+    const metPersonNeeds = this.c.blocks.outsideNeeds(c.ticket_id).flatMap((n) => n.kind === 'person' && n.met
+      ? [{ text: n.text, ...(n.posted_by ? { posted_by: n.posted_by } : {}) }] : []);
     // Keep the claim wire compatible with pinned implement stubs while their owner answers live in conditions.
     for (const d of this.rows<{ id: number; ref: string; closed_at: number; answered_by: string }>(`SELECT id, ref, closed_at, answered_by
       FROM conditions WHERE ticket_id = ? AND type = ? AND restart = 'go-on' ORDER BY id`, c.ticket_id, DEPENDENCY)) {
@@ -2164,6 +2166,7 @@ export class Claims {
       ...(defaultBranch ? { default_branch: defaultBranch } : {}),
       ...(answer ? { person_answer: answer } : {}),
       ...(decisionAnswers.length ? { decision_answers: decisionAnswers } : {}),
+      ...(metPersonNeeds.length ? { met_person_needs: metPersonNeeds } : {}),
       // R-BTN-372: after a session claim's lapse, the head its last move reported — the next
       // claimant raises `error.needs-person` rather than build on a branch moved since.
       ...((h) => (h ? { lapsed_head: h } : {}))(this.lapsedHead(previous[0])),
