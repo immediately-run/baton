@@ -18,7 +18,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
-- **2026-12-26 — R-BTN-96: checks of open PRs only.** On a private repository that a
+- **2026-12-26 — R-BTN-96: checks of open PRs only.** The GitHub adapter reads a PR's
+  checks only while the PR is open. On a private repository that a
   fine-grained token reads, every owned PR's checks cost a request of their own, merged ones
   included. HQ's sync passed its 500 requests that way and posted no board from 19:35 UTC.
 
