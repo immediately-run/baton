@@ -422,7 +422,7 @@ numbers.
     The release may include `failure: read-failed` to report that the sync failed before posting;
     Baton records the latest result by observation number, with its time and any failure code,
     never the error text. A successful same-head refresh is a result too. If the release itself
-    fails, the sync logs that the number is held until it is void, and keeps its own outcome.
+    fails, the sync logs that the number may be held until it is void, and keeps its own outcome.
     See R-BTN-187 for quotas and owner alerts.
   - Renewal and the bar on a credential that lets numbers lapse are
     proposed in [tickets and sources](../proposals/tickets-and-sources.md).

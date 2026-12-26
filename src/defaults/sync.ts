@@ -812,7 +812,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     held = null;
     // Best effort: it lapses in ten minutes anyway. But until then the next run is busy, so say so.
     await api.releaseObservation(n, failure).catch((e: unknown) => {
-      log(`baton: could not give back observation ${n} (${e instanceof Error ? e.message : String(e)}); the next sync is busy until it lapses, in at most ten minutes (R-BTN-62)`);
+      log(`baton: could not give back observation ${n} (${e instanceof Error ? e.message : String(e)}); the next sync may be busy until it lapses, in at most ten minutes (R-BTN-62)`);
     });
   };
   const once = async () => {
@@ -889,13 +889,16 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     },
     readHead: () => asResult(() => api.head()),
     post: (body: Record<string, unknown>) => postAttestationParts(body, async (part) => {
-      const n = held;
-      if (!('attestation_part' in part)) held = null;
+      const last = !('attestation_part' in part);
       try {
-        return await asResult(() => api.board(part));
+        const answer = await asResult(() => api.board(part));
+        // Baton refuses for these before it looks at the board, so the number is still this run's.
+        if (last && !['unavailable', 'unauthenticated'].includes(String(answer.code))) held = null;
+        return answer;
       } catch (e) {
-        // Without a credential nothing was sent, so the number is still this run's to give back.
-        if (!(e instanceof BatonUnreachable)) held = n;
+        // Baton may have the board although its answer was lost. Any other error comes before the
+        // call, such as no credential.
+        if (last && e instanceof BatonUnreachable) held = null;
         throw e;
       }
     }, syncKey ? MAX_SIGNED_BODY : undefined),
@@ -983,7 +986,8 @@ async function actionsToken(audience: string, env: NodeJS.ProcessEnv, fetchImpl:
   if (!url || !bearer) return null;
   const endpoint = new URL(url);
   endpoint.searchParams.set('audience', audience);
-  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    .catch((e: Error) => { throw new Error(`the Actions OIDC token request failed: ${e.message}`, { cause: e }); });
   if (!res.ok) throw new Error(`the Actions OIDC token request answered ${res.status}`);
   return ((await res.json()) as { value: string }).value;
 }

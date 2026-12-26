@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { BUSY_RETRY_S, initMain, parseSyncArgs, syncMain, syncWorkflow, type SyncArgs } from '../../src/defaults/cli';
+import { resolveSyncAuth } from '../../src/defaults/sync';
 import { ORIGIN, observe, rows, setClock, syncToken } from '../helpers';
 
 // The harness's clock, a minute behind the real one `syncMain` signs with (S-BTN-156's reason).
@@ -257,8 +258,8 @@ describe('S-BTN-470 a sync outlives its CI identity token', () => {
 
   /** One sync as the workflow runs it. `takes` is how many minutes pass after each call, and
    *  `noToken` the token requests that GitHub refuses. `calls` names the token of each call. */
-  async function ciSync({ takes = {}, noToken = [], answer }: {
-    takes?: Partial<Record<Call | 'wait', number>>; noToken?: number[]; answer?: (call: Call, nth: number) => Response | undefined;
+  async function ciSync({ takes = {}, noToken = [], answer, token }: {
+    takes?: Partial<Record<Call | 'wait', number>>; noToken?: number[]; answer?: (call: Call, nth: number) => Response | undefined; token?: string;
   }) {
     let now = Date.now();
     const pass = (what: Call | 'wait') => { now += (takes[what] ?? 0) * MINUTE; };
@@ -278,6 +279,7 @@ describe('S-BTN-470 a sync outlives its CI identity token', () => {
     const lines: string[] = [];
     const run = syncMain({
       ...parseSyncArgs(['--root', dir, '--url', ORIGIN, '--facts', join(dir, '.baton', 'facts.json')], {}),
+      ...(token ? { token } : {}),
       now: () => now,
       transport: async (req) => {
         const sent = req.headers.get('Authorization')!.replace('Bearer ', '');
@@ -295,7 +297,7 @@ describe('S-BTN-470 a sync outlives its CI identity token', () => {
       sleep: async () => pass('wait'),
       log: (l) => lines.push(l),
     });
-    return { code: await run.catch((e: Error) => e.message), calls, lines };
+    return { code: await run.catch((e: Error) => e.message), calls, lines, requests: tokens.length };
   }
 
   const refused = (code: string, status: number) => Response.json({ code, message: `synthetic ${code}` }, { status });
@@ -347,11 +349,51 @@ describe('S-BTN-470 a sync outlives its CI identity token', () => {
     expect(await nextIsFree()).toBe(true);
   });
 
+  it('gives its number back when the token for the second attempt at the post is refused', async () => {
+    await later();
+    const { code, calls } = await ciSync({ takes: { wait: 6 }, noToken: [2], answer: (call) => call === 'board' ? refused('unavailable', 503) : undefined });
+    expect(code).toBe('the Actions OIDC token request answered 500');
+    expect(calls).toEqual(['observation 1', 'head 1', 'board 1', 'release 3']);
+    expect(await nextIsFree()).toBe(true);
+  });
+
+  it.each([['unavailable', 503, 2], ['unauthenticated', 401, 1]])('gives its number back when the post ends in %s', async (code, status, posts) => {
+    await later();
+    const run = await ciSync({ answer: (call) => call === 'board' ? refused(code, status) : undefined });
+    expect(run).toMatchObject({ code: 1, calls: ['observation 1', 'head 1', ...Array<string>(posts).fill('board 1'), 'release 1'] });
+    expect(await nextIsFree()).toBe(true);
+  });
+
+  it('does not give its number back when the answer to the post is lost, since Baton may have the board', async () => {
+    await later();
+    const { calls } = await ciSync({ answer: (call) => { if (call === 'board') throw new TypeError('the connection was lost'); return undefined; } });
+    expect(calls.at(0)).toBe('observation 1');
+    expect(calls.at(-1)).toBe('board 1');
+  });
+
+  it('sends a passed token as it is, also after it has expired, and asks for no other', async () => {
+    await later();
+    const token = await syncToken({ jti: 'passed' }, { expires: new Date(Date.now() + 5 * MINUTE) });
+    const run = await ciSync({ token, takes: { observation: 6 } });
+    expect(run).toMatchObject({ code: 1, calls: ['observation 0', 'head 0', 'release 0'], requests: 0 });
+    expect(run.lines.at(-1)).toMatch(/^baton: failed:unauthenticated at /);
+  });
+
+  it('asks for no token when it has a sync key', async () => {
+    const key = join(dir, 'sync-key');
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+    const request = vi.fn<typeof fetch>();
+    const env = { ACTIONS_ID_TOKEN_REQUEST_URL: 'https://actions.invalid/token', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'synthetic-actions-token' };
+    const auth = await resolveSyncAuth({ audience: ORIGIN, explicit: true }, { syncKey: key }, env, request);
+    expect(await auth('GET', `${ORIGIN}/v1/sync/head`, '', null)).toHaveProperty('Signature');
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('says that a release was refused, and keeps the run’s own outcome', async () => {
     await later();
     const { code, lines } = await ciSync({ answer: (call) => call === 'head' ? refused('forbidden', 403) : call === 'release' ? refused('unauthenticated', 401) : undefined });
     expect(code).toBe(1);
-    expect(lines.at(-2)).toMatch(/^baton: could not give back observation \d+ \(synthetic unauthenticated\); the next sync is busy until it lapses/);
+    expect(lines.at(-2)).toMatch(/^baton: could not give back observation \d+ \(synthetic unauthenticated\); the next sync may be busy until it lapses/);
     expect(lines.at(-1)).toMatch(/^baton: failed:forbidden at /);
   });
 });
