@@ -5,7 +5,7 @@ description: "Why Baton holds the Dibber each arena runs to one pin, a floor and
 
 # Proposal — Dibber versions across arenas
 
-**Status:** tickets: B-629, B-630, B-631
+**Status:** tickets: B-629, B-631
 
 Drafted on 2026-12-15 in a Claude Code session, from the owner's question there: "Dibber
 versions are per arena, but they work with baton which is centralized... how could we prevent

@@ -69,6 +69,13 @@ export function clientVersionOf(header) {
   return m && parseVersion(m[1]) && m[1].length <= CLIENT_VERSION_MAX ? m[1] : null;
 }
 
+/** R-BTN-376's bounded, build-free Dibber version. */
+export function isDibberVersion(version) {
+  return typeof version === 'string' && version.length <= 62
+    && /^(?:\d{1,9}\.){2}\d{1,9}(?:-[0-9A-Za-z.-]{1,32})?$/.exec(version)?.[0] === version
+    && parseVersion(version) !== null;
+}
+
 /** `Baton-Client-Versions` as Baton writes it: version numbers only (R-BTN-197). */
 export function clientVersionsValue({ min, recommended }) {
   return `min=${min}, recommended=${recommended}`;
