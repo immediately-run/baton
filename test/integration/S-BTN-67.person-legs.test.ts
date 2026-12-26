@@ -78,6 +78,22 @@ it('a queued person leg waits unheld: its question is stored and listed, a stray
   expect(asked.json).toMatchObject({ code: 'not-eligible', rule: 'person', rule_code: 'person' });
 });
 
+it('S-BTN-170: admin state keeps unposted person questions and sorted requirements beside ordinary work', async () => {
+  git.add('PERSON', {}, placed('reviewed', REVIEWED, [['decide', 'ready']]));
+  git.add('WORK', { title: 'Ship "α" — ready', requires: ['key:two', 'key:one'] });
+  expect((await git.postWithHistory(['PERSON'])).status).toBe(200);
+  const state = await keyCall(admin, '/v1/admin/state');
+  expect(state.status).toBe(200);
+  expect(state.json.needs_you.questions).toMatchObject([{ ticket_id: 'docs:PERSON', leg: 'decide', question_id: null }]);
+  const board = await keyCall(admin, '/v1/repositories/docs/board');
+  expect(board.status).toBe(200);
+  expect(board.json.ready).toEqual(state.json.ready);
+  expect(board.json.ready).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'docs:PERSON', requires: [] }),
+    expect.objectContaining({ id: 'docs:WORK', title: 'Ship "α" — ready', requires: ['key:one', 'key:two'] }),
+  ]));
+});
+
 it('the owner answers in git: the sync attests the answer, the leg arrives from its std:decision@1 as a fact-arrival', async () => {
   atDecide('G');
   expect((await git.postWithHistory(['G'])).status).toBe(200);

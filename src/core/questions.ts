@@ -643,6 +643,8 @@ export class Questions {
    *  B-133: each option carries its COMPUTED action — the station it reaches and the legs that
    *  leave it, person or runner, from the course graph — beside the packet's words. */
   queuedQuestions(repository?: string) {
+    // S-BTN-67: use the same person-leg index as Waits. A ticket without a
+    // question can still need a person, but a runner leg never does here.
     const waiting = this.rows<{ ticket_id: string; leg: string; person_expires_at: number | null; waiting_since: number; course_id: string; repository_id: string; title: string;
       question_id: string | null; url: string | null; severity: string | null; options_json: string | null; source: QuestionRow['source'] | null; run_id: string | null }>(
       `SELECT s.ticket_id, s.next_leg AS leg, s.person_expires_at, s.changed_at AS waiting_since, t.course_id, t.repository_id, t.title,
@@ -652,7 +654,9 @@ export class Questions {
               CASE WHEN q.leg = s.next_leg THEN q.options_json END AS options_json,
               CASE WHEN q.leg = s.next_leg THEN q.source END AS source,
               CASE WHEN q.leg = s.next_leg THEN q.run_id END AS run_id
-       FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
+       FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
+       JOIN course_legs l ON l.repository_id = t.repository_id AND l.course_id = t.course_id AND l.leg = s.next_leg AND l.person = 1
+       LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
        WHERE s.next_leg IS NOT NULL AND (q.ticket_id IS NULL OR q.answered_at IS NULL OR q.leg != s.next_leg)
        ${repository === undefined ? '' : 'AND t.repository_id = ?'}
        ORDER BY t.repository_id, s.ticket_id`, ...(repository === undefined ? [] : [repository]));
