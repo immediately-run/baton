@@ -107,11 +107,42 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const recovery = new Recovery({ repository: 'docs', diagnose: async p => { packets.push(p); return null; } });
     await withCore(c => recovery.observe(c.store, now));
     expect(packets).toMatchObject([{ watch: true, leg: 'implement', trigger: 'stalled', stalled: 1, occurrence: 0 }]);
+    const manual = new Recovery({ repository: 'docs', diagnose: async (p, focus) => {
+      expect(p).toEqual(packets[0]);
+      expect(focus).toBe('priority');
+      return { created: now, hypothesis: 'Stalled', check: 'Check activity', uncertainty: 'Unconfirmed', sources: ['queue'] };
+    } });
+    const ask = (reraised: number) => withCore(c => manual.investigate(c.store, 'docs',
+      { course: 'roadmap-pr', leg: 'implement', notice: 0, reraised, focus: 'priority' }, now));
+    await expect(ask(packets[0].raised!)).resolves.toEqual({ created: now });
+    await expect(ask(packets[0].raised! + 1)).rejects.toThrow(/warning changed/);
     const cursor = (await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json;
     const window = (await get('roadmap-pr?until=2026-11-20T14:00:00Z')).json;
     for (const result of [page, cursor, window]) {
       expect(result.legs[0].runs.find((r: Json) => r.claim === f.running.claim_id).stalled).toBe(true);
     }
+  });
+
+  it('lets a manual answer finish while the alarm waits and never overwrites it with an older assessment', async () => {
+    const advice = { created: T0, hypothesis: 'Capacity', check: 'Check waits', uncertainty: 'Unknown', sources: ['queue'] };
+    const now = T0 + 1_800_000;
+    await withCore(async c => {
+      const observed: Incident[][] = [];
+      let finish!: () => void;
+      const snapshot = new Promise<void>(resolve => { finish = resolve; });
+      const concurrent = new Recovery({
+        repository: 'docs',
+        snapshot: async packets => { observed.push(packets); await snapshot; },
+        diagnose: async (_p, focus) => focus ? { ...advice, focus } : advice,
+      });
+      const alarm = concurrent.observe(c.store, now);
+      const packet = observed[0][0];
+      await concurrent.investigate(c.store, 'docs', { course: packet.course, leg: packet.leg,
+        notice: packet.occurrence!, reraised: packet.reraised!, focus: 'priority' }, now);
+      finish();
+      await alarm;
+      expect(concurrent.lookup('docs', packet, now)).toEqual({ ...advice, focus: 'priority' });
+    });
   });
 
   it('separates queue changes from finished legs and omits unknown hours and speculative estimates', async () => {

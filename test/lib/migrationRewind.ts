@@ -198,6 +198,11 @@ export function rewindClearHeldPositionsMigration(store: Store): void {
 
 /** Remove the course flow and metrics additions for a pre-service-arrival export. */
 export function rewindCourseFlowAndMetrics(store: Store): void {
+  store.exec('DROP INDEX recovery_pauses');
+  store.exec('DROP INDEX recovery_ends');
+  store.exec('ALTER TABLE ticket_work_heads DROP COLUMN recovery');
+  store.exec('ALTER TABLE leg_queues DROP COLUMN last_departure');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 220');
   for (const { name } of store.exec<{ name: string }>(
     "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'flow_*'",
   ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
