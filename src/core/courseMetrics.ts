@@ -8,7 +8,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 type Leg = { leg: string; queue: { depth: number; over: boolean; max_queue: number | null }; state: { ready: number; held?: number }; window: { finished: number } | null };
 
-export function offerCapacity({ core }: Pick<ViewCtx, 'core'>, repo: string, course: string, ready: string[], now: number) {
+export function offerCapacity({ core }: { core: Pick<ViewCtx['core'], 'sql' | 'claims'> }, repo: string, course: string, ready: string[], now: number) {
   const fleet = core.sql<{ id: number; elsewhere: number; live: number }>(
     COURSE_FLEET_SQL, repo + ':', repo + ':', repo, repo, now, repo, course);
   const limit = Math.min(50, Math.floor(256 / Math.max(1, fleet.length)));

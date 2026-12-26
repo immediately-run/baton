@@ -12,7 +12,8 @@ import { syncOnce } from '../shared/batonSync.mjs';
 import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, isReviewRound, latestHeadVerdict, matchPatterns, sameRepo as sameRepoName, siblingCiOf, ticketOwns, verdictOf, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import type { ForgeReading } from '../shared/recovery';
 import { defaultRedWait, readHomePrCommits, verifiedMarkers, type RecordedLeg } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { resolveCourseAt } from './resolved-course';
@@ -326,6 +327,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const outputEvidence: PostedAttestation[] = [];
+  const readings = new Map<string, ForgeReading>();
   // B-100: the ticket is the record. One traversal of the repository's history groups every
   // `baton:close <id> <leg>` commit by ticket; each live ticket's closes — oldest first — are
   // attached to its opaque `course` blob, which the station functions read, with its
@@ -493,7 +495,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
     if (!validateCourse(course, arena).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
-      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses));
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses, readings));
     }
     if (outside && !validateCourse(course, arena).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
@@ -553,7 +555,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         baton_closure: batonClosure },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
-      registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
+      registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map(t => ({
+        ...t, ...(scopedDependencies.has(t.course_id) ? { depends_on: [] } : {}),
+        ...(readings.has(t.id) ? { recovery: readings.get(t.id) } : {}),
+      })),
       closed: result.closed, stations, markers, course_data: courseData, ...controlField,
       ...(Object.keys(courseSources).length ? { course_sources: courseSources } : {}),
       ...(attestations.length ? { attestations } : {}),
@@ -565,7 +570,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
 }
 
 /** The observer's unique open PR head, or the default base before a ticket's first PR. */
-export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>): PostedAttestation[] {
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>, readings?: Map<string, ForgeReading>): PostedAttestation[] {
   const open = facts.filter((f) => f.state === 'open');
   const patterns = matchPatterns(branchPatterns);
   return tickets.flatMap<PostedAttestation>((ticket) => {
@@ -574,7 +579,13 @@ export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: P
     const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
     const closes = workCloses?.get(ticket.id);
     const evidence = closes?.length ? { closes } : {};
-    if (head && /^[0-9a-f]{40}$/.test(head)) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    if (head && /^[0-9a-f]{40}$/.test(head)) {
+      const pr = matching[0];
+      const review = latestHeadVerdict({ ...pr, headSha: head }, pr.pushedAt);
+      readings?.set(ticket.id, { head, review: review && review.headSha === head ? verdictOf(review) ?? 'unknown' : 'unknown',
+        checks: pr.checks.length ? siblingCiOf([pr]) : 'unknown', merge: pr.mergeability ?? 'unknown' });
+      return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    }
     return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true, ...evidence } }];
   });
 }

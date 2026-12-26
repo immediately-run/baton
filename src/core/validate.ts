@@ -1474,6 +1474,17 @@ export function checkResync(body: unknown): { repository: string } {
   return { repository: checkRepositoryId(b.repository) };
 }
 
+export function checkInvestigation(course: string, body: unknown) {
+  if (!isObj(body) || Object.keys(body).some(k => !['leg','notice','reraised','focus'].includes(k)) ||
+    typeof body.notice !== 'number' || !Number.isSafeInteger(body.notice) || body.notice < 0 ||
+    typeof body.reraised !== 'number' || !Number.isSafeInteger(body.reraised) || body.reraised < 0 ||
+    typeof body.focus !== 'string' || !['priority','retry','recurrence','runner'].includes(body.focus)) {
+    return bad('body', 'expected a queue leg, warning id, generation and investigation focus');
+  }
+  return { course: matches(COURSE_ID, 'course')(course), leg: matches(COURSE_ID, 'leg')(body.leg),
+    notice: body.notice, reraised: body.reraised, focus: body.focus as import('../shared/recovery').Focus };
+}
+
 /** §6.7: the owner's resolution of an unconfirmed completion. */
 export function checkResolve(body: unknown): { action: 'confirm' | 'release' } {
   if (!isObj(body) || (body.action !== 'confirm' && body.action !== 'release') || body.confirm !== true) {

@@ -194,7 +194,7 @@ function ControlItem({ control, target, onDone }: { control: Control; target: Re
   const inputs = fields.map((f) => <FieldInput key={f.path} field={f} id={`${id}-${f.path}`} value={raw[f.path] ?? ''} fault={faults[f.path]} onChange={(v) => change(f.path, v)} />);
   const button = (
     <button type="submit" className={`btn${control.destructive ? ' btn-danger' : ''}`} disabled={busy} title={control.entry.summary} aria-expanded={fields.length > 1 ? open : undefined}>
-      {control.label}
+      {busy && control.entry.id === 'course.investigate' ? 'Investigating…' : control.label}
     </button>
   );
   return (

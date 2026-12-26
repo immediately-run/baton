@@ -11,6 +11,7 @@ import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, pl
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { sha256HexSync } from '../../src/core/policy';
 import { WorkAttestations } from '../../src/core/attestations';
+import { queueEvidence } from '../../src/core/recovery';
 import { COOPERATIVE } from '../../src/core/policy';
 import { DRAFT_TICKET_COURSE } from '../../src/defaults/courses';
 import { syncMain, workHeadAttestations } from '../../src/defaults/sync';
@@ -199,6 +200,33 @@ const openPr = (id: string, number = 1) => ({ number, head: `claude/${id}-work`,
 const observeWork = (ids: string[], prs: ReturnType<typeof openPr>[]) => ({
   attestations: workHeadAttestations(ids.map((id) => ({ id }) as Parameters<typeof workHeadAttestations>[0][number]),
     prs, new Set(), ['claude/{ticket}-*'], HEAD, null),
+});
+
+it('S-BTN-289: projects only a unique PR head and reviews on that head for investigation', () => {
+  const tickets = [{ id: 'W' }] as Parameters<typeof workHeadAttestations>[0];
+  const readings = new Map();
+  const pr = { ...openPr('W'), checks: ['success'], mergeability: 'conflict' as const,
+    reviews: [{ author: 'reviewer', state: 'APPROVED' as const, submittedAt: NOW + 100, headSha: HEAD }] };
+  workHeadAttestations(tickets, [pr], new Set(), ['claude/{ticket}-*'], HEAD, null, undefined, readings);
+  expect(readings.get('W')).toEqual({ head: NEW, checks: 'green', merge: 'conflict', review: 'unknown' });
+  readings.clear();
+  workHeadAttestations(tickets, [pr, openPr('W', 2)], new Set(), ['claude/{ticket}-*'], HEAD, null, undefined, readings);
+  expect(readings.size).toBe(0);
+});
+
+it('S-BTN-289: accepts only bounded observations and discards old or mismatched PR evidence', async () => {
+  const recovery = { head: NEW, checks: 'red', merge: 'clean', review: 'unknown' };
+  git.add('W', { recovery });
+  expect((await git.post(observed(NEW))).status).toBe(200);
+  await withCore(c => c.claims.setOverride('owner', 'docs:W', { hold: true }));
+  const reading = (now: number) => withCore(c => queueEvidence(c.store, 'docs', 'roadmap-pr', 'implement', now)
+    .groups[0].examples[0].evidence?.forge);
+  expect(await reading(NOW)).toEqual(recovery);
+  expect(await reading(NOW + 1_800_001)).toBeNull();
+  expect((await git.post(observed(HEAD))).status).toBe(200);
+  expect(await reading(NOW)).toBeNull();
+  git.tickets.get('W')!.recovery = { ...recovery, log: 'raw report' };
+  expect((await git.post(observed(NEW))).status).toBe(400);
 });
 
 it('posts the entire work-head set on a board with more than 100 open PRs', async () => {

@@ -76,6 +76,52 @@ it('S-BTN-289: sends one bounded request, keeps provenance private and renders o
   expect((await service(db, env, send, () => start)(request({ incident }))).status).toBe(422);
 });
 
+it('S-BTN-289: runs local comparisons between two minimized model requests and never accepts action text', async () => {
+  const db = journal();
+  const send = vi.fn(async (_url, init) => {
+    expect(init.body).not.toMatch(/occurrence|repository|oldest|head_sha|ticket_id|runner_id/);
+    const { options } = JSON.parse(JSON.parse(init.body).input);
+    if (options.tools) return reply('revisions,outcomes');
+    expect(options.evidence.outcomes[0].held_after_retry).toBe(2);
+    return reply('0');
+  });
+  const run = service(db, env, send, () => start);
+  const data = { incident: { ...incident, closed: true, active: 0, trigger: 'retry', findings: [
+    { count: 25, decisions: 25, remedy: 'recurred', other_leg: true, runners: 2, changed: 0, reheld: 2, matches: 0, reports: 3 },
+  ] } };
+  const result = await (await run(request(data))).json();
+  expect(result.priority).toEqual([0]);
+  expect(JSON.stringify(result)).not.toContain('ignore me');
+  expect((await run(request(data))).status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it('S-BTN-289: compares held groups with pressure checks and keeps focused requests on their groups', async () => {
+  const signals = { retry_waiting: 3 };
+  const queue = { ...incident, signals, closed: false, active: 0, findings: [
+    { count: 25, decisions: 25, remedy: 'inspect', other_leg: true, runners: 2, changed: 0, reheld: 0, matches: 0, reports: 1 },
+  ] };
+  const send = vi.fn(async (_url, init) => {
+    const data = JSON.parse(JSON.parse(init.body).input);
+    expect(data.queue.signals).toEqual(signals);
+    expect(data.queue).not.toHaveProperty('course');
+    if (data.options.tools) return reply('attempts');
+    if (data.options.focus) {
+      expect(data.options.checks).toBeUndefined();
+      return reply('0');
+    }
+    expect(Object.keys(data.options.checks)).toEqual(['retry_wait']);
+    return reply('retry_wait');
+  });
+  const run = service(journal(), env, send, () => start);
+  const result = await (await run(request({ incident: queue }))).json();
+  expect(result.hypothesis).toContain('3 tickets');
+  expect(result.priority).toBeUndefined();
+  const manual = await (await run(request({ incident: queue, focus: 'retry' }))).json();
+  expect(manual).toMatchObject({ trigger: 'manual', focus: 'retry', priority: [0] });
+  expect(send).toHaveBeenCalledTimes(4);
+});
+
 it('S-BTN-289: counts failures and concurrent attempts against both caps, even after restart', async () => {
   const db = journal();
   let now = start;

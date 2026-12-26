@@ -20,6 +20,7 @@ import { HOST_FLAKY_SCHEMA } from './host-flaky';
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
  * mapped to the same fields. */
 export interface PrFact {
+  mergeability?: 'conflict' | 'clean';
   number: number;
   /** The head branch's name. */
   head: string;

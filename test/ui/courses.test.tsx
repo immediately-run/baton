@@ -369,6 +369,28 @@ describe('the course page (B-223)', () => {
     } }]);
   });
 
+  it('S-BTN-289: puts the ranked remedy first, links the exact decision and investigates without selecting a retry', async () => {
+    const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
+    const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
+    const r = answer.legs[0].queue.recovery!;
+    const common = { count: 1, decisions: 1, other_leg: true, runners: 1, changed: 0, reheld: 0, matches: 0, reports: 0 };
+    r.findings = [{ ...common, remedy: 'inspect' }, { ...common, remedy: 'conflict' }];
+    r.groups[0].examples!.forEach((item, index) => { item.finding = index; });
+    r.investigation = { hypothesis: 'Check the first group', check: 'Check', sources: ['queue'], created: NOW,
+      priority: [1], trigger: 'pattern', uncertainty: 'Unconfirmed' };
+    const path = '/v1/ui/repositories/docs/courses/course-a/investigate';
+    const { calls } = mockFetch({ ...routes, [`POST ${path}`]: { created: NOW } });
+    renderApp(PAGES['repository/courses/{course}']);
+    const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
+    expect(plan.getAllByRole('heading', { level: 4 })[0].textContent).toContain('Resolve branch conflicts');
+    expect(plan.getAllByRole('link', { name: 'Review first decision' })[0].getAttribute('href')).toBe('/repositories/docs/conditions/5');
+    fireEvent.change(plan.getByLabelText('Investigation focus'), { target: { value: 'runner' } });
+    fireEvent.click(plan.getByRole('button', { name: 'Reinvestigate' }));
+    await screen.findByText(/Investigation completed/);
+    expect(calls.filter(c => c.method === 'POST')).toMatchObject([{ path, body: { leg: 'leg-b', notice: 8, reraised: 0, focus: 'runner' } }]);
+    expect(document.querySelector('.recovery input[type=checkbox]:checked')).toBeNull();
+  });
+
   const PAGE1 = [ticket('T-1', 0), ticket('T-2', 0, { blocks: [{ leg: '', kind: 'ticket', ref: 'docs:T-1', since: NOW, until: null }] }),
     ticket('T-7', 1, { claim_legs: [{ claim_id: 31, leg: LEGS[1], run_id: 'r_0002', from: STATIONS[1], reached: null, started_at: NOW - H, outcome: 'running' }], path: [{ leg: LEGS[0], reached: STATIONS[1] }] })];
   const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];

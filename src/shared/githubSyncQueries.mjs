@@ -29,7 +29,7 @@ export const VARIABLE_BOUNDS = {
 /** One PR page's detail: slots p0..p24. */
 export const PR_DETAIL = Object.freeze({
   name: 'BatonPrDetail',
-  id: '20c84bf24a559b8f81bb779837b5e0de94420e33e7476ac2a47a85b0b167be42',
+  id: '3a6031253912f4f075efa317a7eee8ca6481b199d4f353c0354e7d4196e513bc',
   variables: Object.freeze({ owner: 'owner', name: 'name', n0: 'number', i0: 'boolean', n1: 'number', i1: 'boolean', n2: 'number', i2: 'boolean', n3: 'number', i3: 'boolean', n4: 'number', i4: 'boolean', n5: 'number', i5: 'boolean', n6: 'number', i6: 'boolean', n7: 'number', i7: 'boolean', n8: 'number', i8: 'boolean', n9: 'number', i9: 'boolean', n10: 'number', i10: 'boolean', n11: 'number', i11: 'boolean', n12: 'number', i12: 'boolean', n13: 'number', i13: 'boolean', n14: 'number', i14: 'boolean', n15: 'number', i15: 'boolean', n16: 'number', i16: 'boolean', n17: 'number', i17: 'boolean', n18: 'number', i18: 'boolean', n19: 'number', i19: 'boolean', n20: 'number', i20: 'boolean', n21: 'number', i21: 'boolean', n22: 'number', i22: 'boolean', n23: 'number', i23: 'boolean', n24: 'number', i24: 'boolean' }),
   document: `query BatonPrDetail($owner: String!, $name: String!, $n0: Int!, $i0: Boolean!, $n1: Int!, $i1: Boolean!, $n2: Int!, $i2: Boolean!, $n3: Int!, $i3: Boolean!, $n4: Int!, $i4: Boolean!, $n5: Int!, $i5: Boolean!, $n6: Int!, $i6: Boolean!, $n7: Int!, $i7: Boolean!, $n8: Int!, $i8: Boolean!, $n9: Int!, $i9: Boolean!, $n10: Int!, $i10: Boolean!, $n11: Int!, $i11: Boolean!, $n12: Int!, $i12: Boolean!, $n13: Int!, $i13: Boolean!, $n14: Int!, $i14: Boolean!, $n15: Int!, $i15: Boolean!, $n16: Int!, $i16: Boolean!, $n17: Int!, $i17: Boolean!, $n18: Int!, $i18: Boolean!, $n19: Int!, $i19: Boolean!, $n20: Int!, $i20: Boolean!, $n21: Int!, $i21: Boolean!, $n22: Int!, $i22: Boolean!, $n23: Int!, $i23: Boolean!, $n24: Int!, $i24: Boolean!) {
   repository(owner: $owner, name: $name) {
@@ -61,6 +61,7 @@ export const PR_DETAIL = Object.freeze({
   }
 }
 fragment BatonPr on PullRequest {
+  mergeable
   head: commits(last: 1) { nodes { commit { oid checkSuites(first: 10) { pageInfo { hasNextPage } nodes { checkRuns(first: 100, filterBy: { checkType: LATEST }) { pageInfo { hasNextPage } nodes { status conclusion } } } } } } }
   commits(first: 100) { pageInfo { hasNextPage } nodes { commit { oid committedDate message tree { oid } parents(first: 1) { nodes { oid tree { oid } } } } } }
   reviews(first: 100) { pageInfo { hasNextPage } nodes { author { ...BatonActor } authorAssociation state submittedAt url commit { oid } } }

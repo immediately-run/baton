@@ -6,6 +6,7 @@ import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { RelTime, useClock } from '../../lib/ui';
 import { TicketLink } from '../tickets/parts';
+import { AttemptEvidence, Investigation, Recommendation, requestOrder } from './Investigation';
 import type { CourseAnswer, QueueRecovery } from './types';
 import './courses.css';
 
@@ -74,6 +75,7 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
         {h.last_end && <> · <Text value={h.last_end} /></>}
         {decision ? <> · <Link to={decision}>Review decision</Link></> : !manual && <> · No open decision. Review the hold on the ticket.</>}
         {h.detail && <div className="mut"><Text value={h.detail} /></div>}
+        <AttemptEvidence item={h} repository={repository} />
       </li>;
     })}</ul>
     {(group.examples?.length ?? 0) < group.count && <p>Showing {group.examples?.length ?? 0} of {group.count}, open decisions first, then oldest holds.</p>}
@@ -95,21 +97,19 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
   </details>;
 }
 
-function currentAdvice(suggestion: QueueRecovery['investigation'], now: number) {
-  return suggestion?.expires != null && suggestion.expires <= now ? null : suggestion;
-}
-
 export function useFeaturedQueue(course: CourseAnswer) {
   const now = useClock();
-  return course.legs.filter(l => l.queue.over && l.queue.max_queue != null && currentAdvice(l.queue.recovery?.investigation, now))
-    .sort((a, b) => (b.queue.depth - b.queue.max_queue!) - (a.queue.depth - a.queue.max_queue!))[0];
+  return course.legs.filter(l => {
+    const advice = l.queue?.recovery?.investigation;
+    return l.queue?.over && l.queue.max_queue != null && advice && (advice.expires == null || advice.expires > now);
+  }).sort((a, b) => (b.queue.depth - b.queue.max_queue!) - (a.queue.depth - a.queue.max_queue!))[0];
 }
 
-export function Advice({ recovery, leg }: { recovery: QueueRecovery; leg?: string }) {
-  const advice = currentAdvice(recovery.investigation, useClock());
-  if (!advice) return advice === null ? <p className="mut">No current model assessment. Showing recorded evidence only.</p> : null;
+export function Advice({ recovery, leg }: { recovery: QueueRecovery; leg: string }) {
+  const advice = recovery.investigation;
+  if (!advice) return null;
   return <div className="recovery-advice">
-    <strong>Model suggestion · unverified</strong>{leg && <> · <Text mono value={leg} /></>} · <RelTime at={advice.created} />
+    <strong>Model suggestion · unverified</strong> · <Text mono value={leg} /> · <RelTime at={advice.created} />
     <p><Text value={advice.check} /></p>
     <details>
       <summary>Why this check · uncertainty and sources</summary>
@@ -124,21 +124,25 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
   repository: string; course: CourseAnswer; compact?: boolean; stale: boolean; fold?: boolean;
 }) {
   const [result, setResult] = useState<React.ReactNode>(null);
+  const now = useClock();
   const featured = useFeaturedQueue(course);
   if (stale) return <p className="tone-warn">Last refresh failed. Recovery guidance will resume with fresh data.</p>;
   const over = course.legs.filter(l => l.queue?.over && l.queue.max_queue != null && l.queue.depth > l.queue.max_queue);
+  const watched = course.legs.filter(l => !l.queue?.over && l.queue?.recovery?.trigger);
+  const targets = [...over, ...watched];
   const closed = course.intake === 'closed';
   const stations = course.stations.filter(s => s.paused);
   const full = course.legs.filter(l => l.max_concurrency != null && (l.slots_held ?? 0) >= l.max_concurrency);
   const feedback = course.entries != null;
-  if (!closed && !stations.length && !course.deadlocks?.length && !course.detection_incomplete &&
+  if (!closed && !watched.length && !stations.length && !course.deadlocks?.length && !course.detection_incomplete &&
       !(feedback && over.length) && !full.length) return result ? <div role="status">{result}</div> : null;
   const to = pathOrNull('repository/courses/{course}', { repository, course: course.course.id });
   const board = pathOrNull('repository/board', { repository });
   const health = pathOrNull('repository/queue-health', { repository });
-  const evidence = over[0]?.queue.recovery;
-  const runs = evidence?.stalled_runs ?? [];
-  const sharedHost = runs.length > 1 && runs.length === evidence?.stalled && runs.every(r => r.hostname === runs[0].hostname);
+  const affected = over.length ? over.slice(0, 1) : watched;
+  const stalled = affected.reduce((sum, l) => sum + (l.queue.recovery?.stalled ?? 0), 0);
+  const runs = affected.flatMap(l => l.queue.recovery?.stalled_runs ?? []);
+  const sharedHost = runs.length > 1 && runs.length === stalled && runs.every(r => r.hostname === runs[0].hostname);
   const plan = <section className="recovery" aria-label="Intake recovery">
     <h3 className="tone-warn">▲ {closed ? feedback ? 'New admissions paused' : 'Automatic offers paused for new tickets'
       : 'Intake open · check affected work'}</h3>
@@ -174,20 +178,25 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
         {compact && !!r?.held && <p>{r.groups.map(g => `${g.count} ${reasons.get(g.reason) ?? g.reason}`).join(' · ')}</p>}
         {!feedback && !compact && from.includes(course.stations.find(s => s.start)?.station ?? '') &&
           <p>New tickets at the start still need a direct claim or expedite to receive work while intake is closed. Normal claim checks apply.</p>}
-        {r && !compact && (!fold || leg !== featured?.leg) && <Advice recovery={r} />}
+        {r && !compact && <Investigation key={`${r.notice?.id}:${r.notice?.reraised}`} recovery={r} repository={repository}
+          featured={fold && featured?.leg === leg} course={course.course.id} leg={leg} />}
       </div>)}
-    {!!evidence?.stalled && <div>
-      <strong>{evidence.stalled} stalled on this course.</strong>{' '}
+    {!compact && watched.map(({ leg, queue }) => <div key={leg} className="recovery-queue">
+      <strong><Text mono value={leg} /> · {queue.depth} queued</strong>
+      <Investigation recovery={queue.recovery!} course={course.course.id} leg={leg} repository={repository} />
+    </div>)}
+    {stalled > 0 && <div>
+      <strong>{stalled} stalled on this course.</strong>{' '}
       {sharedHost && <>All report the same host, <Text mono value={runs[0].hostname} />. Check its health first. </>}
       Check runner activity and external waits before retrying.{' '}
       {board && <Link to={board}>Inspect running work</Link>}
       {!compact && <ul>{runs.map(run => <li key={run.claim_id}>
         <TicketLink repository={repository} id={run.ticket_id} /> · <Text value={run.leg ?? 'no active leg'} /> on <Text value={run.hostname} />
       </li>)}</ul>}
-      {!compact && evidence.stalled > runs.length && <p>Showing {runs.length} of {evidence.stalled} stalled claims.</p>}
+      {!compact && stalled > runs.length && <p>Showing {runs.length} of {stalled} stalled claims.</p>}
     </div>}
     {compact && to && <Link to={to}>Review recovery plan →</Link>}
-    {!compact && over.map(({ leg, queue, state }) => {
+    {!compact && targets.map(({ leg, queue, state }) => {
       const r = queue.recovery;
       if (!r) return null;
       const groups = r.groups.map(group => ({ group,
@@ -195,6 +204,28 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
       })).sort((a, b) => b.open - a.open);
       const first = groups[0];
       const needed = r.held - (queue.max_queue ?? queue.depth);
+      const order = requestOrder(r, now);
+      if (order.length) {
+        const sampled = r.findings!.reduce((n, f) => n + f.count, 0);
+        return <div key={leg}>
+          <strong>Recovery plan · <Text mono value={leg} /></strong>
+          <p>Review one ticket first. Retry lifts the hold; verify a claim or departure and watch for another hold. Park keeps the hold.</p>
+          {queue.over && queue.max_queue != null && <p>Net departures needed to clear the warning: {queue.depth - queue.max_queue}.
+            Potential departures from the first group: {r.findings![order[0]].count}.</p>}
+          {sampled < r.held && <p>Showing {sampled} of {r.held} holds. Up to 50 per reason, open decisions first.</p>}
+          {r.held < queue.depth && health && <p><Link to={health}>Check capacity for {queue.depth - r.held} unheld tickets</Link></p>}
+          {order.map(i => {
+            const group = r.groups.find(g => g.examples?.some(h => h.finding === i));
+            const items = group?.examples?.filter(h => h.finding === i);
+            if (!group || !items?.length) return null;
+            return <div className="recovery-step" key={`${r.notice?.id}:${r.notice?.reraised}:${i}:${items.map(h => h.decision ?? h.ticket_id).join(',')}`}>
+              <Recommendation finding={r.findings![i]} items={items} repository={repository} leg={leg} />
+              <Holds group={{ ...group, examples: items, count: items.length, oldest: Math.min(...items.map(h => h.since ?? group.oldest)) }}
+                repository={repository} course={course.course.id} leg={leg} notice={r.notice} onResult={setResult} />
+            </div>;
+          })}
+        </div>;
+      }
       return <div key={leg}>
         <strong>Next steps · <Text mono value={leg} /></strong>
         {r.held > 0 && <>
@@ -211,7 +242,7 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
       </div>;
     })}
   </section>;
-  return fold ? <details className="course-detail">
+  return fold && !targets.some(l => l.queue.recovery?.findings?.length || l.queue.recovery?.trigger) ? <details className="course-detail">
     <summary>Recovery controls and supporting evidence</summary>{plan}
   </details> : plan;
 }

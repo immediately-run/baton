@@ -7,6 +7,7 @@ import type { CourseMetrics, FlowPoint } from '../shared/courseMetrics';
 
 const HOUR = 3_600_000;
 type Signals = NonNullable<Incident['signals']>;
+export type RecoveryCore = Pick<BatonCore, 'store' | 'sql' | 'claims' | 'stations'>;
 
 export function capacitySignals(capacity: CourseMetrics['capacity']): Signals {
   if (capacity.live !== capacity.sampled) return {};
@@ -38,7 +39,7 @@ export function movementSignals(points: FlowPoint[], raised: number): Signals {
   return signals;
 }
 
-export function withSignals(core: BatonCore, repo: string, packet: Incident, now: number): Incident {
+export function withSignals(core: RecoveryCore, repo: string, packet: Incident, now: number): Incident {
   const { course, leg, depth, raised } = packet;
   if (raised == null || raised > now - HOUR) return packet;
   const signals = movementSignals(flowPoints(core, repo, course, leg, depth, now), raised);

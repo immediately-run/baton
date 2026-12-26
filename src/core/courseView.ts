@@ -15,7 +15,8 @@ import type { SessionLinkView } from './links';
 // the page's own detail is then read for its 100 ids alone.
 import { courseMetrics } from './courseMetrics';
 import { liveRunnerSql } from './runnerLiveness';
-import { incident, queueEvidence, stalledRuns } from './recovery';
+import { incident, queueEvidence, stalledRuns, watchedIncident } from './recovery';
+import { detection } from './recoveryEvidence';
 import type { BatonCore } from './baton';
 import type { Row } from './ports';
 import { localOf as localId } from './validate';
@@ -232,12 +233,20 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     const s = states.get(leg);
     const st = courseStats?.legs[leg] ?? null;
     const over = maxQueue != null && depth > maxQueue;
-    const evidence = over ? queueEvidence(c.core.store, repo, course, leg, opts.summary) : null;
-    const recovery = evidence && maxQueue != null ? {
-      notice: evidence.notice, held: evidence.held, stalled: stalls.length,
+    const enrolled = !opts.summary && opts.operator && c.core.recovery.enabled(repo);
+    const watch = !over && enrolled && (s?.held || stalls.some(r => r.leg === leg) || (entries && intake === 'closed' && depth));
+    const evidence = over || watch ? queueEvidence(c.core.store, repo, course, leg, now, opts.summary) : null;
+    const packet = evidence && enrolled ? over && maxQueue != null
+      ? detection(c.core.store, repo, incident(course, leg, depth, maxQueue, evidence, stalls), now)
+      : watchedIncident(c.core.store, repo, course, leg, depth, maxQueue, evidence, stalls, now) : undefined;
+    const affected = over ? stalls : stalls.filter(r => r.leg === leg);
+    const recovery = evidence && (over || packet?.trigger) ? {
+      notice: evidence.notice, held: evidence.held, stalled: affected.length,
       groups: evidence.groups.map(({ examples, ...group }) => opts.summary ? group : { ...group, examples }),
-      ...(!opts.summary ? { stalled_runs: stalls.slice(0, 50) } : {}),
-      investigation: opts.operator && !opts.summary ? c.core.recovery.lookup(c.core, repo, incident(course, leg, depth, maxQueue, evidence, stalls), now) : undefined,
+      ...(!opts.summary ? { stalled_runs: affected.slice(0, 50) } : {}),
+      findings: !opts.summary && evidence.findings.length ? evidence.findings : undefined, trigger: packet?.trigger,
+      watched_since: packet?.watch ? packet.raised : undefined,
+      investigation: packet ? c.core.recovery.lookup(c.core, repo, packet, now) : undefined,
     } : undefined;
     return {
       leg, from: names(def.from), to: names(def.to),

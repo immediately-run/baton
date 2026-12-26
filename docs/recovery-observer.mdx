@@ -14,6 +14,12 @@ for it to be within its limit. Check stalled runs first. An external wait can ex
 silence even on a healthy runner. Look at the last attempt on each held ticket: it may
 have failed on a different leg from the one now queued.
 
+The recovery plan groups tickets by the next useful check and the last leg
+attempted. Expand the hold reason for recorded failures, runners, prerequisites
+and PR signals. Baton shows PR evidence only for a matching work head synced
+within 30 minutes and since the last attempt. Missing or ambiguous readings stay
+unknown. Check the current branch before acting.
+
 After checking a fix, select one affected retry decision. Check the names in the
 confirmation. Retry lifts the hold; verify a claim or departure and watch the depth.
 Park leaves the ticket queued. If any selected decision, hold reason, queue membership
@@ -21,6 +27,13 @@ or warning changed, refresh and review the selection again. Owner holds and inpu
 contract decisions have their own ticket and condition pages. Each group shows up to
 50 examples with open decisions first, oldest first within each set. The batch on
 **Inbox** can include other courses.
+
+Check **Recent decisions** for claims, finished legs, station changes and renewed
+holds. Each group also compares retries for the same queue and reason over seven
+days, using up to 100 decisions recorded with queue information. A ticket can
+finish a leg and later be held again. These counts cannot establish causation.
+For recurrences, **Draft a prevention ticket** gives a starting point to copy
+and refine. It files nothing.
 
 For a supervising session that needs a local briefing without a model, see
 [Private supervision and the Second Brain](factory-watch.mdx). Its host observations,
@@ -49,9 +62,26 @@ capacity table, hourly flow and ticket outcomes before intervening.
 
 The private observer and Baton can upgrade independently. A successful snapshot
 with `Baton-Recovery-Signals: 1` enables the extra counts on the next alarm.
-An older observer keeps the original feed and checks. After rollback, a rejected
+The alarm that detects a change in support skips diagnosis to avoid spending
+reservations on obsolete evidence. An older observer keeps the existing feed and checks. After rollback, a rejected
 snapshot resets negotiation. Updating Baton alone leaves the private Worker at
 its deployed revision. The enrollment and credit checks below still apply.
+
+The alarm checks at most once per minute, even with no dashboard open. It sends
+up to eight incidents, prioritizing the largest queue excesses. Remaining slots
+cover stalls, failure holds and station pressure. A truncated snapshot means
+coverage is incomplete. Inference starts when:
+
+- intake is closed and the queue has been fully held with the course idle for 15 minutes;
+- intake is closed and the queue has had no departure for 30 minutes;
+- three examples share a diagnostic failure report or the same specific failure signal;
+- a live claim stalls or a retried ticket returns to a failure hold.
+
+An administrator can use **Investigate now** before a warning reaches those
+thresholds, or **Reinvestigate** with a question about priority, runners,
+retries or recurrence. Manual requests share the budget and are limited to
+one per minute per incident. The dashboard continues to show measured evidence
+when inference is unavailable. Investigating never selects or retries a ticket.
 
 Example `settings.json` for the standalone Node process, with a fictional reviewed
 lesson. Replace the model name with a pinned local revision. Omit `model` to record
@@ -76,8 +106,14 @@ queue snapshots and detect gaps without inference.
 Only include reviewed, administrator-visible excerpts with an exact course, leg,
 source revision and expiry in Unix milliseconds. Restart the observer after changes.
 Expired lessons are excluded; more than five combined matches causes abstention.
-The model ranks read-only checks supported by the current snapshot. Its answer has
-the form `{"choice":"blocked","sources":["queue"]}`. The observer supplies the
+For held work the model first requests local comparisons such as
+`{"choice":"attempts,outcomes","sources":["queue"]}`. It then ranks up to five
+groups from the largest 20, for example `{"choice":"1,0","sources":["queue"]}`.
+When both holds and sustained pressure are present, an automatic investigation
+can select a single supported queue check instead. A focused request still ranks groups.
+The observer uses aggregate counts from the snapshot. It cannot run commands
+or fetch logs. Each stage consumes one budgeted call. A stall or capacity check
+without held work needs only one. The observer supplies the
 display text, including counts and uncertainty. Unsupported choices and unknown
 sources produce no suggestion. A citation identifies an input and does not prove a
 diagnosis.
@@ -167,6 +203,16 @@ protected environment as bootstrap. The workflow never needs the OpenAI key.
 A managed deployment replaces plain variables. It does not publish private
 `REVIEWED_LESSONS` from the local case history. Only add reviewed excerpts
 approved for external processing through a separate reviewed release.
+
+For a code update on an existing observer, run **Manage private recovery
+enrollment → deploy-code** on `main`. Leave the project, cutoff and credit
+confirmation blank. The job builds without credentials and stages a version
+inheriting the deployed bindings, journal and runtime. It compares those
+settings before moving traffic, then verifies the active version and private
+URL settings. It makes no model request and preserves the credit window.
+It refuses a split deployment, a probe or an outstanding staged upload.
+Inspect any such version in Cloudflare before proceeding. Deploy a compatible
+observer before the Baton production job switches to a new snapshot format.
 
 Each attempt costs the budget eight cents even if the request fails. At the
 [standard short-context rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol)

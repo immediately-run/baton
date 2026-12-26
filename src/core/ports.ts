@@ -182,6 +182,11 @@ export type BoardProjection = (now: number, outputs: (filter: BoardOutputFilter)
 }) => Record<string, unknown>;
 
 export type Incident = {
+  watch?: boolean;
+  findings?: import('../shared/recovery').Finding[];
+  active?: number;
+  closed?: boolean;
+  trigger?: import('../shared/recovery').Trigger;
   course: string; leg: string; depth: number; limit: number; occurrence?: number; raised?: number; reraised?: number;
   stalled: number; stalled_hosts: number;
   signals?: {
@@ -190,12 +195,13 @@ export type Incident = {
   };
   groups: { reason: string; count: number; oldest: number; sampled: number; decisions: number; other_leg: number; distinct_details: number }[];
 };
-export type Investigation = { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number; expires?: number };
+export type Investigation = import('../shared/recovery').Analysis;
 export type Observer = {
   repository: string;
   readonly supportsSignals?: boolean;
   snapshot?: (packets: Incident[], truncated: boolean) => Promise<void>;
-  diagnose: (packet: Incident) => Promise<Investigation | null>;
+  cached?: (packet: Incident) => Promise<Investigation | null>;
+  diagnose: (packet: Incident, focus?: import('../shared/recovery').Focus) => Promise<Investigation | null>;
 };
 
 /** What a host hands core (R-BTN-55). */

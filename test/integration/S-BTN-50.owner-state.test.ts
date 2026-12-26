@@ -115,13 +115,13 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
-  it.each([212, 213, 215, 217, 218])('imports owner schema %i without receipts or queue measurements', async (version) => {
+  it.each([212, 213, 215, 217, 218, 219, 220])('imports owner schema %i without receipts or queue measurements', async (version) => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;
     expect(older.sections).not.toHaveProperty('runner_receipts');
     expect(older.sections).not.toHaveProperty('queue_hours');
-    for (const settings of older.sections.instance_settings) delete settings.recommended_dibber;
+    if (version < 220) for (const settings of older.sections.instance_settings) delete settings.recommended_dibber;
     older.schema_version = version;
     if (version < 217) for (const station of older.sections.ticket_stations) delete station.admitted;
     await wipe();

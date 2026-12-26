@@ -181,7 +181,7 @@ or delivery ledger. Notifier public keys are derived from runner grants (R-BTN-2
 | `person_queue_visits` | (`ticket_id`, `leg`) | `visits` | The visit ordinal for output-built question ids, independent of history retention (R-BTN-116) |
 | `closed_tickets` | `ticket_id` | `closed_as` (`done`\|`withdrawn`\|`dropped`), `final_station`, `final_path` JSON, `parent`, `observation`, `closed_at`, `purged_at`, `claims_due_at` (NULL once its claims are pruned), `kept_json` (kept past the purge) | What a snapshot reported closed or dropped; deleted if the ticket returns, after `kept_json` is restored (R-BTN-10, R-BTN-12, R-BTN-81, R-BTN-86, R-BTN-149) |
 | `queue_hours` | `(repository_id, course_id, leg, hour)` | `arrivals`, `departures`, `returns` | UTC hours with membership changes. Daily alarm pruning keeps eight days plus the current day (R-BTN-79). |
-| `leg_queues` | `(repository_id, course_id, leg)` | `depth`, `max_queue` (NULL until judged) | R-BTN-79 |
+| `leg_queues` | `(repository_id, course_id, leg)` | `depth`, `max_queue` (NULL until judged), `last_departure` (nullable) | R-BTN-79 |
 | `station_pressure` | `(repository_id, course_id, station)` | `high`, `low`, `occupancy`, `paused` | Local feedback at committed positions; the assignment in `claims.slot_leg` counts while active or fence-pending (R-BTN-79) |
 | `course_intake` | `(repository_id, course_id)` | `closed`, `dirty` | Last entry decision for a course with watermarks; recompute changed courses once at commit (R-BTN-79) |
 | `leg_queue_members` | `ticket_id` | `repository_id`, `course_id`, `leg` | The one queue a ticket is counted in (R-BTN-79) |
@@ -222,7 +222,7 @@ or one of the event kinds §13.8 marks as history rows.
 | `attestations` | `id` | `repository_id`, `ticket_id`, `type`, `subject_json`, `value_json`, `writer_class`, `writer_key`, `attested_key`, `nonce`, `lapses_at`, `lapse_refreshed`, `at`, `revoked_at`, `superseded_by` | Work records (R-BTN-181); `lapse_refreshed` tracks whether the alarm updated the block projection, not whether the record was used |
 | `roster_attestations` | `repository_id` | `value_json`, `registration`, `writer_kind`, `writer_key`, `at` | Latest arena-subject `std:roster@1` (R-BTN-181) |
 | `runner_receipts` | `claim_id`, `operation_id` | `kind`, `request_json`, `answer_json` | Active claim's advance and condition receipts. Retired when the claim ends (S-BTN-454). |
-| `ticket_work_heads` | `ticket_id` | `head`, `observation`, `is_base` | Single work head or start-only base read by sync (R-BTN-191) |
+| `ticket_work_heads` | `ticket_id` | `head`, `observation`, `is_base`, `recovery` (nullable bounded PR reading) | Single work head or start-only base read by sync (R-BTN-191, R-BTN-79) |
 | `pending_work_writes` | `(ticket_id, head, run_id)` | `start`, `runner_key` | Completed writing runs awaiting an authenticated observation of their reported end (R-BTN-181) |
 | `work_run_reservations` | `(ticket_id, leg)` | `run_id` | Baton-held id of the next run of a run-bound leg (R-BTN-181) |
 | `person_needs_met` | `(ticket_id, idx)` | `text` | Owner acknowledgements of the current person needs (R-BTN-120); a changed post clears an acknowledgement when that index no longer names a person need with the same text |

@@ -35,6 +35,12 @@
 .recovery-meter { margin: 8px 0; border-radius: 4px; background: var(--warn); height: 7px; overflow: hidden; }
 .recovery-meter span { display: block; height: 100%; background: var(--barline); border-right: 2px solid var(--fg); }
 .recovery-advice { margin-top: 10px; padding: 12px; background: var(--sunk); border-radius: var(--radius-s); }
+.recovery-step { border-top: 1px solid var(--line); padding: 12px 0 4px; overflow-wrap: anywhere; }
+.recovery-step h4 { font-size: 15px; margin: 0 0 6px; }
+.recovery-step .factory-links { margin: 8px 0; }
+.recovery-questions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 8px; }
+.recovery-questions label { display: grid; gap: 4px; min-width: 0; }
+.recovery-questions select { max-width: 100%; min-width: 0; min-height: 36px; font: inherit; }
 .course-line { margin: 0 0 4px; font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
 .course-line strong { color: var(--fg); }
 .course-foot { font-size: 12.5px; margin-top: 12px; }

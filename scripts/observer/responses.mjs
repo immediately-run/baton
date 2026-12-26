@@ -91,7 +91,7 @@ export function service(db, env, send = fetch, clock = Date.now) {
   const config = { repository, model, dailyLimit: 8, lessons: JSON.parse(env.REVIEWED_LESSONS ?? '[]'),
     // Keep the rolling cap across changes of credit period or project.
     get budgetWindow() { return { start: clock() - month, limit: calls }; } };
-  const run = analyst(db, config, (_, messages) => choose(messages, env, send), clock);
+  const run = analyst(db, config, (_, messages) => enrolled(env, clock()) ? choose(messages, env, send) : null, clock);
   return async request => {
     const empty = status => new Response(null, { status });
     if (request.url !== 'https://observer.internal/diagnose' || request.method !== 'POST' ||

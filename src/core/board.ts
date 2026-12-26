@@ -58,6 +58,7 @@ export const DEFAULT_COURSE = 'roadmap-pr';
 /** A ticket of §7.1's normative post. Only the generic fields are read; `course` (opaque, for the
  *  course, R-BTN-99) and `not_before` (R3-1259) are accepted unread. */
 export interface PostedTicket {
+  recovery?: import('../shared/recovery').ForgeReading;
   id: string;
   course_id: string;
   course?: unknown;
@@ -592,6 +593,12 @@ function checkNormative(p: BoardPayload, repo?: string) {
     if (seen.has(t.id)) fail(`${at}.id`, `${t.id} appears twice`);
     seen.add(t.id);
     if (typeof t.course_id !== 'string' || !COURSE_ID.test(t.course_id)) fail(`${t.id}.course_id`, 'must be a course id');
+    const r = t.recovery;
+    if (r !== undefined && (!isObj(r) || Object.keys(r).some(k => !['head','checks','review','merge'].includes(k)) ||
+      typeof r.head !== 'string' || !SHA.test(r.head) || !['unknown','red','green','running'].includes(r.checks) ||
+      !['unknown','approve','changes'].includes(r.review) || !['unknown','conflict','clean'].includes(r.merge))) {
+      fail(`${at}.recovery`, 'expected a head and bounded check, review and merge states');
+    }
     // B-183 (§4.4): `path` is the ticket's file — required of every source but a `custom` one
     // that reads only as it is now (`versions: "current"`), whose ticket may live in no tree at
     // all. A ticket with neither path nor `key` names nothing stable, so it is refused.
