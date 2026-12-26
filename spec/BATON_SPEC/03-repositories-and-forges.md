@@ -411,6 +411,9 @@ Enterprise hosts.
     per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
     an hour, and at most 200 per host that reports less or none. A board that needs more fails the
     sync before it exceeds the limit.
+  - On GitHub a PR's checks are read only while it is open. A merged or closed PR's list
+    is empty: no standard course reads it, and the requests would grow with the finished PRs of
+    live tickets. A course's own `sync.mjs` gets the empty list too.
   - Where a token cannot read a repository's check suites, that repository's heads' checks are
     their Actions workflow runs (a completed run's conclusion, none while it runs); a token that
     cannot read those either fails the sync.
