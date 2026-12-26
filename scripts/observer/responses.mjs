@@ -47,10 +47,10 @@ const format = {
 async function choose(messages, env, send) {
   const { queue, options, sources } = JSON.parse(messages[1].content);
   // Keep the repository, course, leg, timestamps, occurrence and provenance local.
-  const { depth, limit, stalled, stalled_hosts } = queue;
+  const { depth, limit, stalled, stalled_hosts, signals } = queue;
   const groups = queue.groups.map(({ reason, count, sampled, decisions, other_leg, distinct_details }) =>
     ({ reason, count, sampled, decisions, other_leg, distinct_details }));
-  const input = JSON.stringify({ queue: { depth, limit, stalled, stalled_hosts, groups }, options, sources });
+  const input = JSON.stringify({ queue: { depth, limit, stalled, stalled_hosts, groups, signals }, options, sources });
   const body = JSON.stringify({
     model, instructions: messages[0].content, input, store: false, tools: [],
     service_tier: 'default', max_output_tokens: 2000, text: { format },
@@ -107,9 +107,10 @@ export function service(db, env, send = fetch, clock = Date.now) {
         return empty(result && enrolled(env, clock()) ? 204 : 422);
       }
       if (data.probe !== undefined) return empty(403);
-      if (Array.isArray(data.packets)) {
-        return empty((await run(data))?.recorded ? 204 : 422);
+      if (data.capabilities === true && Object.keys(data).length === 2) {
+        return new Response(null, { status: 204, headers: { 'Baton-Recovery-Signals': '1' } });
       }
+      if (Array.isArray(data.packets)) return (await run(data))?.recorded ? empty(204) : empty(422);
       if (env.OBSERVER_MODE !== 'live' || !enrolled(env, clock())) return empty(503);
       const result = await run(data);
       if (!result || !enrolled(env, clock())) return empty(422);

@@ -1,7 +1,7 @@
 // queue.ts — the local host's only concurrency control (BATON_SPEC §3, §3a R-BTN-55). Every
 // request, alarm tick and start-up runs through it, one at a time, as the Durable Object's
 // input gate runs them. The holder lets another in only through `outside` — the Gate port,
-// for a signed request's signature check (R3-1239).
+// for signature checks, archive transfers and manual observer requests (§2.1).
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /** One `run`'s hold on the queue. */

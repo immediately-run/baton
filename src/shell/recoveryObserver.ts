@@ -8,6 +8,13 @@ export function recoveryObserver(repository: unknown, send: (body: string, signa
   if (typeof repository !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(repository)) return;
   return {
     repository,
+    // No incident or snapshot: even a legacy receiver cannot spend a reservation
+    // or overwrite its feed. Never depend on surviving until another alarm.
+    async supportsSignals() {
+      const res = await send(JSON.stringify({ repository, capabilities: true }), AbortSignal.timeout(3000));
+      await res.body?.cancel();
+      return res.ok && res.headers.get('Baton-Recovery-Signals') === '1';
+    },
     cached(incident) {
       return this.diagnose(incident);
     },

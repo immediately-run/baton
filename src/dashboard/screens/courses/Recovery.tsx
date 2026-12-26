@@ -97,11 +97,35 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
   </details>;
 }
 
+export function useFeaturedQueue(course: CourseAnswer) {
+  const now = useClock();
+  return course.legs.filter(l => {
+    const advice = l.queue?.recovery?.investigation;
+    return l.queue?.over && l.queue.max_queue != null && advice && (advice.expires == null || advice.expires > now);
+  }).sort((a, b) => (b.queue.depth - b.queue.max_queue!) - (a.queue.depth - a.queue.max_queue!))[0];
+}
+
+export function Advice({ recovery, leg }: { recovery: QueueRecovery; leg: string }) {
+  const advice = recovery.investigation;
+  if (!advice) return null;
+  return <div className="recovery-advice">
+    <strong>Model suggestion · unverified</strong> · <Text mono value={leg} /> · <RelTime at={advice.created} />
+    <p><Text value={advice.check} /></p>
+    <details>
+      <summary>Why this check · uncertainty and sources</summary>
+      <p><Text value={advice.hypothesis} /></p>
+      <p>Uncertainty: <Text value={advice.uncertainty} /></p>
+      <p className="mut">Sources: <Text value={advice.sources.join(', ')} /></p>
+    </details>
+  </div>;
+}
+
 export function RecoveryPlan({ repository, course, compact = false, stale, fold = false }: {
   repository: string; course: CourseAnswer; compact?: boolean; stale: boolean; fold?: boolean;
 }) {
   const [result, setResult] = useState<React.ReactNode>(null);
   const now = useClock();
+  const featured = useFeaturedQueue(course);
   if (stale) return <p className="tone-warn">Last refresh failed. Recovery guidance will resume with fresh data.</p>;
   const over = course.legs.filter(l => l.queue?.over && l.queue.max_queue != null && l.queue.depth > l.queue.max_queue);
   const watched = course.legs.filter(l => !l.queue?.over && l.queue?.recovery?.trigger);
@@ -154,7 +178,8 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
         {compact && !!r?.held && <p>{r.groups.map(g => `${g.count} ${reasons.get(g.reason) ?? g.reason}`).join(' · ')}</p>}
         {!feedback && !compact && from.includes(course.stations.find(s => s.start)?.station ?? '') &&
           <p>New tickets at the start still need a direct claim or expedite to receive work while intake is closed. Normal claim checks apply.</p>}
-        {r && !compact && <Investigation key={`${r.notice?.id}:${r.notice?.reraised}`} recovery={r} repository={repository} course={course.course.id} leg={leg} />}
+        {r && !compact && <Investigation key={`${r.notice?.id}:${r.notice?.reraised}`} recovery={r} repository={repository}
+          featured={fold && featured?.leg === leg} course={course.course.id} leg={leg} />}
       </div>)}
     {!compact && watched.map(({ leg, queue }) => <div key={leg} className="recovery-queue">
       <strong><Text mono value={leg} /> · {queue.depth} queued</strong>

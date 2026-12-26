@@ -30,6 +30,9 @@ it('S-BTN-289: accepts snapshots without enrollment, blocks foreign or malformed
   for (const settings of [{ OBSERVER_MODE: undefined }, { OBSERVER_MODE: 'other' }, { CREDITS_ONLY_CONFIRMED: 'no' }, { OPENAI_PROJECT: '' }, { OPENAI_API_KEY: '' },
     { CREDIT_START_MS: String(start + 1) }, { CREDIT_END_MS: String(start) }, { CREDIT_END_MS: String(start + 32 * day) }]) {
     const run = service(journal(), { ...env, ...settings }, send, () => start);
+    const support = await run(request({ capabilities: true }));
+    expect(support.status).toBe(204);
+    expect(support.headers.get('Baton-Recovery-Signals')).toBe('1');
     expect((await run(request({ packets: [incident], truncated: false }))).status).toBe(204);
     expect((await run(request({ incident }))).status).toBe(503);
   }
@@ -94,6 +97,32 @@ it('S-BTN-289: runs local comparisons between two minimized model requests and n
   expect(send).toHaveBeenCalledTimes(2);
 });
 
+it('S-BTN-289: compares held groups with pressure checks and keeps focused requests on their groups', async () => {
+  const signals = { retry_waiting: 3 };
+  const queue = { ...incident, signals, closed: false, active: 0, findings: [
+    { count: 25, decisions: 25, remedy: 'inspect', other_leg: true, runners: 2, changed: 0, reheld: 0, matches: 0, reports: 1 },
+  ] };
+  const send = vi.fn(async (_url, init) => {
+    const data = JSON.parse(JSON.parse(init.body).input);
+    expect(data.queue.signals).toEqual(signals);
+    expect(data.queue).not.toHaveProperty('course');
+    if (data.options.tools) return reply('attempts');
+    if (data.options.focus) {
+      expect(data.options.checks).toBeUndefined();
+      return reply('0');
+    }
+    expect(Object.keys(data.options.checks)).toEqual(['retry_wait']);
+    return reply('retry_wait');
+  });
+  const run = service(journal(), env, send, () => start);
+  const result = await (await run(request({ incident: queue }))).json();
+  expect(result.hypothesis).toContain('3 tickets');
+  expect(result.priority).toBeUndefined();
+  const manual = await (await run(request({ incident: queue, focus: 'retry' }))).json();
+  expect(manual).toMatchObject({ trigger: 'manual', focus: 'retry', priority: [0] });
+  expect(send).toHaveBeenCalledTimes(4);
+});
+
 it('S-BTN-289: counts failures and concurrent attempts against both caps, even after restart', async () => {
   const db = journal();
   let now = start;
@@ -111,6 +140,31 @@ it('S-BTN-289: counts failures and concurrent attempts against both caps, even a
   for (let i = 0; i < 241; i++) insert.run(`prior-${i}`, start);
   expect((await attempt(21)).status).toBe(422);
   expect(send).toHaveBeenCalledTimes(9);
+});
+
+it('S-BTN-289: replays pressure after retries without exporting identities or inferring saturation from a refusal', async () => {
+  const signals = { unavailable: 4, saturated: 4, retry_waiting: 16 };
+  const queue = { ...incident, depth: 22, groups: [], signals, findings: [], closed: false, active: 0 };
+  const send = vi.fn(async () => reply('capacity'));
+  const run = service(journal(), env, send, () => start);
+  for (const bad of [{ ...signals, runner: 'private' }, { ...signals, saturated: 5 }, { ...signals, intake: 1 }, { unavailable: 1 },
+    { returns: 'secret' }, { finishes_after: 1 }, { no_drain: false }, { retry_waiting: 23 }]) {
+    expect((await run(request({ incident: { ...queue, signals: bad } }))).status).toBe(422);
+  }
+  for (const focus of ['runner', 'retry', 'recurrence']) {
+    expect((await run(request({ incident: queue, focus }))).status).toBe(422);
+  }
+  expect(send).not.toHaveBeenCalled();
+  const result = await (await run(request({ incident: queue }))).json();
+  expect(result.hypothesis).toContain('a compatible session had reached its claim limit');
+  const input = JSON.parse(JSON.parse(send.mock.calls[0][1].body).input);
+  expect(input.queue).toEqual({ depth: 22, limit: 15, stalled: 0, stalled_hosts: 0, groups: [], signals });
+  expect(Object.keys(input.options).sort()).toEqual(['capacity', 'retry_wait']);
+  const other = await (await run(request({ incident: { ...queue, signals: { ...signals, saturated: 0 } } }))).json();
+  expect(other.hypothesis).not.toContain('claim limit');
+  const intake = await (await run(request({ incident: { ...queue, signals: { ...signals, saturated: 0, intake: 4 } } }))).json();
+  expect(intake.hypothesis).toContain('Intake is paused for 4');
+  expect((await run(request({ incident: { ...queue, signals: { retry_waiting: 16 } } }))).status).toBe(422);
 });
 
 it('S-BTN-289: drops redirects, tool calls, partial output, unsupported answers and provider errors', async () => {

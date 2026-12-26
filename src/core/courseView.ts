@@ -246,7 +246,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
       ...(!opts.summary ? { stalled_runs: affected.slice(0, 50) } : {}),
       findings: !opts.summary && evidence.findings.length ? evidence.findings : undefined, trigger: packet?.trigger,
       watched_since: packet?.watch ? packet.raised : undefined,
-      investigation: packet ? c.core.recovery.lookup(repo, packet, now) : undefined,
+      investigation: packet ? c.core.recovery.lookup(c.core, repo, packet, now) : undefined,
     } : undefined;
     return {
       leg, from: names(def.from), to: names(def.to),

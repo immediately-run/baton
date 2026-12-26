@@ -9,7 +9,7 @@ import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants' | 'recovery'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants' | 'recovery' | 'stations' | 'outside'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
   const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui);
   if (!candidates.length) return null;
@@ -76,7 +76,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     if (role !== 'session') throw new BatonError('forbidden', 'An administrator dashboard session is required.');
     const input = checkInvestigation(pathSegment(params.course), body);
     const repo = tx(id => id!);
-    return json(await core.recovery.investigate(core.store, repo, input, core.now()));
+    return json(await core.recovery.investigate(core, repo, input, core.now()));
   }
   if (action.id === 'owner.resolve-all') {
     return json(tx((repo) => core.claims.resolveRetryDecisions(`${role === 'owner' ? 'owner' : 'admin'}:${owner}`, repo!, body, role !== 'owner')));

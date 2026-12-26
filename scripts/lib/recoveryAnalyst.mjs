@@ -9,6 +9,26 @@ const count = x => Number.isSafeInteger(x) && x >= 0;
 const fingerprint = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const only = (v, keys) => v && typeof v === 'object' && Object.keys(v).every(k => keys.includes(k));
 
+const hour = 3_600_000;
+
+function validSignals(s, depth, held, raised, now) {
+  if (s === undefined) return true; // Older senders and queues without sustained pressure.
+  return only(s, ['unavailable', 'saturated', 'intake', 'retry_waiting', 'no_drain', 'returns', 'finishes_before', 'finishes_after']) &&
+    !Array.isArray(s) && Object.keys(s).length > 0 &&
+    raised <= now - hour &&
+    (s.no_drain === undefined && s.returns === undefined && s.finishes_before === undefined ||
+      raised <= (Math.floor(now / hour) - 2) * hour) &&
+    (s.no_drain === undefined || s.no_drain === true) &&
+    (s.unavailable === undefined && s.saturated === undefined && s.intake === undefined ||
+      count(s.unavailable) && s.unavailable > 0 && s.unavailable <= Math.min(4, depth - held) &&
+      count(s.saturated) && s.saturated <= s.unavailable &&
+      (s.intake === undefined || count(s.intake) && s.intake > 0 && s.intake + s.saturated <= s.unavailable)) &&
+    (s.retry_waiting === undefined || count(s.retry_waiting) && s.retry_waiting >= 2 && s.retry_waiting <= Math.min(100, depth)) &&
+    (s.returns === undefined || count(s.returns) && s.returns >= 2) &&
+    (s.finishes_before === undefined && s.finishes_after === undefined ||
+      count(s.finishes_before) && s.finishes_before >= 2 && count(s.finishes_after) && s.finishes_after * 2 <= s.finishes_before);
+}
+
 function validFinding(f) {
   const fields = ['count','decisions','runners','changed','reheld','matches','reports'];
   const history = ['retries','finished','held'];
@@ -19,19 +39,20 @@ function validFinding(f) {
     f.count > 0 && fields.every(k => count(f[k]) && f[k] <= f.count);
 }
 
-function validIncident(p) {
-  return only(p, ['course', 'leg', 'occurrence', 'depth', 'limit', 'raised', 'reraised', 'stalled', 'stalled_hosts', 'groups','findings','closed','active','trigger','watch']) &&
+function validIncident(p, now) {
+  return only(p, ['course', 'leg', 'occurrence', 'depth', 'limit', 'raised', 'reraised', 'stalled', 'stalled_hosts', 'groups','findings','closed','active','trigger','watch','signals']) &&
     (p.findings === undefined ? p.trigger === undefined && p.closed === undefined && p.active === undefined :
       Array.isArray(p.findings) && p.findings.length <= 20 && p.findings.every(validFinding) &&
       typeof p.closed === 'boolean' && count(p.active) && [undefined,'stalled','retry','pattern','idle','progress'].includes(p.trigger)) &&
     validId(p.course) && validId(p.leg) && count(p.occurrence) &&
-    (p.watch === true ? p.occurrence === 0 && !!p.trigger && (!p.limit || p.depth <= p.limit)
+    (p.watch === true ? p.signals === undefined && p.occurrence === 0 && !!p.trigger && (!p.limit || p.depth <= p.limit)
       : p.watch === undefined && p.occurrence > 0 && p.depth > p.limit && p.limit > 0) &&
     [p.depth, p.limit, p.raised, p.reraised, p.stalled, p.stalled_hosts].every(count) &&
     Array.isArray(p.groups) && p.groups.length <= 32 && p.groups.every(g =>
       only(g, ['reason', 'count', 'oldest', 'sampled', 'decisions', 'other_leg', 'distinct_details']) &&
       typeof g.reason === 'string' && /^(owner|parked|other|attempts-exhausted|non-retryable:[a-z-]{1,40})$/.test(g.reason) &&
-      [g.count, g.oldest, g.sampled, g.decisions, g.other_leg, g.distinct_details].every(count));
+      [g.count, g.oldest, g.sampled, g.decisions, g.other_leg, g.distinct_details].every(count)) &&
+    validSignals(p.signals, p.depth, p.groups.reduce((n, g) => n + g.count, 0), p.raised, now);
 }
 
 export function analyst(db, config, infer, clock = Date.now) {
@@ -52,15 +73,16 @@ export function analyst(db, config, infer, clock = Date.now) {
   const book = casebook(db, repository);
   return async request => {
     if (request?.repository !== repository) return null;
+    if (request.capabilities === true && only(request, ['repository', 'capabilities'])) return { capabilities: true };
     const now = clock();
     if (Array.isArray(request.packets)) {
       const { packets, truncated } = request;
-      if (typeof truncated !== 'boolean' || packets.length > 8 || !packets.every(validIncident)) return null;
+      if (typeof truncated !== 'boolean' || packets.length > 8 || !packets.every(p => validIncident(p, now))) return null;
       db.prepare('INSERT OR REPLACE INTO observation VALUES (?,?,?)').run(repository, now, JSON.stringify({ packets, truncated }));
       return { recorded: true };
     }
     const p = request.incident;
-    if (!model || !validIncident(p)) return null;
+    if (!model || !validIncident(p, now)) return null;
     const active = at => [...lessons.filter(l => l.course === p.course && l.leg === p.leg && l.expires > at), ...book.matches(p, at)];
     const matches = active(now);
     if (matches.length > 5) return null;
@@ -72,7 +94,8 @@ export function analyst(db, config, infer, clock = Date.now) {
     const scope = fingerprint([repository, p.course, p.leg, p.occurrence, p.reraised]);
     let manual = db.prepare('SELECT * FROM manual_investigations WHERE scope = ?').get(scope);
     if (request.focus !== undefined) {
-      if (!modern || !['priority','retry','recurrence','runner'].includes(request.focus) || (manual && now - manual.requested < 60_000)) return null;
+      if (!modern || (!deep && request.focus !== 'priority') || !['priority','retry','recurrence','runner'].includes(request.focus) ||
+          (manual && now - manual.requested < 60_000)) return null;
       manual = { requested: now, evidence: identity, focus: request.focus };
     }
     if (manual?.evidence !== identity) manual = undefined;
@@ -81,7 +104,7 @@ export function analyst(db, config, infer, clock = Date.now) {
     // malformed reply cannot cause an automatic retry on the next alarm.
     const cached = db.prepare('SELECT result FROM investigations WHERE digest = ?').get(digest);
     if (cached) return cached.result ? JSON.parse(cached.result) : null;
-    if (modern && !p.trigger && !manual) return null;
+    if (modern && !p.trigger && !p.signals && !manual) return null;
     const reserve = (key, at, required = 1) => {
       const today = Math.floor(at / 86_400_000) * 86_400_000;
       const window = config.budgetWindow;

@@ -47,6 +47,28 @@ from runner sandboxes. The loopback protocol assumes a dedicated network namespa
 it has no client authentication. Use a separate journal per deployment and arena.
 Give the process no Baton, forge, shell execution or runner credentials.
 
+On the course page, administrators see **Model suggestion · unverified** beside
+the recorded next step. Expand **Why this check** to see the hypothesis, limits
+and sources. Other queues' suggestions stay with their recovery evidence. A
+missing assessment can mean that the evidence changed, the observer abstained,
+the budget ran out or the service is offline.
+
+An hour into a warning, Baton can investigate even if no tickets are held. It
+checks automatic offers on up to four ready tickets, counts current members
+still without a leg start an hour after retry, and compares two complete UTC
+hours of queue movement and finishes. A return can be an expected loop. A
+fall in finishes can be temporary. Verify the proposed check against the
+capacity table, hourly flow and ticket outcomes before intervening.
+
+The minimum compatible observer is the grouped investigation version at
+`f6efef6ae`. Older versions lack the required hold evidence format. With that
+baseline in place, the private observer and Baton can upgrade independently.
+Before sending additional counts, each alarm or manual request checks for
+`Baton-Recovery-Signals: 1` with a private capability request. This request
+records no snapshot and reserves no model call. Without support, Baton sends
+the grouped investigation format. Updating Baton alone leaves the private
+Worker at its deployed revision. The enrollment and credit checks below still apply.
+
 The alarm checks at most once per minute, even with no dashboard open. It sends
 up to eight incidents, prioritizing the largest queue excesses. Remaining slots
 cover stalls, failure holds and station pressure. A truncated snapshot means
@@ -60,7 +82,9 @@ coverage is incomplete. Inference starts when:
 An administrator can use **Investigate now** before a warning reaches those
 thresholds, or **Reinvestigate** with a question about priority, runners,
 retries or recurrence. Manual requests share the budget and are limited to
-one per minute per incident. The dashboard continues to show measured evidence
+one per minute per incident. Questions about runners, retries and recurrence
+require held groups. If the groups clear, refresh before asking a new question.
+The dashboard continues to show measured evidence
 when inference is unavailable. Investigating never selects or retries a ticket.
 
 Example `settings.json` for the standalone Node process, with a fictional reviewed
@@ -89,6 +113,8 @@ Expired lessons are excluded; more than five combined matches causes abstention.
 For held work the model first requests local comparisons such as
 `{"choice":"attempts,outcomes","sources":["queue"]}`. It then ranks up to five
 groups from the largest 20, for example `{"choice":"1,0","sources":["queue"]}`.
+When both holds and sustained pressure are present, an automatic investigation
+can select a single supported queue check instead. A focused request still ranks groups.
 The observer uses aggregate counts from the snapshot. It cannot run commands
 or fetch logs. Each stage consumes one budgeted call. A stall or capacity check
 without held work needs only one. The observer supplies the

@@ -17,6 +17,7 @@ import { CourseGraph, legMark, type Picked } from '../../src/dashboard/screens/c
 import { CoursePage } from '../../src/dashboard/screens/courses/CoursePage';
 import { CoursesScreen } from '../../src/dashboard/screens/courses/CoursesScreen';
 import { RecoveryPlan } from '../../src/dashboard/screens/courses/Recovery';
+import { FactoryHealth } from '../../src/dashboard/screens/courses/FactoryHealth';
 import { fileLeg, type CourseAnswer, type CourseLeg, type CourseTicket } from '../../src/dashboard/screens/courses/types';
 import { rankedCourse } from '../fixtures/ranked-course';
 import { goTo, mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell } from './helpers';
@@ -271,6 +272,21 @@ describe('the Courses list (B-212 item 3)', () => {
 });
 
 describe('the course page (B-223)', () => {
+  it('S-BTN-289: promotes the next current check when the largest excess has expired advice', () => {
+    const c = course();
+    for (const i of [0, 1]) {
+      c.legs[i].queue = { over: true, depth: 6 - i, max_queue: 2, intake: 'closed',
+        recovery: { notice: null, held: 0, groups: [], stalled: 0,
+          investigation: { created: NOW - H, expires: NOW + i * H, hypothesis: 'Check waits', check: `Check ${i}`,
+            uncertainty: 'Unconfirmed', sources: ['queue'] } } };
+    }
+    renderWithShell(<><FactoryHealth repository="docs" course={c} />
+      <RecoveryPlan repository="docs" course={c} stale={false} fold /></>, { repos, now: NOW });
+    expect(screen.queryByText('Check 0')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Factory health' })).getByText('Check 1')).toBeDefined();
+    expect(screen.getAllByText('Check 1')).toHaveLength(1);
+  });
+
   it('S-BTN-459: distinguishes a station pause without a queue warning from a warning with open intake', () => {
     const c = course({ entries: [{ leg: LEGS[0], pending: 2, paused: [STATIONS[1]] }] });
     const warning = c.legs[0].queue;
@@ -323,11 +339,18 @@ describe('the course page (B-223)', () => {
     const path = '/v1/repositories/docs/resolve';
     const { calls } = mockFetch({ ...routes, [`POST ${path}`]: { ok: true } });
     renderApp(PAGES['repository/courses/{course}']);
+    const health = within(await screen.findByRole('region', { name: 'Factory health' }));
+    expect(health.getByText('Model suggestion · unverified')).toBeDefined();
+    expect(health.getByText('Check the runner').closest('details')).toBeNull();
+    fireEvent.click(health.getByText(/Why this check/));
+    expect(health.getByText(HOSTILE)).toBeDefined();
+    expect(health.getByText(/Uncertainty: Unknown/)).toBeDefined();
+    expect(health.getByText(/Sources: queue/)).toBeDefined();
     fireEvent.click(await screen.findByText('Recovery controls and supporting evidence'));
     const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
     expect(plan.getByText('All 2 held')).toBeDefined();
     expect(plan.getByText(/on vm-a/)).toBeDefined();
-    expect(plan.getByText(HOSTILE)).toBeDefined();
+    expect(plan.queryByText(HOSTILE)).toBeNull();
     expect(document.querySelector('img')).toBeNull();
     fireEvent.click(plan.getByText(/Reported blocked/, { selector: 'summary' }));
     expect(plan.getByText('leg-a')).toBeDefined();

@@ -550,13 +550,30 @@ Designs for this section that are not built are on the proposal page
     or paused admission. Flag incomplete coverage. Exclude ticket ids, free text and
     runner identities. Investigate on a stalled claim on that leg, a renewed failure after retry,
     three matching failure signals, 15 minutes fully held and idle with intake closed,
-    or 30 minutes without a departure with intake closed. An administrator session
-    may request a fresh assessment with a focus, once a minute per incident.
+    or 30 minutes without a departure with intake closed.
+    When the observer advertises support, a warning open for at least an hour can
+    also prompt investigation of these aggregates:
+    - Ready work without an automatic offer across the full visible live fleet.
+      Check up to four ready tickets per queue, excluding person legs. Distinguish
+      compatible sessions at their claim limits from offers excluded by intake.
+    - At least two current members with no recorded leg start since their latest
+      retry decision at least an hour ago, among the arena's most recent 100
+      resolved retry or park decisions in 24 hours.
+    - Two complete measured UTC hours within the warning with at least two returns
+      in total, a drop of at least half from at least two finishes, or no net
+      drainage in either hour or the current partial hour.
+
+    An administrator session may request a fresh assessment with a focus,
+    once a minute per incident. Only priority applies without a held group.
     Reuse unchanged evidence. Dashboard reads spend no inference budget.
     For held work the observer compares attempts, runners, revisions or outcomes
-    over at most 20 groups, then ranks up to five. Charge each call, including failures.
+    over at most 20 groups, then ranks up to five. An automatic investigation
+    may select one supported queue check in place of a group ranking.
+    Charge each call, including failures.
     Only an administrator session sees that suggestion, labelled unverified with sources,
-    uncertainty and a check, for matching current evidence. The private observer
+    uncertainty and a check, for matching current evidence. Show the check for the
+    largest excess with a suggestion alongside the course's deterministic next step.
+    The private observer
     ranks checks whose predicates hold for the snapshot. It ignores generated prose and
     abstains on an unknown choice or citation. Reviewed cases record a diagnosis,
     intervention, observed outcome, verdict and evidence references. Only matching,

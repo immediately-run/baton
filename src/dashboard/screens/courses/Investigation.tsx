@@ -131,8 +131,8 @@ function FollowUp({ focus, recovery, repository }: { focus: Focus; recovery: Que
     {matches.length ? links(matches) : ' none recorded in this sample.'}</div>;
 }
 
-export function Investigation({ recovery: r, course, leg, repository }: {
-  recovery: QueueRecovery; course: string; leg: string; repository: string;
+export function Investigation({ recovery: r, course, leg, repository, featured }: {
+  recovery: QueueRecovery; course: string; leg: string; repository: string; featured?: boolean;
 }) {
   const [focus, setFocus] = useState<Focus>('priority');
   const [message, setMessage] = useState('');
@@ -147,10 +147,12 @@ export function Investigation({ recovery: r, course, leg, repository }: {
     {advice ? <>
       {advice.focus && <><p><strong>{questions[advice.focus]}</strong></p>
         <FollowUp focus={advice.focus} recovery={r} repository={repository} /></>}
-      <p><Text value={advice.hypothesis} /></p>
-      {!advice.priority && <p>Check: <Text value={advice.check} /></p>}
-      <p className="mut"><Text value={advice.uncertainty} /></p>
-      <details><summary>Investigation sources</summary><Text value={advice.sources.join(' · ')} /></details>
+      {!featured && <>
+        <p><Text value={advice.hypothesis} /></p>
+        {!advice.priority && <p>Check: <Text value={advice.check} /></p>}
+        <p className="mut"><Text value={advice.uncertainty} /></p>
+        <details><summary>Investigation sources</summary><Text value={advice.sources.join(' · ')} /></details>
+      </>}
     </> : <p className="mut">No current model assessment. Showing recorded evidence only.</p>}
     {(r.notice || r.watched_since != null) && <div className="recovery-questions">
       {r.findings?.length ? <label>Investigation focus <select value={focus} onChange={event => setFocus(event.target.value as Focus)}>

@@ -17,7 +17,7 @@
 .factory-numbers strong { margin-right: 7px; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .factory-numbers small { display: block; color: var(--mut); font-size: 13px; }
 .factory-fold { margin-top: 6px; }
-.factory-fold summary, .course-detail > summary, .factory-card summary { font-weight: 500; cursor: pointer; color: var(--link); padding: 6px 0; }
+.factory-fold summary, .course-detail > summary, .factory-card summary, .recovery-advice summary { font-weight: 500; cursor: pointer; color: var(--link); padding: 6px 0; }
 .factory-fold details { border-top: 1px solid var(--line); padding: 4px; }
 .course-detail { padding-block: 8px; }
 .course-detail > summary { font-size: 15px; font-weight: 600; }
