@@ -6,6 +6,7 @@ import { largestExcesses } from './queues';
 import type { Gate, Incident, Investigation, Observer, Store } from './ports';
 import { detection, examine, type Hold } from './recoveryEvidence';
 import type { Focus } from '../shared/recovery';
+import { InvestigationFailure } from './investigationFailure';
 import { BatonError } from './http';
 import { withSignals, type RecoveryCore } from './recoverySignals';
 
@@ -145,15 +146,18 @@ export class Recovery {
     }
     if (focus !== 'priority' && !p.findings?.length) throw new BatonError('invalid-params', 'No held groups remain for this question. Refresh the course.');
     const key = JSON.stringify(p);
-    if (this.manual.has(key)) throw new BatonError('invalid-params', 'An investigation is already running for this queue.');
+    if (this.manual.has(key)) throw new BatonError('conflict', 'An investigation is already running for this queue.');
     this.manual.add(key);
     try {
       const packet = p.watch ? p : withSignals(core, repo, p, now);
       const result = await core.outside(async () => {
         const legacy = packet.signals && observer.supportsSignals && !await observer.supportsSignals();
         return observer.diagnose(legacy ? p : packet, focus);
-      }).catch(() => null);
-      if (!result) throw new BatonError('invalid-params', 'No new assessment. Check observer availability and inference budget. Manual requests are limited to one per minute per warning.');
+      }).catch(error => {
+        if (error instanceof InvestigationFailure) throw error;
+        throw new BatonError('unavailable', 'Could not complete the request to the private observer. Check its availability.');
+      });
+      if (!result) throw new BatonError('unavailable', 'The observer returned no usable assessment for this evidence.');
       this.latest.set(JSON.stringify(packet), { at: now, base: key, result });
       return { created: result.created };
     } finally {

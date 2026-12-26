@@ -1,5 +1,6 @@
 // S-BTN-289. The service binding and the API project belong to different hosts.
 import { probeErrorHeaders } from './probe-error.mjs';
+import { manualRefusal } from '../lib/recoveryRefusal.mjs';
 import { analyst } from '../lib/recoveryAnalyst.mjs';
 
 const model = 'gpt-6.2-sol';
@@ -67,7 +68,7 @@ async function choose(messages, env, send) {
       throw new ProviderError(response.status, failure?.error);
     }
     await response.body?.cancel();
-    return null;
+    throw new ProviderError(response.status);
   }
   const reply = await json(response.body, 32_768);
   if (reply.status !== 'completed' || !Array.isArray(reply.output)) return null;
@@ -111,13 +112,17 @@ export function service(db, env, send = fetch, clock = Date.now) {
         return new Response(null, { status: 204, headers: { 'Baton-Recovery-Signals': '1' } });
       }
       if (Array.isArray(data.packets)) return (await run(data))?.recorded ? empty(204) : empty(422);
-      if (env.OBSERVER_MODE !== 'live' || !enrolled(env, clock())) return empty(503);
-      const result = await run(data);
+      if (env.OBSERVER_MODE !== 'live' || !enrolled(env, clock())) {
+        return data.focus === undefined ? empty(503) : new Response(null, manualRefusal('disabled'));
+      }
+      let failure;
+      const result = await run(data, (reason, amount) => { failure = manualRefusal(reason, amount); });
+      if (failure) return new Response(null, failure);
       if (!result || !enrolled(env, clock())) return empty(422);
       return Response.json({ ...result, expires: Math.min(result.expires ?? Infinity, Number(env.CREDIT_END_MS)) },
         { headers: { 'Cache-Control': 'no-store' } });
     } catch (error) {
-      if (error instanceof ProviderError && [400, 401, 403, 404, 429].includes(error.status)) {
+      if (env.OBSERVER_MODE === 'probe' && error instanceof ProviderError && [400, 401, 403, 404, 429].includes(error.status)) {
         return new Response(null, { status: 502, headers: error.headers });
       }
       return empty(503);

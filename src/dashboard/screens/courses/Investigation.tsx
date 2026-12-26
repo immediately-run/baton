@@ -154,7 +154,7 @@ export function Investigation({ recovery: r, course, leg, repository, featured }
         <details><summary>Investigation sources</summary><Text value={advice.sources.join(' · ')} /></details>
       </>}
     </> : <p className="mut">No current model assessment. Showing recorded evidence only.</p>}
-    {(r.notice || r.watched_since != null) && <div className="recovery-questions">
+    {(r.notice || r.watched_since != null) && <div className="recovery-questions" onSubmit={() => setMessage('')}>
       {r.findings?.length ? <label>Investigation focus <select value={focus} onChange={event => setFocus(event.target.value as Focus)}>
         {Object.entries(questions).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </select></label> : null}
@@ -163,6 +163,7 @@ export function Investigation({ recovery: r, course, leg, repository, featured }
           focus: r.findings?.length ? focus : 'priority' }}
         buttonLabel={advice ? 'Reinvestigate' : 'Investigate now'}
         onDone={() => setMessage('Investigation completed. Only matching evidence is shown.')} />
+      <span className="mut">{r.findings?.length ? 'Requires budget for two model calls.' : 'Requires budget for one model call.'}</span>
       <span role="status">{message}</span>
     </div>}
   </div>;

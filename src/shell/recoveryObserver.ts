@@ -1,5 +1,6 @@
 // The deployment selects one approved repository and a private observer. No
 // address, credential, tool or command comes from the course or its tickets.
+import { InvestigationFailure } from '../core/investigationFailure';
 import type { Observer } from '../core/ports';
 
 const short = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 && s.length <= 500;
@@ -27,7 +28,13 @@ export function recoveryObserver(repository: unknown, send: (body: string, signa
       const body = JSON.stringify({ repository, incident, focus });
       if (body.length > 8192) return null;
       const res = await send(body, AbortSignal.timeout(35_000));
-      if (!res.ok || !res.body) return null;
+      if (!res.ok) {
+        await res.body?.cancel();
+        if (focus) throw new InvestigationFailure(res.headers.get('Baton-Recovery-Reason'),
+          res.headers.get('Retry-After'), res.headers.get('Baton-Recovery-Remaining'), !!incident.findings?.length);
+        return null;
+      }
+      if (!res.body) return null;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let raw = '';

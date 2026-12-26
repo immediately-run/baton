@@ -512,6 +512,24 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
         { leg: 'implement', notice: id, reraised, focus: 'priority', ...extra });
       expect((await ask({ reraised: reraised + 1 })).status).toBe(400);
       expect((await ask({ command: 'retry' })).status).toBe(400);
+      const success = observer.diagnose;
+      for (const [reason, status] of [['cooldown', 429], ['daily', 429], ['provider', 503], ['private', 503]] as const) {
+        const remote = recoveryObserver('docs', async () => new Response('sensitive', {
+          status,
+          headers: { 'Baton-Recovery-Reason': reason, 'Retry-After': '17', 'Baton-Recovery-Remaining': '1' },
+        }))!;
+        observer.diagnose = remote.diagnose;
+        const failure = await ask();
+        expect(failure.status).toBe(status);
+        expect(failure.json.code).toBe(reason === 'daily' ? 'quota' : reason === 'cooldown' ? 'rate-limited' : 'unavailable');
+        if (reason === 'cooldown') expect(failure.json.retry_after_s).toBe(17);
+        if (reason === 'daily') expect(failure.json.message).toContain('00:00 UTC');
+        expect(failure.json.reason).toBe(reason === 'private' ? 'unknown' : reason);
+        expect(JSON.stringify(failure.json)).not.toContain('sensitive');
+      }
+      observer.diagnose = async () => { throw new Error('sensitive'); };
+      expect((await ask()).status).toBe(503);
+      observer.diagnose = success;
       expect((await ask()).json).toEqual({ created: T0 });
       const updated = (await get('roadmap-pr')).json.legs[0].queue.recovery;
       expect(updated.investigation).toEqual(advice);
