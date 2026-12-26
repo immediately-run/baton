@@ -5,7 +5,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [inspect, verify-and-enable, disable, deploy-code]
+        options: [inspect, verify-and-enable, disable, deploy-code, verify-manual]
         default: inspect
         required: true
       project:
@@ -48,10 +48,22 @@ jobs:
       - if: inputs.action != 'inspect'
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test release with synthetic credentials
-        if: inputs.action == 'verify-and-enable' || inputs.action == 'deploy-code'
+        if: inputs.action == 'verify-and-enable' || inputs.action == 'deploy-code' || inputs.action == 'verify-manual'
         run: |
           npm run build:ui
           ./node_modules/.bin/vitest run --project local scripts/observer/ test/unit/recovery-observer.test.ts
+      - name: Bundle the fixed manual check with Baton's response validator
+        if: inputs.action == 'verify-manual'
+        run: ./node_modules/.bin/esbuild scripts/observer/verify-manual.mjs --bundle --platform=node --format=esm --external:wrangler --external:./inspect.mjs --outfile=scripts/observer/manual-check.mjs
+      - name: Verify one synthetic manual investigation (up to two live calls)
+        if: inputs.action == 'verify-manual'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OBSERVER_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OBSERVER_CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          node scripts/observer/manual-check.mjs
       - name: Bundle private observer without deployment credentials
         if: inputs.action == 'deploy-code'
         env:

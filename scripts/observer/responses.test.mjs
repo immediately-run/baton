@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkProbe } from './probe-error.mjs';
 import { service } from './responses.mjs';
+import { verifyManual } from './verify-manual.mjs';
 
 const start = Date.UTC(2026, 11, 1, 12);
 const day = 86_400_000;
@@ -243,14 +244,14 @@ it('S-BTN-289: distinguishes cooldown, daily and rolling headroom for a two-call
   expect(early.headers.get('Retry-After')).toBe('17');
   now = start + 60_000;
   const reserve = db.prepare('INSERT INTO investigations(digest,created) VALUES (?,?)');
-  for (let i = 0; i < 5; i++) reserve.run('today-' + i, now);
+  for (let i = 0; i < 13; i++) reserve.run('today-' + i, now);
   const daily = await ask();
   expect(daily.status).toBe(429);
   expect(daily.headers.get('Baton-Recovery-Reason')).toBe('daily');
   expect(daily.headers.get('Baton-Recovery-Remaining')).toBe('1');
   expect(daily.headers.has('Retry-After')).toBe(false);
   now += day;
-  for (let i = 0; i < 243; i++) reserve.run('prior-' + i, start);
+  for (let i = 0; i < 235; i++) reserve.run('prior-' + i, start);
   const rolling = await ask();
   expect(rolling.status).toBe(429);
   expect(rolling.headers.get('Baton-Recovery-Reason')).toBe('rolling');
@@ -273,4 +274,44 @@ it('S-BTN-289: distinguishes provider failure, abstention and disabled inference
   const result = await service(journal(), { ...env, OBSERVER_MODE: undefined }, send, () => start)(ask());
   expect(result.headers.get('Baton-Recovery-Reason')).toBe('disabled');
   expect(send).not.toHaveBeenCalled();
+});
+
+it('S-BTN-289: manual checks can use calls 9–16 while an automatic ranking is in flight', async () => {
+  const db = journal();
+  const queue = { ...incident, closed: true, active: 0, trigger: 'pattern', findings: [
+    { count: 25, decisions: 25, remedy: 'inspect', other_leg: true, runners: 2, changed: 0, reheld: 0, matches: 0, reports: 1 },
+  ] };
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const send = vi.fn(async (_url, init) => {
+    const { options } = JSON.parse(JSON.parse(init.body).input);
+    if (options.tools && !options.focus) await waiting;
+    return reply(options.tools ? 'attempts' : '0');
+  });
+  const run = service(db, env, send, () => start);
+  const reserve = db.prepare('INSERT INTO investigations(digest,created) VALUES (?,?)');
+  for (let i = 0; i < 6; i++) reserve.run('today-' + i, start);
+  const automatic = run(request({ incident: queue }));
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect((await run(request({ incident: { ...queue, occurrence: 2 } }))).status).toBe(422);
+  const ask = occurrence => run(request({ incident: { ...queue, occurrence }, focus: 'priority' }));
+  const answers = await Promise.all([2, 3, 4, 5, 6].map(ask));
+  expect(answers.map(r => r.status).sort()).toEqual([200, 200, 200, 200, 429]);
+  expect(answers.find(r => r.status === 429).headers.get('Baton-Recovery-Reason')).toBe('daily');
+  release();
+  expect((await automatic).status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(10);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM investigations').get().n).toBe(16);
+});
+
+it('S-BTN-289: verifies a fixed private manual assessment and never retries a refusal', async () => {
+  const send = vi.fn(async (_url, init) => reply(JSON.parse(JSON.parse(init.body).input).options.tools ? 'attempts' : '0'));
+  const run = service(journal(), { ...env, RECOVERY_REPOSITORY: 'baton' }, send, () => start);
+  const binding = { fetch: vi.fn((url, init) => run(new Request(url, init))) };
+  await verifyManual(binding);
+  expect(binding.fetch).toHaveBeenCalledTimes(1);
+  await expect(verifyManual(binding)).rejects.toMatchObject({ extra: { reason: 'cooldown' } });
+  expect(binding.fetch).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(2);
+  await expect(verifyManual({ fetch: async () => Response.json({ unrelated: true }) })).rejects.toThrow('ranked manual');
 });
