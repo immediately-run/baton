@@ -29,7 +29,7 @@ export interface Condition {
   unblocks?: string[];
   waiting?: Waiting;
   runner_id?: number;
-  detail?: { target?: string; course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[]; index?: number; text?: string };
+  detail?: { target?: string; course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; ref?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[]; index?: number; text?: string };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */

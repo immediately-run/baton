@@ -8,6 +8,7 @@ import type { Store } from './ports';
 import type { History } from './history';
 import { ATTEMPTS_HOLD_AT, LINEAGE, lineageOf, replayRetry } from './attempts';
 import { recordTicketClosure } from './ticketClosure';
+import { RECONCILE_BLOCKED, type Conditions } from './conditions';
 import { ARRIVAL_TYPE } from './attestations';
 import { BatonError } from './http';
 
@@ -17,7 +18,7 @@ export const isOutsideWork = (a: PostedAttestation) => a.type === ARRIVAL_TYPE |
 
 type EvidenceKind = 'mention' | 'merged-early' | 'fact';
 type Arrival = { ref: string; leg: string; reached: string; next_leg: string | null };
-type Position = { ticket_id: string; repository_id: string; course_id: string; station: string; path: string; next_leg: string | null; next_source: string; handoff_url: string | null };
+type Position = { ticket_id: string; repository_id: string; course_id: string; station: string; path: string; next_leg: string | null; next_source: string; handoff_url: string | null; changed_at: number };
 type MovePosition = Pick<Position, 'ticket_id' | 'station' | 'path' | 'next_leg'>;
 
 export class OutsideWork {
@@ -31,6 +32,7 @@ export class OutsideWork {
     admits: (repo: string, type: string) => boolean;
     admitsServiceArrival: (repo: string, key: string) => boolean;
     settleDeferredTerminal: (ticket: string) => void;
+    reconcileNotice: Conditions['reconcileNotice'];
   }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
@@ -134,6 +136,7 @@ export class OutsideWork {
     if (recordId === null && !this.c.admits(pos.repository_id, ARRIVAL_TYPE)) {
       const merged = def.arrives.fact === 'pr-merged';
       this.keep(id, a.ref, merged ? 'merged-early' : 'fact', merged ? null : a.leg);
+      aside('the policy admits no sync writer for std:arrival@1');
       return;
     }
     const count = runsOf(g, a.leg, path.map((s) => s.leg));
@@ -196,6 +199,7 @@ export class OutsideWork {
       this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     }
     this.place(id, g, step.reached, path, next, person ? this.c.now() + person.afterS * 1000 : null);
+    if (pos.station !== step.reached) this.c.reconcileNotice(id);
   }
 
   private place(id: string, g: Graph, station: string, path: Step[], next: string | null, expires: number | null) {
@@ -212,6 +216,7 @@ export class OutsideWork {
   }
 
   queue(id: string) {
+    this.c.reconcileNotice(id);
     const pos = this.position(id);
     if (!pos) return;
     const g = this.c.graph(pos.repository_id, pos.course_id);
@@ -223,7 +228,14 @@ export class OutsideWork {
     const max = candidate?.[1].maxRuns ?? 0;
     const alreadyQueued = leg != null && pos.next_leg === leg && displaced?.station === pos.station;
     if (displaced && !alreadyQueued) sql.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
-    if (!leg) return;
+    if (g.ends.has(pos.station)) return;
+    const evidence = this.rows<{ ref: string; kind: EvidenceKind }>(`SELECT ref, kind FROM ticket_evidence
+      WHERE ticket_id = ? AND weighed_at IS NULL ORDER BY kind = 'merged-early' DESC, found_at, ref LIMIT 1`, id)[0];
+    if (!evidence && !alreadyQueued) return;
+    const report = (reason: string) => {
+      if (evidence?.kind === 'merged-early') this.c.reconcileNotice(id, { ref: evidence.ref, station: pos.station, course: pos.course_id, reason });
+    };
+    if (!leg) return report('no reconcile leg leaves this station');
     // The last charge can survive a refund while the original exhaustion no longer does.
     // Decisions predating runner attribution have no recorded policy and cannot be refunded.
     const exhausted = this.runCapReached(id, leg, max) || this.rows(`SELECT 1 FROM events e ${LINEAGE} LEFT JOIN claims last ON last.id = e.claim_id
@@ -234,18 +246,32 @@ export class OutsideWork {
           SELECT COUNT(*) FROM json_each(e.detail_json, '$.attempts') a JOIN claims c ON c.id = a.value
           WHERE c.failed_attempt = 1
         ) >= COALESCE(json_extract(e.detail_json, '$.retry_policy.max_failed'), ?)) LIMIT 1`, JSON.stringify(lineageOf(sql, id)), leg, pos.course_id, ATTEMPTS_HOLD_AT).length > 0;
-    if (alreadyQueued && exhausted && !this.c.held(id)) this.restore(id, leg, true);
+    if (this.c.held(id)) return;
+    if (this.held(id)) return report('the ticket is held');
+    if (exhausted) {
+      if (alreadyQueued) this.restore(id, leg, true);
+      return report('the reconcile leg is exhausted');
+    }
+    if (pos.handoff_url || this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'completed' AND end_reason = ? AND ended_at >= ?", id, `suspended:${pos.station}`, pos.changed_at).length) {
+      return report('the ticket is suspended at this station');
+    }
+    const wait = this.rows<{ waiting_on: string }>("SELECT waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ? AND waiting_on IN ('course-changed', 'exhausted', 'expired', 'routed')", id, pos.next_leg)[0]?.waiting_on;
+    if (alreadyQueued) {
+      if (wait) return report(`the queued reconcile leg is waiting: ${wait}`);
+      if (evidence?.kind === 'merged-early') this.c.reconcileNotice(id, null);
+      return;
+    }
     const displacedDef = pos.next_leg == null ? undefined : g.legs.get(pos.next_leg);
-    if (alreadyQueued || exhausted || !pos.next_leg || !displacedDef || this.held(id) || pos.handoff_url
-      || displacedDef.person || displacedDef.arrives || displacedDef.reconciles
-      || this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'completed' AND end_reason LIKE 'suspended:%' AND ended_at >= (SELECT changed_at FROM ticket_stations WHERE ticket_id = ?)", id, id).length
-      || this.rows("SELECT 1 FROM ticket_next_legs WHERE ticket_id = ? AND leg = ? AND waiting_on IN ('course-changed', 'exhausted', 'expired', 'routed')", id, pos.next_leg).length
-      || !this.rows('SELECT 1 FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL LIMIT 1', id).length) return;
+    if (!pos.next_leg || !displacedDef) return report('there is no queued leg to displace');
+    if (displacedDef.person) return report('a person leg is queued');
+    if (displacedDef.arrives || displacedDef.reconciles) return report('the queued leg cannot be displaced');
+    if (wait) return report(`the queued leg is waiting: ${wait}`);
     sql.exec('INSERT INTO reconcile_displaced VALUES (?, ?, ?, ?)', id, pos.next_leg, pos.station, this.c.now());
     sql.exec("UPDATE ticket_stations SET next_leg = ?, next_source = 'baton' WHERE ticket_id = ?", leg, id);
     this.projectRetry(pos, leg);
     this.setNext(id, leg);
     this.c.record(id, { kind: 'reconcile-queued', leg, next_leg: leg, detail: { displaced: pos.next_leg, station: pos.station } });
+    if (evidence?.kind === 'merged-early') this.c.reconcileNotice(id, null);
   }
 
   /** A subsequent refund can change the deadline of an already requeued reconcile leg. */
@@ -319,6 +345,7 @@ export class OutsideWork {
     this.move(pos, g, step, next);
     if (g.legs.get(step.leg)?.reconciles) {
       this.c.store.exec('UPDATE ticket_evidence SET weighed_at = ? WHERE ticket_id = ? AND claim_id = ?', this.c.now(), id, claim);
+      this.c.reconcileNotice(id);
     }
     return true;
   }
@@ -341,6 +368,8 @@ export class OutsideWork {
       if (a.attestation_id !== null && !this.liveServiceArrival(pos.repository_id, a.attestation_id)) continue;
       if (this.arrive(pos, a, a.attestation_id)) this.c.settleDeferredTerminal(a.ticket_id);
     }
-    for (const { ticket_id } of this.rows<{ ticket_id: string }>(`SELECT DISTINCT e.ticket_id FROM ticket_evidence e CROSS JOIN tickets t ON t.id = e.ticket_id WHERE weighed_at IS NULL${only}`, ...args)) this.queue(ticket_id);
+    for (const { ticket_id } of this.rows<{ ticket_id: string }>(`SELECT e.ticket_id FROM ticket_evidence e CROSS JOIN tickets t ON t.id = e.ticket_id WHERE weighed_at IS NULL${only}
+      UNION SELECT ticket_id FROM conditions WHERE type = ? AND outcome = 'open'${ticket ? ' AND ticket_id = ?' : repo ? ' AND repository_id = ?' : ''}`,
+    ...args, RECONCILE_BLOCKED, ...args)) this.queue(ticket_id);
   }
 }

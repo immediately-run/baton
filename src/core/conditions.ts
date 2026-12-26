@@ -27,6 +27,7 @@ export const DAILY_CONDITIONS_MAX = 200;
 /** R-BTN-163: the list route pages 100 at a time. */
 export const CONDITIONS_PAGE_MAX = 100;
 export const MISSING_NEXT = 'baton.missing-next';
+export const RECONCILE_BLOCKED = 'baton.reconcile-blocked';
 export const NO_LEG_QUEUED = 'No leg is queued';
 const SELECTION_ATTENTION = 'baton.selection-attention';
 const UNRANKED = 'baton.unranked';
@@ -120,13 +121,13 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; index?: number; text?: string };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; index?: number; text?: string; ref?: string };
   unblocks?: string[];
   runner_id?: number;
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', 'baton.deadlock', UNCONFIRMED, DEPENDENCY_UNCONSENTED].includes(r.type);
+  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', 'baton.deadlock', UNCONFIRMED, DEPENDENCY_UNCONSENTED, RECONCILE_BLOCKED].includes(r.type);
   const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
@@ -275,6 +276,32 @@ export class Conditions {
   closeMissingNext(ticket: string, at: number): void {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
                WHERE ticket_id = ? AND type IN (?, ?) AND outcome = 'open'`, at, ticket, MISSING_NEXT, SELECTION_ATTENTION);
+  }
+
+  /** S-BTN-309: omit the issue to prune stale evidence; pass null when reconcile can take it. */
+  reconcileNotice(ticket: string, issue?: { ref: string; station: string; course: string; reason: string } | null): void {
+    const at = this.c.now();
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE ticket_id = ? AND type = ? AND outcome = 'open' AND (? OR NOT EXISTS (
+        SELECT 1 FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+        JOIN ticket_evidence e ON e.ticket_id = t.id
+        WHERE t.id = conditions.ticket_id AND t.course_id = json_extract(conditions.detail_json, '$.course')
+          AND s.station = json_extract(conditions.detail_json, '$.station')
+          AND e.ref = json_extract(conditions.detail_json, '$.ref') AND e.weighed_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)))`, at, ticket, RECONCILE_BLOCKED, +(issue === null));
+    if (!issue) return;
+    const repo = repositoryOf(ticket);
+    const data = JSON.stringify(issue);
+    const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at, detail_json)
+      VALUES (?, ?, ?, 'notify', ?, ?) ON CONFLICT DO NOTHING RETURNING id`, repo, ticket, RECONCILE_BLOCKED, at, data)[0];
+    if (!row) {
+      this.exec(`UPDATE conditions SET detail_json = ? WHERE repository_id = ? AND ticket_id = ? AND type = ?
+        AND outcome = 'open' AND detail_json IS NOT ?`, data, repo, ticket, RECONCILE_BLOCKED, data);
+      return;
+    }
+    const detail = { condition_id: row.id, type: RECONCILE_BLOCKED, disposition: 'notify' };
+    logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, null, repo);
+    this.c.history.record(ticket, { kind: 'condition', detail }, at);
   }
 
   /**

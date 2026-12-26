@@ -537,7 +537,9 @@ it.each([[3, 1], [1, 3]])('restores the displaced leg at the first exhausted lim
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, reconcile: { ...CREATE_PR_COURSE.legs.reconcile, max_runs } } };
   const git = await setup(graph);
   await setRepositoryRetry('docs', { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed });
-  const attestations = classify(facts166);
+  const [merge, ...mentions] = classify(facts166);
+  const ref = merge.ref;
+  const attestations = [{ ...merge, value: { ref, kind: 'merged-early' } }, ...mentions];
   expect(await git.post({ attestations })).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
@@ -546,8 +548,13 @@ it.each([[3, 1], [1, 3]])('restores the displaced leg at the first exhausted lim
   expect((await endClaim('vm-a', runner.secret, claim.json.claim_id, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
   expect(await git.refresh({ attestations })).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: 'filed', next_leg: 'implement' }]);
+  expect(await rows(`SELECT json_extract(detail_json, '$.ref') AS ref, json_extract(detail_json, '$.reason') AS reason
+    FROM conditions WHERE ticket_id = ? AND type = 'baton.reconcile-blocked' AND outcome = 'open'`, 'docs:B-166'))
+    .toEqual([{ ref, reason: 'the reconcile leg is exhausted' }]);
   expect((await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' })).status).toBe(200);
-  expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toHaveLength(4);
+  const evidence = await withCore((core) => core.outsideWork.evidence('docs:B-166'));
+  expect(evidence).toContainEqual({ ref, kind: 'merged-early' });
+  expect(evidence).toHaveLength(4);
 });
 
 it('restores and offers the displaced leg after repeated pre-start reconcile failures', async () => {

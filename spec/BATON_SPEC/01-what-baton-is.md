@@ -120,7 +120,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     R-BTN-122, §7), the reconcile leg it queues (below). The owner's route (R-BTN-83) is not built.
   - **The station function** (R-BTN-74) is handed each live ticket's position as Baton holds it
     and never sets one. A station its facts imply is shown as `implied_station` on the ticket
-    view. It is not a reason to flag or stop a running leg.
+    view. It is not a reason to flag or stop a running leg. Posted readiness cannot put a
+    queued reconcile leg into an `exhausted` wait or preserve a stored wait of that kind.
   - **A fact arrival** is an arrival on a leg no claim runs: a person's leg's, from its answer, a
     `std:decision@1` (R-BTN-116); and a fact leg's (`arrives`, R-BTN-69), from the sync's
     `std:arrival@1` (R-BTN-203) or the policy-named fact reader's (R-BTN-192). Baton applies an arrival
@@ -137,6 +138,9 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
       again if its fact still holds. One meeting only a hold is kept and applied as above.
     - A sync `std:arrival@1` on a fact leg with no runs left (R-BTN-63) is kept as a piece of `fact`
       evidence (below), not applied.
+    - A sync `std:arrival@1` that reaches the writer check and is refused there is recorded
+      `arrival-unapplied` once per `ref`, naming the leg, ref, station and the missing `sync`
+      writer for `std:arrival@1`. The refused arrival also remains evidence (below).
     - Any other arrival is recorded for people, not as outside-work evidence: Baton logs an `arrival-unapplied` history row with
       the attestation and its own position, shown on the ticket's view (§11), and raises nothing.
       The owner's commands that would settle the disagreement, a route and adopt, are not built
@@ -165,7 +169,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     ticket's, merged, on the default branch; the verdict is on its head). Only that finishing
     position marks the evidence its claim carried as weighed and clears the record; a claim ending
     any other way leaves both. Evidence that cannot be handed to a reconcile leg waits, unweighed,
-    on the ticket read (§14). Nothing yet lets a person settle it by hand: the owner's route and
+    on the ticket read (§14); R-BTN-163's `baton.reconcile-blocked` also reports an unqueued hand
+    merge. Nothing yet lets a person settle it by hand: the owner's route and
     adopt are not built (R-BTN-83, B-120, B-572).
   - **Adopt**, the owner's command that sets a position for legs done outside Baton, is not built
     (B-120): [the ticket-adopt proposal](../proposals/ticket-adopt.md).

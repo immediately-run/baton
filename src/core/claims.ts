@@ -3267,7 +3267,10 @@ export class Claims {
       this.upsertOverride(item, actor, { expedite: o.expedite ? 1 : 0 });
       this.event('override', actor, { expedite: o.expedite ? 1 : 0 }, item);
     }
-    if (o.hold === true) this.hold(item, 'owner', actor);
+    if (o.hold === true) {
+      this.hold(item, 'owner', actor);
+      this.c.outsideWork?.queue(item);
+    }
     if (o.hold === false) this.liftHold(item, actor);
     this.c.noProgress?.settle(item);
     return { ok: true };
