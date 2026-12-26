@@ -1,0 +1,73 @@
+---
+id: B-713
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-713 — baton run can exit when nothing is claimable
+depends_on: []
+order: 1350
+project: baton
+description: "A runner started for a short time, such as one in a cloud session, has no way to end when the work runs out. A new flag makes baton run exit 0 after Baton has had nothing for it to claim for a given time."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-26, in a Claude Code cloud session: "I want baton to be able to utilize Anthropic and OpenAI cloud sessions to preform course legs", so that Baton can "add resources wherever it is required to reduce inventory in the course and unblock effective progress of the factory". The owner approved filing this ticket in the same session.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), the runner and *A bounded run*).
+
+**Depends on:** none.
+
+### Why
+
+A cloud session is a good runner for a short time and a poor one for a long time. It pauses when nothing happens, its container can be reclaimed, and hosting an idle process still spends the owner's model quota. The way to use one is to start it when there is work, let it finish that work, and let it end.
+
+`baton run` has no way to end when the work runs out. `--max-legs` bounds one claim, not the run, and `--until` ends at a clock time whether or not work is waiting. With nothing to claim, the runner asks again after every beat for ever.
+
+### What to build
+
+1. `baton run --exit-when-idle-s <seconds>`, a whole number from 0 to 86400. The runner exits 0 once it has had nothing to claim for that long. `0` exits at the first answer that nothing is claimable.
+2. Idle means that Baton answered a claim request without granting a claim. An unreachable Baton, a failed request or a paused placement is not that answer, so the runner keeps trying.
+3. The exit follows a fresh answer: when the time is up the runner asks once more, and leaves only if that also grants nothing.
+4. The runner never leaves while it holds a claim, has one to recover, or has a claim's end that Baton has not acknowledged. It leaves by the graceful drain path.
+5. The log says why it left and for how long it was idle.
+6. Without the flag nothing changes. `--until` still applies when both are given, whichever comes first.
+
+### What not to do
+
+- Do not exit with an error code: an idle exit is a success. A launcher must be able to tell it from a crash.
+- Do not make Baton stop a runner. The host decides how long it stays.
+
+### Trust
+
+No new input from Baton, a ticket or a checkout. The flag is the host's own, like `--until`.
+
+### Invariants
+
+- R-BTN-72: a claim held when the runner drains ends at its own leg boundary, with its hand-off.
+- R-BTN-32: the runner reads time only through its injected clock.
+
+### Exit criteria
+
+- [ ] A test: with the flag, a runner that is refused for the whole period exits 0, and does not exit earlier.
+- [ ] A test: a claim granted during the period restarts it, and a runner with a claim in flight does not exit.
+- [ ] A test: a Baton that fails to answer does not count as idle.
+- [ ] A test: without the flag the runner keeps asking. A value outside the range is refused.
+- [ ] A scenario names the change (R-BTN-31), R-BTN-72 states it, and `npm test` is green.
+
+**Not needed:** B-47 — it adds the attached and session modes; this concerns the CLI runner as it is.
+
+**Not needed:** B-352 — it decides which leg a claim is offered; an idle exit doesn't change selection.
+
+**Not needed:** B-353 — it runs selectors after an arrival; an idle exit doesn't change chaining.
+
+**Not needed:** B-552 — it removes bars and renames tags; an idle exit reads neither.
+
+**Not needed:** B-559 — it makes runners answer sync wants; an idle exit doesn't change syncing.
+
+**Not needed:** B-582 — it explains a max-claims refusal; an idle exit doesn't depend on its wording.
+
+## Status
+
+_filed 2026-12-26._

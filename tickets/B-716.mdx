@@ -1,0 +1,88 @@
+---
+id: B-716
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-716 — The cloud runner script and skill host one short run, with a credential the session never sees
+depends_on: [B-713, B-714]
+order: 1352
+project: baton
+description: "scripts/cloud-runner.sh and its skill expect a real key, declare outdated capabilities and keep a session alive for ever. They change to a proxy-added credential, run-tests by default, and one short run that ends by itself."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-26, in a Claude Code cloud session: "I want baton to be able to utilize Anthropic and OpenAI cloud sessions to preform course legs", so that Baton can "add resources wherever it is required to reduce inventory in the course and unblock effective progress of the factory". The owner approved filing this ticket in the same session.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)), [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4)).
+
+**Depends on:** B-713, B-714.
+
+**Related:** B-115 (the script and skill this changes), B-715 (lets a cloud runner run agent legs).
+
+### Why
+
+`scripts/cloud-runner.sh` and `skills/baton-cloud-runner` (B-115) no longer match how cloud sessions work or what courses require.
+
+- **The key.** They expect `BATON_KEY` to hold a real key. The Baton runner environment now has its proxy add the credential to requests to Baton, so the session never holds the key. The CLI already accepts this: a placeholder `BATON_TOKEN` is replaced on the way out, and `baton doctor` reported "runner key known, HTTP 200" that way.
+- **Capabilities.** The script declares `llm-call,create-pr`. create-pr version 7 requires `inference:*` and `runner:*` names, which the CLI declares itself.
+- **Lifetime.** The skill re-arms a watcher for as long as the session lives. A session that waits for work spends the owner's quota on waiting.
+- **Legs.** The arenas' `agent_command` names `opencode`, which a Claude session does not have. Of create-pr's legs only `run-tests` starts no agent. `reconcile` does start one, though the course does not require inference for it, so a runner without an agent is offered `reconcile` and fails it.
+
+A session set up by hand on 2026-12-26 shows that the shape works: it hosts `baton run` for `run-tests`, and 11 of the 13 runs sampled finished.
+
+### What to build
+
+1. The script accepts a proxy-added credential: with no `BATON_KEY` or `BATON_KEY_FILE` it uses `BATON_TOKEN`, and says that it may be a placeholder. It never asks for the key itself.
+2. The script takes `--legs` and passes it on. The default is `run-tests`, and the preflight does not require a model for legs that start no agent.
+3. The runner is short-lived: the script passes `--exit-when-idle-s` (default 300) and an `--until` (default four hours ahead), and both can be set.
+4. The script writes the runner's `mask_env` list from the names of the secret-shaped variables in the session, in a `runner.json` of its own, and passes it with `--config`. It never writes a value, and does not touch a `runner.json` that exists.
+5. The skill hosts one run: preflight, start, watch until the runner exits, report what it did, stop. It does not start a second runner unless the user asks. The rule on two deaths in an hour goes with the restarts it governed.
+
+### What not to do
+
+- Do not add `reconcile` or another agent leg to the default until B-715 is done.
+- Do not start a session from here. That is the launcher's part, and has no ticket yet.
+
+### Trust
+
+`BATON_TOKEN` is the environment's, set by the owner, and Baton checks what the proxy sends in its place. The variable names come from the session's own environment.
+
+### Invariants
+
+- R-BTN-144: names, never values, are written or printed.
+- [R-BTN-201](../spec/BATON_SPEC/08-runners.md#sec-8-3): a session that starts reserves nothing. It claims as any runner does.
+- A leg in flight is never killed by the harness's limit on background tasks.
+
+### Exit criteria
+
+- [ ] A test: with only `BATON_TOKEN` set the script starts, and its output does not contain the value.
+- [ ] A test: the launch carries `--legs run-tests`, the idle exit and the end time by default, and the given values when they are set.
+- [ ] A test: the written `mask_env` names every secret-shaped variable and no value, and an existing `runner.json` is unchanged.
+- [ ] The skill's text describes one bounded run.
+- [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
+
+**Not needed:** B-47 — it adds the attached and session modes; this concerns the CLI runner as it is.
+
+**Not needed:** B-352 — it decides which leg a claim is offered; the script doesn't change selection.
+
+**Not needed:** B-353 — it runs selectors after an arrival; the script doesn't change chaining.
+
+**Not needed:** B-552 — it removes bars and renames tags; the script reads neither.
+
+**Not needed:** B-559 — it makes runners answer sync wants; the script doesn't change syncing.
+
+**Not needed:** B-582 — it explains a max-claims refusal; the script doesn't depend on its wording.
+
+**Not needed:** B-46 — the masking this relies on is already built.
+
+**Not needed:** B-504 — it routes the CLI's own REST requests; this changes neither its origin nor its token file.
+
+**Not needed:** B-531 — it confines the trusted runner's push URL, which this doesn't touch.
+
+**Not needed:** B-332 — it marks join requests in launch-candidates, which this script doesn't read.
+
+## Status
+
+_filed 2026-12-26._

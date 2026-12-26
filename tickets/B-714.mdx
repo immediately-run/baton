@@ -1,0 +1,69 @@
+---
+id: B-714
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-714 — baton doctor judges a proxied GitHub login by what works, and says why the agent probe failed
+depends_on: []
+order: 1351
+project: baton
+description: "In a session whose GitHub credential is added by a proxy, doctor fails the forge login although reads and pushes work. When the agent probe fails it does not say why, nor that the checkout's agent_command replaced the harness the operator named."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-26, in a Claude Code cloud session: "I want baton to be able to utilize Anthropic and OpenAI cloud sessions to preform course legs", so that Baton can "add resources wherever it is required to reduce inventory in the course and unblock effective progress of the factory". The owner approved filing this ticket in the same session.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), the capability preflight), [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4), what is masked).
+
+**Depends on:** none.
+
+**Related:** B-370 (built `baton doctor`), B-115 (the cloud runner).
+
+### Why
+
+`baton doctor --role runner` was run in a Claude cloud session on 2026-12-26. The session reaches GitHub through a proxy that adds the credential to each request, so the `GH_TOKEN` it sees is a placeholder. Two results could not be acted on.
+
+- **`create-pr: forge login` failed, wrongly.** The check is `gh auth status`, which judges the placeholder. In the same shell `gh api repos/immediately-run/hq` answered, and a dry-run push to that repository succeeded.
+- **`llm-call` failed, rightly, and did not say why.** The probe runs the checkout's `agent_command`, which names `opencode`, and `opencode` is not installed there. The operator had passed `--harness claude-code`, and `claude -p` works in that session. The report says only "Check the harness login and model".
+
+### What to build
+
+1. The forge login check passes when `gh` can read the checkout's own repository through the API, whatever `gh auth status` says about the stored token. It fails when that read fails.
+2. A failed `llm-call` row names what it tried: the program, and whether it is missing, timed out, exited with an error or gave another answer.
+3. When the checkout's `agent_command` is used in place of the command of the `--harness` the operator named, and the two name different programs, the report says so.
+4. The runbook, `docs/runbooks/baton-doctor.mdx`, says what each check does.
+
+### What not to do
+
+- Do not print a child's output: it can carry a credential. Program names and outcomes only.
+- Do not drop the dry-run push. Reading a repository does not show that the runner can push to it.
+- Do not add a flag that skips a check.
+
+### Trust
+
+The repository to read comes from the checkout's `origin`, which already decides where the dry-run push goes. The `agent_command` comes from the checkout, as today: only the known programs are run, with the doctor's own arguments, and the name printed is one of those.
+
+### Invariants
+
+- R-BTN-144: no secret value reaches the report.
+- S-BTN-435: a name with no check stays `unchecked`, and is not a pass.
+
+### Exit criteria
+
+- [ ] A test: `gh auth status` fails and the API read succeeds, and the forge login row passes. When both fail, it fails.
+- [ ] A test: a missing agent program, a timeout, an error exit and a wrong answer each give their own detail.
+- [ ] A test: `--harness claude-code` on a checkout that names `opencode` reports that `opencode` is what a leg would run.
+- [ ] A test: a secret in a child's output is absent from the text and JSON reports.
+- [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
+
+**Not needed:** B-46 — the masking this relies on is already built.
+
+**Not needed:** B-504 — it routes the CLI's own REST requests; this changes neither its origin nor its token file.
+
+**Not needed:** B-531 — it confines the trusted runner's push URL, which this doesn't touch.
+
+## Status
+
+_filed 2026-12-26._
