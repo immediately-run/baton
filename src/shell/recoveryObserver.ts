@@ -8,15 +8,18 @@ export function recoveryObserver(repository: unknown, send: (body: string, signa
   if (typeof repository !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(repository)) return;
   return {
     repository,
+    cached(incident) {
+      return this.diagnose(incident);
+    },
     async snapshot(packets, truncated) {
       const res = await send(JSON.stringify({ repository, packets, truncated }), AbortSignal.timeout(3000));
       await res.body?.cancel();
       if (!res.ok) throw new Error('observer unavailable');
     },
-    async diagnose(incident) {
-      const body = JSON.stringify({ repository, incident });
+    async diagnose(incident, focus) {
+      const body = JSON.stringify({ repository, incident, focus });
       if (body.length > 8192) return null;
-      const res = await send(body, AbortSignal.timeout(20_000));
+      const res = await send(body, AbortSignal.timeout(35_000));
       if (!res.ok || !res.body) return null;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -33,7 +36,13 @@ export function recoveryObserver(repository: unknown, send: (body: string, signa
       if (!Number.isSafeInteger(created) || (expires !== undefined && !Number.isSafeInteger(expires))) return null;
       if (![hypothesis, check, uncertainty].every(short) || !Array.isArray(sources) || !sources.length ||
           sources.length > 8 || !sources.every(short)) return null;
-      return { hypothesis, check, uncertainty, sources, created, expires };
+      const order = answer.priority;
+      if (order === undefined) return { hypothesis, check, uncertainty, sources, created, expires };
+      if (!Array.isArray(order) || !order.length || order.length > 5 || new Set(order).size !== order.length ||
+        order.some(i => !Number.isSafeInteger(i) || i < 0 || !incident.findings?.[i]) ||
+        (answer.trigger !== 'manual' && answer.trigger !== incident.trigger) ||
+        ![undefined,'priority','retry','recurrence','runner'].includes(answer.focus)) return null;
+      return { hypothesis, check, uncertainty, sources, created, expires, priority: order, trigger: answer.trigger, focus: answer.focus };
     },
   };
 }

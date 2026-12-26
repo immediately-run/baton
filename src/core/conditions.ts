@@ -589,10 +589,14 @@ export class Conditions {
       COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim`, row.ticket_id, row.ticket_id)[0] : {};
     // S-BTN-289. A claim and a renewed hold can follow in the same clock tick.
     // Store only this ticket's boundaries. Older answers fall back to timestamps.
-    const retry = row.type === 'baton.retries' ? this.rows<{ last_claim: number; last_hold: number }>(`SELECT
+    const retry = row.type === 'baton.retries' ? this.rows<{ last_claim: number; last_hold: number;
+      queue_course: string | null; queue_leg: string | null; hold_reason: string | null }>(`SELECT
       COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim,
-      COALESCE((SELECT MAX(seq) FROM events WHERE ticket_id = ? AND kind = 'held'), 0) AS last_hold`,
-      row.ticket_id, row.ticket_id)[0] : {};
+      COALESCE((SELECT MAX(seq) FROM events WHERE ticket_id = ? AND kind = 'held'), 0) AS last_hold,
+      m.course_id AS queue_course, m.leg AS queue_leg, o.hold_reason
+      FROM (SELECT ? AS ticket_id) t LEFT JOIN leg_queue_members m USING (ticket_id)
+      LEFT JOIN ticket_overrides o USING (ticket_id)`,
+      row.ticket_id, row.ticket_id, row.ticket_id)[0] : {};
     this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, batch, ...boundary, ...retry } });
     return { ...row, missingNext };
   }

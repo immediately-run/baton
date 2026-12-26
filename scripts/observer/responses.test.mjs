@@ -74,6 +74,26 @@ it('S-BTN-289: sends one bounded request, keeps provenance private and renders o
   expect((await service(db, env, send, () => start)(request({ incident }))).status).toBe(422);
 });
 
+it('S-BTN-289: runs local comparisons between two minimized model requests and never accepts action text', async () => {
+  const db = journal();
+  const send = vi.fn(async (_url, init) => {
+    expect(init.body).not.toMatch(/occurrence|repository|oldest|head_sha|ticket_id|runner_id/);
+    const { options } = JSON.parse(JSON.parse(init.body).input);
+    if (options.tools) return reply('revisions,outcomes');
+    expect(options.evidence.outcomes[0].held_after_retry).toBe(2);
+    return reply('0');
+  });
+  const run = service(db, env, send, () => start);
+  const data = { incident: { ...incident, closed: true, active: 0, trigger: 'retry', findings: [
+    { count: 25, decisions: 25, remedy: 'recurred', other_leg: true, runners: 2, changed: 0, reheld: 2, matches: 0, reports: 3 },
+  ] } };
+  const result = await (await run(request(data))).json();
+  expect(result.priority).toEqual([0]);
+  expect(JSON.stringify(result)).not.toContain('ignore me');
+  expect((await run(request(data))).status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
 it('S-BTN-289: counts failures and concurrent attempts against both caps, even after restart', async () => {
   const db = journal();
   let now = start;

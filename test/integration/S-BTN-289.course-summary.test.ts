@@ -103,6 +103,10 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const page = (await get('roadmap-pr')).json;
     expect(page.legs[0].queue).toMatchObject({ max_queue: 500, over: false });
     expect(page.metrics.stalled).toBe(1);
+    const packets: Incident[] = [];
+    const recovery = new Recovery({ repository: 'docs', diagnose: async p => { packets.push(p); return null; } });
+    await withCore(c => recovery.observe(c.store, now));
+    expect(packets).toMatchObject([{ watch: true, leg: 'implement', trigger: 'stalled', stalled: 1, occurrence: 0 }]);
     const cursor = (await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json;
     const window = (await get('roadmap-pr?until=2026-11-20T14:00:00Z')).json;
     for (const result of [page, cursor, window]) {
@@ -132,6 +136,30 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     expect(drainEstimate([{ ...points[0], finished: 0, moved: 0 }, ...points.slice(1)], 11, 0)).toBeNull();
     expect(drainEstimate([{ ...points[0], arrivals: null }, ...points.slice(1)], 11, 0)).toBeNull();
     expect(drainEstimate([...points.slice(0, 3), { ...points[3], depth: 15 }], 11, 0)).toBeNull();
+  });
+
+  it('investigates a renewed failure after an approved retry, even at the same timestamp', async () => {
+    const ticket = 'docs:A1';
+    const runner = await register('vm-b', { session_name: 'recur' });
+    await seedTicketOverride({ ticket_id: ticket, hold: 1, hold_reason: 'non-retryable:blocked', set_by: 'test', set_at: T0 });
+    await withCore(c => {
+      c.conditions.raiseCore('baton.retries', { ticket, reason: 'non-retryable:blocked' });
+      c.claims.resolveCondition('owner', ticket, { restart: 'retry' });
+    });
+    const claim = await claimItem('vm-b', runner.secret, { ticket_id: ticket });
+    expect(claim.status).toBe(200);
+    expect((await advance('vm-b', runner.secret, claim.json.claim_id, { leg: 'implement' })).status).toBe(200);
+    expect((await endClaim('vm-b', runner.secret, claim.json.claim_id,
+      { end_reason: 'released:cannot-finish:blocked', detail: 'runner environment failure' })).status).toBe(200);
+    await f.git.refresh();
+    const page = (await get('roadmap-pr')).json;
+    expect(page.metrics.interventions[0].tickets[0].held_again).toBe(true);
+    expect(page.legs[0].queue.recovery.findings).toMatchObject([{ remedy: 'recurred', reheld: 1,
+      history: { retries: 1, held: 1, finished: 0 } }]);
+    const packets: Incident[] = [];
+    await withCore(c => new Recovery({ repository: 'docs', diagnose: async p => { packets.push(p); return null; } }).observe(c.store, T0));
+    expect(packets).toMatchObject([{ trigger: 'retry' }]);
+    expect(JSON.stringify(packets)).not.toContain('runner environment failure');
   });
 
   it('orders a claim, start, transition and renewed hold at the retry timestamp', async () => {
@@ -238,6 +266,8 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     expect(later.tickets.find((t: Json) => t.ticket_id === 'docs:A1'))
       .toMatchObject({ claimed: true, started: true, moved: true, leg: 'review', state: 'running' });
     expect(later.comparison.after).toBe(1);
+    expect((await get('roadmap-pr')).json.legs[0].queue.recovery.findings[0].history)
+      .toEqual({ retries: 2, held: 0, finished: 1 });
     expect(await withCore(c => c.claims.retryDecisions('docs').map(t => t.ticket_id))).toEqual(['docs:B1']);
   });
 
@@ -282,7 +312,17 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       expect(observed).toHaveLength(1);
       expect(observed[0][0]).toMatchObject({ course: 'roadmap-pr', leg: 'implement' });
       const full = await get('roadmap-pr');
-      expect(full.json.legs[0].queue.recovery.investigation).toEqual(advice);
+      expect(full.json.legs[0].queue.recovery.investigation).toBeNull();
+      expect(full.json.legs[0].queue.recovery.findings[0]).toMatchObject({ count: 2, decisions: 2 });
+      const { id, reraised } = full.json.legs[0].queue.recovery.notice;
+      const ask = (extra = {}) => postSession(f.cookie, '/v1/ui/repositories/docs/courses/roadmap-pr/investigate',
+        { leg: 'implement', notice: id, reraised, focus: 'priority', ...extra });
+      expect((await ask({ reraised: reraised + 1 })).status).toBe(400);
+      expect((await ask({ command: 'retry' })).status).toBe(400);
+      expect((await ask()).json).toEqual({ created: T0 });
+      const updated = (await get('roadmap-pr')).json.legs[0].queue.recovery;
+      expect(updated.investigation).toEqual(advice);
+      expect(updated.held).toBe(2);
       expect(full.etag).toBeNull();
       const summary = await get('roadmap-pr?summary=1');
       expect(summary.json.legs[0].queue.recovery).not.toHaveProperty('investigation');
@@ -311,17 +351,21 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       await withCore(c => c.conditions.raiseCore('baton.retries', { ticket: ticket_id, reason: 'non-retryable:blocked' }));
     }
     await observe(T0 + 60_000);
-    await observe(T0 + 60_001);
+    expect(packets).toHaveLength(0);
+    const triggered = T0 + 30 * 60_000;
+    await observe(triggered);
+    await observe(triggered + 1);
     expect(packets).toHaveLength(1);
     const [packet] = packets;
     expect(packet.groups[0].count).toBe(2);
     expect(JSON.stringify(packet)).not.toMatch(/A1|T-001|private/);
-    expect(recovery.lookup('docs', packet, T0 + 60_001)).toEqual(advice);
-    expect(recovery.lookup('ops', packet, T0 + 60_001)).toBeUndefined();
-    expect(recovery.lookup('docs', { ...packet, depth: 99 }, T0 + 60_001)).toBeNull();
-    expect(recovery.lookup('docs', packet, T0 + 250_000)).toBeNull();
-    await observe(T0 + 120_000);
-    expect(recovery.lookup('docs', packet, T0 + 120_001)).toBeNull();
+    expect(packet.trigger).toBe('progress');
+    expect(recovery.lookup('docs', packet, triggered + 1)).toEqual(advice);
+    expect(recovery.lookup('ops', packet, triggered + 1)).toBeUndefined();
+    expect(recovery.lookup('docs', { ...packet, depth: 99 }, triggered + 1)).toBeNull();
+    expect(recovery.lookup('docs', packet, triggered + 190_000)).toBeNull();
+    await observe(triggered + 60_000);
+    expect(recovery.lookup('docs', packet, triggered + 60_001)).toBeNull();
   });
 
   it('counts held queue members once across pages, keeps independent blocks and strips examples from summaries', async () => {

@@ -17,7 +17,7 @@ type User = { login: string; id?: number; type?: string };
 type Commit = { sha: string; parents?: { sha: string }[]; commit: { committer: { date: string }; message?: string; tree?: { sha: string } } };
 type Review = { user?: User | null; author_association?: string; state: string; submitted_at?: string; html_url?: string; commit_id?: string };
 type Comment = { user?: User | null; author_association?: string; body?: string; created_at?: string; updated_at?: string; html_url?: string };
-type Pr = { number: number; head: { sha: string } };
+type Pr = { number: number; head: { sha: string }; mergeable?: boolean };
 type Node = { head: { nodes: { commit: { oid: string; checkSuites: unknown } }[] }; [connection: string]: unknown };
 
 const page = (r: unknown): [unknown, string | null] =>
@@ -71,6 +71,7 @@ function prNode(routes: Routes, repo: string, n: number): Node | null {
   const treeOf = (sha: string): string | null => commits.find((x) => x.sha === sha)?.commit.tree?.sha
     ?? (page(routes[`/repos/${repo}/git/commits/${sha}`])[0] as { tree?: { sha: string } } | undefined)?.tree?.sha ?? null;
   return {
+    mergeable: pr.mergeable == null ? 'UNKNOWN' : pr.mergeable ? 'MERGEABLE' : 'CONFLICTING',
     // One check suite holding every run; a list of more than 100 runs overflows its first page.
     head: { nodes: [{ commit: { oid: pr.head.sha, checkSuites: { pageInfo: { hasNextPage: false }, nodes: runs.length ? [{ checkRuns: first(runs.map((c) => (c.conclusion == null ? { status: 'IN_PROGRESS', conclusion: null } : { status: 'COMPLETED', conclusion: String(c.conclusion).toUpperCase() }))) }] : [] } } }] },
     commits: first(commits.map((c) => ({

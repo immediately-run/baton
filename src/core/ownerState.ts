@@ -511,12 +511,13 @@ export class OwnerState {
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
     // Neither active-claim receipts nor the transient arrival queue is exported.
     // 0217's admission bit is optional; old paths still prove admission.
-    // 0218's queue measurements and the held-position repair add no exported columns.
-    const compatible = [213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION].includes(mine);
+    // Queue measurements, the held-position repair and 0220's advisory
+    // readings add no exported columns.
+    const compatible = [213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, 220].includes(mine);
     const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || compatible)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
     const olderCompatible = compatible && b.schema_version < mine &&
-      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217, 218].includes(b.schema_version);
+      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION].includes(b.schema_version);
     if (b.schema_version !== mine && !legacy && !beforeCutover && !olderCompatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }

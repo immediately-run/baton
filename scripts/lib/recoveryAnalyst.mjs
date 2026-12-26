@@ -1,6 +1,6 @@
 // S-BTN-289. Both hosts reserve attempts in the observer's private SQLite journal.
 import { createHash } from 'node:crypto';
-import { optionsFor, rankChecks, system } from './recoveryAdvice.mjs';
+import { investigate, optionsFor, planSystem, rankChecks, system } from './recoveryAdvice.mjs';
 import { casebook } from './recoveryCases.mjs';
 
 const validId = x => typeof x === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(x);
@@ -9,10 +9,25 @@ const count = x => Number.isSafeInteger(x) && x >= 0;
 const fingerprint = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const only = (v, keys) => v && typeof v === 'object' && Object.keys(v).every(k => keys.includes(k));
 
+function validFinding(f) {
+  const fields = ['count','decisions','runners','changed','reheld','matches','reports'];
+  const history = ['retries','finished','held'];
+  return only(f, ['remedy','other_leg','history', ...fields]) && typeof f.other_leg === 'boolean' &&
+    (f.history === undefined || (only(f.history, history) && f.history.retries <= 100 &&
+      history.every(k => count(f.history[k]) && f.history[k] <= f.history.retries))) &&
+    ['gate','conflict','checks','changes','waiting','recurred','revision','environment','verify','contract','spec','capability','owner','inspect'].includes(f.remedy) &&
+    f.count > 0 && fields.every(k => count(f[k]) && f[k] <= f.count);
+}
+
 function validIncident(p) {
-  return only(p, ['course', 'leg', 'occurrence', 'depth', 'limit', 'raised', 'reraised', 'stalled', 'stalled_hosts', 'groups']) &&
-    validId(p.course) && validId(p.leg) && count(p.occurrence) && p.occurrence > 0 &&
-    [p.depth, p.limit, p.raised, p.reraised, p.stalled, p.stalled_hosts].every(count) && p.depth > p.limit && p.limit > 0 &&
+  return only(p, ['course', 'leg', 'occurrence', 'depth', 'limit', 'raised', 'reraised', 'stalled', 'stalled_hosts', 'groups','findings','closed','active','trigger','watch']) &&
+    (p.findings === undefined ? p.trigger === undefined && p.closed === undefined && p.active === undefined :
+      Array.isArray(p.findings) && p.findings.length <= 20 && p.findings.every(validFinding) &&
+      typeof p.closed === 'boolean' && count(p.active) && [undefined,'stalled','retry','pattern','idle','progress'].includes(p.trigger)) &&
+    validId(p.course) && validId(p.leg) && count(p.occurrence) &&
+    (p.watch === true ? p.occurrence === 0 && !!p.trigger && (!p.limit || p.depth <= p.limit)
+      : p.watch === undefined && p.occurrence > 0 && p.depth > p.limit && p.limit > 0) &&
+    [p.depth, p.limit, p.raised, p.reraised, p.stalled, p.stalled_hosts].every(count) &&
     Array.isArray(p.groups) && p.groups.length <= 32 && p.groups.every(g =>
       only(g, ['reason', 'count', 'oldest', 'sampled', 'decisions', 'other_leg', 'distinct_details']) &&
       typeof g.reason === 'string' && /^(owner|parked|other|attempts-exhausted|non-retryable:[a-z-]{1,40})$/.test(g.reason) &&
@@ -30,6 +45,9 @@ export function analyst(db, config, infer, clock = Date.now) {
   ) STRICT;
   CREATE TABLE IF NOT EXISTS investigations (
     digest TEXT PRIMARY KEY, created INTEGER NOT NULL, result TEXT
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS manual_investigations (
+    scope TEXT PRIMARY KEY, requested INTEGER NOT NULL, evidence TEXT NOT NULL, focus TEXT NOT NULL
   ) STRICT`);
   const book = casebook(db, repository);
   return async request => {
@@ -46,21 +64,57 @@ export function analyst(db, config, infer, clock = Date.now) {
     const active = at => [...lessons.filter(l => l.course === p.course && l.leg === p.leg && l.expires > at), ...book.matches(p, at)];
     const matches = active(now);
     if (matches.length > 5) return null;
-    const options = optionsFor(p);
-    if (!Object.keys(options).length) return null;
-    const digest = fingerprint([repository, model, system, options, matches, p]);
+    const modern = p.findings !== undefined;
+    const deep = !!p.findings?.length;
+    const options = deep ? null : optionsFor(p);
+    if (!deep && !Object.keys(options).length) return null;
+    const identity = fingerprint([repository, model, deep ? planSystem : system, options, matches, p]);
+    const scope = fingerprint([repository, p.course, p.leg, p.occurrence, p.reraised]);
+    let manual = db.prepare('SELECT * FROM manual_investigations WHERE scope = ?').get(scope);
+    if (request.focus !== undefined) {
+      if (!modern || !['priority','retry','recurrence','runner'].includes(request.focus) || (manual && now - manual.requested < 60_000)) return null;
+      manual = { requested: now, evidence: identity, focus: request.focus };
+    }
+    if (manual?.evidence !== identity) manual = undefined;
+    const digest = manual ? fingerprint([identity, manual.requested, manual.focus]) : identity;
     // Reserve the first attempt atomically before asking. An interrupted or
     // malformed reply cannot cause an automatic retry on the next alarm.
     const cached = db.prepare('SELECT result FROM investigations WHERE digest = ?').get(digest);
     if (cached) return cached.result ? JSON.parse(cached.result) : null;
-    const today = Math.floor(now / 86_400_000) * 86_400_000;
-    const window = config.budgetWindow;
-    const reserved = db.prepare(`INSERT OR IGNORE INTO investigations(digest,created)
-      SELECT ?,? WHERE (SELECT COUNT(*) FROM investigations WHERE created >= ?) < ?
-        AND (? IS NULL OR (SELECT COUNT(*) FROM investigations WHERE created >= ?) < ?)`)
-      .run(digest, now, today, dailyLimit, window?.limit ?? null, window?.start ?? null, window?.limit ?? null);
-    if (!reserved.changes) return null;
-    const reply = await rankChecks(model, p, matches, infer);
+    if (modern && !p.trigger && !manual) return null;
+    const reserve = (key, at, required = 1) => {
+      const today = Math.floor(at / 86_400_000) * 86_400_000;
+      const window = config.budgetWindow;
+      return db.prepare(`INSERT OR IGNORE INTO investigations(digest,created)
+      SELECT ?,? WHERE (SELECT COUNT(*) FROM investigations WHERE created >= ?) <= ?
+        AND (? IS NULL OR (SELECT COUNT(*) FROM investigations WHERE created >= ?) <= ?)`)
+        .run(key, at, today, dailyLimit - required, window?.limit ?? null,
+          window?.start ?? null, window ? window.limit - required : null).changes;
+    };
+    // Both hosts serialize journal operations until the first await. Concurrent
+    // investigations cannot consume every slot on their planning calls.
+    const rank = `${digest}:rank`;
+    if (!reserve(digest, now, deep ? 2 : 1) || (deep && !reserve(rank, now))) return null;
+    if (request.focus) db.prepare('INSERT OR REPLACE INTO manual_investigations VALUES (?,?,?,?)').run(scope, now, identity, request.focus);
+    let calls = 0;
+    const bounded = (name, messages) => {
+      if (++calls > 2) return null;
+      if (calls === 2) {
+        const at = clock();
+        if (fingerprint(matches) !== fingerprint(active(at))) return null;
+        // Move the reservation to the actual call time, checking both caps
+        // again if the planning call crossed a UTC day boundary.
+        db.prepare('DELETE FROM investigations WHERE digest = ?').run(rank);
+        if (!reserve(rank, at)) return null;
+      }
+      return infer(name, messages);
+    };
+    let reply;
+    try {
+      reply = deep ? await investigate(model, p, matches, manual?.focus, bounded) : await rankChecks(model, p, matches, bounded);
+    } finally {
+      if (deep && calls < 2) db.prepare('DELETE FROM investigations WHERE digest = ?').run(rank);
+    }
     if (!reply || fingerprint(matches) !== fingerprint(active(clock()))) return null;
     const result = {
       repository, incident: p, created: now, ...(matches.length ? { expires: Math.min(...matches.map(l => l.expires)) } : {}),

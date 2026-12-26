@@ -62,7 +62,7 @@ const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 const BARS_MISMATCH_LISTED_MS = 24 * 3_600_000;
 const RELEASE_ACK_MS = 2 * 3_600_000; // §9: a delivered release unacknowledged for 2 h reaps the claim
 export const UNCONFIRMED_FLAG_MS = 6 * 3_600_000; // §6.7
-const STALLED_MS = 2 * 3_600_000; // R-BTN-72
+export const STALLED_MS = 2 * 3_600_000; // R-BTN-72
 
 export function claimIsStalled(alive: boolean, now: number, claimedAt: number, activityAt: number | null): boolean {
   return alive && now - Math.max(claimedAt, activityAt ?? claimedAt) > STALLED_MS;

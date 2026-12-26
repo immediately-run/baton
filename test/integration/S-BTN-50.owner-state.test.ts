@@ -115,7 +115,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
-  it.each([212, 213, 215, 217, 218])('imports owner schema %i without receipts or queue measurements', async (version) => {
+  it.each([212, 213, 215, 217, 218, 219])('imports owner schema %i without receipts or queue measurements', async (version) => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;

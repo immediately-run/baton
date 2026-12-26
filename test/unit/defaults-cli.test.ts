@@ -3753,7 +3753,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it('uses GitHub ref activity, not the committer, to identify a current-head push (S-BTN-309)', async () => {
     const at = '2026-10-04T00:00:00Z';
     const ref = 'refs/heads/work/A-1';
-    const pull = { ...pr(1, 'work/A-1', 'open'), user: { login: 'author' },
+    const pull = { ...pr(1, 'work/A-1', 'open'), user: { login: 'author' }, mergeable: false,
       head: { ref: 'work/A-1', sha: 's1', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } };
     serve({
       '/repos/o/r': { default_branch: 'main' },
@@ -3768,6 +3768,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const [fact] = await githubFacts(dir, () => {}, () => true, [], { outside: { sha: null, observed_at: Date.parse('2026-10-06T00:00:00Z'),
       head_accepted_at: null, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } });
     expect(fact.headPush).toEqual({ actor: 'pushed-branch', at: Date.parse(at), changesWork: false });
+    expect(fact.mergeability).toBe('conflict');
     expect(fact.pushedAt).toBe(Date.parse('2026-10-01T00:00:00Z'));
   });
 

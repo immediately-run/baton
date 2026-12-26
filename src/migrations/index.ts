@@ -9,6 +9,7 @@ import { CLEAR_HELD_POSITIONS_MIGRATION } from '../core/heldPosition';
 import clearHeldPositions from './0219_clear_held_positions.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
 import courseMetrics from './0218_course_metrics.sql';
+import recovery from './0220_recovery.sql';
 import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
@@ -440,4 +441,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 217, sql: courseFlow },
   { id: 218, sql: courseMetrics },
   { id: CLEAR_HELD_POSITIONS_MIGRATION, sql: clearHeldPositions },
+  { id: 220, sql: recovery },
 ];

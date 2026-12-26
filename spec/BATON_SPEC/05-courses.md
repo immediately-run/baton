@@ -534,10 +534,26 @@ Designs for this section that are not built are on the proposal page
     refusal on the ticket read. Show recent retry and park decisions with later
     claims, runs, station changes, renewed holds, reconciliation and closure. Compare
     finishes on those tickets over equal periods without attributing causation.
+  - On full course reads group held examples by hold reason, last leg, independent
+    gate and next check. Use only a unique, current work head for PR signals. The
+    optional sync ticket field `recovery: {head, checks, review, merge}` carries
+    check state, verdict on that head and conflict state. Ignore it unless authorized
+    work evidence matches, the reading is at most 30 minutes old and it is at least
+    as recent as the last attempt. Show unknowns explicitly. Compare subsequent
+    finishes and renewed holds for retries of the same queue and reason among its
+    newest 100 decisions in seven days. These counts may overlap. Offer a prevention
+    ticket draft for recurring failures.
   - A deployment may enroll one arena for read-only investigation. On alarms at most once
-    per minute, send the private observer the eight largest excesses, with aggregate hold,
-    last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
-    Repeated unexplained failures or a stalled run may prompt a bounded model suggestion.
+    per minute, send the private observer up to eight incidents, largest excesses first.
+    In remaining slots consider up to 32 other queues with old claims, failure holds
+    or paused admission. Flag incomplete coverage. Exclude ticket ids, free text and
+    runner identities. Investigate on a stalled claim, a renewed failure after retry,
+    three matching failure signals, 15 minutes fully held and idle with intake closed,
+    or 30 minutes without a departure with intake closed. An administrator session
+    may request a fresh assessment with a focus, once a minute per incident.
+    Reuse unchanged evidence. Dashboard reads spend no inference budget.
+    For held work the observer compares attempts, runners, revisions or outcomes
+    over at most 20 groups, then ranks up to five. Charge each call, including failures.
     Only an administrator session sees that suggestion, labelled unverified with sources,
     uncertainty and a check, for matching current evidence. The private observer
     ranks checks whose predicates hold for the snapshot. It ignores generated prose and

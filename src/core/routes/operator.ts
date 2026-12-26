@@ -3,13 +3,13 @@ import { admitsSession, bodyMatches, matchActions } from '../actions';
 import { logEvent } from '../db';
 import { BatonError, json, readJson } from '../http';
 import { authorize } from '../reads/kit';
-import { checkAccept, checkConditionResolve, checkConfirm, checkOverride, checkResync } from '../validate';
+import { checkAccept, checkConditionResolve, checkConfirm, checkInvestigation, checkOverride, checkResync } from '../validate';
 import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants' | 'recovery'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
   const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui);
   if (!candidates.length) return null;
@@ -72,6 +72,12 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such id');
     return Number(raw);
   };
+  if (action.id === 'course.investigate') {
+    if (role !== 'session') throw new BatonError('forbidden', 'An administrator dashboard session is required.');
+    const input = checkInvestigation(pathSegment(params.course), body);
+    const repo = tx(id => id!);
+    return json(await core.recovery.investigate(core.store, repo, input, core.now()));
+  }
   if (action.id === 'owner.resolve-all') {
     return json(tx((repo) => core.claims.resolveRetryDecisions(`${role === 'owner' ? 'owner' : 'admin'}:${owner}`, repo!, body, role !== 'owner')));
   }
