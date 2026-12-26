@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { manualRefusal } from './lib/recoveryRefusal.mjs';
 import { analyst as createAnalyst, status } from './lib/recoveryAnalyst.mjs';
 import { casebook } from './lib/recoveryCases.mjs';
 
@@ -43,7 +44,9 @@ export function observerServer(diagnose) {
         raw += chunk;
         if (raw.length > 65_536) return res.writeHead(413).end();
       }
-      const result = await diagnose(JSON.parse(raw));
+      let failure;
+      const result = await diagnose(JSON.parse(raw), (reason, amount) => { failure = manualRefusal(reason, amount); });
+      if (failure) return res.writeHead(failure.status, failure.headers).end();
       if (result?.capabilities) return res.writeHead(204, { 'Baton-Recovery-Signals': '1' }).end();
       if (result?.recorded) return res.writeHead(204).end();
       if (!result) return res.writeHead(422).end();

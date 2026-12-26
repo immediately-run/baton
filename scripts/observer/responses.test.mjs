@@ -225,3 +225,52 @@ it('S-BTN-289: a failed synthetic request reports only recognized fields and cod
   expect(() => checkProbe(new Response(null, { status: 204 }))).not.toThrow();
   expect(() => checkProbe(new Response(null, { status: 200 }))).toThrow('Private probe failed');
 });
+
+it('S-BTN-289: distinguishes cooldown, daily and rolling headroom for a two-call assessment', async () => {
+  const db = journal();
+  let now = start;
+  const queue = { ...incident, closed: true, active: 0, findings: [
+    { count: 25, decisions: 25, remedy: 'inspect', other_leg: true, runners: 2, changed: 0, reheld: 0, matches: 0, reports: 1 },
+  ] };
+  const send = vi.fn(async (_url, init) => reply(JSON.parse(JSON.parse(init.body).input).options.tools ? 'attempts' : '0'));
+  const run = service(db, env, send, () => now);
+  const ask = () => run(request({ incident: queue, focus: 'priority' }));
+  expect((await ask()).status).toBe(200);
+  now += 43_800;
+  const early = await ask();
+  expect(early.status).toBe(429);
+  expect(early.headers.get('Baton-Recovery-Reason')).toBe('cooldown');
+  expect(early.headers.get('Retry-After')).toBe('17');
+  now = start + 60_000;
+  const reserve = db.prepare('INSERT INTO investigations(digest,created) VALUES (?,?)');
+  for (let i = 0; i < 5; i++) reserve.run('today-' + i, now);
+  const daily = await ask();
+  expect(daily.status).toBe(429);
+  expect(daily.headers.get('Baton-Recovery-Reason')).toBe('daily');
+  expect(daily.headers.get('Baton-Recovery-Remaining')).toBe('1');
+  expect(daily.headers.has('Retry-After')).toBe(false);
+  now += day;
+  for (let i = 0; i < 243; i++) reserve.run('prior-' + i, start);
+  const rolling = await ask();
+  expect(rolling.status).toBe(429);
+  expect(rolling.headers.get('Baton-Recovery-Reason')).toBe('rolling');
+  expect(rolling.headers.get('Baton-Recovery-Remaining')).toBe('0');
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM investigations').get().n).toBe(250);
+});
+
+it('S-BTN-289: distinguishes provider failure, abstention and disabled inference without forwarding error content', async () => {
+  const ask = () => request({ incident: { ...incident, findings: [], closed: true, active: 0 }, focus: 'priority' });
+  for (const [reason, response] of [['provider', new Response('private', { status: 429 })], ['no-answer', reply('abstain')]]) {
+    const db = journal();
+    const result = await service(db, env, async () => response, () => start)(ask());
+    expect(result.headers.get('Baton-Recovery-Reason')).toBe(reason);
+    expect(result.headers.has('X-Provider-Status')).toBe(false);
+    expect(await result.text()).toBe('');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM investigations').get().n).toBe(1);
+  }
+  const send = vi.fn();
+  const result = await service(journal(), { ...env, OBSERVER_MODE: undefined }, send, () => start)(ask());
+  expect(result.headers.get('Baton-Recovery-Reason')).toBe('disabled');
+  expect(send).not.toHaveBeenCalled();
+});

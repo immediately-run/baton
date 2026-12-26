@@ -565,6 +565,9 @@ Designs for this section that are not built are on the proposal page
 
     An administrator session may request a fresh assessment with a focus,
     once a minute per incident. Only priority applies without a held group.
+    Distinguish the manual cooldown from daily and rolling budget refusals when
+    the observer reports them. Show only recognized reasons and bounded counts.
+    Never infer exhaustion from a missing result. Do not retry a refusal automatically.
     Reuse unchanged evidence. Dashboard reads spend no inference budget.
     For held work the observer compares attempts, runners, revisions or outcomes
     over at most 20 groups, then ranks up to five. An automatic investigation

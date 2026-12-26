@@ -391,6 +391,27 @@ describe('the course page (B-223)', () => {
     expect(document.querySelector('.recovery input[type=checkbox]:checked')).toBeNull();
   });
 
+  it('S-BTN-289: shows the manual call requirement and the exact cooldown without retrying', async () => {
+    const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
+    const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
+    const r = answer.legs[0].queue.recovery!;
+    r.findings = [{ count: 2, decisions: 2, other_leg: true, runners: 1, changed: 0, reheld: 0, matches: 0, reports: 0, remedy: 'inspect' }];
+    r.investigation = null;
+    const path = '/v1/ui/repositories/docs/courses/course-a/investigate';
+    const { calls, routes: replies } = mockFetch({ ...routes, [`POST ${path}`]: { created: NOW } });
+    renderApp(PAGES['repository/courses/{course}']);
+    const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
+    expect(plan.getByText('Requires budget for two model calls.')).toBeTruthy();
+    fireEvent.click(plan.getByRole('button', { name: 'Investigate now' }));
+    await plan.findByText(/Investigation completed/);
+    replies[`POST ${path}`] = () => refuse('rate-limited', 'Try again in 17 seconds.', 429);
+    fireEvent.click(plan.getByRole('button', { name: 'Investigate now' }));
+    expect((await plan.findByRole('alert')).textContent).toContain('Try again in 17 seconds.');
+    expect(plan.queryByText(/Investigation completed/)).toBeNull();
+    expect(calls.filter(c => c.method === 'POST')).toHaveLength(2);
+    expect(document.querySelector('.recovery input[type=checkbox]:checked')).toBeNull();
+  });
+
   const PAGE1 = [ticket('T-1', 0), ticket('T-2', 0, { blocks: [{ leg: '', kind: 'ticket', ref: 'docs:T-1', since: NOW, until: null }] }),
     ticket('T-7', 1, { claim_legs: [{ claim_id: 31, leg: LEGS[1], run_id: 'r_0002', from: STATIONS[1], reached: null, started_at: NOW - H, outcome: 'running' }], path: [{ leg: LEGS[0], reached: STATIONS[1] }] })];
   const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];

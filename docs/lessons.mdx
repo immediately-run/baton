@@ -1151,3 +1151,12 @@ rejected parameter or prove that a new key works.** The observer now requests
 a strict response schema and omits tool selection when no tools are available.
 A synthetic probe may report a recognized field and error code. Provider
 messages stay private. Activation still requires a validated answer.
+
+## 2026-12-26 — A missing assessment hid the reason for a manual refusal
+
+**Distinguish a cooldown from the budget needed for the entire investigation.**
+A local replay of the [grouped observer](https://github.com/immediately-run/baton/commit/f6efef6ae6c94d4c2e0422447096f859d7c6977d)
+with nine groups reproduced identical empty refusals after a recent manual
+request and after eight calls. The operator saw the same suggestion to check
+both. The original cause could not be recovered. The observer now reports
+bounded reasons and the dashboard explains that ranking needs two calls.

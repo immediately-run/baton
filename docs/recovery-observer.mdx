@@ -84,8 +84,14 @@ thresholds, or **Reinvestigate** with a question about priority, runners,
 retries or recurrence. Manual requests share the budget and are limited to
 one per minute per incident. Questions about runners, retries and recurrence
 require held groups. If the groups clear, refresh before asking a new question.
-The dashboard continues to show measured evidence
-when inference is unavailable. Investigating never selects or retries a ticket.
+Held groups need room for two calls before the first comparison starts.
+A cooldown reports how many seconds to wait. The daily limit resets at 00:00 UTC.
+The rolling limit frees capacity as older reservations leave the window.
+The limits include automatic investigations and failed calls. If the observer
+reports an unsupported answer, use the measured evidence. A plain refusal from an
+older observer cannot tell you whether budget remains. Update the private Worker
+with **deploy-code** and deploy Baton to see detailed refusal messages.
+The dashboard continues to show measured evidence when inference is unavailable. Investigating never selects or retries a ticket.
 
 Example `settings.json` for the standalone Node process, with a fictional reviewed
 lesson. Replace the model name with a pinned local revision. Omit `model` to record
