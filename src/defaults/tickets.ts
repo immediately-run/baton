@@ -5,12 +5,15 @@
 // `next` hands out Baton's numbers (sequences.ts) and, as Dibber's coordinator command, a ticket's whole id; `check`
 // reads the source as a sync does; `check <id> --claimable` reads what a claim must know first —
 // Baton's position (B-129), the holders, the dependencies and the rules re-read guard — and
-// writes nothing: the claim itself is `dibber claim`. `new`, `claim`, `set` and `done` are
-// refused, each naming its `dibber` command (RETIRED).
+// writes nothing. The ticket action verbs use the session lease or, in a standalone store,
+// Dibber (B-178). `new` is refused, naming `dibber new` (B-326).
 //
 // A refusal is thrown, and the CLI prints it as one `baton: …` line, exit 2 — a finding keeps
 // exit 1.
+import { spawnSync } from 'node:child_process';
+import { sessionMain, sessionClaimOptions, hasActiveTicketHolder, reportTicketMove, ticketRegistryKey, type SessionIo } from '../session/main';
 import { DEFAULT_FORGE, FORGE_SHAPES } from '../core/forges';
+import { DEFAULT_URL, identityFile } from '../client/config.mjs';
 import { git as gitArgs, gitText } from './git.mjs';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,8 +29,8 @@ import { claimMismatch, formatTicket, ticketPathsUnder, ticketPrView } from '../
 import { defaultBranch } from './request';
 import { ownRepositoryId } from './remote-slug';
 import { builtIn, DEFAULT_COURSE } from './courses';
-import { holderRefusal, readDoneTickets, readTicketPosition, readTicketStatuses, Undetermined, type BatonPosition } from './tickets-baton';
-import { batonCoordinates } from './dibber';
+import { holderRefusal, readCheckoutArena, readDoneTickets, readTicketPosition, readTicketStatuses, Undetermined, type BatonPosition } from './tickets-baton';
+import { batonAllocatesTicketIds, batonCoordinates, dibberWords } from './dibber';
 import { batonTarget, nextMain } from './sequences';
 
 // B-280: every git call goes through the bounded, prompt-free seam (./git.mjs).
@@ -54,14 +57,6 @@ export interface TicketsIo {
   /** The fetch the reads use, for a test's stand-in. */
   fetchImpl?: typeof fetch;
 }
-
-/** The verbs Dibber took over (B-326), each with the `dibber` command a refusal names. */
-export const RETIRED: Readonly<Record<string, string>> = {
-  new: 'dibber new --title … --body-file … [--field key=value]… (the id comes from Baton, through .dibber/config.json\'s coordinator)',
-  claim: 'baton tickets check <id> --claimable, then dibber claim <id>',
-  set: 'dibber set <id> <status> [--pr URL] [--note TEXT] [--field key=value]',
-  done: 'dibber done <id> [--pr URL]',
-};
 
 /** The message a ticket command's commit lands with (B-16): the command's own message, then the
  *  provenance trailers `TICKET_TRAILERS` holds, after a blank line — the one shape git reads as
@@ -91,6 +86,17 @@ const sourceAt = (dir: string, settings: TicketSettings) =>
 
 const acceptedList = (settings: TicketSettings): string => Object.keys(settings.prefixes).sort().map((p) => `${p}…`).join(', ');
 
+function hasBatonConfig(dir: string): boolean {
+  const config = join(dir, '.baton', 'baton.json');
+  // An unreadable configuration is an error, not proof the store is standalone.
+  const url = existsSync(config) ? JSON.parse(readFileSync(config, 'utf8')).baton_url : undefined;
+  return url != null || batonCoordinates(dir) || batonAllocatesTicketIds(dir);
+}
+
+function servedStore(root: string, dir: string, io: TicketsIo, env: NodeJS.ProcessEnv, explicit = false): boolean {
+  return explicit || io.url != null || env.BATON_URL != null || hasBatonConfig(dir) || hasBatonConfig(root);
+}
+
 /* ------------------------------------------------------------------------------------------
  * check <id> --claimable
  * ---------------------------------------------------------------------------------------- */
@@ -102,15 +108,14 @@ export type Claimable = { claimable: false; why: string } | { claimable: true; l
 /** Judge, at checkout `dir` (the fetched default head), whether `id` may be claimed — what
  *  `baton tickets claim` refused before it wrote, read-only now (B-326; B-129 *Ask Baton first*).
  *  Another live claim on the ticket or its branch refuses; a ticket not `available` in git
- *  refuses, Baton's position past its course's start overriding only a false `available` —
+ *  refuses in standalone stores, Baton's position past its course's start overriding only a false `available` —
  *  never the git lock (`in-progress`, `in-review`) nor a parked or closed status; an undone
  *  dependency refuses, a takeover included; and a ticket citing a rule the spec's history
  *  amended after the ticket answered for it refuses until a `rules re-read` note names the ids.
- *  Claimable, the lines say what to run: `dibber claim <id>`, and for a takeover the station,
- *  the ready leg, each PR Baton's record holds (with the `dibber set` that writes one the file
- *  lacks) and each branch to continue on. */
-export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | null; date: string; remote: string }): Claimable {
-  const { id, baton, date, remote } = o;
+ *  Served stores read readiness from Baton, not workflow status or dependencies in git.
+ *  Claimable, the lines say how to take the leg and, for a takeover, where to continue. */
+export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | null; date: string; remote: string; served: boolean }): Claimable {
+  const { id, baton, date, remote, served } = o;
   const no = (why: string): Claimable => ({ claimable: false, why });
   // The lock Baton holds (B-129): a live claim belongs to its holder until it is released or
   // reaped, whatever the frontmatter says — the takeover and the fresh claim alike.
@@ -136,9 +141,8 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   // overrides the git lock (a session holding the ticket through git, which Baton cannot see)
   // nor a parked or closed status (an owner's or a filer's deliberate word).
   const takeover = baton?.pastStart === true;
-  const coordinated = batonCoordinates(dir);
-  if (coordinated && current === 'closed') return no(`${id} is withdrawn in the store`);
-  if (!coordinated && current !== 'available') {
+  if (served && current === 'closed') return no(`${id} is withdrawn in the store`);
+  if (!served && current !== 'available') {
     if (takeover && (current === 'in-progress' || current === 'in-review')) {
       return no(`${id} is ${current} in git — a git-lock holder may hold it; Baton's position (${baton!.station ?? 'past its start'}) overrides only a false available, never the git lock`);
     }
@@ -147,42 +151,22 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   }
   // The dependencies are judged for a takeover too: a dependency reopened since the first
   // claim is still open work the ticket waits on.
-  const open = coordinated ? [] : (read.tickets.find((t) => t.id === id)?.depends_on ?? []).filter((dep) => !isDone(dir, settings, dep));
+  const open = served ? [] : (read.tickets.find((t) => t.id === id)?.depends_on ?? []).filter((dep) => !isDone(dir, settings, dep));
   if (open.length) return no(`${id} depends on ${open.join(', ')}, not done yet`);
-  // The rules the ticket cites that were amended after it answered for them: read at the head,
-  // the ticket dated by its `_filed` line, else its file's first commit there — a shallow clone
-  // is deepened first, since its boundary commit would date every file.
-  const rules = rulesConfig((readSettingsJson(dir) as { check?: { rules?: unknown } }).check);
-  const history = join(dir, rules.history);
-  if (existsSync(history)) {
-    let filed = filingDate(text, firstCommit(dir, found.path), date);
-    if ('undetermined' in filed) {
-      const why = unshallow(dir, remote);
-      if (why) throw new Error(`${id}: this clone is shallow, so the day ${found.path} was filed cannot be read, and \`git fetch --unshallow ${remote}\` failed (${why}) — deepen the clone (\`git fetch --unshallow\`, or clone without --depth), then check again`);
-      filed = filingDate(text, firstCommit(dir, found.path), date);
-    }
-    const since = 'date' in filed ? filed.date : date;
-    const stale = staleRules(text, since, historyEntries(readFileSync(history, 'utf8')), rules.prefix);
-    if (stale.length) {
-      return no([
-        `${id} cites rules that ${rules.history} amended after the ticket answered for them (filed ${since}, or a later rules re-read note naming the rule):`,
-        staleList(stale),
-        `Re-read each rule and entry, rewrite or strike what in the ticket they contradict, then record it — dibber set ${id} --note "rules re-read: ${staleIds(stale).join(', ')}" — and check again.`,
-      ].join('\n'));
-    }
-  }
+  const stale = claimRulesRefusal(dir, id, found.path, text, date, remote);
+  if (stale) return no(stale);
   const lines: string[] = [];
   if (takeover) {
     const at = baton!;
     lines.push(`${id}: Baton holds it${at.ready ? ` at ${at.ready.station}, ${at.ready.leg} ready` : at.station ? ` at ${at.station}` : ' past its course\'s start'} — you are taking it over, not starting it`);
     const had = prsOf(text);
-    for (const p of [...new Set([...had, ...(at.resume?.prs ?? [])])]) lines.push(`  PR: ${p}${had.includes(p) ? '' : ` — Baton's record holds it and the file does not: dibber set ${id} --pr ${p}`}`);
+    for (const p of [...new Set([...had, ...(at.resume?.prs ?? [])])]) lines.push(`  PR: ${p}${served || had.includes(p) ? '' : ` — Baton's record holds it and the file does not: dibber set ${id} --pr ${p}`}`);
     for (const b of at.resume?.branches ?? []) lines.push(`  branch: ${b} — continue on it, never \`checkout -b\` a new one`);
     if (at.resume) lines.push(`  hand-off: ${at.resume.end_reason} ${new Date(at.resume.ended_at).toISOString()} — read it: git log -1 ${found.path}`);
   }
-  if (coordinated) {
+  if (served) {
     if (!baton?.ready) return no(`${id} is not ready in Baton's record`);
-    return { claimable: true, lines: [...lines, `${id}: ready in Baton; take the leg through a Baton runner`] };
+    return { claimable: true, lines: [...lines, `${id}: ready in Baton; take the leg through a Baton runner or, if the leg allows sessions, \`baton ticket claim ${id}\` with your own key`] };
   }
   lines.push(`${id}: claimable${baton == null ? ' on git\'s word alone (--offline: Baton\'s position is unknown, not refuted)' : ''} — claim it with: dibber claim ${id}`);
   return { claimable: true, lines };
@@ -208,19 +192,26 @@ export async function claimableMain(root: string, id: string, io: TicketsIo): Pr
       throw new Error(`${id}: ${(e as Error).message} — Baton's answer is undetermined; pass --offline to judge git's word alone`);
     }
   }
-  const remote = io.remote ?? 'origin';
-  const branch = io.branch ?? defaultBranch(root);
-  git(root, 'fetch', '-q', remote, branch);
-  const dir = mkdtempSync(join(tmpdir(), 'baton-claimable-'));
-  try {
-    git(root, 'worktree', 'add', '-q', '--detach', dir, 'FETCH_HEAD');
-    const verdict = judgeClaim(dir, { id, baton, date: io.date ?? today(), remote });
+  return withTicketHead(root, io, (dir, remote) => {
+    const served = servedStore(root, dir, io, process.env);
+    const verdict = judgeClaim(dir, { id, baton, date: io.date ?? today(), remote, served });
     if (!verdict.claimable) {
       log(`${id}: not claimable — ${verdict.why}`);
       return 1;
     }
     for (const l of verdict.lines) log(l);
     return 0;
+  });
+}
+
+async function withTicketHead<T>(root: string, io: TicketsIo, read: (dir: string, remote: string, branch: string) => T | Promise<T>): Promise<T> {
+  const remote = io.remote ?? 'origin';
+  const branch = io.branch ?? defaultBranch(root);
+  git(root, 'fetch', '-q', remote, branch);
+  const dir = mkdtempSync(join(tmpdir(), 'baton-claimable-'));
+  try {
+    git(root, 'worktree', 'add', '-q', '--detach', dir, 'FETCH_HEAD');
+    return await read(dir, remote, branch);
   } finally {
     try {
       git(root, 'worktree', 'remove', '--force', dir);
@@ -228,6 +219,11 @@ export async function claimableMain(root: string, id: string, io: TicketsIo): Pr
       rmSync(dir, { recursive: true, force: true });
     }
   }
+}
+
+function configuredFetchUrl(root: string, remote: string): string {
+  // Fetch uses the first URL. Keep its configured spelling, before any url.insteadOf rewrite.
+  return git(root, 'config', '--null', '--get-all', `remote.${remote}.url`).split('\0', 1)[0];
 }
 
 /** Whether `id` is done, for a claim's dependency (`judgeClaim`): archived, or a live file whose `status:` is
@@ -527,24 +523,21 @@ export function ticketsHelp(): string[] {
     '                   built by CI from the forge API, adds the forge\'s reading of each commit',
     '                   beside git\'s (B-126)',
     'baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]',
-    '                   what a claim must know first, writing nothing (B-326): exit 0 and the',
-    '                   next step (Baton runner in a coordinated store), 1 and why not',
+    '                   read-only readiness diagnostic: exit 0 and the next step, 1 and why not;',
+    '                   --offline cannot judge readiness for a Baton-served store',
     '',
     'Ticket files are Dibber\'s to write (B-326): file a ticket with `dibber new` — its number',
     'comes from Baton through .dibber/config.json\'s coordinator, which `baton repo init` writes —',
-    'and write a status with `dibber claim | set | done`. `baton tickets new | claim | set | done`',
-    'are refused, each naming its dibber command.',
+    'and never write a status as a lock for a Baton-served store (R-BTN-193, B-178).',
+    'baton ticket claim <id> -i KEY [--leg LEG]   take a session lease with your own key',
+    'baton ticket set <id> <station> [--next LEG] [--pr URL]   suspend or advance the lease',
+    'baton ticket done <id> --reached STATION [--pr URL]      finish at a course end',
+    'Use a Baton runner if the leg does not admit session claims. No pickup check is required;',
+    'ticket claim checks the fetched default branch for stale rule citations before asking Baton.',
+    'Record a rule re-read with dibber set <id> --note "rules re-read: <ids>" (no status change).',
     '',
-    'check --claimable asks Baton first (B-129): it reads the ticket from Baton with the key -i',
-    'names (or BATON_KEY_FILE) — the board for the station and ready leg, the history for the path,',
-    'the branch-holder query for the branch — and judges the ticket at the freshly fetched default',
-    'head. A ticket past its course\'s start that git says available is a takeover: it prints the',
-    'station, the ready leg, every PR Baton\'s record holds and each branch to continue on. Baton',
-    'overrides only a false available: in-progress or in-review in git (the git lock) and a parked',
-    'or closed status are not claimable, nor are undone dependencies, another live claim, or a',
-    'ticket citing a rule amended since it answered for it until a rules re-read note names the ids',
-    '(dibber set <id> --note "rules re-read: <ids>"). An unanswered read exits 2; --offline judges',
-    'git\'s word alone.',
+    'Standalone stores only (R-BTN-193): ticket claim, set and done use the legacy git lock.',
+    'check --claimable --offline can judge readiness from git in those stores only.',
     '',
     'Store settings are .dibber/config.json\'s: store (tickets/) and prefix (B). For legacy stores',
     'without it, read items and ticket_prefix. In .baton/baton.json, legacy_ids (id patterns',
@@ -560,22 +553,93 @@ export function ticketsHelp(): string[] {
     "drivable-browser.”, has the capabilities it names written on the new ticket's **Requires:**",
     'line, which is where a runner\'s capability requirement lives.',
     '',
-    'statuses: available, in-progress, in-review, deprioritized (set); done (done, archived);',
+    'legacy git statuses: available, in-progress, in-review, deprioritized (set); done (done);',
     '          deferred, superseded (set, and closed as withdrawn)',
   ];
+}
+
+/** Decide from the checkout and fetched default head, never from whether Baton answers. */
+async function ticketAction(command: string, argv: string[], io: TicketsIo, session: Partial<SessionIo>): Promise<number> {
+  const root = git(io.root ?? process.cwd(), 'rev-parse', '--show-toplevel');
+  const env = session.env ?? process.env;
+  const id = argv[0];
+  const sessionIo = { ...session, env, cwd: root, fetch: io.fetchImpl ?? session.fetch };
+  const target = await withTicketHead<number | { ticket: string; url?: string; key?: never } | { ticket: string; key: string; url: string }>(root, io, async (dir, remote, branch) => {
+    if (!servedStore(root, dir, io, env, argv.includes('--url') || argv.includes('--home'))
+      && !hasActiveTicketHolder(root)) {
+      return legacyTicketAction(command, argv, dir, { remote, branch }, io.warn, env);
+    }
+    if (argv.includes('--offline')) throw new Error('--offline cannot take or move a Baton lease (R-BTN-193)');
+    if (!id || id.startsWith('-')) throw new Error(`baton ticket ${command}: put the ticket id first`);
+    const defaults = {
+      keyFile: identityFile(io.identity, env),
+      url: io.url ?? env.BATON_URL ?? readSettingsJson(dir).baton_url ?? readSettingsJson(root).baton_url ?? DEFAULT_URL,
+    };
+    if (command !== 'claim') {
+      if (id.includes(':')) return { ticket: id };
+      const { url } = defaults;
+      try {
+        const keyFile = defaults.keyFile ?? ticketRegistryKey(root, url);
+        if (!keyFile) throw new Error('no key for the configured Baton');
+        const arena = await readCheckoutArena({ url, keyFile, ticket: id, remote: configuredFetchUrl(root, remote), env, fetchImpl: sessionIo.fetch });
+        return { ticket: `${arena.id}:${id}`, url };
+      } catch (e) {
+        throw new Error(`${id}: cannot resolve this checkout's arena; use <arena>:<id> (${(e as Error).message})`);
+      }
+    }
+
+    const { key, url } = sessionClaimOptions(argv, env, defaults);
+    const arena = await readCheckoutArena({ url, keyFile: key, ticket: id, remote: configuredFetchUrl(root, remote), env, fetchImpl: sessionIo.fetch });
+    if (branch !== arena.branch) throw new Error(`${id}: fetched ${branch}, but Baton registers ${arena.branch} as the default branch; update the checkout's default branch before claiming`);
+    const local = id.slice(id.lastIndexOf(':') + 1);
+    if (id.includes(':') && id !== `${arena.id}:${local}`) throw new Error(`${id}: expected <arena>:<id>`);
+    const settings = readTicketSettings(dir);
+    if (!accepts(settings, local)) throw new Error(`${local}: not a ticket id of this checkout`);
+    const found = locate((settings.items ?? 'tickets').replace(/\/$/, ''), local, fileAt(dir));
+    if (!found) throw new Error(`${local}: no ticket on the default branch`);
+    const stale = claimRulesRefusal(dir, local, found.path, readFileSync(join(dir, found.path), 'utf8'), io.date ?? today(), remote);
+    if (stale) throw new Error(stale);
+    return { ticket: `${arena.id}:${local}`, key, url };
+  });
+  if (typeof target === 'number') return target;
+  if (target.key !== undefined) {
+    return sessionMain([command, target.ticket, ...argv.slice(1), '-i', target.key, '--url', target.url], sessionIo);
+  }
+  return reportTicketMove(command === 'done' ? 'done' : 'set', target.ticket, argv.slice(1), sessionIo, target.url);
+}
+
+/** Only this path uses a non-forced push as the mutex. Dibber edits the file, not the ref. */
+function legacyTicketAction(command: string, argv: string[], dir: string, ref: { remote: string; branch: string }, warn?: TicketsIo['warn'], env = process.env): number {
+  (warn ?? ((l) => process.stderr.write(`${l}\n`)))('baton: no Baton configured; using the legacy git lock (R-BTN-193)');
+  if (argv.some((a) => a === '--root' || a.startsWith('--root='))) throw new Error('the legacy ticket action must use the fetched ticket store');
+  const [bin, ...args] = dibberWords(readSettingsJson(dir), env);
+  const r = spawnSync(bin, [...args, command, ...argv], { cwd: dir, env: { ...env, npm_config_ignore_scripts: 'true' }, encoding: 'utf8', timeout: 60_000 });
+  if (r.error) throw r.error;
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.status !== 0) return r.status ?? 2;
+  const paths = git(dir, 'diff', '--name-only', '-z', 'HEAD').split('\0').filter(Boolean);
+  if (paths.length) {
+    if (paths.length !== 1) throw new Error('Dibber must change only the named ticket');
+    const message = ticketCommitMessage(`ticket: ${command} ${argv[0]}`, env.TICKET_TRAILERS ?? '', env.TICKET_REQUIRE_TRAILERS === '1');
+    git(dir, '--literal-pathspecs', 'commit', '-qm', message, '--', paths[0]);
+    git(dir, 'push', '-q', ref.remote, `HEAD:refs/heads/${ref.branch}`);
+  }
+  if (r.stdout) process.stdout.write(r.stdout);
+  return 0;
 }
 
 /** `baton tickets …` (B-112, B-326): `next` and `check`, and the retired verbs' refusals. Exit 0
  *  when the command did what it says, 1 when `check` found something; a refusal throws, which
  *  the CLI prints as one `baton: …` line and exits 2 on. */
-export async function ticketsMain(argv: string[], io: TicketsIo = {}): Promise<number> {
+export async function ticketsMain(argv: string[], io: TicketsIo = {}, session: Partial<SessionIo> = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') {
     for (const line of ticketsHelp()) log(line);
     return 0;
   }
   const [command, ...rest] = argv;
-  if (RETIRED[command]) throw new Error(`baton tickets ${command} is retired — ticket files are Dibber's to write (B-326): ${RETIRED[command]}`);
+  if (['claim', 'set', 'done'].includes(command)) return ticketAction(command, rest, io, session);
+  if (command === 'new') throw new Error("baton tickets new is retired — ticket files are Dibber's to write (B-326): dibber new --title … --body-file … [--field key=value]… (the id comes from Baton, through .dibber/config.json's coordinator)");
   if (command === 'filing-order') {
     if (rest.length > 1 || rest[0]?.startsWith('-')) throw new Error('baton tickets filing-order [PARENT]');
     const root = io.root ?? process.cwd();
@@ -615,6 +679,32 @@ export async function ticketsMain(argv: string[], io: TicketsIo = {}): Promise<n
   // B-176 (R-BTN-199): the sequence numbers, for a PR author, an agent and Dibber's coordinator.
   if (command === 'next') return nextMain(rest, io);
   throw new Error(`${command}: baton tickets next|status|check|order|filing-order (baton tickets --help)`);
+}
+
+function claimRulesRefusal(dir: string, id: string, path: string, text: string, date: string, remote: string): string | null {
+  // The rules the ticket cites that were amended after it answered for them: read at the head,
+  // the ticket dated by its `_filed` line, else its file's first commit there — a shallow clone
+  // is deepened first, since its boundary commit would date every file.
+  const rules = rulesConfig((readSettingsJson(dir) as { check?: { rules?: unknown } }).check);
+  const history = join(dir, rules.history);
+  if (existsSync(history)) {
+    let filed = filingDate(text, firstCommit(dir, path), date);
+    if ('undetermined' in filed) {
+      const why = unshallow(dir, remote);
+      if (why) throw new Error(`${id}: this clone is shallow, so the day ${path} was filed cannot be read, and \`git fetch --unshallow ${remote}\` failed (${why}) — deepen the clone (\`git fetch --unshallow\`, or clone without --depth), then check again`);
+      filed = filingDate(text, firstCommit(dir, path), date);
+    }
+    const since = 'date' in filed ? filed.date : date;
+    const stale = staleRules(text, since, historyEntries(readFileSync(history, 'utf8')), rules.prefix);
+    if (stale.length) {
+      return [
+        `${id} cites rules that ${rules.history} amended after the ticket answered for them (filed ${since}, or a later rules re-read note naming the rule):`,
+        staleList(stale),
+        `Re-read each rule and entry, rewrite or strike what in the ticket they contradict, then record it — dibber set ${id} --note "rules re-read: ${staleIds(stale).join(', ')}" — and check again.`,
+      ].join('\n');
+    }
+  }
+  return null;
 }
 
 /** `check <id> --claimable`'s own flags: `-i KEY`, `--url`, `--offline`, `--repo`, `--branch`,

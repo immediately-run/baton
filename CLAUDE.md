@@ -23,11 +23,9 @@ them from `` `spec/BATON_SPEC.md` §n R-BTN-n `` or `BATON_SPEC §n`, and `--che
 
 ## Claiming a ticket
 
-Ask Baton first (B-129): before taking a leg, run
-`node cli/baton.mjs tickets check <id> --claimable` (it reads Baton's board and the ticket's
-history, and writes nothing) and trust Baton's station over the ticket's frontmatter — a ticket
-past its course's start already has work and a PR to continue, and you take it over there, on
-its branch through a Baton runner. One wrong `status:` line over an open PR must not start the
+Trust Baton's lease and station over ticket frontmatter: take the ready leg through a Baton
+runner, or `baton ticket claim <id>` for a leg that admits session claims (B-178), and continue
+on the existing branch and PR. One wrong `status:` line over an open PR must not start the
 work again. Ticket files are Dibber's to write (B-326): file with `dibber new`. In this coordinated
 store, Baton records completion; use Dibber to withdraw a ticket, not to write `done`.
 

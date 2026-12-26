@@ -14,11 +14,11 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { send } from '../client/send.mjs';
-import { DEFAULT_URL, requireIdentityFile } from '../client/config.mjs';
+import { DEFAULT_URL, identityFile } from '../client/config.mjs';
 import { resolveHomes } from '../defaults/homes';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES } from '../core/conditionTypes';
-import { checkEnd } from '../core/validate';
-import { LegChannel, type ChannelAnswer, type ChannelRequest } from '../runner/channel';
+import { checkEnd, isHttpsPointer } from '../core/validate';
+import { callChannel, LegChannel, type ChannelAnswer, type ChannelRequest } from '../runner/channel';
 import { dropCourse, loadCourse, type CourseLoad } from '../runner/home';
 import { checkedOutputs, checkMoveOutputs, decide } from '../runner/protocol';
 import { chooseBranch, fenceVerdict, forgePath, pushedBranch, renewEveryMs, type HolderAnswer } from './pure';
@@ -91,13 +91,19 @@ export async function sessionMain(argv: string[], over: Partial<SessionIo> = {})
 
 // ── the commands ────────────────────────────────────────────────────────────────────────────
 
-async function claim(io: SessionIo, argv: string[]): Promise<number> {
+export function sessionClaimOptions(argv: string[], env: NodeJS.ProcessEnv, defaults?: { keyFile: string | null; url: string }) {
   const f = parseFlags(argv, ['-i', '--identity', '--leg', '--lease', '--url', '--home'], ['--no-hold']);
   const ticket = f.positional[0];
   if (f.positional.length !== 1 || !ticket) throw new Error(USAGE);
+  const key = identityFile(f.values['-i'] ?? f.values['--identity'] ?? defaults?.keyFile ?? undefined, env)
+    ?? fail('-i KEY: your own key, an owner key of the ticket\'s arena (R-BTN-372); BATON_KEY_FILE also works');
+  const url = baseUrl(env, f.values['--url'] ?? (f.values['--home'] === undefined ? defaults?.url : undefined), f.values['--home']);
+  return { ticket, key, url, f };
+}
+
+async function claim(io: SessionIo, argv: string[]): Promise<number> {
+  const { ticket, key, url, f } = sessionClaimOptions(argv, io.env);
   if (!ticket.includes(':')) throw new Error(`${ticket}: name the ticket with its repository, <repository>:<id> (R-BTN-372)`);
-  const key = requireIdentityFile(f.values['-i'] ?? f.values['--identity'], "your own key, an owner key of the ticket's arena (R-BTN-372)", io.env);
-  const url = baseUrl(io, f.values['--url'], f.values['--home']);
   const lease = f.values['--lease'] != null ? Number(f.values['--lease']) : undefined;
   if (lease !== undefined && !Number.isFinite(lease)) throw new Error('--lease: a number of seconds (900 to 86400)');
   const checkout = gitText(io.cwd, ['rev-parse', '--show-toplevel']).trim();
@@ -176,6 +182,26 @@ async function status(io: SessionIo): Promise<number> {
       ? `${s.ticket_id} claim ${s.claim_id}: ${s.status}${s.end_reason ? ` (${s.end_reason})` : ''} · ${s.leg ?? st.leg} at ${s.station} · lease ends ${when(s.lease_ends_at)} · deadline ${when(s.deadline_at)} · ${st.branch} · ${holder} · BATON_SOCKET=${st.socket}`
       : `${st.ticket_id} claim ${st.claim_id}: unreadable — ${refusal('the read', r.json)}`);
   }
+  return 0;
+}
+
+/** Compatibility ticket verbs report through the named ticket's own holder, not an ambient socket. */
+export async function reportTicketMove(verb: 'set' | 'done', ticket: string, argv: string[], io: Partial<SessionIo> & { cwd: string }, url?: string): Promise<number> {
+  const f = parseFlags(argv, verb === 'set' ? ['--next', '--pr'] : ['--reached', '--pr'], []);
+  const reached = verb === 'set' ? f.positional[0] : f.values['--reached'];
+  if (!reached || f.positional.length !== (verb === 'set' ? 1 : 0)) {
+    throw new Error(verb === 'set' ? 'usage: baton ticket set <id> <station> [--next LEG] [--pr URL]' : 'usage: baton ticket done <id> --reached STATION [--pr URL]');
+  }
+  const evidence = f.values['--pr'];
+  if (evidence !== undefined && !isHttpsPointer(evidence)) throw new Error('--pr must be an HTTPS URL of at most 1000 characters');
+  const next = f.values['--next'];
+  const held = activeTicketHolders(io.cwd).filter(({ st }) => st.ticket_id === ticket && (url === undefined || sameBaton(st.url, url)));
+  if (held.length !== 1) throw new Error(`${ticket}: this checkout does not have exactly one active session holder for the ticket`);
+  const result = await callChannel(held[0].st.socket, { op: 'done', result: {
+    reached, ...(next ? { next } : verb === 'set' ? { suspend: true } : {}), ...(evidence ? { evidence } : {}),
+  } });
+  if (!result.ok) throw new Error(result.error);
+  (io.out ?? ((l) => process.stdout.write(`${l}\n`)))(`${ticket}: reported ${reached} to Baton`);
   return 0;
 }
 
@@ -353,23 +379,28 @@ function legHandler(st: ClaimState, course: CourseLoad, post: (path: string, bod
       : req.result ?? { reached: req.reached, next: req.next };
     if (typeof raw !== 'object' || raw == null || Array.isArray(raw)) return { ok: false, error: 'expected a leg result' };
     const result = { ...raw } as Record<string, unknown>;
-    if (Object.keys(result).some((k) => !['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail'].includes(k))) {
+    if (Object.keys(result).some((k) => !['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail', 'evidence'].includes(k))) {
       return { ok: false, error: 'unexpected field in channel result' };
     }
     const move = decide(result, course.graph, leg, from);
     if ('bug' in move) return { ok: false, error: move.why };
+    const evidence = result.evidence;
+    if (evidence !== undefined && (!isHttpsPointer(evidence) || move.kind === 'release')) {
+      return { ok: false, error: 'evidence must be an HTTPS URL on a completed move' };
+    }
     const outputs = checkedOutputs(result.outputs ?? [...staged.values()], course.schema, expected);
     checkMoveOutputs(outputs, course.graph, move, from, course.schema);
     const head = gitText(st.checkout, ['rev-parse', 'HEAD']).trim();
     let r: CallResult;
     if (move.kind === 'advance') {
       if (result.detail !== undefined) return { ok: false, error: 'detail is only available on an end' };
-      r = await post('/advance', { reached: move.reached, leg: move.leg, bars: move.bars, head_sha: head, ...(outputs.length ? { outputs } : {}) });
+      r = await post('/advance', { reached: move.reached, leg: move.leg, bars: move.bars, head_sha: head, ...(evidence ? { evidence } : {}), ...(outputs.length ? { outputs } : {}) });
       if (r.ok) { st.leg = move.leg; st.station = move.reached; }
     } else {
       const body = {
         end_reason: move.kind === 'suspend' ? `suspended:${move.reached}` : move.kind === 'release' ? `released:${move.reason}` : 'done',
         reached: move.reached, next: move.kind === 'done' ? null : move.next,
+        ...(evidence ? { ended_at_sha: evidence } : {}),
         ...(typeof result.detail === 'string' ? { detail: result.detail } : {}),
         ...(move.kind !== 'release' && outputs.length ? { outputs } : {}),
       };
@@ -417,16 +448,16 @@ function refusal(what: string, json: unknown): string {
   return `${what}: ${j.code ?? 'error'}${j.rule != null ? ` (rule ${String(j.rule)})` : ''} — ${j.message ?? JSON.stringify(json)}`;
 }
 
-function baseUrl(io: SessionIo, flag?: string, home?: string): string {
+function baseUrl(env: NodeJS.ProcessEnv, flag?: string, home?: string): string {
   if (flag) return flag;
-  if (io.env.BATON_URL) return io.env.BATON_URL;
-  return resolveHomes({ ...(home ? { flag: home } : {}), env: io.env }).inForce?.home.origin ?? DEFAULT_URL;
+  if (env.BATON_URL) return env.BATON_URL;
+  return resolveHomes({ ...(home ? { flag: home } : {}), env }).inForce?.home.origin ?? DEFAULT_URL;
 }
 
 /** The checkout's session state: `<git dir>/baton-session/`, mode 0700. */
-function stateDir(checkout: string): string {
+function stateDir(checkout: string, create = true): string {
   const dir = join(gitText(checkout, ['rev-parse', '--absolute-git-dir']).trim(), 'baton-session');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (create) mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
 
@@ -440,6 +471,23 @@ function socketPath(dir: string, claimId: number): string {
 function states(dir: string): { file: string; st: ClaimState }[] {
   return readdirSync(dir).filter((n) => /^claim-\d+\.json$/.test(n)).sort()
     .map((n) => ({ file: join(dir, n), st: JSON.parse(readFileSync(join(dir, n), 'utf8')) as ClaimState }));
+}
+
+function activeTicketHolders(checkout: string) {
+  const dir = stateDir(checkout, false);
+  return (existsSync(dir) ? states(dir) : []).filter(({ st }) => st.status === 'active');
+}
+
+export function hasActiveTicketHolder(checkout: string): boolean {
+  return activeTicketHolders(checkout).length > 0;
+}
+
+const sameBaton = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+
+/** Use a holder's key only to read the registry of the Baton it already speaks to. */
+export function ticketRegistryKey(checkout: string, url: string): string | null {
+  const keys = new Set(activeTicketHolders(checkout).filter(({ st }) => sameBaton(st.url, url)).map(({ st }) => st.key));
+  return keys.size === 1 ? keys.values().next().value ?? null : null;
 }
 
 function writeState(file: string, st: ClaimState): void {
