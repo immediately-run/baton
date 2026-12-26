@@ -50,10 +50,13 @@ export type Transport = (req: Request) => Promise<Response>;
  * token, and the runner secret once the first heartbeat returned it. */
 export type Auth = (method: string, url: string, body: string, secret: string | null) => Record<string, string>;
 
+/** An `Auth` that may first have to get a new credential, as a sync with a CI identity token does. */
+export type RenewingAuth = (...call: Parameters<Auth>) => ReturnType<Auth> | Promise<ReturnType<Auth>>;
+
 export interface ApiOptions {
   url: string;
   transport: Transport;
-  auth: Auth;
+  auth: RenewingAuth;
   /** R-BTN-197 (B-254): the `Baton-Client` value every call carries — `clientVersion()`'s by
    *  default (`baton/<version>`, `+dev` from a working tree). A test names another version to
    *  play a runner this code never shipped as. */
@@ -126,7 +129,7 @@ export class BatonApi {
   private async call(method: string, path: string, body?: unknown, check?: (v: unknown) => boolean): Promise<unknown> {
     const url = new URL(path, this.o.url);
     const text = body === undefined ? '' : JSON.stringify(body);
-    const headers = new Headers(this.o.auth(method, url.href, text, this.secret));
+    const headers = new Headers(await this.o.auth(method, url.href, text, this.secret));
     const bearer = checkBearerTransport(url, headers);
     headers.set('Content-Type', 'application/json');
     headers.set('Baton-Client', this.client);

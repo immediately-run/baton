@@ -22,15 +22,15 @@ const SYNC_CLAIMS = {
 
 export const SYNC_REPO_PATH = SYNC_CLAIMS.repository;
 
-async function sign(claims: Record<string, unknown>, { issuer, audience }: { issuer: string; audience: string }) {
+async function sign(claims: Record<string, unknown>, { issuer, audience, expires = '5m' }: { issuer: string; audience: string; expires?: string | Date }) {
   const key = await importJWK(JSON.parse(env.TEST_SIGNING_JWK!), 'ES256');
   return new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: 'baton-test' })
-    .setIssuer(issuer).setAudience(audience).setIssuedAt().setExpirationTime('5m').sign(key);
+    .setIssuer(issuer).setAudience(audience).setIssuedAt().setExpirationTime(expires).sign(key);
 }
 
 /** A GitHub Actions OIDC token; `over` replaces any claim (another repo, ref, workflow…). */
-export function syncToken(over: Record<string, unknown> = {}, opts: { issuer?: string; audience?: string } = {}) {
-  return sign({ ...SYNC_CLAIMS, ...over }, { issuer: opts.issuer ?? env.OIDC_ISSUER, audience: opts.audience ?? env.BATON_ORIGIN });
+export function syncToken(over: Record<string, unknown> = {}, opts: { issuer?: string; audience?: string; expires?: Date } = {}) {
+  return sign({ ...SYNC_CLAIMS, ...over }, { issuer: opts.issuer ?? env.OIDC_ISSUER, audience: opts.audience ?? env.BATON_ORIGIN, expires: opts.expires });
 }
 
 /** A GitLab CI `id_tokens` JWT from `issuer` (R-BTN-93), its audience `<origin>#<role>` unless given. */

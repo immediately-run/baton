@@ -205,7 +205,7 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     try {
       if (url && syncOrigin) {
         const auth = await resolveSyncAuth(syncOrigin, { syncKey: flags.identity }, env, fetchImpl);
-        signed = auth('GET', url.href, '', null);
+        signed = await auth('GET', url.href, '', null);
       } else if (maySign && url) signed = envAuth(credentialEnv, (material) => {
         const file = join(scratch, 'identity');
         writeFileSync(file, `${material.trim()}\n`, { mode: 0o600 });

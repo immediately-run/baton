@@ -6,7 +6,8 @@ import { createHash, randomInt } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../runner/api';
+import { decodeJwt } from 'jose';
+import { BatonApi, BatonRefusal, BatonUnreachable, envAuth, type Auth, type RenewingAuth, type Transport } from '../runner/api';
 import { syncOnce } from '../shared/batonSync.mjs';
 import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
@@ -89,8 +90,10 @@ export interface SyncArgs {
    * with, as a runner's are. Set, it is the sync's credential — the no-CI path. */
   syncKey?: string;
   transport?: Transport;
-  auth?: Auth;
+  auth?: RenewingAuth;
   sleep?: (ms: number) => Promise<void>;
+  /** The clock that a CI identity token's expiry is compared with. */
+  now?: () => number;
   log?: (line: string) => void;
 }
 
@@ -103,6 +106,10 @@ export const BUSY_RETRY_S = 60;
 
 /** Bound the actual wait as well as the knob: the sync step has only ten minutes. */
 const BUSY_RETRY_MAX_S = 600;
+/** A CI identity token is replaced this long before it expires (B-712): longer than one call may
+ *  take, with room for two clocks that differ a little. */
+const TOKEN_MARGIN_MS = 60_000;
+
 /** `BATON_SYNC_KEY`'s environment form of `--sync-key` (B-88). */
 const SYNC_KEY_ENV = 'BATON_SYNC_KEY';
 
@@ -775,7 +782,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
   const origin = resolveSyncOrigin(root, args.url);
   const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
-  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token });
+  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token, now: args.now });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
@@ -803,7 +810,10 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     if (held == null) return;
     const n = held;
     held = null;
-    await api.releaseObservation(n, failure).catch(() => {}); // best effort: it lapses in ten minutes anyway
+    // Best effort: it lapses in ten minutes anyway. But until then the next run is busy, so say so.
+    await api.releaseObservation(n, failure).catch((e: unknown) => {
+      log(`baton: could not give back observation ${n} (${e instanceof Error ? e.message : String(e)}); the next sync is busy until it lapses, in at most ten minutes (R-BTN-62)`);
+    });
   };
   const once = async () => {
     try {
@@ -878,9 +888,16 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       return at;
     },
     readHead: () => asResult(() => api.head()),
-    post: (body: Record<string, unknown>) => postAttestationParts(body, (part) => {
+    post: (body: Record<string, unknown>) => postAttestationParts(body, async (part) => {
+      const n = held;
       if (!('attestation_part' in part)) held = null;
-      return asResult(() => api.board(part));
+      try {
+        return await asResult(() => api.board(part));
+      } catch (e) {
+        // Without a credential nothing was sent, so the number is still this run's to give back.
+        if (!(e instanceof BatonUnreachable)) held = n;
+        throw e;
+      }
     }, syncKey ? MAX_SIGNED_BODY : undefined),
     isAncestor: async (a: string, b: string) => {
       try {
@@ -924,13 +941,38 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
 }
 
 /** Resolve the sync credential without requesting an observation or posting a snapshot. */
-export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
-  env = process.env, fetchImpl = fetch): Promise<Auth> {
+export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token, now = Date.now }: Pick<SyncArgs, 'syncKey' | 'token' | 'now'> = {},
+  env = process.env, fetchImpl = fetch): Promise<RenewingAuth> {
   const file = syncKey ?? (env[SYNC_KEY_ENV] || undefined);
   if (file) return syncKeyAuth(file);
   const bearer = token ?? env.BATON_SYNC_TOKEN;
   if (bearer && !origin.explicit) throw new Error('A sync bearer requires a trusted origin in --url or BATON_URL');
-  return bearerAuth(bearer ?? await actionsToken(origin.audience, env, fetchImpl));
+  if (bearer != null) return bearerAuth(bearer);
+  return renewingAuth(() => actionsToken(origin.audience, env, fetchImpl), now);
+}
+
+/** Sends the token that `request` answers, and asks for a new one shortly before it expires
+ *  (B-712): a CI identity token lasts five minutes, and a sync that reads many PRs takes longer.
+ *  If that request fails, so does the call, and the old token is not sent. */
+async function renewingAuth(request: () => Promise<string | null>, now: () => number): Promise<RenewingAuth> {
+  const get = async () => {
+    const token = await request();
+    return { auth: bearerAuth(token), renewAt: expiryOf(token) - TOKEN_MARGIN_MS };
+  };
+  let current = await get();
+  return async (...call) => {
+    if (now() >= current.renewAt) current = await get();
+    return current.auth(...call);
+  };
+}
+
+/** When a JWT expires, in ms. Baton judges the token, so one that can't be read here is sent as it is. */
+function expiryOf(token: string | null): number {
+  try {
+    return (decodeJwt(token!).exp ?? Infinity) * 1000;
+  } catch {
+    return Infinity;
+  }
 }
 
 /** This workflow run's GitHub Actions OIDC token for Baton (R-BTN-15), audience Baton's origin
