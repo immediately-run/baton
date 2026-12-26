@@ -89,6 +89,22 @@ export class OutsideWork {
     this.queue(ticket);
   }
 
+  serviceMerge(ticket: string, ref: string, partial: boolean, recordId: number) {
+    const pos = this.position(ticket);
+    if (!pos || !this.liveServiceArrival(pos.repository_id, recordId)) return;
+    const graph = this.c.graph(pos.repository_id, pos.course_id);
+    const legs = [...(graph?.legs ?? [])].filter(([leg, def]) => def.arrives?.fact === 'pr-merged'
+      && def.from.includes(pos.station) && (typeof def.arrives.next !== 'object' || def.arrives.verdict)
+      && (def.maxRuns == null || runsOf(graph!, leg, (JSON.parse(pos.path) as Step[]).map((s) => s.leg)) < def.maxRuns));
+    if (!partial && legs.length === 1) {
+      const [leg, def] = legs[0];
+      this.serviceArrival(ticket, { ref, leg, reached: def.to[0] }, recordId);
+    } else {
+      this.keep(ticket, ref, 'merged-early');
+      this.queue(ticket);
+    }
+  }
+
   private liveServiceArrival(repo: string, id: number): boolean {
     const row = this.rows<{ writer_key: string }>(`SELECT writer_key FROM work_attestation_status WHERE repository_id = ? AND id = ?
       AND NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)`, repo, id, this.c.now())[0];

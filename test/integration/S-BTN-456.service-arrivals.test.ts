@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { ARRIVAL_TYPE } from '../../src/core/outsideWork';
 import { COOPERATIVE } from '../../src/core/policy';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
-import { course, cutover, Git, keyCall, putRunnerGrant, rows, setAdminKeys, setClock, SSH_KEYS, withCore } from '../helpers';
+import { course, cutover, Git, keyCall, putRunnerGrant, register, rows, seedClaim, setAdminKeys, setClock, SSH_KEYS, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
@@ -13,6 +13,7 @@ const arrival = { type: ARRIVAL_TYPE, subject: { ticket: 'W', ref: REF }, nonce:
 const service = SSH_KEYS['vm-ed'];
 const secondService = SSH_KEYS['vm-p256'];
 let owner: TestKey;
+let git: Git;
 
 const records = () => rows('SELECT id, subject_json, writer_class, writer_key FROM attestations WHERE type = ?', ARRIVAL_TYPE);
 const history = () => rows("SELECT reached FROM ticket_history WHERE ticket_id = 'docs:W' AND kind = 'fact-arrival'");
@@ -34,7 +35,7 @@ beforeEach(async () => {
     policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations,
       [ARRIVAL_TYPE]: ['runner', `service:${service.fingerprint}`], 'std:checks@1': [`service:${SSH_KEYS['vm-p256'].fingerprint}`] } },
   }, 'PUT')).toMatchObject({ status: 200 });
-  const git = new Git();
+  git = new Git();
   git.registry = [course(1, 1, { course: CREATE_PR_COURSE })];
   expect(await git.add('W').post()).toMatchObject({ status: 200 });
   await cutover();
@@ -63,6 +64,44 @@ it('refuses another service, a runner and an owner without recording or moving',
   expect(await records()).toEqual([]);
   expect(await history()).toEqual([]);
   expect(await position()).toEqual([{ station: 'filed' }]);
+});
+
+it.each([false, true])('S-BTN-468: routes a verified merge or retains partial evidence (partial: %s)', async (partial) => {
+  const body = { ...arrival, value: { kind: 'pr-merged', ref: REF, ...(partial ? { partial: true } : {}) } };
+  const first = await keyCall(service, PATH, body);
+  expect(first).toMatchObject({ status: 200 });
+  expect(await keyCall(service, PATH, { ...body, nonce: 'retried' })).toEqual(first);
+  expect(await records()).toHaveLength(1);
+  expect(await position()).toEqual([{ station: partial ? 'filed' : 'merged' }]);
+  if (partial) expect(await rows("SELECT ref FROM ticket_evidence WHERE ticket_id = 'docs:W'")).toEqual([{ ref: REF }]);
+});
+
+it('S-BTN-468: only the named reader can report and clear a registered repository rewrite', async () => {
+  const path = '/v1/repositories/docs/merge-facts';
+  const context = await keyCall(service, path, undefined, 'GET');
+  expect(context).toMatchObject({ status: 200, json: { live: ['W'] } });
+  const report = { path: context.json.home.path, cursor: 'a'.repeat(40), head: 'b'.repeat(40) };
+  expect(await keyCall(secondService, path, report)).toMatchObject({ status: 403 });
+  expect(await keyCall(service, path, { ...report, path: 'wrong/path' })).toMatchObject({ status: 400 });
+  expect(await keyCall(service, path, report)).toMatchObject({ status: 200 });
+  expect(await keyCall(service, path, report)).toMatchObject({ status: 200 });
+  const notices = () => rows("SELECT outcome FROM conditions WHERE type = 'baton.merge-history-rewritten'");
+  expect(await notices()).toEqual([{ outcome: 'open' }]);
+  expect(await keyCall(service, path, { ...report, cursor: null, head: null })).toMatchObject({ status: 200 });
+  expect(await notices()).toEqual([{ outcome: 'closed' }]);
+});
+
+it('S-BTN-468: exports non-GitHub claim PRs and distinguishes closed tickets from unmaterialized ones', async () => {
+  expect(await git.close('Closed', 'done').post()).toMatchObject({ status: 200 });
+  const { id } = await register();
+  const prs = ['https://gitea.example.org/acme/code/pulls/7', 'https://gitlab.example.org/acme/sub/code/-/merge_requests/8'];
+  await seedClaim({ ticket_id: 'docs:W', runner_id: id, request_id: 'reported-prs', nonce: 'reported-prs',
+    snapshot_sha: '', claimed_at: NOW, status: 'active', resume_json: JSON.stringify({ prs: [...prs, 'not-a-pr/pull/42'] }) });
+  const context = await keyCall(service, '/v1/repositories/docs/merge-facts', undefined, 'GET');
+  expect(context).toMatchObject({
+    status: 200, json: { live: ['W'], closed: ['Closed'], claim_prs: { W: expect.arrayContaining(prs) } },
+  });
+  expect(context.json.claim_prs.W).toHaveLength(2);
 });
 
 it('refuses a malformed value, a mismatched subject and a ticket Baton does not hold', async () => {

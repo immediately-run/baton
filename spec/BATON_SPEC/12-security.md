@@ -713,7 +713,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     and `std:git.commit@1` also have standard schemas. The holder's `std:arrival@1` and a
     deliverer's `std:effect@1` remain
     [proposed](../proposals/security.md).
-- **R-BTN-192 (the fact reader).** `status: partly B-403` A fact reader posts `std:arrival@1`
+- **R-BTN-192 (the fact reader).** `status: built` A fact reader posts `std:arrival@1`
   to the work-record route (R-BTN-181) with an SSH signature from a `service:` key named in
   that arena's `attestations` entry for the type. No other writer class can post an arrival
   on this route. The subject binds the arena's ticket and the value's `ref` (the PR URL for
@@ -721,8 +721,24 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   the id of its record still in force, or records a new arrival if none is in force. A service
   arrival cannot supply a next leg, so Baton refuses one on a verdict-mapped leg that has no
   fixed verdict. Baton judges placement by R-BTN-39; deferred candidates are checked separately,
-  and only a still-in-force record from a writer that still counts may move the ticket. The forge
-  reader itself is not built.
+  and only a still-in-force record from a writer that still counts may move the ticket.
+  - The reader runs on a separate host with read-only forge access. It polls the registered
+    repositories' default branches, walks the new first-parent commits in order and saves its
+    cursor only after finishing each commit. It never advances past a failed read or post.
+    Initialization takes the current head as its baseline. A rewritten history latches the
+    cursor and raises the repository notice in R-BTN-163, until the operator resets the cursor.
+  - Reported claim ancestry, a PR number in the commit subject and the forge's association
+    lookup are candidate locators, in that order. The reader requires the forge to confirm
+    that the PR merged to the default branch and names the commit as its merge result,
+    including the final landed commit of a rebase. It requires a unique live ticket mapping
+    by the course's branch pattern or the ticket's PR list and excludes `baton-ticket/*` filing
+    branches. A uniquely mapped ticket in the ticket store that Baton has not yet materialized
+    leaves its commit pending; closed tickets do not. It does not infer a pusher. Plain git
+    has ancestry but no verifiable PR URL, so it never produces a `pr-merged` fact.
+  - The reader sends `{kind: "pr-merged", ref}`; it adds `partial: true` when the ticket's PRs
+    do not satisfy the completion check shared with R-BTN-203. Baton chooses the fact leg
+    from the course. If there is no unique eligible merge edge, or the merge is partial,
+    Baton keeps the ref as `merged-early` evidence instead of placing the ticket (R-BTN-39).
 - **R-BTN-182 (trusted runners).** `status: specified B-140 B-189 B-266` A trusted runner's grant
   names the capability a leg marked `trusted: true` requires exactly (rule `trusted`). The only
   non-human credential able to perform that leg's action is held by the runner's host or by a

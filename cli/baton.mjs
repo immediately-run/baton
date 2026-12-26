@@ -1515,7 +1515,7 @@ const HELP_TOPICS = {
   tickets: 'new | claim | set | done | check | next',
   leg: 'raise | replay | log',
   decision: 'list | answer',
-  repo: 'sync | init | migrate-markers',
+  repo: 'sync | init | migrate-markers | read-merges',
   home: 'list | use | add | remove | show',
   queue: 'add | list | remove',
   key: 'create FILE',
@@ -1807,6 +1807,11 @@ Example: baton report soak docs --max-idle-share 10 --json
     // `fence` are the holder's and the pre-push hook's own, started by `claim`.
     const { sessionMain } = (await import('../scripts/baton-session.mjs')).default;
     return sessionMain(argv.slice(1), { cli: fileURLToPath(import.meta.url), dev: devOverride });
+  }
+  if (argv[0] === 'repo' && argv[1] === 'read-merges') {
+    const { mergeReaderMain } = (await import('../scripts/baton-cli.mjs')).default;
+    process.exitCode = await mergeReaderMain(argv.slice(2));
+    return;
   }
   if (argv[0] === 'repo' && (argv[1] === 'sync' || argv[1] === 'init' || argv[1] === 'migrate-markers')) {
     // §2f, R-BTN-127's names: the defaults are TypeScript under src/defaults, bundled the same way.

@@ -1,6 +1,7 @@
 // The checkout and published CLI expose the same command namespaces (B-280).
 export const CLI_ENTRIES = {
   'baton-cli.mjs': [
+    { entry: 'src/defaults/merge-reader-command.ts', exports: ['mergeReaderMain'] },
     { entry: 'src/defaults/cli.ts', exports: ['initMain', 'showCourseMain', 'parseSyncArgs', 'syncMain', 'migrateMarkersMain', 'prebuildDefaults', 'writeStandardSources', 'remoteSlug', 'verifyConfigMain'] },
     { entry: 'src/defaults/course-diff.ts', exports: ['changesBaton', 'courseDiffBlock', 'courseDiffCommit'] },
     { entry: 'src/defaults/tickets.ts', exports: ['ticketsMain'] },

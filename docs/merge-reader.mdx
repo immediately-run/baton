@@ -1,0 +1,32 @@
+---
+title: Running the merge fact reader
+description: Poll registered default branches from a separate host and report verified PR landings to Baton.
+---
+
+Run `baton repo read-merges CONFIG.json` about once a minute with a single, non-overlapping
+timer (for example, wrap the command in `flock`). Run it outside leg sessions. Give the reader
+full Git mirrors with trusted `origin` remotes, read-only forge credentials for its registered
+repositories, and a registered SSH service key named in the arena's `std:arrival@1` policy.
+The host configuration is not read from the arena checkout:
+
+```json
+{
+  "url": "https://baton.example.com",
+  "arena": "work",
+  "key": "/srv/baton-reader/service-key",
+  "state": "/srv/baton-reader/cursors",
+  "mirrors": { "org/work": "/srv/baton-reader/work.git" }
+}
+```
+
+Use a private state directory for each arena and include a mirror for each registered code
+repository. The command reads the pinned default-branch Markdown ticket store and course
+branch patterns (including sourced course settings, cached under `state`) without executing
+repository code. It fetches the latest heads and returns
+after draining the available commits. A failed read or post is retried at the same commit on
+the next run. The first run records a baseline, not a historical backfill.
+
+For `baton.merge-history-rewritten`, stop the timer, investigate the rewrite, and, only if
+accepting the new history, remove that repository's cursor file from the state directory.
+The next successful run establishes a new baseline and clears the notice. This intentionally
+does not attest anything in the rewritten interval.

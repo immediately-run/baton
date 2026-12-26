@@ -12,7 +12,7 @@ import { checkConfirmations, type OutsideNeed } from './validate';
 import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
 import { arenaCapabilityTypes } from './executorCaps';
 import { qualify, type Repository } from './registry';
-import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
+import { DEFAULT_FORGE, FORGE_SHAPES, parsePrUrl } from './forges';
 import { canonicalJson, sha256HexSync } from './policy';
 import { logEvent } from './db';
 import { DispatchTransportError } from './dispatch';
@@ -780,7 +780,7 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now' | 'store' 
     runner_pushers: JSON.parse(core.sql<{ runner_pushers: string | null }>('SELECT runner_pushers FROM repositories WHERE id = ?', repo)[0]?.runner_pushers ?? 'null'),
     positions: Object.fromEntries(parsed),
     verdict_refs: group((r) => /#(?:issuecomment|pullrequestreview)-\d+$/.test(r.ref)),
-    claim_prs: group((r) => /\/pull\/\d+$/.test(r.ref) && r.leg !== 'merge'),
+    claim_prs: group((r) => r.leg !== 'merge' && parsePrUrl(r.ref) !== null),
     claim_shas: group((r) => /^[a-f0-9]{40}$/i.test(r.ref)),
     merge_refs: group((r) => r.leg === 'merge'),
   };

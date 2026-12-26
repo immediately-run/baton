@@ -214,6 +214,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **Core's own conditions** (`baton.*`) are raised by Baton in the transaction
     that finds the cause. They sit on the ticket, arena or runner concerned, or on the tenant
     when none applies.
+    - **`baton.merge-history-rewritten`** is an arena `notify` scoped to the registered
+      repository path, raised when the policy-named merge reader reports a rewrite and closed
+      when it reports a reset (R-BTN-192).
     - **`baton.person-need`** is a `notify` on the ticket, raised when a leg posts a person need
       (R-BTN-120). It carries the posting leg and run, need index and text, and is listed by the
       person filter for delivery. It closes when the need is acknowledged, the source replaces
