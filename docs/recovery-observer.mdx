@@ -60,12 +60,14 @@ hours of queue movement and finishes. A return can be an expected loop. A
 fall in finishes can be temporary. Verify the proposed check against the
 capacity table, hourly flow and ticket outcomes before intervening.
 
-The private observer and Baton can upgrade independently. A successful snapshot
-with `Baton-Recovery-Signals: 1` enables the extra counts on the next alarm.
-The alarm that detects a change in support skips diagnosis to avoid spending
-reservations on obsolete evidence. An older observer keeps the existing feed and checks. After rollback, a rejected
-snapshot resets negotiation. Updating Baton alone leaves the private Worker at
-its deployed revision. The enrollment and credit checks below still apply.
+The minimum compatible observer is the grouped investigation version at
+`f6efef6ae`. Older versions lack the required hold evidence format. With that
+baseline in place, the private observer and Baton can upgrade independently.
+Before sending additional counts, each alarm or manual request checks for
+`Baton-Recovery-Signals: 1` with a private capability request. This request
+records no snapshot and reserves no model call. Without support, Baton sends
+the grouped investigation format. Updating Baton alone leaves the private
+Worker at its deployed revision. The enrollment and credit checks below still apply.
 
 The alarm checks at most once per minute, even with no dashboard open. It sends
 up to eight incidents, prioritizing the largest queue excesses. Remaining slots
@@ -80,7 +82,9 @@ coverage is incomplete. Inference starts when:
 An administrator can use **Investigate now** before a warning reaches those
 thresholds, or **Reinvestigate** with a question about priority, runners,
 retries or recurrence. Manual requests share the budget and are limited to
-one per minute per incident. The dashboard continues to show measured evidence
+one per minute per incident. Questions about runners, retries and recurrence
+require held groups. If the groups clear, refresh before asking a new question.
+The dashboard continues to show measured evidence
 when inference is unavailable. Investigating never selects or retries a ticket.
 
 Example `settings.json` for the standalone Node process, with a fictional reviewed

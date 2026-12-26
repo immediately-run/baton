@@ -3,7 +3,7 @@
 import { claimIsStalled, STALLED_MS } from './claims';
 import { isClaimLeaseLive } from './runnerLiveness';
 import { largestExcesses } from './queues';
-import type { Incident, Investigation, Observer, Store } from './ports';
+import type { Gate, Incident, Investigation, Observer, Store } from './ports';
 import { detection, examine, type Hold } from './recoveryEvidence';
 import type { Focus } from '../shared/recovery';
 import { BatonError } from './http';
@@ -120,7 +120,7 @@ export function incident(course: string, leg: string, depth: number, limit: numb
 // The observer owns durable deduplication and spend. This ephemeral copy is
 // display-only, keyed again by current evidence. A cold start loses no actions.
 export class Recovery {
-  private latest = new Map<string, { at: number; signals: Incident['signals']; result: Investigation | null }>();
+  private latest = new Map<string, { at: number; base: string; result: Investigation | null }>();
   private pending = false;
   private next = 0;
   private manual = new Set<string>();
@@ -128,11 +128,7 @@ export class Recovery {
 
   enabled(repo: string) { return repo === this.observer?.repository; }
 
-  private project(core: RecoveryCore, repo: string, packet: Incident, now: number) {
-    return packet.watch || this.observer?.supportsSignals === false ? packet : withSignals(core, repo, packet, now);
-  }
-
-  async investigate(core: RecoveryCore, repo: string, input: { course: string; leg: string; notice: number; reraised: number; focus: Focus }, now: number) {
+  async investigate(core: RecoveryCore & Gate, repo: string, input: { course: string; leg: string; notice: number; reraised: number; focus: Focus }, now: number) {
     const { store } = core;
     const observer = this.observer;
     if (!observer || repo !== observer.repository) throw new BatonError('forbidden', 'No private observer is enrolled for this arena.');
@@ -147,14 +143,18 @@ export class Recovery {
     if (p.occurrence !== input.notice || (p.watch ? !p.trigger || p.raised !== input.reraised : p.reraised !== input.reraised)) {
       throw new BatonError('invalid-params', 'This queue warning changed. Refresh the course before investigating.');
     }
+    if (focus !== 'priority' && !p.findings?.length) throw new BatonError('invalid-params', 'No held groups remain for this question. Refresh the course.');
     const key = JSON.stringify(p);
     if (this.manual.has(key)) throw new BatonError('invalid-params', 'An investigation is already running for this queue.');
     this.manual.add(key);
     try {
-      const packet = this.project(core, repo, p, now);
-      const result = await observer.diagnose(packet, focus).catch(() => null);
+      const packet = p.watch ? p : withSignals(core, repo, p, now);
+      const result = await core.outside(async () => {
+        const legacy = packet.signals && observer.supportsSignals && !await observer.supportsSignals();
+        return observer.diagnose(legacy ? p : packet, focus);
+      }).catch(() => null);
       if (!result) throw new BatonError('invalid-params', 'No new assessment. Check observer availability and inference budget. Manual requests are limited to one per minute per warning.');
-      this.latest.set(key, { at: now, signals: packet.signals, result });
+      this.latest.set(JSON.stringify(packet), { at: now, base: key, result });
       return { created: result.created };
     } finally {
       this.manual.delete(key);
@@ -163,11 +163,13 @@ export class Recovery {
 
   lookup(core: RecoveryCore, repo: string, packet: Incident, now: number) {
     if (repo !== this.observer?.repository) return undefined;
-    const found = this.latest.get(JSON.stringify(packet));
-    if (!found?.result || now < found.at || now - found.at > 180_000 || (found.result.expires != null && found.result.expires <= now)) return null;
+    const base = JSON.stringify(packet);
+    if (![...this.latest.values()].some(entry => entry.base === base && entry.result)) return null;
     try {
-      const current = this.project(core, repo, packet, now);
-      return JSON.stringify(current.signals) === JSON.stringify(found.signals) ? found.result : null;
+      const current = packet.watch ? packet : withSignals(core, repo, packet, now);
+      const found = this.latest.get(JSON.stringify(current));
+      if (!found?.result || now < found.at || now - found.at > 180_000 || (found.result.expires != null && found.result.expires <= now)) return null;
+      return found.result;
     } catch {
       return null;
     }
@@ -181,7 +183,6 @@ export class Recovery {
     try {
       const repo = observer.repository;
       const { store } = core;
-      const extended = observer.supportsSignals !== false;
       const limit = 8;
       const queues = largestExcesses(store, repo, limit);
       const stalls = new Map<string, ReturnType<typeof stalledRuns>>();
@@ -190,7 +191,7 @@ export class Recovery {
         stalls.set(q.course_id, runs);
         const packet = detection(store, repo, incident(q.course_id, q.leg, q.depth, q.max_queue,
           queueEvidence(store, repo, q.course_id, q.leg, now), runs), now);
-        return this.project(core, repo, packet, now);
+        return withSignals(core, repo, packet, now);
       });
       const candidates = watchQueues(store, repo, now);
       let examined = 0;
@@ -205,17 +206,22 @@ export class Recovery {
       }
       // Silence and a healthy empty snapshot must be distinguishable to the independent watchdog.
       const prior = new Map(this.latest);
-      await observer.snapshot?.(packets, queues.length > limit || examined < candidates.length);
-      // Wait for a consistent snapshot before spending reservations after an upgrade.
-      if (extended !== (observer.supportsSignals !== false)) return;
+      // Pin the wire format for this batch. Always retain the full local evidence
+      // for comparison, even if an older receiver needs a smaller projection.
+      const legacy = packets.some(p => p.signals) && observer.supportsSignals && !await observer.supportsSignals();
+      const batch = packets.map(packet => {
+        const { signals, ...base } = packet;
+        const wire: Incident = legacy && signals ? base : packet;
+        return { base, packet, wire };
+      });
+      await observer.snapshot?.(batch.map(b => b.wire), queues.length > limit || examined < candidates.length);
       const updated: typeof this.latest = new Map();
-      await Promise.all(packets.map(async p => {
+      await Promise.all(batch.map(async ({ wire: p, base, packet }) => {
         if (!p.occurrence && !p.watch) return;
         // The journal can also return a prior manual assessment. Without a
         // trigger this is a cache-only read, never an inference reservation.
         const result = await (p.trigger || p.signals ? observer.diagnose(p) : observer.cached?.(p))?.catch(() => null) ?? null;
-        const { signals, ...base } = p;
-        updated.set(JSON.stringify(base), { at: now, signals, result });
+        updated.set(JSON.stringify(packet), { at: now, base: JSON.stringify(base), result });
       }));
       // An operator may have finished a fresh investigation while the alarm
       // awaited its snapshot or another queue's slower response.

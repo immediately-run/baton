@@ -563,8 +563,8 @@ Designs for this section that are not built are on the proposal page
       in total, a drop of at least half from at least two finishes, or no net
       drainage in either hour or the current partial hour.
 
-    An administrator session
-    may request a fresh assessment with a focus, once a minute per incident.
+    An administrator session may request a fresh assessment with a focus,
+    once a minute per incident. Only priority applies without a held group.
     Reuse unchanged evidence. Dashboard reads spend no inference budget.
     For held work the observer compares attempts, runners, revisions or outcomes
     over at most 20 groups, then ranks up to five. An automatic investigation

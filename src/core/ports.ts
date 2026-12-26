@@ -167,8 +167,8 @@ export interface Config {
   TEST_GITLAB_JWKS?: string;
 }
 
-/** §3: a signed request's signature check (R3-1239) may let another request run. The Durable Object's
- *  input gate opens there by itself; the local queue is released. */
+/** §2.1: release the local queue during signature checks, archival and manual
+ *  observer requests. The Durable Object's input gate opens at the await. */
 export interface Gate {
   outside<T>(work: () => Promise<T>): Promise<T>;
 }
@@ -198,7 +198,7 @@ export type Incident = {
 export type Investigation = import('../shared/recovery').Analysis;
 export type Observer = {
   repository: string;
-  readonly supportsSignals?: boolean;
+  supportsSignals?: () => Promise<boolean>;
   snapshot?: (packets: Incident[], truncated: boolean) => Promise<void>;
   cached?: (packet: Incident) => Promise<Investigation | null>;
   diagnose: (packet: Incident, focus?: import('../shared/recovery').Focus) => Promise<Investigation | null>;

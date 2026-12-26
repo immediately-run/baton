@@ -73,6 +73,7 @@ export function analyst(db, config, infer, clock = Date.now) {
   const book = casebook(db, repository);
   return async request => {
     if (request?.repository !== repository) return null;
+    if (request.capabilities === true && only(request, ['repository', 'capabilities'])) return { capabilities: true };
     const now = clock();
     if (Array.isArray(request.packets)) {
       const { packets, truncated } = request;
@@ -93,7 +94,8 @@ export function analyst(db, config, infer, clock = Date.now) {
     const scope = fingerprint([repository, p.course, p.leg, p.occurrence, p.reraised]);
     let manual = db.prepare('SELECT * FROM manual_investigations WHERE scope = ?').get(scope);
     if (request.focus !== undefined) {
-      if (!modern || !['priority','retry','recurrence','runner'].includes(request.focus) || (manual && now - manual.requested < 60_000)) return null;
+      if (!modern || (!deep && request.focus !== 'priority') || !['priority','retry','recurrence','runner'].includes(request.focus) ||
+          (manual && now - manual.requested < 60_000)) return null;
       manual = { requested: now, evidence: identity, focus: request.focus };
     }
     if (manual?.evidence !== identity) manual = undefined;

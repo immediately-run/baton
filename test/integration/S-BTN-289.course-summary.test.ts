@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { ORIGIN, advance, claimItem, course, endClaim, keyCall, tick, register, rows, setClock, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { courseFixture, FILE, type CourseFixture } from '../lib/courseFixture';
-import { call as hostCall } from '#host';
+import { call as hostCall, HOST } from '#host';
 import { postSession } from '../lib/needsYouFixture';
 import { project } from '../../scripts/watch/signals.mjs';
 import { drainEstimate } from '../../src/core/courseMetrics';
@@ -133,18 +133,26 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
 
   it('lets a manual answer finish while the alarm waits and never overwrites it with an older assessment', async () => {
     const advice = { created: T0, hypothesis: 'Capacity', check: 'Check waits', uncertainty: 'Unknown', sources: ['queue'] };
-    const now = T0 + 1_800_000;
+    const now = T0 + 3 * 3_600_000;
+    await setClock(now);
     await withCore(async c => {
       const observed: Incident[][] = [];
-      let finish!: () => void;
+      let start!: () => void, finish!: () => void;
+      const started = new Promise<void>(resolve => { start = resolve; });
       const snapshot = new Promise<void>(resolve => { finish = resolve; });
       const concurrent = new Recovery({
         repository: 'docs',
-        snapshot: async packets => { observed.push(packets); await snapshot; },
-        diagnose: async (_p, focus) => focus ? { ...advice, focus } : advice,
+        supportsSignals: async () => true,
+        snapshot: async packets => { observed.push(packets); start(); await snapshot; },
+        diagnose: async (p, focus) => {
+          expect(p.signals).toMatchObject({ unavailable: 4 });
+          return focus ? { ...advice, focus } : advice;
+        },
       });
       const alarm = concurrent.observe(c, now);
-      const packet = observed[0][0];
+      await started;
+      const { signals, ...packet } = observed[0][0];
+      expect(signals).toMatchObject({ unavailable: 4 });
       await concurrent.investigate(c, 'docs', { course: packet.course, leg: packet.leg,
         notice: packet.occurrence!, reraised: packet.reraised!, focus: 'priority' }, now);
       finish();
@@ -357,25 +365,62 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       await withCore(c => c.conditions.raiseCore('baton.retries', { ticket, reason }));
     }
     let updated = false;
-    const recovery = new Recovery(recoveryObserver('docs', async body => {
-      const { packets, incident } = JSON.parse(body);
+    const connect = () => new Recovery(recoveryObserver('docs', async body => {
+      const { packets, incident, capabilities } = JSON.parse(body);
+      if (capabilities) return updated
+        ? new Response(null, { status: 204, headers: { 'Baton-Recovery-Signals': '1' } })
+        : new Response(null, { status: 422 });
       if (!packets) {
         diagnoses.push(incident);
         return new Response(null, { status: 422 });
       }
       snapshots.push(packets);
       if (!updated && packets.some((p: Incident) => p.signals)) return new Response(null, { status: 422 });
-      return new Response(null, { status: 204, headers: updated ? { 'Baton-Recovery-Signals': '1' } : {} });
+      return new Response(null, { status: 204 });
     }));
-    for (const [i, version] of [false, true, true, false, false].entries()) {
+    const warm = connect();
+    for (const [i, version] of [false, true, true, false, true].entries()) {
       updated = version;
+      const recovery = i % 2 ? connect() : warm;
       const now = T0 + 3 * 3_600_000 + i * 60_000;
       await setClock(now);
       await withCore(c => recovery.observe(c, now));
     }
-    expect(snapshots.map(p => !!p[0].signals)).toEqual([false, false, true, true, false]);
-    // Neither the upgrade snapshot nor the rejected rollback snapshot can spend a reservation.
-    expect(diagnoses).toEqual([snapshots[0][0], snapshots[2][0], snapshots[4][0]]);
+    expect(snapshots.map(p => !!p[0].signals)).toEqual([false, true, true, false, true]);
+    expect(diagnoses).toEqual(snapshots.map(p => p[0]));
+  });
+
+  it.runIf(HOST === 'local')('releases the local queue during cold manual investigation and retains the matching answer', async () => {
+    const now = T0 + 3 * 3_600_000;
+    await setClock(now);
+    const notice = (await get('roadmap-pr')).json.legs[0].queue.recovery.notice;
+    let start!: () => void, finish!: () => void;
+    const started = new Promise<void>(resolve => { start = resolve; });
+    const delayed = new Promise<void>(resolve => { finish = resolve; });
+    const sent: Incident[] = [];
+    const recovery = new Recovery(recoveryObserver('docs', async body => {
+      const { capabilities, packets, repository, incident, focus } = JSON.parse(body);
+      if (capabilities) return new Response(null, { status: 204, headers: { 'Baton-Recovery-Signals': '1' } });
+      if (packets) return new Response(null, { status: 204 });
+      sent.push(incident);
+      if (focus) { start(); await delayed; }
+      return Response.json({ repository, incident, created: now, sources: ['queue'], hypothesis: 'Check', uncertainty: 'Sample',
+        check: focus ? 'Manual' : 'Alarm', ...(focus && { focus, trigger: 'manual' }) });
+    }));
+    const ask = withCore(c => recovery.investigate(c, 'docs', { course: 'roadmap-pr', leg: 'implement',
+      focus: 'priority', notice: notice.id, reraised: notice.reraised }, now));
+    try {
+      await started;
+      await register('vm-b', { session_name: 'back' });
+      await withCore(c => recovery.observe(c, now));
+    } finally {
+      finish();
+      await ask;
+    }
+    expect(sent[0].signals).toMatchObject({ unavailable: 4, saturated: 0 });
+    const { signals, ...base } = sent[1];
+    expect(signals).toMatchObject({ intake: 4 });
+    expect(await withCore(c => recovery.lookup(c, 'docs', base, now))).toMatchObject({ check: 'Alarm' });
   });
 
   it('distinguishes full sessions from missing protocols and suppresses incomplete fleet conclusions', () => {

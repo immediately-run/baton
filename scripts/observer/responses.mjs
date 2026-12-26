@@ -107,10 +107,10 @@ export function service(db, env, send = fetch, clock = Date.now) {
         return empty(result && enrolled(env, clock()) ? 204 : 422);
       }
       if (data.probe !== undefined) return empty(403);
-      if (Array.isArray(data.packets)) {
-        return (await run(data))?.recorded
-          ? new Response(null, { status: 204, headers: { 'Baton-Recovery-Signals': '1' } }) : empty(422);
+      if (data.capabilities === true && Object.keys(data).length === 2) {
+        return new Response(null, { status: 204, headers: { 'Baton-Recovery-Signals': '1' } });
       }
+      if (Array.isArray(data.packets)) return (await run(data))?.recorded ? empty(204) : empty(422);
       if (env.OBSERVER_MODE !== 'live' || !enrolled(env, clock())) return empty(503);
       const result = await run(data);
       if (!result || !enrolled(env, clock())) return empty(422);

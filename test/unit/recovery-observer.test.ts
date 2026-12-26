@@ -202,10 +202,10 @@ describe('S-BTN-289 independent recovery observer', () => {
       if (!address || typeof address === 'string') throw new Error('no local address');
       const observer = recoveryObserver('docs', (body, signal) =>
         fetch(`http://127.0.0.1:${address.port}/diagnose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }))!;
-      expect(observer.supportsSignals).toBe(false);
+      expect(await observer.supportsSignals!()).toBe(true);
       expect(status(db, 'docs', now).stale).toBe(true);
       await observer.snapshot!([incident], false);
-      expect(observer.supportsSignals).toBe(true);
+      expect(await observer.supportsSignals!()).toBe(true);
       expect(status(db, 'docs', now)).toMatchObject({ stale: false, packets: [incident] });
       expect(status(db, 'docs', now + 180_000).stale).toBe(true);
       const result = await observer.diagnose(incident);

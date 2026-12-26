@@ -30,9 +30,10 @@ it('S-BTN-289: accepts snapshots without enrollment, blocks foreign or malformed
   for (const settings of [{ OBSERVER_MODE: undefined }, { OBSERVER_MODE: 'other' }, { CREDITS_ONLY_CONFIRMED: 'no' }, { OPENAI_PROJECT: '' }, { OPENAI_API_KEY: '' },
     { CREDIT_START_MS: String(start + 1) }, { CREDIT_END_MS: String(start) }, { CREDIT_END_MS: String(start + 32 * day) }]) {
     const run = service(journal(), { ...env, ...settings }, send, () => start);
-    const snapshot = await run(request({ packets: [incident], truncated: false }));
-    expect(snapshot.status).toBe(204);
-    expect(snapshot.headers.get('Baton-Recovery-Signals')).toBe('1');
+    const support = await run(request({ capabilities: true }));
+    expect(support.status).toBe(204);
+    expect(support.headers.get('Baton-Recovery-Signals')).toBe('1');
+    expect((await run(request({ packets: [incident], truncated: false }))).status).toBe(204);
     expect((await run(request({ incident }))).status).toBe(503);
   }
   const run = service(journal(), env, send, () => start);
@@ -143,12 +144,15 @@ it('S-BTN-289: counts failures and concurrent attempts against both caps, even a
 
 it('S-BTN-289: replays pressure after retries without exporting identities or inferring saturation from a refusal', async () => {
   const signals = { unavailable: 4, saturated: 4, retry_waiting: 16 };
-  const queue = { ...incident, depth: 22, groups: [], signals };
+  const queue = { ...incident, depth: 22, groups: [], signals, findings: [], closed: false, active: 0 };
   const send = vi.fn(async () => reply('capacity'));
   const run = service(journal(), env, send, () => start);
   for (const bad of [{ ...signals, runner: 'private' }, { ...signals, saturated: 5 }, { ...signals, intake: 1 }, { unavailable: 1 },
     { returns: 'secret' }, { finishes_after: 1 }, { no_drain: false }, { retry_waiting: 23 }]) {
     expect((await run(request({ incident: { ...queue, signals: bad } }))).status).toBe(422);
+  }
+  for (const focus of ['runner', 'retry', 'recurrence']) {
+    expect((await run(request({ incident: queue, focus }))).status).toBe(422);
   }
   expect(send).not.toHaveBeenCalled();
   const result = await (await run(request({ incident: queue }))).json();
