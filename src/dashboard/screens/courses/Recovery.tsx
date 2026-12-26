@@ -185,6 +185,8 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
         return <div key={leg}>
           <strong>Recovery plan · <Text mono value={leg} /></strong>
           <p>Review one ticket first. Retry lifts the hold; verify a claim or departure and watch for another hold. Park keeps the hold.</p>
+          {queue.over && queue.max_queue != null && <p>Net departures needed to clear the warning: {queue.depth - queue.max_queue}.
+            Potential departures from the first group: {r.findings![order[0]].count}.</p>}
           {sampled < r.held && <p>Showing {sampled} of {r.held} holds. Up to 50 per reason, open decisions first.</p>}
           {r.held < queue.depth && health && <p><Link to={health}>Check capacity for {queue.depth - r.held} unheld tickets</Link></p>}
           {order.map(i => {

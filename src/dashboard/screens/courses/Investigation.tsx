@@ -70,13 +70,13 @@ export function Recommendation({ finding, items, repository, leg }: {
     (finding.count >= 3 && ['checks','conflict','contract','capability'].includes(finding.remedy));
   const strong = ['gate','conflict','checks','changes','waiting','contract','spec','capability','revision','recurred'].includes(finding.remedy);
   return <>
-    <h4>{title} · {items.length}{first.last_leg && <> · last leg <Text mono value={first.last_leg} /></>}</h4>
+    <h4>{title} · {items.length} {items.length === 1 ? 'ticket' : 'tickets'}{first.last_leg && <> · last leg <Text mono value={first.last_leg} /></>}</h4>
     <p>{step}</p>
-    <p className="mut">{strong ? 'Recorded blocker or change' : 'Cause unverified'} · {finding.decisions} open decisions
+    <p className="mut">{strong ? 'Recorded blocker or change' : 'Cause unverified'} · {finding.decisions} open {finding.decisions === 1 ? 'decision' : 'decisions'}
       {finding.runners > 0 && ` · ${finding.runners} distinct runner${finding.runners === 1 ? '' : 's'}`}
       {finding.matches >= 2 && ` · ${finding.matches} matching error reports`}
       {finding.reheld > 0 && ` · ${finding.reheld} held again`}</p>
-    {finding.history && <p>Same queue and hold reason · {finding.history.retries} retries in the last week:
+    {finding.history && <p>Same queue and hold reason · {finding.history.retries} {finding.history.retries === 1 ? 'retry' : 'retries'} in the last week:
       {' '}{finding.history.finished} followed by a finished leg, {finding.history.held} by another hold.
       Outcomes can overlap. Based on up to 100 recent decisions.</p>}
     <div className="factory-links">{items.slice(0, 3).map(item =>
@@ -88,9 +88,47 @@ export function Recommendation({ finding, items, repository, leg }: {
       <p>Investigate recurrence on <Text value={first.last_leg ?? leg} />: {title.toLowerCase()}.</p>
       <p>Queue: <Text value={leg} />. Affected sample: <Text value={items.map(t => t.ticket_id).join(', ')} />.
         {' '}{finding.reheld} held again after retry; largest matching error group: {finding.matches}.</p>
-      <p>Reproduce the failure, identify its cause and add a regression test. Verify a fresh run advances without the same hold.</p>
+      <p>{prevention[finding.remedy] ?? 'Reproduce the failure and identify the earliest point where Baton could detect it.'}
+        {' '}Add a regression test. Verify a fresh run advances without the same hold.</p>
     </details>}
   </>;
+}
+
+const prevention: Partial<Record<Remedy, string>> = {
+  environment: 'Add a runner readiness check for the missing resource and report a specific refusal before a claim starts.',
+  conflict: 'Detect branch divergence before taking the next run and route conflicts to a repair step.',
+  checks: 'Compare the failing checks against the base branch and report shared failures separately from ticket regressions.',
+  capability: 'Compare declared and required capabilities before dispatch and report any missing capability.',
+  contract: 'Validate the producer’s output against the next leg’s input schema before handoff.',
+  recurred: 'Record which prerequisite changed before a retry and warn when the previous failure is still present.',
+};
+
+// Resolve follow-ups against local samples. Ticket and runner identities
+// never appear in the model's comparison results.
+function FollowUp({ focus, recovery, repository }: { focus: Focus; recovery: QueueRecovery; repository: string }) {
+  if (focus === 'priority') return null;
+  const examples = recovery.groups.flatMap(g => g.examples ?? []);
+  const links = (items: Example[]) => <span className="factory-links">{items.map(t =>
+    <TicketLink key={t.ticket_id} id={t.ticket_id} repository={repository} />)}</span>;
+  if (focus === 'runner') {
+    const runners = new Map<number, Example[]>();
+    for (const t of examples) {
+      const id = t.evidence?.runner;
+      if (id == null) continue;
+      if (!runners.has(id)) runners.set(id, []);
+      runners.get(id)!.push(t);
+    }
+    const shared = [...runners].filter(([, items]) => items.length > 1).sort((a, b) => b[1].length - a[1].length);
+    return shared.length ? <><p>Last attempts on the same runner. Check for shared infrastructure or external waits.</p>
+      {shared.map(([runner, items]) => <div key={runner}>
+        <Link to={pathOf('repository/runners/{runner}', { repository, runner: String(runner) })}>Runner {runner}</Link>
+        {' '}· {items.length} tickets {links(items)}</div>)}</> : <p>No shared runner recorded in this sample.</p>;
+  }
+  const recurrence = focus === 'recurrence';
+  const matches = examples.filter(t => recurrence ? t.evidence?.reheld
+    : t.decision != null && (t.evidence?.remedy === 'verify' || t.evidence?.remedy === 'revision'));
+  return <div>{recurrence ? 'Held again after a retry' : 'Changed revision or clean PR signals to verify'}:
+    {matches.length ? links(matches) : ' none recorded in this sample.'}</div>;
 }
 
 export function Investigation({ recovery: r, course, leg, repository }: {
@@ -107,7 +145,8 @@ export function Investigation({ recovery: r, course, leg, repository }: {
     {advice && <> · <RelTime at={advice.created} /></>}
     {trigger && <> · {reasons[trigger]}</>}
     {advice ? <>
-      {advice.focus && <p>{questions[advice.focus]}</p>}
+      {advice.focus && <><p><strong>{questions[advice.focus]}</strong></p>
+        <FollowUp focus={advice.focus} recovery={r} repository={repository} /></>}
       <p><Text value={advice.hypothesis} /></p>
       {!advice.priority && <p>Check: <Text value={advice.check} /></p>}
       <p className="mut"><Text value={advice.uncertainty} /></p>
