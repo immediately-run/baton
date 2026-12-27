@@ -1160,3 +1160,17 @@ with nine groups reproduced identical empty refusals after a recent manual
 request and after eight calls. The operator saw the same suggestion to check
 both. The original cause could not be recovered. The observer now reports
 bounded reasons and the dashboard explains that ranking needs two calls.
+
+## 2026-12-27 — A green test marker changed the commit the merge agent checked
+
+On [#1077](https://github.com/immediately-run/baton/pull/1077), the
+[review](https://github.com/immediately-run/baton/pull/1077#issuecomment-8127178096)
+approved `a6132e44`. The [test marker](https://github.com/immediately-run/baton/commit/c65fdd5d30debefa65f17a576912b0127fca6bcc)
+had that commit as its only parent and the same tree. After
+[CI passed](https://github.com/immediately-run/baton/actions/runs/52158845706),
+the course offered `merge`. Claim 4975 stopped because the review named the parent,
+leaving [condition 2601](https://baton.immediately.run/repositories/baton/conditions/2601).
+**Compare the review's commit with the live PR head before retrying a refused merge.**
+An independent reviewer [approved the marker commit](https://github.com/immediately-run/baton/pull/1077#pullrequestreview-6523513937)
+before the owner-authorized retry. The course still needs
+to reconcile how it counts a verified marker with the approval its merge instructions require.
