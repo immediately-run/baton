@@ -198,7 +198,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - **The waiting tickets go on the nearest stuck end.** Each entry on a stuck end carries
       `waiting`: the tickets whose chain reaches it passing no other stuck end, with their count,
       up to 50 ids, and `truncated` where R-BTN-370's walk stopped short (the count then a lower
-      bound). A ticket waiting on several targets is listed under each stuck end one of its chains
+      bound). The Inbox, conditions list and individual condition read use this same projection.
+      An evaluated empty set is `waiting: {count: 0, ids: []}`. Closed conditions, arena
+      notices and entries outside a stuck end omit `waiting`, even when another condition
+      on the same ticket is open. A ticket waiting on several targets is listed under each stuck end one of its chains
       meets first, and on each of that end's entries. The ticket read names a waiting ticket's
       nearest stuck ends in `stuck_on` (§14). Both are computed when read, the stuck ends once per
       read, from the dependency index, the holds, the open conditions and the queued person's

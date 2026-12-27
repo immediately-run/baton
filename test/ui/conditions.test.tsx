@@ -165,7 +165,7 @@ describe('the Conditions list (B-219 item 1)', () => {
   });
 
   it('restarts are text where the read allows none, and a control only where it names one', async () => {
-    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], unblocks: ['docs:B'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
+    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], waiting: { count: 1, ids: ['docs:B'] } })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
     await screen.findByRole('heading', { name: 'Needs you' });
     const [allowed, denied] = rowsOf();
     fireEvent.click(within(allowed).getByText('Details and restarts'));
@@ -345,6 +345,27 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(details.querySelector('img')).toBeNull();
   });
 
+  it('S-BTN-455: preserves zero and never ranks or counts legacy direct blocks as waiters', async () => {
+    renderList(needs({ conditions: [
+      condition(3, { ticket_id: 'docs:Legacy', unblocks: ['docs:Z'] }),
+      condition(2, { ticket_id: 'docs:Zero', waiting: { count: 0, ids: [] } }),
+      condition(4, { ticket_id: 'docs:Older', unblocks: [], raised_at: NOW - 120_000 }),
+    ], questions: [question({ severity: 'normal' })] }));
+    await screen.findByRole('heading', { name: 'Needs you' });
+    expect(rowsOf().map(row => within(row).getAllByRole('link')[0].getAttribute('href'))).toEqual([
+      '/repositories/docs/tickets/Older', '/repositories/docs/tickets/Zero',
+      '/repositories/docs/tickets/Legacy', '/repositories/docs/tickets/P',
+    ]);
+    const [older, zero, legacy, asked] = rowsOf();
+    expect(older.textContent).toContain('Waiting count unavailable.');
+    expect(zero.textContent).toContain('0 tickets are waiting on this ticket.');
+    expect(legacy.textContent).toContain('Waiting count unavailable.');
+    expect(asked.textContent).toContain('Waiting count unavailable.');
+    expect(screen.queryByText('docs:Z')).toBeNull();
+    expect(screen.getByText('Largest known wait: 0')).toBeDefined();
+    expect(screen.getByText('Waiting count unavailable')).toBeDefined();
+  });
+
   it('S-BTN-455: ranks urgency then impact and age, without adding overlapping waits or merging issues on one ticket', async () => {
     const shared = { count: 61, ids: ['docs:W'] };
     renderList(needs({ conditions: [
@@ -460,6 +481,22 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(screen.queryByText(/offers no restart/)).toBeNull();
   });
 
+  it('S-BTN-455: displays the same chain, sample and lower bound in Inbox and on a fresh detail read', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `docs:W${i}`);
+    for (const waiting of [{ count: 9, ids: ids.slice(0, 9) }, { count: 60, ids }, { count: 60, ids, truncated: true as const }]) {
+      renderList(needs({ conditions: [condition(4, { waiting, unblocks: ['docs:B'] })] }));
+      const impact = await screen.findByText(/tickets are waiting on this ticket/);
+      const headline = impact.textContent;
+      expect(headline).toContain(`${waiting.truncated ? 'At least ' : ''}${waiting.count} tickets are waiting`);
+      expect(impact.querySelectorAll('a')).toHaveLength(waiting.ids.length);
+      expect(headline?.includes('showing 50')).toBe(waiting.count > 50);
+      cleanup();
+      renderOne(() => shown({ waiting, unblocks: [] }));
+      expect((await screen.findByText(/tickets are waiting on this ticket/)).textContent).toBe(headline);
+      cleanup();
+    }
+  });
+
   it('draws the condition, the ticket’s position, the restarts and what waits on it — and says when it closed after a poll', async () => {
     let closed = false;
     const { store } = renderOne(() => shown(closed ? { outcome: 'closed', closed_at: NOW, closed_how: 'resolved', unblocks: [] } : {}));
@@ -470,11 +507,14 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByText('This session cannot resolve the condition.')).toBeDefined();
     const waiting = screen.getByRole('heading', { name: 'Waiting on its ticket' }).closest('section') as HTMLElement;
+    expect(waiting.textContent).toContain('Waiting count unavailable.');
+    fireEvent.click(within(waiting).getByText('Direct blocks naming this ticket'));
     expect(within(waiting).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
     expect(screen.queryByText(/This condition is closed/)).toBeNull();
     closed = true;
     await act(() => store.refresh());
-    expect((await screen.findByText(/This condition is closed/)).textContent).toContain('closed (resolved). Nothing waits on it.');
+    expect((await screen.findByText(/This condition is closed/)).textContent).toContain('closed (resolved).');
+    expect(screen.queryByRole('heading', { name: 'Waiting on its ticket' })).toBeNull();
     expect(screen.queryByText('This session cannot resolve the condition.')).toBeNull();
   });
 
