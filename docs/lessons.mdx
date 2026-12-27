@@ -1203,3 +1203,15 @@ and passed the server's capability checks for `FLDH-102`, `FLDH-118` and
 `FLDH-132`. Check the declaration for the specific session in each arena:
 a machine grant can make a session visible there even when its course list
 is empty.
+
+## 2026-12-27 — A supervised runner checks its course pin twice
+
+**Update `--course-commit` and the build's `retained` list together in
+`approvals.json`.** During [HQ's v9 rollout](https://github.com/immediately-run/hq/pull/391),
+bering's first restart failed with `incompatible runner installation`.
+The new HQ commit was present locally, but only the old one was listed
+alongside `settlement`. The [supervisor preflight](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/hostSupervisor.mjs#L57-L69)
+checks membership and verifies each retained commit in the home checkout.
+Once the runner had drained, replacing the old entry with the full SHA of
+[the HQ merge](https://github.com/immediately-run/hq/commit/8a902bf25298e027ce0786175096e8e11ffa75c5)
+let runner 153 start and claim R3-1449.
