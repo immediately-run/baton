@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 9,
   "min_runner_version": 3,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
@@ -12,8 +12,13 @@
     "merged",
     "confirmed"
   ],
+  "operator_legs": [
+    "implement",
+    "fix"
+  ],
   "short_waits": [
-    "ci"
+    "ci",
+    "default-ci"
   ],
   "capability_types": {
     "inference": {
@@ -59,9 +64,14 @@
         "delivered"
       ],
       "max_duration": 10800,
+      "sessions": "allow",
       "requires": {
         "capabilities": [
-          "inference:codegen-implement"
+          "inference:codegen-implement",
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
+          "runner:std:ticket-dependency.1",
+          "runner:result:needs.1"
         ]
       },
       "label": "Implement it and open the PR, or find it delivered",
@@ -71,20 +81,32 @@
       }
     },
     "run-tests": {
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
+          "runner:result:finished-self-loop.1",
+          "runner:ctx:deadline-at.1",
+          "runner:ctx:runner-host.1",
+          "runner:std:host-flaky.1",
+          "runner:ctx:has-decide.1",
+          "runner:std:owner-question.1",
+          "runner:std:head-question.1"
+        ]
+      },
       "version": 1,
       "from": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated"
       ],
       "to": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated",
         "merged"
       ],
+      "drawn_as": "check",
       "max_runs": 30,
       "inputs": {
         "answer": {
@@ -126,7 +148,12 @@
       "autonomous": true,
       "requires": {
         "capabilities": [
-          "inference:review"
+          "inference:review",
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
+          "runner:ctx:has-decide.1",
+          "runner:ctx:graph.1",
+          "runner:std:review-question.1"
         ]
       },
       "passes": {
@@ -144,7 +171,9 @@
       "autonomous": true,
       "requires": {
         "capabilities": [
-          "inference:review"
+          "inference:review",
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
         ]
       },
       "label": "Review the merge conflict resolution"
@@ -162,6 +191,7 @@
       ],
       "max_runs": 30,
       "max_duration": 10800,
+      "sessions": "allow",
       "needs_person": "decide",
       "inputs": {
         "answer": {
@@ -175,7 +205,12 @@
       },
       "requires": {
         "capabilities": [
-          "inference:codegen-implement"
+          "inference:codegen-implement",
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
+          "runner:ctx:claim-offered-leg.1",
+          "runner:std:review-question.1",
+          "runner:ctx:has-decide.1"
         ]
       },
       "label": "Fix or answer the findings"
@@ -187,7 +222,13 @@
       ],
       "to": "adjudicated",
       "autonomous": true,
-      "label": "The owner answers the last round"
+      "label": "The owner answers the last round",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
+        ]
+      }
     },
     "merge": {
       "version": 1,
@@ -216,7 +257,12 @@
       "autonomous": true,
       "requires": {
         "capabilities": [
-          "inference:codegen-implement"
+          "inference:codegen-implement",
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
+          "runner:result:finished-self-loop.1",
+          "runner:ctx:has-decide.1",
+          "runner:std:owner-question.1"
         ]
       },
       "label": "Merge and close the ticket"
@@ -320,7 +366,7 @@
       "arrives": {
         "fact": "pr-verdict",
         "next": {
-          "approve": "merge",
+          "approve": "run-tests",
           "changes": "fix"
         }
       }
@@ -335,7 +381,7 @@
       "max_runs": 3,
       "arrives": {
         "fact": "pr-pushed",
-        "next": "run-tests"
+        "next": "review"
       }
     },
     "merged-by-hand": {
@@ -363,11 +409,18 @@
       "reconciles": {
         "to": {
           "pr-open": "run-tests",
-          "fixed": "run-tests",
-          "reviewed": "merge",
+          "fixed": "review",
+          "reviewed": "run-tests",
           "merged": null,
           "delivered": "confirm"
         }
+      },
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
+          "runner:ctx:graph.1"
+        ]
       }
     }
   }
