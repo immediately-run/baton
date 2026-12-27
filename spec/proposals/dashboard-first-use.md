@@ -2,7 +2,7 @@
 title: "Proposal: a dashboard and CLI with one public vocabulary"
 description: "Show what happened, what happens next and who can act. Specify command spellings, evidence, counts, navigation and accessible controls."
 ---
-**Status:** proposed; tickets: none yet.
+**Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx), [B-733](../../tickets/B-733.mdx).
 
 The [walkthrough](../../docs/review/dashboard-first-use-2026-12-27.mdx) found that someone
 familiar with CI could mistake a routine handoff for a failure and an administrator override
@@ -246,6 +246,17 @@ available on demand. Retain existing read-only restrictions.
 | Instance settings, State, Sessions | Global vs resource settings; distinguish dashboard sign-ins from runner and step sessions. Explain frozen and sealed states. Show measured value, denominator, window, enforcement and actual percentage above 100%, including a textual overage when the bar is full. Handle missing or zero denominators without division. |
 
 ## 6. Verification and delivery
+
+| Work | Builders in dependency order within each row |
+|---|---|
+| Waiting-ticket impact | B-719 |
+| Public terms, workflow grammar, operator grammar, Overview and Inbox reads | B-720 → B-721 → B-722 → B-723 |
+| Ticket evidence and interventions | B-724 → B-725 |
+| Inbox, navigation and queue views | B-726 → B-727 → B-728 |
+| Runners and workflow paths | B-729 and B-730 |
+| Sync, governance and system settings | B-731, B-732 and B-733 |
+
+Start with B-719 and B-720 independently. The ticket files record dependencies across rows.
 
 Use deterministic local fixtures and the real CLI and dashboard. Apply these checks to each
 affected slice, in addition to the examples above:
