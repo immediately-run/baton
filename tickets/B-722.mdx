@@ -21,7 +21,7 @@ A status request sends a message, wind-down drains a runner, and a forced reclai
 
 ### What to build
 
-1. Activate the assignment, assigned runner, high-priority, request-status and finish-and-exit grammar and labels. Include administrator subcommands, `--stop-assigned-runner`, `--release-assigned-runners` and concurrency flags. Preserve the distinct verb claim where work is taken.
+1. Activate the assignment, assigned runner, assigned person, high-priority, request-status and finish-and-exit grammar and labels. Include administrator subcommands, `--stop-assigned-runner`, `--release-assigned-runners` and concurrency flags. Test that runner flags cannot send a runner request to a person's session. Preserve the distinct verb claim where work is taken.
 2. Update packaged command discovery, prompts, examples and affected local callers. Cover the pre-dispatch release guard, the operator version comparison, version bump if required, and migration and rollback notes.
 3. Keep the registry target, body and wire operation identical. Retire old spellings before effects. Leave interaction layout to the separate action ticket.
 

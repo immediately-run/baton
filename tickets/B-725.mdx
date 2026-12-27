@@ -21,7 +21,7 @@ A newcomer should be able to wait for verification, pause future work or request
 
 ### What to build
 
-1. In the registry-driven controls show priority source, current override and one clear next action. Present a stop request within Hold only with a current assignment. Separate cooperative stop, future pause and exceptional reclaim.
+1. In the registry-driven controls show priority source, current override and one clear next action. Present a stop request within Hold only for an active runner assignment. A person's session can receive only an authorized release addressed to its assignment and ticket. Separate cooperative stop, future pause and exceptional reclaim.
 2. Show evidence, normal wait path, consequences and exact targets for confirm and release. Keep uncommon overrides in a keyboard-accessible disclosure. Name ticket-scoped requests honestly.
 3. Retain proof and confirmation dialogs. Invalidate changed targets or authority on refresh, preserve unrelated fields, and report stale refusals without automatic resubmission.
 
@@ -35,7 +35,7 @@ S-BTN-307, S-BTN-311 and S-BTN-262 preserve authority, destructive confirmation 
 
 ### Exit criteria
 
-- [ ] Test ready vs assigned, inherited priority, missing evidence, cancellation, runner replacement, loss of role and an expired confirmation. Inspect exact requests and prove no silent retries.
+- [ ] Test ready vs assigned, inherited priority, missing evidence, cancellation, runner replacement, runner-to-person reassignment, loss of role and an expired confirmation. Inspect exact requests for both holder kinds and prove no silent retries.
 - [ ] Effects are readable by keyboard and touch before activation. Each CLI example uses the released vocabulary.
 - [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
 

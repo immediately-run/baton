@@ -26,11 +26,19 @@ spellings. Preserve user data verbatim, including an actual workflow or step nam
 | Step | `step log`, `step replay`, `step stop`, the remaining `leg` verbs, `--step`, `--steps`, `--max-steps` | `leg`, `next_leg`, `--leg`, `--legs`, `--max-legs`. A transition, including a check that returns to the same stage. |
 | Step run | `step runs` where supported; `--run` and `--run-id` retain their meanings | One execution of a step. Keep retries, run number and attempt budget distinct. |
 | Assignment | `admin assignment confirm`, `release`, `reclaim`, `fence-clear`; `--max-assignments` | `claim`, `claim_id`, `admin claim …`, `reap`, `--max-claims`. One lease can span several steps. |
-| Assigned runner | `ticket hold ID --stop-assigned-runner`, `--release-assigned-runners` where supported | `holder`, `--stop-holder`, `--release-holders`. Request release of the affected work. The runner can take other work. |
+| Assigned runner / assigned person | `ticket hold ID --stop-assigned-runner`, `--release-assigned-runners` for runner-specific options | A `holder` can be a runner or a person's session. `--stop-holder` and `--release-holders` address runner work. A person has no runner to stop. |
 | High priority | `ticket high-priority ID` and `--clear` | `ticket expedite`, `expedite`. Change the override; an inherited priority may remain. |
 | Request status / Finish and exit | `runner request-status ID`, `runner finish-and-exit ID` | `runner status`, `runner wind-down`. A message to the runner. |
-| Overview | `overview show REPO`, `--overview FILE` for the workflow test input | `board REPO`, `--board FILE`. The read is `repo.board`; the local file is its existing payload. |
+| Overview | `overview show REPO` | `board REPO`, the `repo.board` read of ready tickets and holders. |
 | Inbox | `inbox list REPO` | Use the existing `repo.needs-you` read. `decision list` reads a different set and retains its own contract while supported. |
+
+The Overview migration belongs to the scoped reads ticket alone. This proposal replaces
+only the `repo board` destination in [B-157](../../tickets/B-157.mdx); its remaining
+tree work stands. At promotion reconcile [§12.1](../BATON_SPEC/12-security.md#sec-12-1)
+and §11.3 together and record that disposition on B-157. Retire whichever spelling is
+then active. Keep `workflow test --board FILE`: this is the [§4.4 board post](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-4)
+with `tickets` and `stations`, a different concept. Test replay of a nonempty path and
+reject an Overview response as input instead of silently replaying zero tickets.
 
 Use the grammar in force when building. The new Inbox command reads the caller's open
 entries including posted decisions, conditions and questions, with diagnostics separate.
@@ -49,7 +57,8 @@ Explain retained terms in context. A **condition** (`--condition ID`) is a recor
 issue or notice. Each **resolution option** (`restart`) keeps its exact argument:
 for example, `park` followed by what it pauses. **Assignment expiry** is the renewable
 lease deadline. **Priority** includes the scheduling rank and any inherited urgency;
-**remaining steps** explains `to_end`. These descriptions go in the vocabulary lookup.
+**minimum steps to an end** explains `to_end`, the shortest possible path across all
+outcomes. A branch or loop can take longer. These descriptions go in the vocabulary lookup.
 Where a value is a user-defined name or protocol code, put the exact input alongside
 the explanation. Do not introduce a second command spelling for the same option.
 
@@ -119,7 +128,11 @@ IDs, durations and details. Don't collapse intervening decisions. Use “Ended a
 **Actions.** Put effects before activation, readable without hover. Keep common actions
 near the relevant reason. Show the current local priority and any inherited source;
 offer one explicit set or clear action. Separate Hold (pause future work) from the
-optional request to stop the current step, shown only for a current assignment. Describe
+optional request to stop the current step, shown only for an active runner assignment.
+For a person's session show the assigned person where visible, omit runner controls and
+offer a release request only when authorized for that session assignment (`to_claim_id`
+and ticket ID). Never invent a runner ID or fall back from one target kind to the other.
+Test both kinds, unknown identity and reassignment between kinds before submit. Describe
 Stop as a request, Finish and exit as draining, and Reclaim as an exceptional administrator
 operation. Explain what happens to the lease, fencing and eligibility; never promise a
 process has stopped. Group exceptional actions separately. For an unconfirmed end, show
@@ -158,7 +171,10 @@ Never widen a filtered selection. Preserve preview, confirmation and per-ticket 
 same optional `waiting` as the list for an open entry, using the existing
 [§7.3](../BATON_SPEC/07-conditions.md#sec-7-3) calculation, visibility and bounds.
 On the same data and scope, show the same headline, count, sample and truncation in
-both views. Keep `unblocks` for compatibility, separately labeled “Direct ticket blocks”
+both views. On all three reads (Inbox, list, detail), an evaluated stuck end with no
+waiters carries `waiting: {count: 0, ids: []}`. Today `stuckWaiting` returns null for
+that case as well as for a non-stuck ticket. Preserve absence for unavailable or
+inapplicable data, including older payloads. Keep `unblocks` for compatibility, separately labeled “Direct ticket blocks”
 if shown. It cannot substitute for chain impact. Distinguish absent impact, known zero,
 closed, partial (“at least”) and a limited sample (“showing N”). Don't promise that
 resolving one condition frees every dependent. A detail deep link must work independently
