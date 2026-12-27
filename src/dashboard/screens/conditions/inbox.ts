@@ -60,8 +60,8 @@ export function inboxOf(data: NeedsYou, filter: InboxFilter, actions: readonly A
       authority: typeof q.answerable === 'boolean' ? 'elsewhere' : 'unknown', severity: severityOf(q.severity),
       since: q.waiting_since, waiting: q.waiting?.count, partial: q.waiting?.truncated === true });
   }
-  // Known counts (including zero) precede unavailable impact within a severity.
-  entries.sort((a, b) => priority[a.severity] - priority[b.severity] || (b.waiting ?? -1) - (a.waiting ?? -1) ||
+  // Unavailable impact ties with zero for sorting only.
+  entries.sort((a, b) => priority[a.severity] - priority[b.severity] || (b.waiting ?? 0) - (a.waiting ?? 0) ||
     (a.since ?? Infinity) - (b.since ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const groups = new Map<string, InboxGroup>();
   for (const entry of entries) {

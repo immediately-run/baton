@@ -25,6 +25,9 @@ intermediate ticket splits the chain at that ticket. Exercise a 60-ticket count 
 50-id sample and a chain beyond the traversal bound: only the latter says “at least”.
 Check a measured zero, a closed condition on a still-stuck ticket, and a refused read
 without counts or samples. Legacy direct blocks neither rank the inbox nor supply a
-missing count. The detail labels them separately. Run the reads on both hosts.
+missing count. At equal severity an older entry without a count or direct blocks sorts
+ahead of measured zero but still says the count is unavailable. At the same age, the id
+breaks the tie; the mixed group's largest known wait is zero. The detail labels direct
+blocks separately. Run the reads on both hosts.
 
 **Rules:** R-BTN-163, R-BTN-155, R-BTN-370

@@ -79,7 +79,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
       {open && c.ticket_id && <Section title="Waiting on its ticket">
         <WaitingTickets waiting={c.waiting} repository={repository} />
         {unblocks.length > 0 && <details>
-          <summary>Direct ticket blocks</summary>
+          <summary>Direct blocks naming this ticket</summary>
           <ul className="needs-restarts">{unblocks.map((id) => <li key={textOf(id)}><TicketLink id={id} repository={repository} /></li>)}</ul>
         </details>}
       </Section>}</>}

@@ -51,6 +51,7 @@ function RetryDecisions({ repository, decisions, filtered }: { repository: strin
 
 function DecisionGroup({ group, repository, first }: { group: InboxGroup; repository: string; first: boolean }) {
   const { lead, entries, oldest } = group;
+  const largest = entries.find(e => e.waiting != null);
   // Keep the initial prop fixed: later polls can move this keyed group without resetting the
   // operator's native disclosure state (or unmounting a form inside it).
   const [initiallyOpen] = useState(() => first || lead.severity !== 'normal' || entries.length === 1);
@@ -64,9 +65,9 @@ function DecisionGroup({ group, repository, first }: { group: InboxGroup; reposi
           <span>{AUTHORITY[lead.authority]}</span>
           <span className={`inbox-severity inbox-${lead.severity}`}>{lead.severity}</span>
           <span>Oldest: {oldest == null ? 'age unknown' : <RelTime at={oldest} />}</span>
-          {lead.waiting == null ? <span>Waiting count unavailable</span> : <span>
-            {entries.some(e => e.waiting == null || e.partial) ? 'Largest known wait' : 'Largest wait'}: {lead.partial ? 'at least ' : ''}{lead.waiting}
-            {lead.waiting > 0 ? <> on <Text mono value={lead.question?.ticket_id ?? lead.condition?.ticket_id} /></> : null}
+          {largest?.waiting == null ? <span>Waiting count unavailable</span> : <span>
+            {entries.some(e => e.waiting == null || e.partial) ? 'Largest known wait' : 'Largest wait'}: {largest.partial ? 'at least ' : ''}{largest.waiting}
+            {largest.waiting > 0 ? <> on <Text mono value={largest.question?.ticket_id ?? largest.condition?.ticket_id} /></> : null}
           </span>}
         </span>
       </summary>

@@ -347,11 +347,17 @@ describe('the Conditions list (B-219 item 1)', () => {
 
   it('S-BTN-455: preserves zero and never ranks or counts legacy direct blocks as waiters', async () => {
     renderList(needs({ conditions: [
-      condition(1, { unblocks: ['docs:Z'], raised_at: NOW - 120_000 }),
-      condition(2, { waiting: { count: 0, ids: [] } }),
+      condition(3, { ticket_id: 'docs:Legacy', unblocks: ['docs:Z'] }),
+      condition(2, { ticket_id: 'docs:Zero', waiting: { count: 0, ids: [] } }),
+      condition(4, { ticket_id: 'docs:Older', unblocks: [], raised_at: NOW - 120_000 }),
     ], questions: [question({ severity: 'normal' })] }));
     await screen.findByRole('heading', { name: 'Needs you' });
-    const [zero, legacy, asked] = rowsOf();
+    expect(rowsOf().map(row => within(row).getAllByRole('link')[0].getAttribute('href'))).toEqual([
+      '/repositories/docs/tickets/Older', '/repositories/docs/tickets/Zero',
+      '/repositories/docs/tickets/Legacy', '/repositories/docs/tickets/P',
+    ]);
+    const [older, zero, legacy, asked] = rowsOf();
+    expect(older.textContent).toContain('Waiting count unavailable.');
     expect(zero.textContent).toContain('0 tickets are waiting on this ticket.');
     expect(legacy.textContent).toContain('Waiting count unavailable.');
     expect(asked.textContent).toContain('Waiting count unavailable.');
@@ -502,7 +508,7 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(screen.getByText('This session cannot resolve the condition.')).toBeDefined();
     const waiting = screen.getByRole('heading', { name: 'Waiting on its ticket' }).closest('section') as HTMLElement;
     expect(waiting.textContent).toContain('Waiting count unavailable.');
-    fireEvent.click(within(waiting).getByText('Direct ticket blocks'));
+    fireEvent.click(within(waiting).getByText('Direct blocks naming this ticket'));
     expect(within(waiting).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
     expect(screen.queryByText(/This condition is closed/)).toBeNull();
     closed = true;
