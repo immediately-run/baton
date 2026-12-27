@@ -133,16 +133,13 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   identity(home);
   // B-598: committed bundles are refreshed apart from ticket PRs. Test the course this
   // checkout builds from source, except S-BTN-309, which exercises Baton's checked-in course,
-  // and S-BTN-385, which exercises it with freshly generated launchers and the home-graph patch.
+  // and S-BTN-385, which exercises it with freshly generated launchers.
   if (outsideWork || refresh) cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
   else {
     mkdirSync(join(home, coursePath, 'legs'), { recursive: true });
     for (const [path, bytes] of await sourceCourse()) writeFileSync(join(home, coursePath, path), bytes);
   }
-  if (refresh) {
-    cpSync(join(refresh, coursePath), join(home, coursePath), { recursive: true });
-    gitText(home, 'apply', join(fixture, 'B-514-home-graph.patch'));
-  }
+  if (refresh) cpSync(join(refresh, coursePath), join(home, coursePath), { recursive: true });
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
       ...entry, facts: outsideWork ? undefined : [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
@@ -1565,10 +1562,10 @@ describe('merge preflight against a fake home forge', () => {
   });
 });
 
-describe.each(['home-graph patch', 'source-built graph'] as const)('S-BTN-385 (%s): a red shared by the default branch waits for its CI', (graph) => {
+describe.each(['home graph', 'source-built graph'] as const)('S-BTN-385 (%s): a red shared by the default branch waits for its CI', (graph) => {
   let refresh: string | undefined;
 
-  if (graph === 'home-graph patch') {
+  if (graph === 'home graph') {
     beforeAll(async () => {
       refresh = mkdtempSync(join(tmpdir(), 'baton-B-514-refresh-'));
       await writeStandardSources(refresh);
@@ -1579,10 +1576,8 @@ describe.each(['home-graph patch', 'source-built graph'] as const)('S-BTN-385 (%
 
   async function setupDefaultCi(mixed = false) {
     await setup(true, 3, mixed, undefined, false, refresh);
-    if (graph === 'source-built graph') {
-      const { legs } = JSON.parse(readFileSync(join(home, coursePath, 'course.json'), 'utf8'));
-      expect(legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
-    }
+    const { legs } = JSON.parse(readFileSync(join(home, coursePath, 'course.json'), 'utf8'));
+    expect(legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
   }
 
   function addUnrelatedTicket() {
