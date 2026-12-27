@@ -29,7 +29,8 @@ export function InferenceBudget({ repository }: { repository: string }) {
   const remaining = rolling ? rolling.limit - rolling.used : Infinity;
   const automatic = Math.max(0, Math.min(automatic_limit - used_today, remaining));
   const manual = Math.max(0, Math.min(daily_limit - used_today, remaining));
-  const pair = remaining === 0 ? rolling?.releases[1] : undefined;
+  const second = rolling?.releases[1];
+  const together = next != null && second != null && Math.ceil(next / 1000) === Math.ceil(second / 1000);
 
   return <section className="inference-budget" aria-label="Inference budget">
     <div>
@@ -51,8 +52,8 @@ export function InferenceBudget({ repository }: { repository: string }) {
       {rolling && <>
         <div className="inference-used"><span><strong>{rolling.used} of {rolling.limit}</strong> · {rolling.days}-day rolling limit</span>
           {rolling.limit > 0 && <meter aria-label="Rolling calls used" value={rolling.used} max={rolling.limit} />}</div>
-        {next != null && <div>Next slot returns <ReleaseTime at={next} /></div>}
-        {pair != null && pair !== next && <div>Second slot returns <ReleaseTime at={pair} /></div>}
+        {next != null && <div>{together ? 'Two slots return by' : 'Next slot returns'} <ReleaseTime at={next} /></div>}
+        {remaining === 0 && second != null && !together && <div>Second slot returns <ReleaseTime at={second} /></div>}
       </>}
     </div>
     <div className="inference-note mut">Shared across courses. Counts overlap. Automatic checks can use the first {automatic_limit} calls each day.
