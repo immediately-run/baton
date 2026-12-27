@@ -1,6 +1,6 @@
 {
-  "version": 7,
-  "min_runner_version": 3,
+  "version": 9,
+  "min_runner_version": 9,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
   "facts": [
@@ -16,7 +16,8 @@
     "confirmed"
   ],
   "short_waits": [
-    "ci"
+    "ci",
+    "default-ci"
   ],
   "test_script": "test",
   "stations": {
@@ -74,13 +75,11 @@
       "version": 1,
       "from": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated"
       ],
       "to": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated",
         "merged"
@@ -275,8 +274,8 @@
       "reconciles": {
         "to": {
           "pr-open": "run-tests",
-          "fixed": "run-tests",
-          "reviewed": "merge",
+          "fixed": "review",
+          "reviewed": "run-tests",
           "merged": null,
           "delivered": "confirm"
         }
@@ -390,7 +389,7 @@
       "arrives": {
         "fact": "pr-verdict",
         "next": {
-          "approve": "merge",
+          "approve": "run-tests",
           "changes": "fix"
         }
       }
@@ -405,7 +404,7 @@
       "max_runs": 3,
       "arrives": {
         "fact": "pr-pushed",
-        "next": "run-tests"
+        "next": "review"
       }
     },
     "merged-by-hand": {
