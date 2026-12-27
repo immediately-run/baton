@@ -1,0 +1,77 @@
+---
+id: B-715
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-715 — A runner host can choose the harness its legs run, and Codex is one of them
+depends_on: []
+order: 1353
+project: baton
+description: "An arena's agent_command always wins over --harness, so a Claude or Codex cloud session cannot run an agent leg for an arena that names opencode. A host setting lets the runner's own harness be used, and codex joins the harness adapters."
+repos: [baton]
+needs: ["person:the owner rules that a runner host may use its own harness in place of the arena's agent_command"]
+---
+
+**Brief:** the owner, 2026-12-26, in a Claude Code cloud session: "I want baton to be able to utilize Anthropic and OpenAI cloud sessions to preform course legs", so that Baton can "add resources wherever it is required to reduce inventory in the course and unblock effective progress of the factory". The owner approved filing this ticket in the same session.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the agent command), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), the executor is the runner host's choice).
+
+**Depends on:** none.
+
+**Related:** B-83 (the harness adapters), B-429 (a course names inference needs, not models), B-141 (read-only harnesses).
+
+### Why
+
+**A host cannot choose its harness.** `agent_command` in the arena's `.baton/baton.json` is used first, and `--harness` fills in only when it is absent. The baton, hq and fieldhouse arenas all name `opencode` with a GLM model. A Claude or Codex cloud session has neither, so it can run no agent leg for them. With `--harness claude-code` the runner starts, takes a leg, and that leg tries to run `opencode`.
+
+The rules already point the other way. A course names a leg's inference need, and the runner's executor resolves it to a model (B-429, R-BTN-107). The executor is the host's choice, never a repository file's.
+
+**There is no Codex adapter.** `HARNESS_ADAPTERS` has `opencode` and `claude-code` only.
+
+### What to build
+
+1. A host setting, in `runner.json` or a flag, that makes the runner use its own harness command in place of the arena's `agent_command`. It is off by default. `--harness` alone keeps its meaning.
+2. The standard stubs honour it, and still use the arena's command when it is off. A leg on an older stub that would ignore it must not run with the wrong harness: the runner does not offer itself for agent legs there.
+3. The runner's start line and its heartbeat's `profile` say which harness its legs run.
+4. A `codex` adapter: its unattended command, its activity paths and its usage records. Check how `codex exec` treats the ticket id, leg and checkout that a stub adds as trailing arguments.
+5. A leg that is `reads_only` runs Codex read-only, or refuses. It never falls back to an unrestricted run.
+6. `baton doctor` probes the harness that legs will use, Codex included.
+
+### What not to do
+
+- Do not let a ticket, a course or a checkout turn the setting on.
+- Do not change the arenas' `agent_command`. The runners on bering and vltava2 use it.
+- Do not name a model or a provider in a course file.
+
+### Trust
+
+The setting is the host's, read from outside the checkout. This changes who chooses the agent when an arena has named one, which is why the owner's ruling comes first. An arena that verifies signed control files is still protected from its own repository: nothing in the repository can select a harness.
+
+### Invariants
+
+- R-BTN-107: how a leg runs is the runner host's choice, and never a repository file's.
+- [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6): courses name needs, not models.
+- With the setting off, every leg runs the command it runs today.
+
+### Exit criteria
+
+- [ ] The owner's ruling is recorded in R-BTN-131 and the Decisions section.
+- [ ] A test: with the setting on, an arena that names `opencode` runs the host's harness; with it off, `opencode`.
+- [ ] A test: a checkout that contains the setting has no effect.
+- [ ] Tests for the `codex` adapter: its command, activity paths and usage records, on recorded output.
+- [ ] A test: a `reads_only` leg with Codex is read-only or refused.
+- [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
+
+**Not needed:** B-356 — it ships selectors; which agent a leg runs is separate.
+
+**Not needed:** B-464 — it bounds the test gate, which starts no agent.
+
+**Not needed:** B-354 — it changes how needs are listed; the needs themselves stay.
+
+**Not needed:** B-642 — it clears an arena's type declaration; this adds no type.
+
+## Status
+
+_filed 2026-12-26._
