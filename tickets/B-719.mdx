@@ -21,7 +21,7 @@ Inbox showed nine named tickets waiting on R3-1166 twice; condition 2533 twice s
 
 ### What to build
 
-1. In src/core/reads/conditions.ts use the list’s withWaiting projection for an open condition.show result in the authorized scope. Keep unblocks and document the additive field in §14. Reuse the current graph bounds and existing typed-predicate index.
+1. In `src/core/reads/conditions.ts` use the list’s `withWaiting` projection for an open `condition.show` result in the authorized scope. Make `stuckWaiting` return `{count: 0, ids: []}` for an evaluated stuck end with no waiters on Inbox, list and detail. Preserve absence elsewhere. Keep `unblocks` and document the additive field in [§14](../spec/BATON_SPEC/14-api.md#sec-14). Reuse the current graph bounds and existing typed-predicate index.
 2. Share the impact display in InboxRows and ConditionScreen. Label direct blocks separately when retained. Keep a direct link independent of prior navigation. Never turn absent impact into zero or a promise to free work.
 
 ### Trust
