@@ -1,0 +1,215 @@
+/// <reference path="../src/modules.d.ts" />
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { HELP_TOPICS, main, plan } from '../cli/baton.mjs';
+import { actionsFor, matchAction } from '../src/core/actions';
+import { parseSyncArgs } from '../src/defaults/sync';
+import { parseRunArgs } from '../src/runner/main';
+import { parseReplayArgs } from '../src/runner/replay';
+import { sessionMain } from '../src/session/main';
+import * as transport from '../src/client/send.mjs';
+import { definitionOf, vocabulary } from '../src/shared/publicVocabulary.mjs';
+import { checkVocabularyDocs } from './public-vocabulary.mjs';
+
+// Independent examples for the positions that must migrate together. Check each
+// term, even when two terms use the same command (course/leg, condition/restart).
+const inputs = {
+  course: ['course show', 'course test', 'test-course', 'repo init --course', 'request TEXT --course',
+    'owner bar REPO --course', 'owner settings REPO --required-bar LEG --course',
+    ...['run', 'runner start'].flatMap(cmd => ['--course', '--course-commit', '--follow-course-branch'].map(flag => `${cmd} ${flag}`))],
+  station: ['--station STATION', '--eject stations'],
+  leg: ['leg why', 'leg stop', 'leg replay', 'leg raise', 'leg status', 'leg output', 'leg done', 'leg suspend',
+    'leg release', 'session claim TICKET --leg', 'owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs',
+    'owner settings REPO --required-bar', 'run --course COURSE --legs LEGS --max-legs', 'runner start --course COURSE --legs LEGS --max-legs'],
+  run_id: ['--run N', '--run-id ID'],
+  claim: ['admin claim confirm', 'admin claim release', 'admin claim reap', 'admin claim fence-clear',
+    'owner grant REPO --key FILE --max-claims', 'admin grant REPO --key FILE --max-claims'],
+  holder: ['--stop-holder', '--release-holders'],
+  'session.claim': ['session claim', 'session release'],
+  expedite: ['ticket expedite TICKET', '--clear'],
+  'runner.status-request': ['runner status ID'],
+  'runner.wind-down': ['runner wind-down ID'],
+  'repo.board': ['board REPO'],
+  'tickets and stations': ['course test ROOT COURSE --board FILE', 'test-course ROOT COURSE --board FILE'],
+  condition: ['--condition ID'],
+  restart: ['ticket resolve TICKET RESTART'],
+  lease: ['--lease SECONDS'],
+  ticket: ['ticket show TICKET', 'ticket history TICKET'],
+  runner: ['runner status ID', 'runner wind-down ID'],
+  sync: ['repo sync'], 'repo.resync': ['repo resync REPO'], sync_key: ['repo sync --sync-key FILE'],
+  held_snapshots: ['admin repo accept-post'], 'repo.cutover': ['admin repo cutover'],
+  grant: ['owner grants', 'admin grant', 'owner grant'], grantsView: ['owner grants'],
+  owner: ['owner grants'], runner_key: ['owner grant', 'admin grant'], dependency_consents: ['owner grants'],
+  policy: ['owner policy show'], floor: ['floor add', 'floor remove', 'floor legacy-remove'],
+  guarantee: ['floor add', 'floor remove'], bar: ['owner bar REPO', 'owner bar lift'], required_bars: ['--required-bar'],
+  pusher: ['--pushers'], 'admin.repo.list': ['admin repos'], resource: ['admin resource add'],
+  instance: ['admin instance add'], probe: ['admin probe add'], capability: ['--capabilities'],
+  reading: ['admin resource set INSTANCE --available', 'admin resource set INSTANCE --unavailable'],
+  capacity: ['admin capacity list', 'admin capacity set'], 'admin.settings.show': ['admin settings set'],
+  stateView: ['admin state'], freeze: ['admin freeze', 'admin unfreeze'], seal: ['admin seal'],
+};
+
+function checkInputs(rows, topics) {
+  for (const [core, positions] of Object.entries(inputs)) {
+    const row = rows.find(row => row.core.includes(core));
+    for (const position of positions) {
+      if (!row?.syntax.some(usage => ` ${usage} `.includes(` ${position} `))) throw new Error(`missing ${core}: ${position}`);
+    }
+  }
+  for (const row of rows) {
+    if (!row.meaning || !row.core.length || Boolean(row.syntax.length) === Boolean(row.displayOnly)) throw new Error(row.term);
+    for (const usage of row.syntax) {
+      const [noun, verb] = usage.split(' ');
+      const topic = topics[noun];
+      if (!topic || !topic.split(' | ').some(line => {
+        const prefix = line.split(' [')[0];
+        return prefix.startsWith('[') || ` ${usage} `.startsWith(` ${noun} ${prefix} `);
+      })) {
+        throw new Error(`help missing ${noun} ${verb}`);
+      }
+    }
+  }
+}
+
+// Bind API examples to the existing registry where available. Older commands without
+// registry entries are checked against the route emitted by the shipped plan function.
+const actions = {
+  'repo resolve': 'owner.resolve-all', 'leg why': 'leg.why', 'leg stop': 'leg.stop',
+  'admin claim confirm': 'claim.confirm', 'admin claim release': 'claim.release',
+  'admin claim reap': 'claim.force-reap', 'admin claim fence-clear': 'claim.fence-clear',
+  'ticket hold': 'ticket.hold', 'ticket expedite': 'ticket.expedite', 'ticket resolve': 'ticket.resolve',
+  'ticket show': 'ticket.show', 'ticket history': 'ticket.history', 'runner status': 'runner.status-request',
+  'runner wind-down': 'runner.wind-down', board: 'repo.board', 'repo resync': 'repo.resync',
+  'admin repo accept-post': 'repo.accept-post', 'admin repo cutover': 'repo.cutover',
+  'owner grants': 'owner.grant.list', 'admin repos': 'admin.repo.list', 'admin capacity list': 'admin.capacity.list',
+  'admin freeze': 'admin.freeze',
+};
+const routes = {
+  'admin state': '/v1/admin/state',
+  'admin resource set': '/v1/admin/readings',
+  'owner settings': '/v1/owner/docs/settings', 'owner bar': '/v1/owner/docs/bars',
+  'owner bar lift': '/v1/owner/docs/bars/7/lift', 'owner grant': '/v1/owner/docs/grants',
+  'admin grant': '/v1/admin/grants', 'admin resource add': '/v1/admin/resources',
+  'admin instance add': '/v1/admin/instances', 'admin probe add': '/v1/admin/probes',
+  'admin capacity set': '/v1/admin/capacities', 'admin settings set': '/v1/admin/settings',
+  'admin unfreeze': '/v1/admin/unfreeze', 'admin seal': '/v1/admin/seal',
+};
+const values = {
+  REPO: 'docs', TICKET: 'docs:T-1', ID: '7', N: '2', NAME: 'test', RESTART: 'park',
+  COURSE: 'create-pr', LEG: 'review', LEGS: 'review,fix', STATION: 'filed', TAG: 'family:x',
+  PREFIX: 'family:', SECONDS: '900', SHA: 'a'.repeat(40), JSON: '{}', TYPE: 'ask.owner', LIST: 'agent-venue',
+};
+const example = usage => usage.split(' ').map(word => values[word] ?? word);
+const cli = (...args) => spawnSync(process.execPath, ['cli/baton.mjs', ...args], {
+  encoding: 'utf8', env: { PATH: process.env.PATH, BATON_HOME: '/nonexistent', BATON_URL: 'invalid' },
+});
+
+describe('S-BTN-97 public vocabulary and shipped CLI', () => {
+  it('keeps implementation keys, public names, help and both checked excerpts in sync', () => {
+    checkVocabularyDocs(vocabulary);
+    checkInputs(vocabulary, HELP_TOPICS);
+    for (const row of vocabulary) {
+      for (const name of [row.term, row.plural, ...row.core]) expect(definitionOf(name.toUpperCase()), name).toBe(row);
+    }
+    for (const name of ['repo.needs-you', 'rank', 'to_end', 'policy', 'capacity', 'probe', 'admin.session.list',
+      'admin.tenant', 'capacity envelope', 'instrument', 'reading', 'minting key', 'fingerprint', 'observation',
+      'dispatch', 'want', 'forge secret', 'consent', 'std:arrival@1', 'std:evidence@1', 'subject', 'writer', 'domain', 'in force', 'lapses']) {
+      expect(definitionOf(name)?.meaning).toBeTruthy();
+    }
+    expect(HELP_TOPICS.leg.split(' | ')).not.toContain('log');
+    expect(cli('help', 'vocabulary').stdout).toContain('baton vocabulary show TERM');
+  });
+
+  it('fails closed on missing positions, glossary-only inputs, bad help and stale spec names', () => {
+    const change = patch => vocabulary.map(row => row.term === 'Station' ? { ...row, ...patch } : row);
+    expect(() => checkInputs(change({ syntax: ['repo init --eject stations'] }), HELP_TOPICS)).toThrow('--station');
+    expect(() => checkInputs(change({ syntax: [], displayOnly: 'Glossary only' }), HELP_TOPICS)).toThrow('missing station');
+    expect(() => checkInputs(vocabulary, { ...HELP_TOPICS, leg: 'start' })).toThrow('help missing');
+    expect(() => checkInputs(vocabulary, { ...HELP_TOPICS, course: 'show BAD | test ROOT COURSE' })).toThrow('help missing');
+    expect(() => checkVocabularyDocs(change({ term: 'Other' }))).toThrow('stale vocabulary');
+    expect(() => checkInputs(change({ syntax: [...definitionOf('station').syntax, 'repo imaginary'] }), HELP_TOPICS)).toThrow('repo imaginary');
+  });
+
+  it('S-BTN-76: handles phrases and core names locally, rejecting hostile text without echo or execution', () => {
+    const result = cli('vocabulary', 'show', 'LeG RuNs');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('baton leg replay TICKET LEG --run-id ID');
+    expect(cli('vocabulary', 'show', 'run_id').stdout).toBe(result.stdout);
+    expect(cli('vocabulary', 'show', 'leg run').stdout).toBe(result.stdout);
+    for (const word of ['__proto__', 'unknown', '$(echo danger)\x1b[31m', '--help', 'workflow']) {
+      const denied = cli('vocabulary', 'show', word);
+      expect(denied.status).toBe(2);
+      expect(denied.stdout).toBe('');
+      expect(denied.stderr).toBe('baton: unknown vocabulary term; use a displayed term or its implementation name\n');
+    }
+    expect(cli('vocabulary', 'show', 'leg', 'run').status).toBe(2);
+  });
+
+  it('S-BTN-255: knowing the name of a claim confers no actions', () => {
+    const before = actionsFor('owner');
+    expect(cli('vocabulary', 'show', 'claims').stdout).toContain('baton admin claim confirm ID');
+    expect(actionsFor('owner')).toEqual(before);
+    expect(before.some(a => a.id === 'claim.confirm')).toBe(false);
+    expect(actionsFor('administrator').some(a => a.id === 'claim.confirm')).toBe(true);
+    expect(plan('help', [])).toEqual({ method: 'GET', path: '/v1/actions' });
+  });
+
+  it('checks every listed position in a parser, never sending a planned request', async () => {
+    const usages = new Set(vocabulary.flatMap(row => row.syntax));
+    for (const usage of usages) {
+      const argv = example(usage);
+      const command = usage.split(/ (?:[A-Z]|--)/)[0].replace(/ retry$/, '');
+      if (command === 'run' || command === 'runner start') {
+        const run = parseRunArgs(argv.slice(command.split(' ').length), {});
+        if (argv.includes('--course')) expect(run).toMatchObject({ course: 'create-pr', bounds: { legs: ['review', 'fix'], maxLegs: 2 } });
+        if (argv.includes('--course-commit')) expect(run.courseCommit).toBe(values.SHA);
+        if (argv.includes('--follow-course-branch')) expect(run.followCourseBranch).toBe(true);
+      } else if (command === 'leg replay') {
+        const replay = parseReplayArgs([...argv.slice(2), '-i', 'fixture'], {});
+        expect(replay).toMatchObject({ leg: 'review', ...(argv.includes('--run') ? { run: 2 } : { runId: '7' }) });
+      } else if (command === 'repo sync') {
+        expect(parseSyncArgs(argv.slice(2), {})).toBeDefined();
+      } else if (['course test', 'test-course', 'repo init', 'request', 'session claim'].includes(command)) {
+        // A final unknown flag stops these parsers before any checkout, key or network work.
+        const dev = command === 'session claim' ? ['--dev'] : [];
+        await expect(main([...argv, ...dev, '--fixture-end']), usage).rejects.toThrow('--fixture-end');
+      } else if (command === 'course show') {
+        await expect(main(['course', 'show', 'no-such-course'])).rejects.toThrow('does not list no-such-course');
+      } else if (command.startsWith('owner policy ')) {
+        const send = vi.spyOn(transport, 'send').mockRejectedValue(new Error('fixture request'));
+        try {
+          const yes = command.endsWith('legacy-remove') ? ['--yes'] : [];
+          await expect(main([...argv, ...yes, '--dev', '-i', 'fixture'])).rejects.toThrow('fixture request');
+          expect(send.mock.calls[0][1].path).toBe(yes.length ? '/v1/owner/docs/policy/floors' : '/v1/repositories/docs/policy');
+        } finally { send.mockRestore(); }
+      } else if (command === 'session release') {
+        const cwd = mkdtempSync(join(tmpdir(), 'empty-session-'));
+        try {
+          execFileSync('git', ['init', '-q', cwd]);
+          const err = vi.fn();
+          expect(await sessionMain(argv.slice(1), { cwd, err })).toBe(1);
+          expect(err).toHaveBeenCalledWith('no session claims in this checkout');
+        } finally { rmSync(cwd, { force: true, recursive: true }); }
+      } else if (['leg raise', 'leg status', 'leg output', 'leg done', 'leg suspend', 'leg release'].includes(command)) {
+        // The channel is opened only after the actual operation and its flags parse.
+        vi.stubEnv('BATON_SOCKET', '/nonexistent/fixture.sock');
+        const err = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+        try {
+          expect(await main(argv), usage).toBe(1);
+          expect(err).toHaveBeenCalledWith(expect.stringContaining('fixture.sock) is not serving'));
+        } finally { err.mockRestore(); vi.unstubAllEnvs(); }
+      } else {
+        const parsed = plan(argv[0], argv.slice(1), () => 'fixture', () => '{}');
+        if (Object.hasOwn(routes, command)) expect(parsed.path, usage).toBe(routes[command]);
+        else {
+          expect(Object.hasOwn(actions, command), usage).toBe(true);
+          const route = parsed.path.split('?')[0].replace('{to_runner_id}', '7');
+          expect(matchAction(parsed.method, route, parsed.body)?.action.id, usage).toBe(actions[command]);
+        }
+      }
+    }
+  });
+});

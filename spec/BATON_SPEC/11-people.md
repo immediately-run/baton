@@ -343,17 +343,30 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     command, and an unknown verb print that level: a noun's verbs with their summaries, or one
     command's arguments, flags, summary and example. An unknown word suggests the nearest name.
     Every command that reads a route takes `--json` and prints the route's JSON as is; the
-    operator writes in the table also take `--json`; `leg log --json` prints frames as JSON lines.
+    operator writes in the table also take `--json`.
+  - **Public vocabulary.** `vocabulary show` explains a displayed singular, plural,
+    quoted phrase or implementation name case-insensitively. It prints the meaning,
+    mapping and active syntax or the reason a term is display-only. This is a local
+    lookup: it reads no key, home or server and offers no authority. Unknown inputs
+    exit 2 without echoing the input. Keyed help still lists only the caller's actions.
+    The dashboard definition uses the same reviewed data (`src/shared/publicVocabulary.mjs`).
+    Check each affected command, flag and enumerated value with a parser fixture, including
+    the command metadata in `src/dashboard/screens/credentials/commands.ts` where applicable.
+    Match existing action IDs without adding a dispatcher or a new authorization path.
+    A public rename ships together with its parser, examples, help, UI and tests.
+    Keep machine fields, user data and implementation names intact. Use a short comment
+    to map non-obvious public terms to internal names at each boundary.
 
   | Command | What it does | Rule |
   |---|---|---|
   | `help report soak` (also `report soak --help`) | local: soak report help | R-BTN-127 |
+  | `vocabulary show TERM` | local: explain a public or implementation term | R-BTN-127 |
   | `tickets help` (also `tickets --help`, `tickets -h`) | local: ticket command usage | R-BTN-127 |
   | `secret set <name> --purpose <purpose> [--repo <repository>]`, `secret list`, `secret rm <name>` | seal locally and upload; list metadata only; delete | R-BTN-208 (not built, B-488) |
   | `notify prefs [set …]`, `notify verify <channel> <code> --repo <arena>`, `notify test <channel> --repo <arena>` | read or set your routing and quiet hours; confirm a code or request a test in one named arena | R-BTN-207 (not built, B-488) |
   | `leg why <ticket> [<leg>]` | a leg's prerequisites | R-BTN-120 |
-  | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | `leg.runs`, then reads the log directory | R-BTN-128 |
-  | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
+  | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | specified; CLI not built: `leg.runs`, then reads the log directory | R-BTN-128 |
+  | `leg runs <ticket> [<leg>]` | specified; CLI not built: a leg's runs | R-BTN-128 |
   | `leg replay <ticket> <leg> [--run <n>] [--against <sha>]` | `leg.runs`, then replays locally | R-BTN-84 |
   | `leg stop <ticket> [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
   | `leg request <ticket> [<leg>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
@@ -539,6 +552,84 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Continuation.** The session claim belongs to the person (R-BTN-372), not to one token or
     credential. Another live MCP credential of theirs may move or renew it if its consent and
     current authority admit the action.
+
+#### Public terms and their current inputs
+
+R-BTN-127's mapping covers the named concepts and affected grammar positions.
+Uppercase words stand for arguments. The examples omit connection and authentication
+options. Check both this table and the [core vocabulary](../../docs/context/vocabulary.mdx)
+with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
+
+| Public term | Implementation | CLI input or display source |
+|---|---|---|
+| Course | `course, course_id, course.json` | `course show COURSE`; `course test ROOT COURSE --board FILE`; `test-course ROOT COURSE --board FILE`; `repo init --course COURSE`; `request TEXT --course COURSE`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N`; `run --course-commit SHA`; `run --follow-course-branch`; `runner start --course-commit SHA`; `runner start --follow-course-branch` |
+| Station | `station` | `repo resolve REPO retry --station STATION --dry-run`; `repo init --eject stations` |
+| Leg | `leg, next_leg, claim.leg` | `leg why TICKET LEG`; `leg stop TICKET`; `leg replay TICKET LEG --run N`; `leg replay TICKET LEG --run-id ID`; `leg raise TYPE --subject TEXT`; `leg status`; `leg output NAME --value JSON`; `leg done --reached STATION`; `leg suspend --reached STATION`; `leg release --reason REASON`; `session claim TICKET --leg LEG --lease SECONDS`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N` |
+| Leg run | `run_id, leg.runs` | `leg replay TICKET LEG --run N`; `leg replay TICKET LEG --run-id ID` |
+| Claim | `claim, claim_id` | `admin claim confirm ID`; `admin claim release ID`; `admin claim reap ID`; `admin claim fence-clear ID`; `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
+| Holder | `holder` | `ticket hold TICKET --stop-holder`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders` |
+| Session claim | `session.claim` | `session claim TICKET --leg LEG --lease SECONDS`; `session release ID` |
+| Expedite | `expedite, expedited` | `ticket expedite TICKET`; `ticket expedite TICKET --clear` |
+| Status | `runner.status-request, status_request, status request` | `runner status ID` |
+| Wind down | `runner.wind-down, wind-down` | `runner wind-down ID` |
+| Board | `repo.board` | `board REPO` |
+| Board post | `tickets and stations` | `course test ROOT COURSE --board FILE`; `test-course ROOT COURSE --board FILE` |
+| Needs you | `repo.needs-you` | The dashboard combines these entries; decision list has a different scope. |
+| Condition | `condition, condition_id` | `ticket resolve TICKET RESTART --condition ID`; `leg raise TYPE --subject TEXT` |
+| Restart | `restart, resolution option, resolution options` | `ticket resolve TICKET RESTART --condition ID` |
+| Lease | `lease, lease_ends_at, assignment expiry` | `session claim TICKET --leg LEG --lease SECONDS` |
+| Priority | `rank, inherited` | Computed from ticket and dependency data. |
+| Minimum legs to an end | `to_end, minimum steps to an end` | Computed from the course graph. |
+| Ticket | `ticket, ticket_id` | `ticket show TICKET`; `ticket history TICKET` |
+| Runner | `runner, runner_id` | `runner status ID`; `runner wind-down ID` |
+| Sync | `sync` | `repo sync` |
+| Resync | `repo.resync` | `repo resync REPO` |
+| Snapshot | `snapshot_sha` | Reported by sync. |
+| Observation | `observation` | Issued by Baton for a sync. |
+| Dispatch | `last_sync_dispatch_at` | The Sync screen reports the request separately from its result. |
+| Want | `wanted_at, sync wanted` | Reported separately from the last accepted snapshot. |
+| Forge secret | `forge_secret_missing` | Sync diagnostics report missing credentials without revealing their values. |
+| Held post | `held_snapshots` | `admin repo accept-post REPO SHA` |
+| Cutover | `repo.cutover, cut-over` | `admin repo cutover REPO` |
+| Grant | `grant, owner.grant.list` | `owner grants REPO`; `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
+| Access | `grantsView` | `owner grants REPO` |
+| Fingerprint | `fingerprint` | Identifies credentials on Access and Sessions. |
+| Owner | `owner` | `owner grants REPO` |
+| Runner key | `runner_key` | `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
+| Sync key | `sync_key` | `repo sync --sync-key FILE` |
+| Rules | `dependency_consents, owner settings` | `owner grants REPO` |
+| Policy | `policy` | `owner policy show REPO` |
+| Floor | `floor` | `owner policy floor add REPO GUARANTEE --base N`; `owner policy floor remove REPO GUARANTEE --base N`; `owner policy floor legacy-remove REPO NAME` |
+| Guarantee | `guarantee` | `owner policy floor add REPO GUARANTEE --base N`; `owner policy floor remove REPO GUARANTEE --base N` |
+| Bar | `bar, owner bar, owner bars` | `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner bar lift REPO ID` |
+| Required bar | `required_bars` | `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX` |
+| Consent | `dependency consent` | The Rules page reports the recorded decision. |
+| Pusher | `pusher` | `owner settings REPO --pushers ID` |
+| Attestation | `attestation` | The dashboard shows the recorded statement. |
+| Arrival | `std:arrival@1` | Recorded as an attestation. |
+| Evidence | `std:evidence@1` | Recorded as an attestation. |
+| Subject | `subject` | Part of an attestation. |
+| Writer | `writer` | Part of an attestation. |
+| Domain | `domain` | Part of an attestation. |
+| In force | `in_force` | Computed from the recorded times. |
+| Lapses | `lapses_at` | Reported on attestations and readings. |
+| Registry | `admin.repo.list` | `admin repos` |
+| Resource | `resource` | `admin resource add NAME --scope service --schema FILE` |
+| Instance | `instance` | `admin instance add NAME --serves RESOURCE` |
+| Probe | `probe` | `admin probe add --key FILE --label NAME` |
+| Instrument | `instrument` | Identifies the source in the instance view. |
+| Reading | `reading` | `admin resource set INSTANCE --available`; `admin resource set INSTANCE --unavailable` |
+| Capability | `capability` | `run --capabilities LIST` |
+| Capacity | `capacity` | `admin capacity list`; `admin capacity set CAPABILITY N` |
+| Seat | `seat` | Occupancy is measured from active claims. |
+| Instance settings | `admin.settings.show` | `admin settings set --link-hosts HOST` |
+| State | `admin.tenant` | The dashboard reads tenant figures; admin state is a separate terminal report. |
+| Admin state | `stateView` | `admin state` |
+| Capacity envelope | `envelope` | The State screen compares current usage with these targets. |
+| Frozen | `freeze` | `admin freeze`; `admin unfreeze` |
+| Sealed | `seal` | `admin seal` |
+| Session | `session, admin.session.list` | The Sessions screen lists dashboard sign-ins. |
+| Minting key | `key_fingerprint` | Identified by its fingerprint on Sessions. |
 
 ### 11.4 The dashboard
 

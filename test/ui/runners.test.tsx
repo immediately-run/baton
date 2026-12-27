@@ -10,6 +10,8 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { ACTIONS, actionsFor } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { RunnerScreen } from '../../src/dashboard/screens/runners/RunnerScreen';
+import { Definition } from '../../src/dashboard/lib/Definition';
+import { definitionOf } from '../../src/shared/publicVocabulary.mjs';
 import { groupByHost, RunnersScreen } from '../../src/dashboard/screens/runners/RunnersScreen';
 import { stateOf } from '../../src/dashboard/screens/runners/RunnerCard';
 import type { RunnerRow } from '../../src/dashboard/screens/runners/types';
@@ -53,6 +55,24 @@ afterEach(() => {
 });
 
 describe('the Runners list (B-211 item 1)', () => {
+  it('S-BTN-76: definitions use reviewed terms only, without action or network access', async () => {
+    const { calls } = mockFetch({ '/v1/repositories/docs/runners': LIST });
+    renderWithShell(<><RunnersScreen {...props('repository/runners', { repository: 'docs' })} />
+      <Definition term={HOSTILE} /><Definition term="run_id" /></>, { actions: [], repos, now: NOW });
+    await screen.findByText('4 online');
+    const before = calls.length;
+    const summary = screen.getByText('What does “Runner” mean?');
+    fireEvent.click(summary);
+    expect(summary.closest('details')?.open).toBe(true);
+    expect(screen.getByText(definitionOf('runner_id')!.meaning)).toBeDefined();
+    expect(screen.getByText('baton vocabulary show Runner')).toBeDefined();
+    expect(screen.getByText('baton vocabulary show "Leg run"')).toBeDefined();
+    expect(document.body.textContent).toContain(HOSTILE);
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+    expect(document.querySelectorAll('.term-definition')).toHaveLength(2);
+    expect(calls).toHaveLength(before);
+  });
+
   it('tells a runner’s state from the read, and groups by hostname in state order', () => {
     expect(FLEET.map((r) => stateOf(r, NOW))).toEqual(['idle', 'dead', 'working', 'silent', 'working']);
     const groups = groupByHost(FLEET, NOW);
@@ -79,7 +99,7 @@ describe('the Runners list (B-211 item 1)', () => {
     expect((lease.querySelector('.lease-fill') as HTMLElement).style.width).toBe('75%');
     expect(cards[0].textContent).toContain('2 of 3');
     expect(cards[0].textContent).toContain('/var/log/baton/r_01');
-    expect(cards[0].textContent).toContain('baton leg log docs:T-1 leg-one');
+    expect(cards[0].textContent).not.toContain('baton leg log');
     // Granted capabilities are marked; a declared one that is not granted is not.
     expect([...cards[0].querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['cap-one ✓ granted', 'cap-two']);
     // The report is text under its card: the hostile string never becomes an element.
@@ -325,7 +345,7 @@ describe('one runner’s page (B-211 item 2)', () => {
     expect(within(second).queryByRole('link', { name: /Open leg page/ })).toBeNull();
     expect(second.textContent).toContain('Open leg page');
     expect(second.textContent).toContain('/var/log/baton/r_01');
-    expect(second.textContent).toContain('baton leg log docs:T-1 leg-one');
+    expect(second.textContent).not.toContain('baton leg log');
 
     const attempts = screen.getByRole('table', { name: 'Earlier attempts on the live ticket’s leg' });
     expect(within(attempts).getAllByRole('row')[1].textContent).toContain(`released:requested${HOSTILE}`);
