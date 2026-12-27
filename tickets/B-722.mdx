@@ -1,0 +1,46 @@
+---
+id: B-722
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-722 — Align assignment, priority and runner commands with dashboard controls
+depends_on: [B-721]
+order: 1086
+project: baton-ui-v2
+repos: [baton]
+description: A status request sends a message, wind-down drains a runner, and a forced reclaim has different consequences from a cooperative stop.
+---
+
+A status request sends a message, wind-down drains a runner, and a forced reclaim has different consequences from a cooperative stop.
+
+**Depends on:** B-721.
+
+**Spec:** [Public vocabulary](../spec/proposals/dashboard-first-use.md#1-public-vocabulary), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Activate the assignment, assigned runner, high-priority, request-status and finish-and-exit grammar and labels. Include administrator subcommands, `--stop-assigned-runner`, `--release-assigned-runners` and concurrency flags. Preserve the distinct verb claim where work is taken.
+2. Update packaged command discovery, prompts, examples and affected local callers. Cover the pre-dispatch release guard, the operator version comparison, version bump if required, and migration and rollback notes.
+3. Keep the registry target, body and wire operation identical. Retire old spellings before effects. Leave interaction layout to the separate action ticket.
+
+### Trust
+
+Treat IDs, positional values and credentials as opaque. Never echo sensitive arguments. Test both authorized and denied roles with synthetic fixtures.
+
+### Invariants
+
+S-BTN-97 and S-BTN-311: retain confirmation, scope, operator release guard, protocol and one canonical command per action. No change to the lease or fence. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Packed tests cover `admin assignment reclaim`, confirm, release and fence-clear, priority set/clear, `--max-assignments` and both runner commands. Assert target, confirmation, refusal and unchanged machine output.
+- [ ] A checkout cannot evade operator guards using a new spelling. Retired and mixed forms refuse before access or effects. Dashboard examples and CLI help agree.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-97](../spec/scenarios/S-BTN-97.md), [S-BTN-311](../spec/scenarios/S-BTN-311.md), [S-BTN-262](../spec/scenarios/S-BTN-262.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

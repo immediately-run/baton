@@ -1,0 +1,46 @@
+---
+id: B-723
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-723 — Make Overview and Inbox usable as scoped CLI reads
+depends_on: [B-722]
+order: 1087
+project: baton-ui-v2
+repos: [baton]
+description: Overview opens the board, but the decision CLI reads a different set from Inbox. A posted decision can be absent even when the ticket is visible.
+---
+
+Overview opens the board, but the decision CLI reads a different set from Inbox. A posted decision can be absent even when the ticket is visible.
+
+**Depends on:** B-722.
+
+**Spec:** [Public vocabulary](../spec/proposals/dashboard-first-use.md#1-public-vocabulary), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Implement `overview show REPO` for repo.board and migrate the workflow-test board input spelling, documentation and callers. Preserve runner-specific order and raw output. Show the same public name on every navigation link, including the workflow page.
+2. Implement `inbox list REPO` with repo.needs-you under existing reader permissions and keyed help. Cover all entry types and separate diagnostics. Keep the narrower decision command independent while supported.
+3. Exercise both reads against local Baton and document their scope, machine output and CLI migration per §6. Never use a courier path.
+
+### Trust
+
+Validate and encode the selected scope, preserve current authentication, role checks and link redaction. Escape untrusted terminal values. A read sends no writes or acknowledges any notice.
+
+### Invariants
+
+S-BTN-97 and S-BTN-455: preserve action identity and distinguish session controls from CLI permissions. No new read authority or default selection of a wider scope. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Packed CLI tests assert exact scoped GETs, no POST, missing and restricted scope, posted-only decision, person question, condition and missing fields. Compare equivalent authorized sets with the UI.
+- [ ] Assert one spelling, safe migration errors and unchanged board payloads. Validate shipped examples and the local test input flag.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-97](../spec/scenarios/S-BTN-97.md), [S-BTN-455](../spec/scenarios/S-BTN-455.md), [S-BTN-467](../spec/scenarios/S-BTN-467.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

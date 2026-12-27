@@ -1,0 +1,59 @@
+---
+id: B-719
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-719 — Use the same waiting-ticket impact on Inbox and condition detail
+depends_on: []
+order: 1083
+project: baton-ui-v2
+repos: [baton]
+description: Inbox showed nine named tickets waiting on R3-1166 twice; condition 2533 twice said zero. A direct block reference and a dependency chain measure different things.
+---
+
+Inbox showed nine named tickets waiting on R3-1166 twice; condition 2533 twice said zero. A direct block reference and a dependency chain measure different things.
+
+**Depends on:** none.
+
+**Spec:** [Actions and Inbox](../spec/proposals/dashboard-first-use.md#3-actions-and-inbox), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. In src/core/reads/conditions.ts use the list’s withWaiting projection for an open condition.show result in the authorized scope. Keep unblocks and document the additive field in §14. Reuse the current graph bounds and existing typed-predicate index.
+2. Share the impact display in InboxRows and ConditionScreen. Label direct blocks separately when retained. Keep a direct link independent of prior navigation. Never turn absent impact into zero or a promise to free work.
+
+### Trust
+
+The condition ID and all returned IDs are untrusted. Keep the existing scoped lookup, link encoding and cross-arena refusal; do not disclose new targets through counts or samples.
+
+### Invariants
+
+[R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) nearest stuck ends and [R-BTN-370](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) waits stay authoritative. Preserve ordering, truncation and the bounded read cost. No new graph semantics. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+**Not needed:** B-57 — the existing stalled condition reproduces this independently of future condition types.
+
+**Not needed:** B-195 — the scoped condition.show handler already exists on main.
+
+**Not needed:** B-352 — no selection or verdict changes are required.
+
+**Not needed:** B-524 — this uses an open condition, independent of posted decision migration.
+
+**Not needed:** B-543 — withWaiting and stuckWaiting already power the Inbox on main.
+
+**Not needed:** B-564 — no change to how a person step is declared.
+
+**Not needed:** B-487 — the read works without notification delivery.
+
+### Exit criteria
+
+- [ ] A local graph with typed predicates and nine waiting tickets produces identical headline counts and samples on both views, even when the direct set differs.
+- [ ] Exercise a diamond, another stuck end, capped IDs, truncated traversal, closed and missing impact, known zero and an inaccessible condition on both hosts. Verify old payloads in the UI.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-455](../spec/scenarios/S-BTN-455.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

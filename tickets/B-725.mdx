@@ -1,0 +1,46 @@
+---
+id: B-725
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-725 — Explain ticket interventions before confirmation and guard stale previews
+depends_on: [B-722, B-724]
+order: 1089
+project: baton-ui-v2
+repos: [baton]
+description: A newcomer should be able to wait for verification, pause future work or request a stop without guessing what release or reclaim affects.
+---
+
+A newcomer should be able to wait for verification, pause future work or request a stop without guessing what release or reclaim affects.
+
+**Depends on:** B-722, B-724.
+
+**Spec:** [Actions and Inbox](../spec/proposals/dashboard-first-use.md#3-actions-and-inbox), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. In the registry-driven controls show priority source, current override and one clear next action. Present a stop request within Hold only with a current assignment. Separate cooperative stop, future pause and exceptional reclaim.
+2. Show evidence, normal wait path, consequences and exact targets for confirm and release. Keep uncommon overrides in a keyboard-accessible disclosure. Name ticket-scoped requests honestly.
+3. Retain proof and confirmation dialogs. Invalidate changed targets or authority on refresh, preserve unrelated fields, and report stale refusals without automatic resubmission.
+
+### Trust
+
+Read server allowed actions and registry controls. Never grant a role from a label or trust a stale closure. Treat all reasons as text.
+
+### Invariants
+
+S-BTN-307, S-BTN-311 and S-BTN-262 preserve authority, destructive confirmation and assignment identity. No runner termination guarantee or new write route. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Test ready vs assigned, inherited priority, missing evidence, cancellation, runner replacement, loss of role and an expired confirmation. Inspect exact requests and prove no silent retries.
+- [ ] Effects are readable by keyboard and touch before activation. Each CLI example uses the released vocabulary.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-307](../spec/scenarios/S-BTN-307.md), [S-BTN-311](../spec/scenarios/S-BTN-311.md), [S-BTN-262](../spec/scenarios/S-BTN-262.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

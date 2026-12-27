@@ -1,0 +1,46 @@
+---
+id: B-728
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-728 — Explain priorities, ordinary waits and historical queue diagnostics
+depends_on: [B-727, B-723]
+order: 1092
+project: baton-ui-v2
+repos: [baton]
+description: Rank 143 at queue
+---
+
+Rank 143 at queue #1 looked inconsistent; Position was a workflow stage. Hundreds of blocked tickets and thousands of samples made routine waits look like incidents.
+
+**Depends on:** B-727, B-723.
+
+**Spec:** [Finding and understanding work](../spec/proposals/dashboard-first-use.md#4-finding-and-understanding-work), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. On Overview separate decisions and shared delays from normal dependencies. Retain the running, ready and blocked links and the full queue. Label rolling closures accurately on Overview and Tickets.
+2. Separate priority and source, repository position or runner offer, workflow position and requirements. Show ordering details on demand. Preserve the actual server order, paging and missing-position cases.
+3. In Queue health and soak diagnostics lead with the known cause, time window and coverage gaps. Separate past observation totals from current advice and keep all breakdowns.
+
+### Trust
+
+Treat ticket text, refusal detail and runner labels as untrusted. Scope filters and links to the selected repository; do not broaden runner visibility.
+
+### Invariants
+
+S-BTN-462 and S-BTN-463: preserve current refusal semantics and focus links. Ordering stays advisory. Do not recompute the queue or classify past samples as present causes. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Test inherited priority, unranked, #1 with rank 143, offer vs queue order, absent position, closed 23 hours ago, grouped Blocked states and filtered pagination.
+- [ ] A historical majority of holds with a different current reason shows both correctly. Cover missing samples, unknown capabilities, stalled work and narrow layouts.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-462](../spec/scenarios/S-BTN-462.md), [S-BTN-463](../spec/scenarios/S-BTN-463.md), [S-BTN-461](../spec/scenarios/S-BTN-461.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._
