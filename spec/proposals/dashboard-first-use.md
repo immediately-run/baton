@@ -153,18 +153,8 @@ Explain why an automatic retry stopped when a manual option remains. Preserve gr
 severity order, deep links, filter state and the unfiltered batch restriction in §11.4.
 Never widen a filtered selection. Preserve preview, confirmation and per-ticket failures.
 
-**Impact.** Extend `condition.show` in [§14](../BATON_SPEC/14-api.md#sec-14) with the
-same optional `waiting` as the list for an open entry, using the existing
-[§7.3](../BATON_SPEC/07-conditions.md#sec-7-3) calculation, visibility and bounds.
-On the same data and scope, show the same headline, count, sample and truncation in
-both views. On all three reads (Inbox, list, detail), an evaluated stuck end with no
-waiters carries `waiting: {count: 0, ids: []}`. Today `stuckWaiting` returns null for
-that case as well as for a non-stuck ticket. Preserve absence for unavailable or
-inapplicable data, including older payloads. Keep `unblocks` for compatibility, separately labeled “Direct ticket blocks”
-if shown. It cannot substitute for chain impact. Distinguish absent impact, known zero,
-closed, partial (“at least”) and a limited sample (“showing N”). Don't promise that
-resolving one condition frees every dependent. A detail deep link must work independently
-of a previous visit. No new dependency semantics or per-ticket queries.
+For waiting-ticket impact see [R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3)
+and [§11.4](../BATON_SPEC/11-people.md#sec-11-4).
 
 ## 4. Finding and understanding work
 
