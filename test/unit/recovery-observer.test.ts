@@ -203,6 +203,8 @@ describe('S-BTN-289 independent recovery observer', () => {
       const observer = recoveryObserver('docs', (body, signal) =>
         fetch(`http://127.0.0.1:${address.port}/diagnose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }))!;
       expect(await observer.supportsSignals!()).toBe(true);
+      expect(await observer.budget!()).toEqual({ state: 'active', as_of: now, used_today: 0,
+        automatic_limit: 2, daily_limit: 2, resets_at: 86_400_000, rolling: null });
       expect(status(db, 'docs', now).stale).toBe(true);
       await observer.snapshot!([incident], false);
       expect(await observer.supportsSignals!()).toBe(true);

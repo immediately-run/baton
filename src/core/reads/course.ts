@@ -10,6 +10,15 @@ import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
 export const COURSE_SHOW_READS: ReadRoute[] = [
   {
+    action: 'repo.inference-budget',
+    etag: false,
+    clock: true,
+    async run(cx, call) {
+      if (queryOf(call).cursor !== undefined) throw new BatonError('invalid-params', 'The inference budget has no cursor.');
+      return { budget: await cx.core.recovery.budget(cx.core, call.repository!) };
+    },
+  },
+  {
     // The window, the queues' and the runners' liveness are the clock's.
     action: 'course.show',
     // Advice can arrive or expire independently of the SQL version and clock bucket.
@@ -35,7 +44,9 @@ export const COURSE_SHOW_READS: ReadRoute[] = [
       const { next, ...body } = view;
       // B-205's cursor, bound to this caller, action, path and query.
       const cursor = next ? pageOf(cx, call, [next, next], (last) => last, 1).next_cursor : undefined;
-      return { ...body, ...(cursor ? { next_cursor: cursor } : {}) };
+      const enrolled = !after && call.principal.kind === 'session' && call.principal.role === 'administrator' &&
+        cx.core.recovery.enabled(call.repository!);
+      return { ...body, ...(enrolled ? { inference_budget: true } : {}), ...(cursor ? { next_cursor: cursor } : {}) };
     },
   },
 ];

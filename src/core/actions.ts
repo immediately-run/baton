@@ -520,6 +520,11 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
+  {
+    id: 'repo.inference-budget', summary: 'Inference call limits, current reservations and reset times for the enrolled repository.',
+    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/inference-budget' },
+    callers: [SESSION_ADMIN], input: NONE,
+  },
   // courses: one course and its tickets
   {
     id: 'course.show', summary: 'One course of the repository: its file, each leg’s queue and state, each station’s resting tickets, its tickets a page at a time, and the window’s runs and stats.',

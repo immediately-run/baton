@@ -1,14 +1,37 @@
 // The deployment selects one approved repository and a private observer. No
 // address, credential, tool or command comes from the course or its tickets.
+import { inferenceBudget } from '../shared/inferenceBudget';
 import { InvestigationFailure } from '../core/investigationFailure';
 import type { Observer } from '../core/ports';
 
 const short = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 && s.length <= 500;
 
+async function readReply(res: Response, limit: number) {
+  if (!res.body) return null;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let raw = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    raw += decoder.decode(value, { stream: true });
+    if (raw.length > limit) { await reader.cancel(); return null; }
+  }
+  return JSON.parse(raw + decoder.decode());
+}
+
 export function recoveryObserver(repository: unknown, send: (body: string, signal: AbortSignal) => Promise<Response>): Observer | undefined {
   if (typeof repository !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(repository)) return;
   return {
     repository,
+    async budget() {
+      const res = await send(JSON.stringify({ repository, budget: true }), AbortSignal.timeout(3000));
+      if (!res.ok) {
+        await res.body?.cancel();
+        return null;
+      }
+      return inferenceBudget(await readReply(res, 1024));
+    },
     // No incident or snapshot: even a legacy receiver cannot spend a reservation
     // or overwrite its feed. Never depend on surviving until another alarm.
     async supportsSignals() {
@@ -34,17 +57,7 @@ export function recoveryObserver(repository: unknown, send: (body: string, signa
           res.headers.get('Retry-After'), res.headers.get('Baton-Recovery-Remaining'), !!incident.findings?.length);
         return null;
       }
-      if (!res.body) return null;
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let raw = '';
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        raw += decoder.decode(value, { stream: true });
-        if (raw.length > 8192) { await reader.cancel(); return null; }
-      }
-      const answer = JSON.parse(raw + decoder.decode());
+      const answer = await readReply(res, 8192);
       if (!answer || answer.repository !== repository || JSON.stringify(answer.incident) !== JSON.stringify(incident)) return null;
       const { hypothesis, check, uncertainty, sources, created, expires } = answer;
       if (!Number.isSafeInteger(created) || (expires !== undefined && !Number.isSafeInteger(expires))) return null;

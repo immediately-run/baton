@@ -129,6 +129,12 @@ export class Recovery {
 
   enabled(repo: string) { return repo === this.observer?.repository; }
 
+  async budget(core: Gate, repo: string) {
+    const observer = this.observer;
+    if (!observer || observer.repository !== repo) throw new BatonError('not-found', 'No private observer is enrolled for this arena.');
+    return core.outside(async () => await observer.budget?.() ?? null).catch(() => null);
+  }
+
   async investigate(core: RecoveryCore & Gate, repo: string, input: { course: string; leg: string; notice: number; reraised: number; focus: Focus }, now: number) {
     const { store } = core;
     const observer = this.observer;

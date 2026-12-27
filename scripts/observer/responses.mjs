@@ -91,7 +91,7 @@ export function service(db, env, send = fetch, clock = Date.now) {
   const repository = env.RECOVERY_REPOSITORY;
   const config = { repository, model, dailyLimit: 16, automaticLimit: 8, lessons: JSON.parse(env.REVIEWED_LESSONS ?? '[]'),
     // Keep the rolling cap across changes of credit period or project.
-    get budgetWindow() { return { start: clock() - month, limit: calls }; } };
+    get budgetWindow() { return { start: clock() - month, duration: month, limit: calls }; } };
   const run = analyst(db, config, (_, messages) => enrolled(env, clock()) ? choose(messages, env, send) : null, clock);
   return async request => {
     const empty = status => new Response(null, { status });
@@ -100,6 +100,11 @@ export function service(db, env, send = fetch, clock = Date.now) {
     try {
       const data = await json(request.body, 65_536);
       if (data.repository !== repository) return empty(403);
+      if ('budget' in data) {
+        if (data.budget !== true || Object.keys(data).length !== 2) return empty(422);
+        const live = env.OBSERVER_MODE === 'live' && enrolled(env, clock());
+        return Response.json(live ? await run(data) : { state: 'disabled' }, { headers: { 'Cache-Control': 'no-store' } });
+      }
       if (env.OBSERVER_MODE === 'probe') {
         const start = Number(env.CREDIT_START_MS);
         if (!enrolled(env, clock()) || clock() >= start + 600000 || data.probe !== start ||
