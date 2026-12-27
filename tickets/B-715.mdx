@@ -11,10 +11,11 @@ order: 1353
 project: baton
 description: "An arena's agent_command always wins over --harness, so a Claude or Codex cloud session cannot run an agent leg for an arena that names opencode. A host setting lets the runner's own harness be used, and codex joins the harness adapters."
 repos: [baton]
-needs: ["person:the owner rules that a runner host may use its own harness in place of the arena's agent_command"]
 ---
 
 **Brief:** the owner, 2026-12-26, in a Claude Code cloud session: "I want baton to be able to utilize Anthropic and OpenAI cloud sessions to preform course legs", so that Baton can "add resources wherever it is required to reduce inventory in the course and unblock effective progress of the factory". The owner approved filing this ticket in the same session.
+
+**Ruling:** the owner, 2026-12-27, in the same Claude Code session, asked "May a runner host use its own harness instead of the arena's `agent_command`?", answered "Allow host harness". The session had recommended it off by default and set only on the host.
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the agent command), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), the executor is the runner host's choice).
 
@@ -47,7 +48,7 @@ The rules already point the other way. A course names a leg's inference need, an
 
 ### Trust
 
-The setting is the host's, read from outside the checkout. This changes who chooses the agent when an arena has named one, which is why the owner's ruling comes first. An arena that verifies signed control files is still protected from its own repository: nothing in the repository can select a harness.
+The setting is the host's, read from outside the checkout. This changes who chooses the agent when an arena has named one, which the owner's ruling allows. An arena that verifies signed control files is still protected from its own repository: nothing in the repository can select a harness.
 
 ### Invariants
 
