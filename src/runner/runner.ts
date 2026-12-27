@@ -136,6 +136,9 @@ export interface RunnerOptions {
    *  stopped, the claim ended with the signal's reason. The default is the stop ladder's own
    *  bound (R-BTN-145's 30 s); a test narrows it. */
   signalGraceMs?: number;
+  /** R-BTN-72 (B-718): `--exit-when-idle-s` — leave once Baton has had nothing to claim for this
+   *  long. Absent, the runner keeps asking. */
+  exitWhenIdleSeconds?: number;
   /** R-BTN-4, R-BTN-72 (B-188): how many claims this runner holds at once — `--concurrency`,
    *  1 to 32, default 1 (one claim, in the home checkout, exactly as before). Declared on every
    *  heartbeat; Baton bounds it by the grant's `max_claims`. */
@@ -185,6 +188,11 @@ export class Runner {
   private epoch = 0;
   /** B-244: one line on entry and on a changed refusal, not one per beat. */
   private idle: { since: number; line: string } | null = null;
+  /** B-718: Baton answered this attempt's claim request, and nothing was claimable. */
+  private nothingClaimable = false;
+  /** B-718: when an unbroken run of those answers began. Unlike `idle`, which only words the log,
+   *  a failed request or work of any kind starts it again. */
+  private nothingSince: number | null = null;
   /** B-86: the empty-declaration line has been said, once, since `runOnce` would ask each time. */
   private saidEmpty = false;
   private readonly locks: MachineLocks | null;
@@ -405,14 +413,19 @@ export class Runner {
       try {
         // R-BTN-72 (B-188): claims side by side, each on its own task — asked for while the
         // runner holds fewer than its bound.
+        this.nothingClaimable = false;
         const next = await this.claimNext();
         if (next) {
+          this.nothingSince = null;
           this.track(this.runInSlot(next.claim, next.slot));
           continue;
         }
+        this.drainWhenIdle();
         if (this.slots.size >= this.concurrency && !this.placement.paused) await this.roomWait();
         else await this.idleWait();
       } catch (e) {
+        // B-718: no answer says nothing about whether there is work.
+        this.nothingSince = null;
         // R-BTN-197 (B-254): a runner the deploy refuses as too old takes no claim — every call
         // of its own would be refused the same way — logs the versions it and Baton name, and
         // exits non-zero. The claim it held ends as its lease lapses (R-BTN-9); nothing of the
@@ -513,9 +526,27 @@ export class Runner {
     process.on('unhandledRejection', (e: unknown) => { fatal('unhandled rejection', e); });
   }
 
-  /** The idle wait: a beat long, unless an `unblocked` message ends it early. */
+  /** B-718 (R-BTN-72): called after an attempt that claimed nothing. Drains once Baton's answers
+   *  have offered nothing for the host's limit, so the runner always leaves on a fresh answer. */
+  private drainWhenIdle(): void {
+    const limit = this.o.exitWhenIdleSeconds;
+    if (limit == null) return;
+    const holdsWork = this.tasks.size > 0 || this.slots.size > 0 || this.persisted.length > 0 || this.parked.size > 0
+      || this.state.get().claiming != null || this.sidecar.hasPendingEnds;
+    if (!this.nothingClaimable || holdsWork) {
+      this.nothingSince = null;
+      return;
+    }
+    this.nothingSince ??= this.now();
+    const idle = this.now() - this.nothingSince;
+    if (idle >= limit * 1000) this.drain(`nothing to claim for ${ageWords(idle)}, the limit is ${limit}s`);
+  }
+
+  /** The idle wait: a beat long, unless an `unblocked` message or the idle limit (B-718) ends it
+   *  early. */
   private async idleWait(): Promise<void> {
-    const until = this.now() + this.o.beatEvery;
+    const idleLimit = this.nothingSince == null ? Infinity : this.nothingSince + (this.o.exitWhenIdleSeconds ?? Infinity) * 1000;
+    const until = Math.min(this.now() + this.o.beatEvery, idleLimit);
     while (!this.stopped && !this.draining && !this.state.failed && !this.pastRunDeadline() && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < Math.min(until, this.placement.nextProbe)) {
       if (this.sidecar.hasConcurrencyRaise && !this.placement.paused && this.slots.size < this.sidecar.claimLimit
         && (this.executor.source === 'builtin' || [...this.slots].every((slot) => slot.ended || slot.placedLeg))) break;
@@ -715,6 +746,8 @@ export class Runner {
       // R-BTN-4 (B-188): `max-claims` among them — the runner is at its bound for now.
       // B-244: the idle reason, said once on entry and again only when it changes.
       if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || e.code === 'runner-backing-off' || (e.code === 'stale-skills' && e.detail != null))) {
+        // A named order's refusal is about its ticket, not about whether there is work.
+        this.nothingClaimable = wanted === undefined;
         if (!this.slots.size) {
           const line = maskLegOutput(`baton: idle — ${e.code}: ${idleReason(e)}`, []);
           if (line !== this.idle?.line) {
