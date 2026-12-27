@@ -42,6 +42,48 @@ const ofType = (n: Json, type: string, ticket: string): Json | undefined =>
 const question = (n: Json, ticket: string): Json | undefined => (n.questions as Json[]).find((q) => q.ticket_id === `docs:${ticket}`);
 const ids = (...locals: string[]) => locals.map((l) => `docs:${l}`);
 
+async function checkImpact(ticket: string, expected: Json) {
+  const type = 'baton.dependents-on-hold';
+  const inbox = ofType(await needsYou(), type, ticket)!;
+  const path = '/v1/repositories/docs/conditions';
+  const list = ofType((await readSession(f.cookie, `${path}?open=1`)).json, type, ticket)!;
+  const detail = (await readSession(f.cookie, `${path}/${inbox.condition_id}`)).json;
+  for (const entry of [inbox, list, detail]) expect(entry.waiting).toEqual(expected);
+  return { inbox, detail };
+}
+
+describe('S-BTN-455 condition impact on the list, Inbox and direct link', () => {
+  it('counts nine distinct waiters through typed predicates and a diamond, stopping at a second hold', async () => {
+    f.git.add('A').add('B', waitsOn('A')).add('C', waitsOn('A')).add('D', waitsOn('B', 'C'));
+    for (const w of ['E', 'F', 'G', 'H', 'I', 'J']) f.git.add(w, waitsOn('D'));
+    await post();
+    await hold('A', true);
+    const { inbox, detail } = await checkImpact('A', { count: 9, ids: ids('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J') });
+    expect(inbox.unblocks).toEqual(ids('B', 'C'));
+    expect(detail.unblocks).toEqual([]);
+    const denied = await readAs(f.opsOwner, `/v1/repositories/docs/conditions/${detail.condition_id}`);
+    expect(denied.json.code).toBe('forbidden');
+    expect(JSON.stringify(denied.json)).not.toContain('docs:J');
+    expect(denied.json).not.toHaveProperty('waiting');
+    await hold('D', true);
+    await checkImpact('A', { count: 3, ids: ids('B', 'C', 'D') });
+    await checkImpact('D', { count: 6, ids: ids('E', 'F', 'G', 'H', 'I', 'J') });
+  });
+
+  it('separates a capped sample from a truncated walk', async () => {
+    const wide = Array.from({ length: 60 }, (_, i) => `W${i + 10}`);
+    const deep = Array.from({ length: 17 }, (_, i) => `D${i + 10}`);
+    f.git.add('B');
+    for (const w of wide) f.git.add(w, waitsOn('A'));
+    deep.forEach((w, i) => f.git.add(w, waitsOn(deep[i - 1] ?? 'B')));
+    await post();
+    await hold('A', true);
+    await hold('B', true);
+    await checkImpact('A', { count: 60, ids: ids(...wide.slice(0, 50)) });
+    await checkImpact('B', { count: 16, ids: ids(...deep.slice(0, 16)), truncated: true });
+  });
+});
+
 describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
   it('a live target makes no entry; a person’s leg on it lists the chain; answered, it is gone', async () => {
     f.git.add('A', waitsOn('B')).add('B');

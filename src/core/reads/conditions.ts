@@ -150,12 +150,12 @@ export async function conditionsList(cx: ReadCtx, call: ReadCall) {
   const waits = cx.core.waits.view();
   return {
     ok: true,
-    conditions: withWaiting(waits, page.conditions).map((c) => ({
+    conditions: withWaiting(waits, page.conditions.map((c) => ({
       ...c,
       outcome: closes.get(c.condition_id)?.outcome ?? null,
       closed_at: closes.get(c.condition_id)?.closed_at ?? null,
       resolve_url: resolvePath(repository, c.condition_id),
-    })),
+    }))),
     cursor: page.cursor,
     ...(page.cursor ? { next_cursor: nextCursorOf(cx, call, page.cursor) } : {}),
     ...(person && !q.has('cursor') && !q.has('type') ? { questions: (await questionsOf(cx, call, repository, waits))
@@ -176,11 +176,12 @@ export const CONDITION_READS: ReadRoute[] = [
       if (!row) throw new BatonError('not-found', 'no such condition');
       const ticket = cx.sql<{ title: string; course_id: string; station: string | null; next_leg: string | null }>(
         `SELECT t.title, t.course_id, s.station, s.next_leg FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, row.ticket_id)[0] ?? null;
-      // What its closing would let move: the tickets with a `ticket` block on the condition's
-      // ticket (`ticket_blocks`) — no block names a condition itself.
+      // Keep direct block references for compatibility. Waiting tickets follow indexed
+      // predicates and chains to their nearest stuck end, just as on the list and Inbox.
       const unblocks = row.outcome === 'open' && row.ticket_id != null ? cx.core.blocks.blockedOn(repository, { kind: 'ticket', ref: row.ticket_id }, false).tickets.map((t) => t.ticket_id) : [];
+      const condition = conditionOf(cx, row, call.showInteractionLinks, call.principal);
       return {
-        ...conditionOf(cx, row, call.showInteractionLinks, call.principal),
+        ...withWaiting(cx.core.waits.view(), [condition])[0],
         repository,
         claim_id: row.claim_id,
         ticket: ticket ? { ticket_id: row.ticket_id, title: ticket.title, course_id: ticket.course_id, station: ticket.station, next_leg: ticket.next_leg } : null,
