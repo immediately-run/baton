@@ -1,0 +1,46 @@
+---
+id: B-724
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-724 — Show reported progress, pending evidence and source at the top of a ticket
+depends_on: [B-720]
+order: 1088
+project: baton-ui-v2
+repos: [baton]
+description: IR-300 appeared fixed, suspended, done and unconfirmed at once. Its source was below 41 events, and opening it lost queue position.
+---
+
+IR-300 appeared fixed, suspended, done and unconfirmed at once. Its source was below 41 events, and opening it lost queue position.
+
+**Depends on:** B-720.
+
+**Spec:** [Ticket summary and history](../spec/proposals/dashboard-first-use.md#2-ticket-summary-and-history), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Extend the existing ticket summary and shared status presentation using server state and simultaneous causes. Distinguish the reported end, last stage, running step and queued next step. Show the known queue position with scope or link to the queue.
+2. Promote the allowed source and structured evidence links, show what is unavailable, and retain the current session link only while appropriate. Group repeated events without losing individual evidence, failures or intervening decisions.
+3. Expose timestamps, duration and outcome on runs. Use the existing workflow labels and shared vocabulary instead of hard-coding create-pr behavior.
+
+### Trust
+
+Use existing text and link validation. Never construct PR links from messages or ingest source bodies. Test hostile names and missing or disallowed URLs.
+
+### Invariants
+
+[R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) and [S-BTN-12](../spec/scenarios/S-BTN-12.md): the server owns placement and confirmation. A reported finish cannot establish passing tests. Keep the [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) state precedence and existing paging. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Replay IR-300 from pending confirmation to ready #8, a running step repeated as next, a simultaneous block and an unknown custom workflow. No inferred success or unsupported prediction.
+- [ ] The source is reachable from the summary. Test missing evidence, closed state, history pagination and repeated events with keyboard focus retained on refresh.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-465](../spec/scenarios/S-BTN-465.md), [S-BTN-12](../spec/scenarios/S-BTN-12.md), [S-BTN-76](../spec/scenarios/S-BTN-76.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._
