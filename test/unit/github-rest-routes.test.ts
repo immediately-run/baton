@@ -84,10 +84,11 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   // command that it cannot answer, so a newly added route cannot silently pass this test.
   const checkout = mkdtempSync(join(tmpdir(), 'baton-rest-routes-'));
   try {
+    const graphTo = (station: string) => ({ legs: { reconcile: { reconciles: { to: { [station]: null } } } } });
     for (const [course, station] of [['review-pr', 'approved'], ['create-pr', 'merged']]) {
       const graph = `.baton/courses/${course}/course.json`;
       mkdirSync(join(checkout, graph, '..'), { recursive: true });
-      writeFileSync(join(checkout, graph), JSON.stringify({ legs: { reconcile: { reconciles: { to: { [station]: null } } } } }));
+      writeFileSync(join(checkout, graph), JSON.stringify(graphTo(station)));
     }
     const reviewUrl = `${pull.html_url}#pullrequestreview-43`;
     writeFileSync(join(checkout, '.baton/baton.json'), JSON.stringify({
@@ -126,6 +127,7 @@ if (merge && path === '${base}/pulls') {
 }
 console.log(JSON.stringify(method === 'POST' && path === '${base}/issues/7/comments' ? ${JSON.stringify(comment)} : responses[path]));
 `, { mode: 0o755 });
+    // The runner passes a sourced course's graph in the context when it fetched no course tree.
     execFileSync(process.execPath, ['--input-type=module', '-e', `
 import assert from 'node:assert/strict';
 import { close } from ${JSON.stringify(resolve('.baton/courses/create-pr/legs/review.mjs'))};
@@ -135,9 +137,9 @@ const ctx = ${JSON.stringify({ checkout, ticket: { id: 'A-1' }, leg: 'review', s
       claim: { station: 'requested' }, sourced_course: true, default_branch: 'main' })};
 assert.equal(await close(ctx, { verdict: 'approve' }), ${JSON.stringify(comment.html_url)});
 assert.equal(await close(ctx, { verdict: 'approve', pr: 'https://github.com/pull/project/pull/7' }), 'https://github.com/pull/project/pull/7#issuecomment-41');
-assert.equal((await reconcileReview({ ...ctx, leg: 'reconcile' })).reached, 'approved');
+assert.equal((await reconcileReview({ ...ctx, leg: 'reconcile', graph: ${JSON.stringify(graphTo('approved'))} })).reached, 'approved');
 process.env.ROUTE_FIXTURE_MERGED = '1';
-assert.equal((await reconcileMerge({ ...ctx, leg: 'reconcile' })).reached, 'merged');
+assert.equal((await reconcileMerge({ ...ctx, leg: 'reconcile', graph: ${JSON.stringify(graphTo('merged'))} })).reached, 'merged');
 `], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '', ROUTE_FIXTURE_MERGED: '0', GH_TOKEN: '', GITHUB_TOKEN: '' } });
     const mergeLists: string[][] = [];
     for (const line of readFileSync(journal, 'utf8').trim().split('\n')) {

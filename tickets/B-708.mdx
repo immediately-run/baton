@@ -1,0 +1,94 @@
+---
+id: B-708
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-708 — Keep a posted owner decision open while its ticket waits on it, and record a dropped one as withdrawn
+depends_on: []
+project: baton
+repos: [baton]
+description: A sync that stops posting an unanswered owner decision closes it as answered while Baton keeps the ticket waiting on the owner, so nobody can answer it. Seen on hq IR-150 for 15 hours.
+---
+
+**Depends on:** none.
+
+**Spec:** [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (Needs you lists every open posted decision), [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) (the history records what Baton saw) and [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (Baton holds the position; `implied_station` is advisory).
+
+**Related:** B-524 (retires posted decisions; blocked on other tickets when this was filed), B-544 (one Needs-you entry), B-161, B-707 (the same symptom for the leg-count question, which `NoProgress.settle()` closes; this ticket is about decisions a sync posts).
+
+### Why
+
+A ticket can wait on the owner with no question open, so nobody can answer it, while its history says the question was answered.
+
+It happened to `hq:IR-150` (times are UTC):
+
+| When | What the ticket's history shows |
+|---|---|
+| 2026-12-23 17:50:39 | `decision-opened` and `blocked`, `review-rounds-3`, leg `adjudicate` |
+| 2026-12-23 23:12:45 | `decision-answered` and `unblocked`; nothing more until the next row |
+| 2026-12-24 14:34:11 | `decision-opened` and `blocked` again, the same `review-rounds-3` |
+| 2026-12-24 19:55:01 | `decision-answered`: the real answer, `round`, by `baton owner resolve` |
+
+Between the second and third rows, about 15 hours, the ticket read `suspended`, `waits_for: owner`, next leg `adjudicate`. Needs you listed no question for it, and `baton owner resolve hq IR-150 review-rounds-3 round` was refused: `not-found`, "has no open review-rounds-3 decision". Baton never reopens an answered decision, so the reopening shows that the first `decision-answered` was no answer. The ticket's `implied_station` was `fixed` while Baton held it at `reviewed`.
+
+Two pieces of code disagree when a snapshot stops posting a decision:
+
+- `Blocks.posted` (`src/core/blocks.ts`) deletes the decision and calls `decisions.closed`. Its comment says a decision the snapshot no longer posts "is answered — git shows it". That stopped being true when answers moved into Baton (B-110). `closed` in `src/core/baton.ts` then writes `decision-answered` for every closure, answered or not.
+- `Stations.apply` (`src/core/stations.ts`) keeps Baton's queued leg when the snapshot does not name it, and copies the old readiness: `waiting`, on `owner`.
+
+Reproduced on `main` at `fd46c331`, on the local host, with a ticket held at `reviewed` whose queued leg waits on `owner` with `review-rounds-3` posted. Either of these next posts strands it: the same station with another leg ready and no decision, or another station (`pr-open`) and no decision. Both leave the ticket `suspended`, waiting on `owner`, with `decision-answered` in its history and no row in `decision_answers`.
+
+Not known: why the sync placed IR-150 at `fixed` that night. A push to its PR after the review would do it. The fix here must not depend on the cause.
+
+### What to build
+
+1. **The question lasts as long as the wait.** While Baton's queued leg is the decision's leg and still waits on `owner`, a snapshot that does not post the decision leaves it open, listed under Needs you and answerable with its options. It closes when it is answered, when the queued leg or its wait changes, when the ticket closes, or when the snapshot posts another decision for that leg.
+2. **The history tells an answer from a withdrawal.** `decision-answered` is written only when `decision_answers` has the row. A decision closed without one gets its own kind, for example `decision-withdrawn`, with the decision id in its detail. The dashboard's timeline and `src/shared/view.mjs` name it. Its queued notices still close.
+3. Correct the comment in `Blocks.posted`, and amend R-BTN-163 and R-BTN-81 to say both rules.
+
+Existing history rows stay as they are.
+
+If B-524 lands first, no sync posts a decision and item 1 has no case left: ask the owner whether to withdraw this ticket.
+
+### Trust
+
+No new input. A snapshot loses a power: it can no longer close an owner's question that Baton still waits on. The options kept are the ones already checked and stored when the decision was posted.
+
+### Invariants
+
+- R-BTN-163: an open question stays listed until it closes.
+- R-BTN-39: no snapshot rewrites the position; this changes the decision, never the station or the queued leg.
+- An answered decision is never reopened by a later post (S-BTN-467).
+- R-BTN-33: the history row holds the decision's id, never its question.
+
+### Exit criteria
+
+- [ ] Cases in `test/integration/S-BTN-467.posted-decision-answer.test.ts`, with the scenario file amended: a ticket held at `reviewed` waits on `owner` with `review-rounds-3` open; a post at the same station with another leg and no decision leaves the decision open, and so does a post at another station with no decision. `owner resolve … round` then answers it and grants one `review` run.
+- [ ] A case: a decision dropped once Baton's queued leg no longer waits on `owner` closes with the withdrawal kind, no `decision-answered` row and no `decision_answers` row, and its notices close.
+- [ ] A case: answering writes exactly one `decision-answered` row, and a later post of the same decision does not reopen it.
+- [ ] `test/unit/view.test.ts` covers the text of the new history kind.
+- [ ] `npm test` and `npm run typecheck` pass.
+
+**Not needed:** B-57 — it turns the Needs-you listings into `baton.*` conditions; a posted decision stays its own row until B-524.
+
+**Not needed:** B-195 — it adds condition reads; this ticket changes when a posted decision closes, not how anything is read.
+
+**Not needed:** B-352 — core leg selection changes which leg is queued; this ticket only compares the queued leg and its wait with the decision, whoever queued it.
+
+**Not needed:** B-524 — it removes posted decisions and waits on other tickets; this ticket fixes them while they exist, and says above what to do if B-524 lands first.
+
+**Not needed:** B-543 — it lists tickets that wait on other tickets; no decision closes or stays open by it.
+
+**Not needed:** B-564 — it retires `hitl` and `suspend_output`; neither is a sync-posted decision.
+
+**Not needed:** B-487 — it notifies people of open entries; the notices this ticket closes are the ones that exist today.
+
+**Not needed:** B-483 — people and sign-in; nothing here stores or reads a person's identity.
+
+**Not needed:** B-486 — channels and sealed secrets; the new history row holds a decision id only.
+
+## Status
+
+_filed 2026-12-25, from the owner's session that answered IR-150._

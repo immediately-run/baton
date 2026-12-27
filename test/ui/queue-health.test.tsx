@@ -43,6 +43,22 @@ function serve(queued = report, current = ticket) {
 
 afterEach(() => { cleanup(); resetShell(); });
 
+it.each([
+  ['frozen', 'frozen', 'Baton has paused new claims'],
+  ['max-claims', 'paused', 'compatible but paused'],
+])('S-BTN-289: names %s before expanding session details', async (failed_rule, code, label) => {
+  const current = { ...ticket, failed_rule, capacity: { live: 1, sampled: 1, groups: [
+    { leg: 'review', tickets: [ticket.ticket_id], sessions: [{ runner_id: 1, version: 7, full: false,
+      key_full: false, busy_elsewhere: false, code }] },
+  ] } };
+  serve(report, current);
+  renderApp(FOCUS);
+  const section = await screen.findByRole('region', { name: 'Current offer explanation' });
+  expect((await within(section).findByText('Technical reason')).parentElement).toBeDefined();
+  expect(section.querySelector('.factory-fold > summary')?.textContent).toContain(label);
+  expect(section.textContent).not.toContain('Waiting for a free slot');
+});
+
 it('S-BTN-462: follows a deep entry from Tickets, restores it on Back, and clears to the full report', async () => {
   serve();
   renderApp('/repositories/docs/tickets');

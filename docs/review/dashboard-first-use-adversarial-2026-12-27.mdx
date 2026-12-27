@@ -1,0 +1,81 @@
+---
+title: "Adversarial review: first-use dashboard and CLI proposal"
+description: "Counterexamples to the walkthrough recommendations, checks against the existing contracts, and changes made before filing."
+tags: [design, review]
+---
+
+This is the author's adversarial pass on the [proposal](../../spec/proposals/dashboard-first-use.md),
+including draft blob `53d18c3e0752efd07f4b68f3fadcaa20d72ac3a4`. I compared it with
+`cf7fd6b0c`, the [walkthrough](dashboard-first-use-2026-12-27.mdx) and open work. This was
+a design review. The examples below are acceptance cases for implementation.
+
+## Blocking findings
+
+1. **A renamed command could lose questions or perform an unintended action.** The first
+   draft mapped Inbox to `decision list`. The current [dispatch](../../cli/baton.mjs)
+   calls `listFloor` in [decisions.mjs](../../cli/decisions.mjs), which reads conditions
+   with person questions. Posted decisions live on `repo.needs-you`. The same module
+   also has a courier path that claims and acknowledges notices. **Changed §1:** use
+   the complete read directly. Exercise a posted-only decision and assert zero writes.
+2. **CLI parity can become a privilege bypass or strand automation.** A string rewrite
+   could change a ticket ID named `leg`, a signed payload, a passthrough argument or the
+   operator release check. Help tests wouldn't catch it. Permanent aliases conflict with
+   the [command decision](../../spec/BATON_SPEC/91-decisions.md) and B-422. **Changed
+   proposal sections 1 and 6:** parse by grammar position, exercise the packaged commands, deny retired
+   spellings before effects, test mixed versions and require caller migration. The
+   workflow-test file flag now has an explicit mapping. B-358 keeps its own cutover.
+3. **A user's intent can go stale.** Suppose a stop confirmation names runner 127 and
+   a new runner takes the ticket during a poll. A ticket-targeted message can act on the
+   new holder. **Changed §3:** invalidate changed previews and distinguish current-holder
+   requests from ID-bound overrides. The UI cannot create a server-side compare-and-set
+   guarantee. Exercise cancellation, reassignment, loss of authority and a refused submit.
+
+## Counterexamples to the initial walkthrough
+
+- **Nine versus zero.** [The list and detail reads](../../src/core/reads/conditions.ts)
+  use different projections. The list attaches [nearest stuck-end waiting](../../src/core/waits.ts)
+  and also indexes typed ticket predicates. Detail uses a ticket block reference. Counting
+  either ID array loses a bounded sample. §3 requires the same scoped `waiting` on detail,
+  keeps direct blocks distinct and tests a typed predicate, a chain, an intervening stuck
+  ticket, a diamond, a truncated sample and a missing field. No claim about the precise
+  cause in the historical graph.
+- **Personalized totals.** [Repository counts](../../src/core/reads/repositories.ts) add
+  conditions, person questions and posted decisions. [Inbox classification](../../src/dashboard/screens/conditions/inbox.ts)
+  also depends on renderable actions and session links. Relabeling the aggregate as a
+  personal count misleads; fetching every Inbox on each poll scales poorly. §3 keeps
+  open and actionable counts distinct and keeps the unknown category.
+- **False success.** A step can suspend, revisit a stage, end without evidence or be
+  replaced by a sync. A linear four-check illustration could falsely assert tests passed.
+  §§2 and 4 require recorded evidence, alternatives, repeated steps and missing-data states.
+- **Untrusted evidence.** A message that mentions a PR is no basis for a link. §2 uses
+  only authorized structured references and the existing link policy. No new storage of
+  ticket bodies or PR lists, and no loss of detail for plain git or non-git sources.
+- **More visible controls can widen a batch.** The retry batch is repository-wide even
+  when the operator cares about one group. §3 retains the filtered-view restriction,
+  confirmation and per-ticket result. An administrator still cannot answer as an owner.
+- **A smaller dashboard could hide needed evidence.** Unknown codes, response details,
+  optional policy guarantees, off-graph states, stale telemetry and direct links must
+  survive. §§4–6 require keyboard and small-screen equivalents and scope-specific labels.
+
+## Independent review before landing
+
+A fresh reviewer requested changes on `b7c377a08`. I verified all five counterexamples
+against the source. These corrections apply to the proposal and its filing:
+
+1. **Competing CLI plans.** B-157 and the [keyed read](../../spec/BATON_SPEC/12-security.md#sec-12-1)
+   name `repo board`. Give the Overview migration to the scoped reads ticket and
+   reconcile both rules and B-157 on promotion. Retain one command per operation.
+2. **Wrong file shape.** [The test kit](../../src/local/testCourse.ts) reads `stations`
+   and `tickets`. Keep the board-post flag. Test a real replay and an invalid Overview response.
+3. **A person can hold work.** [Message delivery](../../src/core/runnerApi.ts)
+   distinguishes runner and session targets. Separate the controls and test reassignment.
+4. **Missing and zero shared a representation.** [The wait projection](../../src/core/waits.ts)
+   omits both. Require explicit zero on evaluated stuck ends and handle legacy absence.
+5. **A shortest path is a lower bound.** [The graph](../../src/core/graph.ts) works
+   backwards from every end. Explain the minimum and test a branch that loops.
+
+## Disposition
+
+Ready to file as a proposal. Release compatibility with external callers and accessibility
+of the eventual implementation remain to be verified. No change to scheduling, workflow
+semantics, roles, credential handling or deployment is approved by this review.

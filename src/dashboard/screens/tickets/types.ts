@@ -73,6 +73,7 @@ export interface Step {
 
 /** `GET …/tickets/{ticket}`: B-126's fields and B-218's. */
 export interface TicketShow extends TicketRow {
+  capacity?: import('../../../shared/courseMetrics').CourseMetrics['capacity'];
   waits_for?: string[];
   repository: string;
   course_id?: string | null;
@@ -87,6 +88,7 @@ export interface TicketShow extends TicketRow {
   attempts: { run: number; claim_id: number; runner_id: number; hostname: string; started_at: number; ended_at: number | null; end_reason: string | null; detail: string | null }[];
   overrides: { expedite: boolean; hold: { set_by: string | null; reason: string | null; since: number | null } | null };
   conditions: { condition_id: number; type: string; severity?: string; leg?: string; restarts?: string[] }[];
+  decisions?: import('../conditions/types').PostedDecision[];
   scope: { id: number; kind: string; target: string; ref: string | null; at: number }[];
   fence: { claim_id: number; runner_id: number; hostname: string; since: number | null } | null;
   resume: { end_reason: string; ended_at: number; branches: string[]; prs: string[] } | null;

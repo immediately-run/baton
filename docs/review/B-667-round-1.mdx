@@ -1,0 +1,12 @@
+---
+title: "B-667 review round 1"
+description: "Disposition of the two blocking findings on the bounded ticket-wait experiment."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1036#pullrequestreview-6490762016)
+on `6bec5d1d500103ef41e876cdad895f29ffc9b292`. Verdict: changes requested.
+
+- [Literal gate scope and clearing](https://github.com/immediately-run/baton/pull/1036#discussion_r5041850668): fixed. The incident and drop-source mutant now use a same-arena literal edge. A separate replay checks that confirming the target does not clear a retained `blocked_by` entry. The qualified admission fixture still spans two arenas.
+- [Closure finality](https://github.com/immediately-run/baton/pull/1036#discussion_r5041850671): fixed. Accepted live posts can reopen source withdrawals. The finality assertion and reopening mutant now test confirmed `done`, and the counterexample includes a confirming observation before the live post.
+
+The [experiment report](ticket-wait-proof.mdx#archived-experiment) records the revised bounds, counts, and traces. Production code and policy are unchanged.

@@ -468,7 +468,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: specified B-629 B-630 B-631`
+- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-630 B-631`
   The Dibber that files tickets under Baton's coordinator (R-BTN-199) is held to a floor and a
   recommendation of its own, as R-BTN-197 holds the CLI. The floor protects arenas from a Dibber
   Baton no longer serves; it is not a control, since a caller can name any version.

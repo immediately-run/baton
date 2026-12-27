@@ -1,0 +1,55 @@
+---
+id: B-701
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-701 — Enforce one transferred call and one fresh claim across restarts
+depends_on: [B-699, B-680]
+project: baton
+repos: [baton]
+description: Controller activation or restart can silently reopen ordinary admission during a bounded trial.
+---
+
+**Depends on:** B-699, B-680.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1), [BATON_SPEC §9.6](../spec/BATON_SPEC/09-claims.md#sec-9-6).
+
+**Proposal:** [HQ #144 · Runner upgrades](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/runner-upgrades.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+Controller activation or restart can silently reopen ordinary admission during a bounded trial.
+
+B-653 pauses during activation. A local concurrency pause cannot enforce this durable restriction. Reuse shared unresolved-write checks.
+
+### What to build
+
+1. Persist a default-off trial restriction outside the controller. Bind the installation and approved build pair to exactly one existing call and its allowed non-landing path. Require consistent state at claim and advance, including named requests and chained runs.
+2. Permit required renewals, settlement and safety cleanup. Require authenticated host evidence of hook success, write exclusion, guard health and complete cleanup alongside Baton-confirmed completed ends and resolved operations before admitting the designated fresh claim.
+3. Consume that admission atomically once. Keep other work paused through the fresh claim’s cleanup and until explicit authorized release. Freeze expansion after fallback, mismatch, later release or missing evidence.
+
+### Trust
+
+Authenticate the restricting and releasing principal and verify current host evidence against trial revision and generation. Core enforces scoped identities and transitions without interpreting course or provider semantics.
+
+### Invariants
+
+[R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) still enforces the lock and [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6) still requires confirmation. No restriction overrides an existing guard, hold or safety stop.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+**Not needed:** B-580 — Trial admission respects the current claim ceilings and needs no per-key ceiling change.
+
+**Not needed:** B-582 — The trial limits one installation before ordinary admission. It leaves ceiling diagnostics unchanged.
+
+### Exit criteria
+
+- [ ] Run `npm run test:baton -- test/integration/upgrade-admission.test.ts` on both hosts. Race two eligible requests, lose the winner’s reply and restart. Exactly one fresh claim exists and unrelated ready work stays paused only on this installation.
+- [ ] Try changed build, missing state, unauthorized successor, unresolved operation, incomplete cleanup, fallback and unconfirmed suspension followed by release. All refuse fresh work while valid recovery remains possible.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

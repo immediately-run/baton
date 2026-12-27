@@ -3753,7 +3753,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it('uses GitHub ref activity, not the committer, to identify a current-head push (S-BTN-309)', async () => {
     const at = '2026-10-04T00:00:00Z';
     const ref = 'refs/heads/work/A-1';
-    const pull = { ...pr(1, 'work/A-1', 'open'), user: { login: 'author' },
+    const pull = { ...pr(1, 'work/A-1', 'open'), user: { login: 'author' }, mergeable: false,
       head: { ref: 'work/A-1', sha: 's1', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } };
     serve({
       '/repos/o/r': { default_branch: 'main' },
@@ -3768,6 +3768,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const [fact] = await githubFacts(dir, () => {}, () => true, [], { outside: { sha: null, observed_at: Date.parse('2026-10-06T00:00:00Z'),
       head_accepted_at: null, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } });
     expect(fact.headPush).toEqual({ actor: 'pushed-branch', at: Date.parse(at), changesWork: false });
+    expect(fact.mergeability).toBe('conflict');
     expect(fact.pushedAt).toBe(Date.parse('2026-10-01T00:00:00Z'));
   });
 
@@ -3875,6 +3876,25 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const restOnly = githubFake(routes, [], { graphql: false });
     vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => url.includes('/pulls/7/commits') ? new Response('{}', { status: 403 }) : restOnly(url, init));
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('/repos/o/priv/pulls/7/commits?per_page=100: 403');
+  });
+
+  it('reads the checks of open PRs only: a merged or closed PR has none, and costs no request for them', async () => {
+    const detail = (n: number) => ({
+      [`/repos/o/priv/actions/runs?head_sha=s${n}`]: { workflow_runs: [{ status: 'completed', conclusion: 'success' }] },
+      [`/repos/o/priv/pulls/${n}/commits`]: [{ sha: `c${n}`, commit: { committer: { date: '2026-10-02T00:00:00Z' }, message: 'x' } }],
+      [`/repos/o/priv/pulls/${n}/reviews`]: [],
+      [`/repos/o/priv/issues/${n}/comments`]: [who('MEMBER', '<!-- baton:verdict approve -->', '2026-10-05T00:00:00Z')],
+    });
+    serve({
+      '/repos/o/r/pulls?state=all': [],
+      '/repos/o/priv/pulls?state=all': [pr(7, 'claude/A-1-x', 'open'), { ...pr(8, 'claude/A-1-y', 'closed'), merged_at: '2026-10-06T00:00:00Z' }, pr(9, 'claude/A-1-z', 'closed')],
+      ...detail(7), ...detail(8), ...detail(9), ...may('o/priv', 'x', 'write'),
+    }, { checksForbidden: ['o/priv'] });
+    const facts = await githubFacts(dir, () => {}, (p) => p.repository === 'o/priv', [{ repository: 'o/priv', tickets: ['A-1'] }]);
+    expect(facts.map((f) => [f.number, f.state, f.checks])).toEqual([[7, 'open', ['success']], [8, 'merged', []], [9, 'closed', []]]);
+    // Their verdicts and commits still count: a merged PR's reviews place its ticket.
+    expect(facts.map((f) => [f.reviews.length, f.pushedAt])).toEqual(Array(3).fill([1, Date.parse('2026-10-02T00:00:00Z')]));
+    expect(calls.filter((c) => c.includes('/actions/runs') || c.includes('/check-runs'))).toEqual(['/repos/o/priv/actions/runs?head_sha=s7']);
   });
 
   it('a plain-git home is never read: only the repositories tickets name in repos:, and with none no request and no token (B-182, S-BTN-106)', async () => {

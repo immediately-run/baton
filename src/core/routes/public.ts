@@ -1,7 +1,7 @@
 import type { BatonCore } from '../baton';
-import { BatonError, CLIENT_HEADER, json, readJson } from '../http';
+import { BatonError, CLIENT_HEADER, json, readJson, servedDibberVersions } from '../http';
 import { SESSION_COOKIE, SESSION_MS } from '../admin';
-import { clientVersionOf } from '../../shared/versions.mjs';
+import { DIBBER_CLIENT_HEADER, clientVersionOf, compareVersions, dibberClientVersionOf } from '../../shared/versions.mjs';
 import { checkSequenceTake, COURSE_ID, SEQUENCE_KIND, repositoryOf } from '../validate';
 import { boardView } from '../views';
 import type { SessionLinkView } from '../links';
@@ -31,7 +31,7 @@ export async function publicRoute(core: Pick<BatonCore, 'admin'>, req: Request, 
  * than needed only leaves a gap). The caller's `floor` seeds and guards the sequence; `for` is
  * recorded, never trusted.
  */
-export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'store' | 'sequences'>, req: Request, url: URL): Promise<Response | null> {
+export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'store' | 'sequences' | 'instance' | 'config'>, req: Request, url: URL): Promise<Response | null> {
   const m = /^\/v1\/repositories\/([^/]+)\/sequences\/([^/]+)\/next$/.exec(url.pathname);
   if (!m || req.method !== 'POST') return null;
   const seg = pathSegment;
@@ -78,6 +78,13 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
   }
   const take = checkSequenceTake(body);
   if (runnerKey) requireRunnerKeyPolicy(core.store, cred, repo);
+  if (kind.startsWith('ticket-') && kind.length > 'ticket-'.length && req.headers.has(DIBBER_CLIENT_HEADER)) {
+    const dibber = dibberClientVersionOf(req.headers.get(DIBBER_CLIENT_HEADER));
+    const { min, recommended } = servedDibberVersions(core.config, core.instance.recommendedDibber());
+    if (compareVersions(dibber, min) < 0) {
+      throw new BatonError('dibber-too-old', `Dibber ${dibber} is below Baton's minimum ${min} (recommended ${recommended})`, { dibber, min, recommended });
+    }
+  }
   const home = core.registry.get(repo)!;
   return json({ ...core.sequences.next(repo, kind, take.floor, actor, take.forTicket), home: forgeCoordinates(home) });
 }

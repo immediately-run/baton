@@ -19,8 +19,9 @@ import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager } from '../.
 import { titleOf } from '../../app/nav';
 import type { ScreenProps } from '../contract';
 import { CardTable, conditionKind, queryOf, TicketLink, withQuery } from './kit';
-import { AUTHORITY, entryKind, inboxOf, type InboxGroup, type InboxFilter } from './inbox';
+import { AUTHORITY, entryKind, inboxOf, postedOf, type InboxGroup, type InboxFilter } from './inbox';
 import { InboxRow } from './InboxRows';
+import { PostedDecisions } from './PostedDecisions';
 import type { ConditionsPage, NeedsYou } from './types';
 
 const BATCH_ACTIONS = ['owner.resolve-all'];
@@ -80,8 +81,9 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
     conditions: (data.conditions ?? []).filter(c => filter.group === `condition:${conditionKind(c.type)}`),
     questions: filter.group === 'questions' ? data.questions : [],
   }, filter, actions, links);
-  const count = groups.reduce((n, group) => n + group.entries.length, 0);
   const repository = data.repository;
+  const decisions = postedOf(data, filter);
+  const count = decisions.length + groups.reduce((n, group) => n + group.entries.length, 0);
   const sync = pathOrNull('repository/sync', { repository });
   const diagnostics = filter.group !== null || filter.ticket || filter.questions || filter.authority ? [] : [
             ...(data.diagnostics?.sync_late ?? []).map((issue) => ({ kind: issue.kind, key: issue.kind,
@@ -107,7 +109,8 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
         <RetryDecisions repository={repository} decisions={data.retry_decisions ?? []} filtered={filtered} />
         {count === 0 ? <Empty>{filtered ? 'No entries match these filters.'
           : data.held_posts > 0 ? 'No open inbox entries. Review held posts on Sync.' : 'Nothing needs you right now.'}</Empty>
-          : <div className="inbox-groups">{groups.map((group, i) => <DecisionGroup key={group.key} group={group} repository={repository} first={i === 0} />)}</div>}
+          : <><PostedDecisions decisions={decisions} repository={repository} view="repository/conditions" tickets />
+            <div className="inbox-groups">{groups.map((group, i) => <DecisionGroup key={group.key} group={group} repository={repository} first={i === 0} />)}</div></>}
       </Section>
     </>
   );
