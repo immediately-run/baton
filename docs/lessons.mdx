@@ -1239,3 +1239,17 @@ on both trees when the host wrapper received the fixture's ticket. Both passed
 without it. **Keep the host's `BATON_AGENT_WRAPPER` out of deterministic test
 runs that start their own fixture agents.** The local launcher now clears it
 for `run-tests`. Those two cases do not establish the cause of every failure.
+
+## 2026-12-27 — A blocked merge still queued merge after a review found defects
+
+The [review of the green commit](https://github.com/immediately-run/baton/pull/1079#pullrequestreview-6524250529)
+found two blocking gaps in B-720's tests. At 22:56:36 UTC claim 5034 released
+`merge` as blocked. [Condition 2621](https://baton.immediately.run/repositories/baton/conditions/2621)
+offered `retry` and `park`. `tickets check B-720 --claimable` printed “ready”,
+but `ticket show` reported `held` with `merge` still next. `leg why` listed
+both the hold and the missing selection for `fix`.
+
+**Check which leg a retry would run before answering a blocked merge.** A
+review comment on the PR author's account cannot select `fix` through the
+[hand verdict rule](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (R-BTN-203).
+We left the hold in place pending a route to fix the findings.
