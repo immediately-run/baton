@@ -343,7 +343,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     command, and an unknown verb print that level: a noun's verbs with their summaries, or one
     command's arguments, flags, summary and example. An unknown word suggests the nearest name.
     Every command that reads a route takes `--json` and prints the route's JSON as is; the
-    operator writes in the table also take `--json`.
+    operator writes in the table also take `--json`. The specified but unbuilt `leg log
+    --json` prints frames as JSON lines.
   - **Public vocabulary.** `vocabulary show` explains a displayed singular, plural,
     quoted phrase or implementation name case-insensitively. It prints the meaning,
     mapping and active syntax or the reason a term is display-only. This is a local
@@ -397,7 +398,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo migrate-markers` | local: migrates legacy protocol markers | R-BTN-100 |
   | `repo sync [--if-wanted] [--defaults-only]` | runs a sync | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
-  | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
+  | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show <course> [<leg>]` | local: tests or shows a course | R-BTN-69 |
   | `runner start [--delivers git,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
   | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency | R-BTN-375 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
@@ -562,9 +563,9 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
 
 | Public term | Implementation | CLI input or display source |
 |---|---|---|
-| Course | `course, course_id, course.json` | `course show COURSE`; `course test ROOT COURSE --board FILE`; `test-course ROOT COURSE --board FILE`; `repo init --course COURSE`; `request TEXT --course COURSE`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N`; `run --course-commit SHA`; `run --follow-course-branch`; `runner start --course-commit SHA`; `runner start --follow-course-branch` |
-| Station | `station` | `repo resolve REPO retry --station STATION --dry-run`; `repo init --eject stations` |
-| Leg | `leg, next_leg, claim.leg` | `leg why TICKET LEG`; `leg stop TICKET`; `leg replay TICKET LEG --run N`; `leg replay TICKET LEG --run-id ID`; `leg raise TYPE --subject TEXT`; `leg status`; `leg output NAME --value JSON`; `leg done --reached STATION`; `leg suspend --reached STATION`; `leg release --reason REASON`; `session claim TICKET --leg LEG --lease SECONDS`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N` |
+| Course | `course, course_id, course.json` | `course show COURSE`; `course show COURSE LEG`; `course test ROOT COURSE --board FILE`; `test-course ROOT COURSE --board FILE`; `repo init --course COURSE`; `request TEXT --course COURSE`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N`; `run --course-commit SHA`; `run --follow-course-branch`; `runner start --course-commit SHA`; `runner start --follow-course-branch` |
+| Station | `station` | `repo resolve REPO retry --station STATION --dry-run`; `repo init --eject stations`; `leg done --reached STATION --next LEG`; `leg suspend --reached STATION --next LEG` |
+| Leg | `leg, next_leg, claim.leg` | `leg why TICKET LEG`; `leg stop TICKET`; `leg replay TICKET LEG --run N`; `leg replay TICKET LEG --run-id ID`; `leg raise TYPE --subject TEXT`; `leg status`; `leg output NAME --value JSON`; `leg done --reached STATION`; `leg suspend --reached STATION`; `leg done --reached STATION --next LEG`; `leg suspend --reached STATION --next LEG`; `course show COURSE LEG`; `leg release --reason REASON`; `session claim TICKET --leg LEG --lease SECONDS`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N` |
 | Leg run | `run_id, leg.runs` | `leg replay TICKET LEG --run N`; `leg replay TICKET LEG --run-id ID` |
 | Claim | `claim, claim_id` | `admin claim confirm ID`; `admin claim release ID`; `admin claim reap ID`; `admin claim fence-clear ID`; `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
 | Holder | `holder` | `ticket hold TICKET --stop-holder`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders` |
@@ -572,9 +573,11 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
 | Expedite | `expedite, expedited` | `ticket expedite TICKET`; `ticket expedite TICKET --clear` |
 | Status | `runner.status-request, status_request, status request` | `runner status ID` |
 | Wind down | `runner.wind-down, wind-down` | `runner wind-down ID` |
-| Board | `repo.board` | `board REPO` |
+| Board / Overview | `repo.board` | `board REPO` |
 | Board post | `tickets and stations` | `course test ROOT COURSE --board FILE`; `test-course ROOT COURSE --board FILE` |
-| Needs you | `repo.needs-you` | The dashboard combines these entries; decision list has a different scope. |
+| Needs you / Inbox | `repo.needs-you` | The dashboard combines these entries; decision list has a different scope. |
+| Repository | `root` | The landing page lists arenas visible in the current session; admin repos is a separate registry read. |
+| Queue health | `repo.queue-health` | The dashboard shows wait times and refusal observations for the arena. |
 | Condition | `condition, condition_id` | `ticket resolve TICKET RESTART --condition ID`; `leg raise TYPE --subject TEXT` |
 | Restart | `restart, resolution option, resolution options` | `ticket resolve TICKET RESTART --condition ID` |
 | Lease | `lease, lease_ends_at, assignment expiry` | `session claim TICKET --leg LEG --lease SECONDS` |

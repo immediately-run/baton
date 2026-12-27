@@ -1,11 +1,13 @@
 /// <reference path="../src/modules.d.ts" />
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { HELP_TOPICS, main, plan } from '../cli/baton.mjs';
 import { actionsFor, matchAction } from '../src/core/actions';
+import { NAV_LABEL } from '../src/dashboard/app/nav';
+import { showCourseMain } from '../src/defaults/init';
 import { parseSyncArgs } from '../src/defaults/sync';
 import { parseRunArgs } from '../src/runner/main';
 import { parseReplayArgs } from '../src/runner/replay';
@@ -17,11 +19,12 @@ import { checkVocabularyDocs } from './public-vocabulary.mjs';
 // Independent examples for the positions that must migrate together. Check each
 // term, even when two terms use the same command (course/leg, condition/restart).
 const inputs = {
-  course: ['course show', 'course test', 'test-course', 'repo init --course', 'request TEXT --course',
+  course: ['course show COURSE', 'course test', 'test-course', 'repo init --course', 'request TEXT --course',
     'owner bar REPO --course', 'owner settings REPO --required-bar LEG --course',
     ...['run', 'runner start'].flatMap(cmd => ['--course', '--course-commit', '--follow-course-branch'].map(flag => `${cmd} ${flag}`))],
-  station: ['--station STATION', '--eject stations'],
+  station: ['--station STATION', '--eject stations', 'leg done --reached STATION', 'leg suspend --reached STATION'],
   leg: ['leg why', 'leg stop', 'leg replay', 'leg raise', 'leg status', 'leg output', 'leg done', 'leg suspend',
+    'leg done --reached STATION --next LEG', 'leg suspend --reached STATION --next LEG', 'course show COURSE LEG',
     'leg release', 'session claim TICKET --leg', 'owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs',
     'owner settings REPO --required-bar', 'run --course COURSE --legs LEGS --max-legs', 'runner start --course COURSE --legs LEGS --max-legs'],
   run_id: ['--run N', '--run-id ID'],
@@ -53,6 +56,7 @@ const inputs = {
 };
 
 function checkInputs(rows, topics) {
+  const advertised = new Set();
   for (const [core, positions] of Object.entries(inputs)) {
     const row = rows.find(row => row.core.includes(core));
     for (const position of positions) {
@@ -64,14 +68,21 @@ function checkInputs(rows, topics) {
     for (const usage of row.syntax) {
       const [noun, verb] = usage.split(' ');
       const topic = topics[noun];
-      if (!topic || !topic.split(' | ').some(line => {
-        const prefix = line.split(' [')[0];
-        return prefix.startsWith('[') || ` ${usage} `.startsWith(` ${noun} ${prefix} `);
-      })) {
+      const matches = (topic ?? '').split(' | ').filter(line => {
+        const base = line.replace(/\s*\[[^\[\]]+\]/g, '').trim();
+        return line && `${usage} `.startsWith(`${noun}${base ? ` ${base}` : ''} `);
+      });
+      if (!matches.length) {
         throw new Error(`help missing ${noun} ${verb}`);
+      }
+      for (const line of matches) {
+        // A short help entry may just list a verb. If it advertises optional
+        // arguments, test those exact arguments rather than only testing the prefix.
+        if (line.includes('[')) advertised.add(`${noun} ${line.replace(/[\[\]]/g, '')}`);
       }
     }
   }
+  return advertised;
 }
 
 // Bind API examples to the existing registry where available. Older commands without
@@ -107,12 +118,91 @@ const cli = (...args) => spawnSync(process.execPath, ['cli/baton.mjs', ...args],
   encoding: 'utf8', env: { PATH: process.env.PATH, BATON_HOME: '/nonexistent', BATON_URL: 'invalid' },
 });
 
+async function checkCourseShow(argv, usage) {
+  const root = mkdtempSync(join(tmpdir(), 'vocabulary-course-'));
+  try {
+    const dir = join(root, '.baton/courses/create-pr');
+    mkdirSync(join(dir, 'legs'), { recursive: true });
+    writeFileSync(join(root, '.baton/baton.json'), JSON.stringify({ courses: [{ id: 'create-pr' }] }));
+    writeFileSync(join(dir, 'course.json'), '{}');
+    writeFileSync(join(dir, 'legs/review.md'), 'Review fixture');
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: root });
+    git('init', '-q');
+    git('add', '-f', '.baton');
+    git('commit', '-qm', 'Course fixture');
+    const log = vi.fn();
+    expect(await showCourseMain(argv, root, log), usage).toBe(0);
+    expect(log).toHaveBeenCalledWith('--- legs/review.md ---\nReview fixture');
+    if (argv.length === 1) expect(log).toHaveBeenCalledWith('--- course.json ---\n{}');
+    else expect(log).toHaveBeenCalledTimes(1);
+  } finally { rmSync(root, { force: true, recursive: true }); }
+}
+
+async function checkParser(usage) {
+  const argv = example(usage);
+  const command = usage.split(/ (?:[A-Z]|--)/)[0].replace(/ retry$/, '');
+  if (command === 'run' || command === 'runner start') {
+    const run = parseRunArgs(argv.slice(command.split(' ').length), {});
+    if (argv.includes('--course')) expect(run).toMatchObject({ course: 'create-pr', bounds: { legs: ['review', 'fix'], maxLegs: 2 } });
+    if (argv.includes('--course-commit')) expect(run.courseCommit).toBe(values.SHA);
+    if (argv.includes('--follow-course-branch')) expect(run.followCourseBranch).toBe(true);
+  } else if (command === 'leg replay') {
+    const replay = parseReplayArgs([...argv.slice(2), '-i', 'fixture'], {});
+    expect(replay).toMatchObject({ leg: 'review', ...(argv.includes('--run') ? { run: 2 } : { runId: '7' }) });
+  } else if (command === 'repo sync') {
+    expect(parseSyncArgs(argv.slice(2), {})).toBeDefined();
+  } else if (['course test', 'test-course', 'repo init', 'request', 'session claim'].includes(command)) {
+    // A final unknown flag stops these parsers before any checkout, key or network work.
+    const dev = command === 'session claim' ? ['--dev'] : [];
+    await expect(main([...argv, ...dev, '--fixture-end']), usage).rejects.toThrow('--fixture-end');
+  } else if (command === 'course show') {
+    await checkCourseShow(argv.slice(2), usage);
+  } else if (command.startsWith('owner policy ')) {
+    const send = vi.spyOn(transport, 'send').mockRejectedValue(new Error('fixture request'));
+    try {
+      const yes = command.endsWith('legacy-remove') ? ['--yes'] : [];
+      await expect(main([...argv, ...yes, '--dev', '-i', 'fixture'])).rejects.toThrow('fixture request');
+      expect(send.mock.calls[0][1].path).toBe(yes.length ? '/v1/owner/docs/policy/floors' : '/v1/repositories/docs/policy');
+    } finally { send.mockRestore(); }
+  } else if (command === 'session release') {
+    const cwd = mkdtempSync(join(tmpdir(), 'empty-session-'));
+    try {
+      execFileSync('git', ['init', '-q', cwd]);
+      const err = vi.fn();
+      expect(await sessionMain(argv.slice(1), { cwd, err })).toBe(1);
+      expect(err).toHaveBeenCalledWith('no session claims in this checkout');
+    } finally { rmSync(cwd, { force: true, recursive: true }); }
+  } else if (['leg raise', 'leg status', 'leg output', 'leg done', 'leg suspend', 'leg release'].includes(command)) {
+    // The channel is opened only after the actual operation and its flags parse.
+    vi.stubEnv('BATON_SOCKET', '/nonexistent/fixture.sock');
+    const err = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      expect(await main(argv), usage).toBe(1);
+      expect(err).toHaveBeenCalledWith(expect.stringContaining('fixture.sock) is not serving'));
+    } finally { err.mockRestore(); vi.unstubAllEnvs(); }
+  } else {
+    const parsed = plan(argv[0], argv.slice(1), () => 'fixture', () => '{}');
+    if (Object.hasOwn(routes, command)) expect(parsed.path, usage).toBe(routes[command]);
+    else {
+      expect(Object.hasOwn(actions, command), usage).toBe(true);
+      const route = parsed.path.split('?')[0].replace('{to_runner_id}', '7');
+      expect(matchAction(parsed.method, route, parsed.body)?.action.id, usage).toBe(actions[command]);
+    }
+  }
+}
+
+async function checkParserFixtures(rows, topics) {
+  const usages = new Set([...rows.flatMap(row => row.syntax), ...checkInputs(rows, topics)]);
+  for (const usage of usages) await checkParser(usage);
+}
+
 describe('S-BTN-97 public vocabulary and shipped CLI', () => {
   it('keeps implementation keys, public names, help and both checked excerpts in sync', () => {
     checkVocabularyDocs(vocabulary);
     checkInputs(vocabulary, HELP_TOPICS);
     for (const row of vocabulary) {
-      for (const name of [row.term, row.plural, ...row.core]) expect(definitionOf(name.toUpperCase()), name).toBe(row);
+      for (const name of [row.term, row.plural, ...row.labels, ...row.core]) expect(definitionOf(name.toUpperCase()), name).toBe(row);
     }
     for (const name of ['repo.needs-you', 'rank', 'to_end', 'policy', 'capacity', 'probe', 'admin.session.list',
       'admin.tenant', 'capacity envelope', 'instrument', 'reading', 'minting key', 'fingerprint', 'observation',
@@ -123,6 +213,13 @@ describe('S-BTN-97 public vocabulary and shipped CLI', () => {
     expect(cli('help', 'vocabulary').stdout).toContain('baton vocabulary show TERM');
   });
 
+  it('resolves every displayed sidebar label without advertising pending commands', () => {
+    for (const [screen, label] of Object.entries(NAV_LABEL)) expect(definitionOf(label)?.meaning, screen).toBeTruthy();
+    expect(cli('vocabulary', 'show', NAV_LABEL['repository/board']).stdout).toContain('baton board REPO');
+    expect(definitionOf(NAV_LABEL['repository/conditions'])?.syntax).toEqual([]);
+    expect(cli('vocabulary', 'show', NAV_LABEL['repository/conditions']).stdout).toContain('decision list has a different scope');
+  });
+
   it('fails closed on missing positions, glossary-only inputs, bad help and stale spec names', () => {
     const change = patch => vocabulary.map(row => row.term === 'Station' ? { ...row, ...patch } : row);
     expect(() => checkInputs(change({ syntax: ['repo init --eject stations'] }), HELP_TOPICS)).toThrow('--station');
@@ -131,6 +228,18 @@ describe('S-BTN-97 public vocabulary and shipped CLI', () => {
     expect(() => checkInputs(vocabulary, { ...HELP_TOPICS, course: 'show BAD | test ROOT COURSE' })).toThrow('help missing');
     expect(() => checkVocabularyDocs(change({ term: 'Other' }))).toThrow('stale vocabulary');
     expect(() => checkInputs(change({ syntax: [...definitionOf('station').syntax, 'repo imaginary'] }), HELP_TOPICS)).toThrow('repo imaginary');
+  });
+
+  it('rejects optional help flags the parser does not accept', async () => {
+    const topics = { ...HELP_TOPICS, runner: HELP_TOPICS.runner.replace('status ID', 'status ID [--made-up VALUE]') };
+    await expect(checkParserFixtures(vocabulary, topics)).rejects.toThrow('--made-up');
+  });
+
+  it('rejects extra operands in a listed course example', async () => {
+    const rows = vocabulary.map(row => row.term === 'Course' ? { ...row,
+      syntax: row.syntax.map(usage => usage === 'course show COURSE LEG' ? `${usage} EXTRA` : usage),
+    } : row);
+    await expect(checkParserFixtures(rows, HELP_TOPICS)).rejects.toThrow('usage: baton course show');
   });
 
   it('S-BTN-76: handles phrases and core names locally, rejecting hostile text without echo or execution', () => {
@@ -158,58 +267,6 @@ describe('S-BTN-97 public vocabulary and shipped CLI', () => {
   });
 
   it('checks every listed position in a parser, never sending a planned request', async () => {
-    const usages = new Set(vocabulary.flatMap(row => row.syntax));
-    for (const usage of usages) {
-      const argv = example(usage);
-      const command = usage.split(/ (?:[A-Z]|--)/)[0].replace(/ retry$/, '');
-      if (command === 'run' || command === 'runner start') {
-        const run = parseRunArgs(argv.slice(command.split(' ').length), {});
-        if (argv.includes('--course')) expect(run).toMatchObject({ course: 'create-pr', bounds: { legs: ['review', 'fix'], maxLegs: 2 } });
-        if (argv.includes('--course-commit')) expect(run.courseCommit).toBe(values.SHA);
-        if (argv.includes('--follow-course-branch')) expect(run.followCourseBranch).toBe(true);
-      } else if (command === 'leg replay') {
-        const replay = parseReplayArgs([...argv.slice(2), '-i', 'fixture'], {});
-        expect(replay).toMatchObject({ leg: 'review', ...(argv.includes('--run') ? { run: 2 } : { runId: '7' }) });
-      } else if (command === 'repo sync') {
-        expect(parseSyncArgs(argv.slice(2), {})).toBeDefined();
-      } else if (['course test', 'test-course', 'repo init', 'request', 'session claim'].includes(command)) {
-        // A final unknown flag stops these parsers before any checkout, key or network work.
-        const dev = command === 'session claim' ? ['--dev'] : [];
-        await expect(main([...argv, ...dev, '--fixture-end']), usage).rejects.toThrow('--fixture-end');
-      } else if (command === 'course show') {
-        await expect(main(['course', 'show', 'no-such-course'])).rejects.toThrow('does not list no-such-course');
-      } else if (command.startsWith('owner policy ')) {
-        const send = vi.spyOn(transport, 'send').mockRejectedValue(new Error('fixture request'));
-        try {
-          const yes = command.endsWith('legacy-remove') ? ['--yes'] : [];
-          await expect(main([...argv, ...yes, '--dev', '-i', 'fixture'])).rejects.toThrow('fixture request');
-          expect(send.mock.calls[0][1].path).toBe(yes.length ? '/v1/owner/docs/policy/floors' : '/v1/repositories/docs/policy');
-        } finally { send.mockRestore(); }
-      } else if (command === 'session release') {
-        const cwd = mkdtempSync(join(tmpdir(), 'empty-session-'));
-        try {
-          execFileSync('git', ['init', '-q', cwd]);
-          const err = vi.fn();
-          expect(await sessionMain(argv.slice(1), { cwd, err })).toBe(1);
-          expect(err).toHaveBeenCalledWith('no session claims in this checkout');
-        } finally { rmSync(cwd, { force: true, recursive: true }); }
-      } else if (['leg raise', 'leg status', 'leg output', 'leg done', 'leg suspend', 'leg release'].includes(command)) {
-        // The channel is opened only after the actual operation and its flags parse.
-        vi.stubEnv('BATON_SOCKET', '/nonexistent/fixture.sock');
-        const err = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-        try {
-          expect(await main(argv), usage).toBe(1);
-          expect(err).toHaveBeenCalledWith(expect.stringContaining('fixture.sock) is not serving'));
-        } finally { err.mockRestore(); vi.unstubAllEnvs(); }
-      } else {
-        const parsed = plan(argv[0], argv.slice(1), () => 'fixture', () => '{}');
-        if (Object.hasOwn(routes, command)) expect(parsed.path, usage).toBe(routes[command]);
-        else {
-          expect(Object.hasOwn(actions, command), usage).toBe(true);
-          const route = parsed.path.split('?')[0].replace('{to_runner_id}', '7');
-          expect(matchAction(parsed.method, route, parsed.body)?.action.id, usage).toBe(actions[command]);
-        }
-      }
-    }
+    await checkParserFixtures(vocabulary, HELP_TOPICS);
   });
 });

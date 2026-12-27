@@ -1,3 +1,4 @@
+import { TICKET_ID } from '../../../core/validate';
 import { Link, pathOf, pathOrNull } from '../../app/router';
 import { shortSha, span } from '../../lib/format';
 import { ExtLink, safeHref, useLinkContext } from '../../lib/links';
@@ -98,7 +99,7 @@ function OpenItems({ t, repository }: { t: TicketShow; repository: string }) {
 
 export function TicketMetadata({ ticket: t, repository }: { ticket: TicketShow; repository: string }) {
   // Only substitute a simple qualified ID into the reviewed terminal examples.
-  const ticket = /^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/i.test(t.ticket_id) ? t.ticket_id : 'TICKET';
+  const ticket = TICKET_ID.test(t.ticket_id) ? t.ticket_id : 'TICKET';
   const lw = t.last_written_by;
   const label = provenanceLabel(lw);
   const c = t.claim;

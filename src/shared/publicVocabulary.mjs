@@ -11,26 +11,29 @@ const raise = 'leg raise TYPE --subject TEXT';
 const replay = ['--run N', '--run-id ID'].map(flag => `leg replay TICKET LEG ${flag}`);
 const start = run.map(cmd => `${cmd} --course COURSE --legs LEGS --max-legs N`);
 const floor = ['add', 'remove'].map(verb => `owner policy floor ${verb} REPO GUARANTEE --base N`);
+const moves = ['done', 'suspend'].map(verb => `leg ${verb} --reached STATION --next LEG`);
 
 /** @param {string} term @param {string} plural @param {string[]} core @param {string} meaning
- * @param {string[] | string} positions Syntax patterns, or why this is display-only. */
-function concept(term, plural, core, meaning, positions) {
-  return { term, plural, core, meaning, syntax: Array.isArray(positions) ? positions : [],
+ * @param {string[] | string} positions Syntax patterns, or why this is display-only.
+ * @param {string[]} [labels] Other displayed names, never CLI aliases. */
+function concept(term, plural, core, meaning, positions, labels = []) {
+  return { term, plural, core, labels, meaning, syntax: Array.isArray(positions) ? positions : [],
     displayOnly: typeof positions === 'string' ? positions : null };
 }
 
 export const vocabulary = [
   concept('Course', 'Courses', ['course', 'course_id', 'course.json'], 'A versioned process that specifies how a ticket moves from start to finish.', [
-    'course show COURSE', 'course test ROOT COURSE --board FILE', 'test-course ROOT COURSE --board FILE',
+    'course show COURSE', 'course show COURSE LEG', 'course test ROOT COURSE --board FILE', 'test-course ROOT COURSE --board FILE',
     'repo init --course COURSE', 'request TEXT --course COURSE', bar, requiredBar, ...start,
     ...run.flatMap(cmd => [`${cmd} --course-commit SHA`, `${cmd} --follow-course-branch`]),
   ]),
   concept('Station', 'Stations', ['station'], 'Where a ticket stands between legs.', [
-    'repo resolve REPO retry --station STATION --dry-run', 'repo init --eject stations',
+    'repo resolve REPO retry --station STATION --dry-run', 'repo init --eject stations', ...moves,
   ]),
   concept('Leg', 'Legs', ['leg', 'next_leg', 'claim.leg'], 'A transition that can return to the same station; next_leg is queued and claim.leg is running.', [
     'leg why TICKET LEG', 'leg stop TICKET', ...replay, raise, 'leg status', 'leg output NAME --value JSON',
-    'leg done --reached STATION', 'leg suspend --reached STATION', 'leg release --reason REASON', session, bar, requiredBar, ...start,
+    'leg done --reached STATION', 'leg suspend --reached STATION', ...moves, 'course show COURSE LEG',
+    'leg release --reason REASON', session, bar, requiredBar, ...start,
   ]),
   concept('Leg run', 'Leg runs', ['run_id', 'leg.runs'], 'One execution of a leg, identified by number or ID; a retry starts another run.', replay),
   concept('Claim', 'Claims', ['claim', 'claim_id'], 'A lease on a ticket that can span several legs.', [
@@ -39,11 +42,13 @@ export const vocabulary = [
   concept('Holder', 'Holders', ['holder'], 'The runner or person holding a claim; stop and release-holder options apply to runners.', ['ticket hold TICKET --stop-holder', bar]),
   concept('Session claim', 'Session claims', ['session.claim'], 'A person holds the ticket from a checkout without a runner to stop.', [session, 'session release ID']),
   concept('Expedite', 'Expedites', ['expedite', 'expedited'], 'Give a ticket earlier consideration; clearing its override may leave inherited priority.', ['ticket expedite TICKET', 'ticket expedite TICKET --clear']),
-  concept('Status', 'Status requests', ['runner.status-request', 'status_request', 'status request'], 'Ask a runner to report what it is doing.', ['runner status ID']),
+  concept('Status', 'Status requests', ['runner.status-request', 'status_request', 'status request'], 'Ask a runner to report what it is doing. Unlike this request, leg status and session status read existing state.', ['runner status ID']),
   concept('Wind down', 'Wind-down requests', ['runner.wind-down', 'wind-down'], 'Ask a runner to finish its current leg and exit without taking another claim.', ['runner wind-down ID']),
-  concept('Board', 'Boards', ['repo.board'], 'The repository’s ready tickets and current holders.', ['board REPO']),
+  concept('Board', 'Boards', ['repo.board'], 'The repository’s ready tickets and current holders.', ['board REPO'], ['Overview']),
   concept('Board post', 'Board posts', ['tickets and stations'], 'A sync input with tickets and stations, used for course testing.', ['course test ROOT COURSE --board FILE', 'test-course ROOT COURSE --board FILE']),
-  concept('Needs you', 'Needs you', ['repo.needs-you'], 'Open conditions, queued questions and posted decisions for the repository.', 'The dashboard combines these entries; decision list has a different scope.'),
+  concept('Needs you', 'Needs you', ['repo.needs-you'], 'Open conditions, queued questions and posted decisions for the repository.', 'The dashboard combines these entries; decision list has a different scope.', ['Inbox']),
+  concept('Repository', 'Repositories', ['root'], 'An arena listed on the dashboard landing page. It uses a git repository for configuration and coordinates a ticket source.', 'The landing page lists arenas visible in the current session; admin repos is a separate registry read.'),
+  concept('Queue health', 'Queue health', ['repo.queue-health'], 'An advisory report of aged ready legs, observed refusals and live runners.', 'The dashboard shows wait times and refusal observations for the arena.'),
   concept('Condition', 'Conditions', ['condition', 'condition_id'], 'A recorded issue or notice that can offer a choice of responses.', [resolve, raise]),
   concept('Restart', 'Restarts', ['restart', 'resolution option', 'resolution options'], 'One offered response to a condition; use the exact option ID and check its effect first.', [resolve]),
   concept('Lease', 'Leases', ['lease', 'lease_ends_at', 'assignment expiry'], 'The renewable time limit on a claim.', [session]),
@@ -104,5 +109,5 @@ export const vocabulary = [
 export function definitionOf(term) {
   if (typeof term !== 'string') return undefined;
   const key = term.trim().toLowerCase();
-  return vocabulary.find(row => [row.term, row.plural, ...row.core].some(name => name.toLowerCase() === key));
+  return vocabulary.find(row => [row.term, row.plural, ...row.labels, ...row.core].some(name => name.toLowerCase() === key));
 }

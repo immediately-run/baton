@@ -10,8 +10,8 @@ export function vocabularyTable(rows, context = false) {
   return [
     context ? header : `${header} CLI input or display source |`,
     context ? '|---|---|' : '|---|---|---|',
-    ...rows.map(({ term, core, syntax, displayOnly }) => {
-      const mapping = `| ${term} | ${code(core.join(', '))} |`;
+    ...rows.map(({ term, labels, core, syntax, displayOnly }) => {
+      const mapping = `| ${[term, ...labels].join(' / ')} | ${code(core.join(', '))} |`;
       return context ? mapping : `${mapping} ${displayOnly ?? syntax.map(code).join('; ')} |`;
     }),
   ].join('\n');

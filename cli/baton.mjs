@@ -1519,7 +1519,7 @@ export const HELP_TOPICS = {
   ticket: 'history TICKET | show TICKET | hold | unhold | expedite | resolve',
   tickets: 'new | claim | set | done | check | next',
   leg: 'raise | replay | why | stop | status | output | done | suspend | release',
-  course: 'show COURSE | test ROOT COURSE',
+  course: 'show COURSE [LEG] | test ROOT COURSE',
   runner: 'status ID | wind-down ID | start | register | concurrency | upgrade | supervise',
   decision: 'list | answer',
   repo: 'sync | init | migrate-markers | resync | resolve',

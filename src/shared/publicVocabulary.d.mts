@@ -2,6 +2,7 @@ export interface Concept {
   term: string;
   plural: string;
   core: string[];
+  labels: string[];
   meaning: string;
   syntax: string[];
   displayOnly: string | null;
