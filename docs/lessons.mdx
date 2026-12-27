@@ -1174,3 +1174,15 @@ leaving [condition 2601](https://baton.immediately.run/repositories/baton/condit
 An independent reviewer [approved the marker commit](https://github.com/immediately-run/baton/pull/1077#pullrequestreview-6523513937)
 before the owner-authorized retry. The course still needs
 to reconcile how it counts a verified marker with the approval its merge instructions require.
+
+## 2026-12-27 — The merge verifier saw an open PR after the write succeeded
+
+GitHub dated the merge of [#1077](https://github.com/immediately-run/baton/pull/1077)
+at 20:16:20 UTC. Eleven seconds later claim 4983 ended
+`released:cannot-finish:blocked`. The runner log said the PR was still open.
+The attempt detail kept only `ready-to-land`. **Before retrying a merge, fetch the
+default branch and check whether it already contains the tested candidate.**
+We verified that [the merge](https://github.com/immediately-run/baton/commit/0d6115f930c992f1fd0c7ae47d3a92a7e349de85)
+had the recorded parents and tree, confirmed delivery on `origin/main`, and left
+[condition 2605](https://baton.immediately.run/repositories/baton/conditions/2605)
+for the [push sync](https://github.com/immediately-run/baton/actions/runs/52165525144).
