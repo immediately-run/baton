@@ -1228,3 +1228,14 @@ The [push sync](https://github.com/immediately-run/baton/actions/runs/5216552514
 recognized delivery but left [condition 2605](https://baton.immediately.run/repositories/baton/conditions/2605)
 open. After one owner-authorized retry, claim 4985 verified the existing merge
 and reported `done` without writing to `main` again.
+
+## 2026-12-27 — The host wrapper intercepted the test suite's agents
+
+The [pre-merge test run](https://github.com/immediately-run/baton/commit/f6cbd613673b6e2af6e4c51f705ca12e653fc101)
+reported 56 failures. We compared two CLI tests on the candidate and
+[its base](https://github.com/immediately-run/baton/commit/031b9aa8cb9ff13cd9c1710d75a370d10fc4a35c).
+The snapshot-command and closed-stdin cases both failed with `unexpected target`
+on both trees when the host wrapper received the fixture's ticket. Both passed
+without it. **Keep the host's `BATON_AGENT_WRAPPER` out of deterministic test
+runs that start their own fixture agents.** The local launcher now clears it
+for `run-tests`. Those two cases do not establish the cause of every failure.
