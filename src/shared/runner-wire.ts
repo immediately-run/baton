@@ -49,6 +49,7 @@ export interface ClaimAnswer {
   advice?: unknown;
   person_answer?: { leg: string; option: string; answered_at: number; answered_by: string };
   decision_answers?: PostedDecisionAnswer[];
+  met_person_needs?: { text: string; posted_by?: { leg: string; run_id: string | null } }[];
   previous_attempts?: {
     claim_id: number;
     status: string;

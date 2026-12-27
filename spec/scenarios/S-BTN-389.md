@@ -5,5 +5,15 @@ section: "§6"
 order: 100
 ---
 A `review` whose result carries an inline `std:review-question@1` output and names `decide` reaches `reviewed` with `decide` queued in that transaction (`next_source: baton`), held as a `baton` override (`reviewed`, `decide`) that the `leg-finished` row names, repeated syncs keep, the answer that consumes the queue clears without clearing an expedite, and the sealed owner-state export carries; its question `decide-<n>` offering `fix-1`… reaching `reviewed` with the recommended one marked, then `retest` and `accept`; no runner leg is offered until it is answered; a `merge` that reaches `adjudicated` naming `decide` with an inline `std:owner-question@1` `merge-question` output gets that text with `fix`, `retest` and `accept` unchanged, and `fix` returning an inline `gate-question` builds no question from it; a `run-tests` at `pr-open` facing two config repository PRs reaches `pr-open` naming `decide` with a `gate-question`; `waive-tests` records the set of named heads, and neither a different head nor a single open PR passes on that waiver; `retest` waives nothing, and `merge` asks again when the live set has no matching waiver; while `decide` is queued an `advance` carrying a `run` verdict is refused `not-selected`; a question the source posts for it is dropped `question-dropped`; an output of another schema leaves `fix`, `retest`, `accept`; the answer `fix-2` arrives at `reviewed` and the next `fix`'s `answer` input carries `fix-2`; an answer in git does not close it. The standard `create-pr`, whose `decide` loops from `reviewed`, `fixed` and `adjudicated` to themselves with no `max_runs`, validates. At the round limit a `fix-2` answer, inheriting `fix`'s `grants`, or a `retest`, restarts `review`'s count: `review` then runs up to its `max_runs` more rounds before `decide` is queued again, and `ctx.position` and the default selector show the restarted count.
+In `create-pr`, a `changes` verdict with a valid `Owner-Question` record and zero ordinary
+blockers suspends `review` in place with a `person` outside need. The ticket is blocked, the
+need raises `baton.person-need`, no fix is queued and no attempt is spent. After the owner
+acknowledges the need, `review` resumes and routes to `fix` on unchanged heads, subject to the
+review-round limit, and closes on the original named PR even when several PRs were reviewed
+and the verdict uses a different repository path casing than the live manifest.
+A fresh review on changed heads cannot reopen the same finding and question while its
+review-posted acknowledgement is retained. An acknowledged source need with identical text
+does not replace that acknowledgement or prevent the review posting its own need. A review
+with ordinary blockers follows the normal `changes` route, including the round limit.
 
-**Rules:** R-BTN-63, R-BTN-69, R-BTN-116, R-BTN-83, R-BTN-108, R-BTN-131
+**Rules:** R-BTN-63, R-BTN-69, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-83, R-BTN-108, R-BTN-131

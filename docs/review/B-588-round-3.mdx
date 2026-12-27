@@ -1,0 +1,11 @@
+---
+title: B-588 review round 3
+description: Disposition of the named PR URL matching finding in Baton PR 950.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/950#pullrequestreview-6396363639)
+of `a0c2320e96f0cbf46608395225c88fb42657bf2c`: **changes**.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a valid named PR can fail the owner-wait check](https://github.com/immediately-run/baton/pull/950#discussion_r4966127630) | Fixed: resolve the answer and live head URLs using the verdict close resolver, then retain the matched manifest URL's digest. S-BTN-389 uses a differently cased URL for a registered sibling and verifies the acknowledgement, verdict close, and fix routing. |

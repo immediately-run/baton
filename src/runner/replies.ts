@@ -30,6 +30,7 @@ const claim = shape({
   brief: optional(shape({ signed: bool, signer: optional(text), commit: text })),
   displaced: optional(text), evidence: optional(array(shape({ ref: text, kind: text }))),
   decision_answers: optional(array(shape({ decision: nonempty, answer: nonempty, label: optional(text), answered_by: optional(text), answered_at: optional(number) }))),
+  met_person_needs: optional(array(shape({ text: nonempty, posted_by: optional(shape({ leg: nonempty, run_id: nullable(nonempty) })) }))),
   last_written_by: optional(shape({ pusher: text, pusher_id: optional(number), commit: text, at: number })),
   control: optional(shape({ required: bool, keys: strings, register_moved: optional(bool) })),
   previous_attempts: optional(array(shape({

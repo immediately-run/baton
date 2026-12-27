@@ -69,6 +69,8 @@ const claim = ['claim'];
 const ctx = {
   inputs: [array({}), ['claim', 'replay']],
   has_decide: [boolean, claim],
+  met_person_needs: [array(object({ text: string,
+    posted_by: object({ leg: string, run_id: nullable(string) }, ['leg', 'run_id']) }, ['text'])), claim, true],
   source_course_settings: [{ type: 'object' }, all, true],
   // Only a claim's handoff on an unroutable result adds this diagnostic.
   bug: [string, claim, true],
@@ -111,7 +113,7 @@ export const PROTOCOL = Object.freeze(Object.fromEntries([
   ...Object.entries(channel).map(([name, schema]) => entry('channel', name, schema)),
   entry('channel', 'done', { oneOf: [...channel.done.oneOf, doneWithNeeds] }, 2, undefined, false, 2),
   ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry('ctx', name, schema,
-    ['claim.offered_leg', 'deadline_at', 'runner_host', 'has_decide', 'source_course_settings', 'course_sha', 'course', 'graph'].includes(name) ? 1 : 'baseline', paths, conditional)),
+    name === 'met_person_needs' ? 2 : ['claim.offered_leg', 'deadline_at', 'runner_host', 'has_decide', 'source_course_settings', 'course_sha', 'course', 'graph'].includes(name) ? 1 : 'baseline', paths, conditional)),
 ].map((e) => [e.id, e])));
 
 export const protocolEntry = (id) => Object.hasOwn(PROTOCOL, id) ? PROTOCOL[id] : undefined;

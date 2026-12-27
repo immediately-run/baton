@@ -1,0 +1,12 @@
+---
+title: B-588 review round 1
+description: Disposition of the two blocking owner-question findings in Baton PR 950.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/950#pullrequestreview-6391401621)
+of `43e9e7bd5cfae57507a4eee8ff1d2c85cc872307`: **changes**.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the review queues a person leg, not a person need](https://github.com/immediately-run/baton/pull/950#discussion_r4962272586) | Fixed: the review suspends in place with a B-587 person need; the owner acknowledgement enables it to complete the normal changes route. |
+| [Blocking: the answer does not prevent the same question reopening](https://github.com/immediately-run/baton/pull/950#discussion_r4962272599) | Fixed: compare against acknowledged needs from Baton using the stable finding/question identity, independent of review round or PR head. |
