@@ -26,6 +26,7 @@ spellings. Preserve user data verbatim, including an actual workflow or step nam
 | Step | `step log`, `step replay`, `step stop`, the remaining `leg` verbs, `--step`, `--steps`, `--max-steps` | `leg`, `next_leg`, `--leg`, `--legs`, `--max-legs`. A transition, including a check that returns to the same stage. |
 | Step run | `step runs` where supported; `--run` and `--run-id` retain their meanings | One execution of a step. Keep retries, run number and attempt budget distinct. |
 | Assignment | `admin assignment confirm`, `release`, `reclaim`, `fence-clear`; `--max-assignments` | `claim`, `claim_id`, `admin claim …`, `reap`, `--max-claims`. One lease can span several steps. |
+| Assigned runner | `ticket hold ID --stop-assigned-runner`, `--release-assigned-runners` where supported | `holder`, `--stop-holder`, `--release-holders`. Request release of the affected work. The runner can take other work. |
 | High priority | `ticket high-priority ID` and `--clear` | `ticket expedite`, `expedite`. Change the override; an inherited priority may remain. |
 | Request status / Finish and exit | `runner request-status ID`, `runner finish-and-exit ID` | `runner status`, `runner wind-down`. A message to the runner. |
 | Overview | `overview show REPO`, `--overview FILE` for the workflow test input | `board REPO`, `--board FILE`. The read is `repo.board`; the local file is its existing payload. |
@@ -43,6 +44,14 @@ claimed. GitHub Actions workflows and their flags keep their own meaning. Do not
 an arbitrary option ID such as `park`, a capability, a path, a literal argument following
 `--`, a JSON key, a branch, or text in a ticket. Show the real ID beside a human label
 when it is needed as input.
+
+Explain retained terms in context. A **condition** (`--condition ID`) is a recorded
+issue or notice. Each **resolution option** (`restart`) keeps its exact argument:
+for example, `park` followed by what it pauses. **Assignment expiry** is the renewable
+lease deadline. **Priority** includes the scheduling rank and any inherited urgency;
+**remaining steps** explains `to_end`. These descriptions go in the vocabulary lookup.
+Where a value is a user-defined name or protocol code, put the exact input alongside
+the explanation. Do not introduce a second command spelling for the same option.
 
 **Parity gate.** Maintain one reviewed table of public concepts in shared source. Give each
 an implementation reference, display term, one-sentence meaning and the applicable
@@ -114,7 +123,9 @@ optional request to stop the current step, shown only for a current assignment. 
 Stop as a request, Finish and exit as draining, and Reclaim as an exceptional administrator
 operation. Explain what happens to the lease, fencing and eligibility; never promise a
 process has stopped. Group exceptional actions separately. For an unconfirmed end, show
-the pending evidence, default wait path, and distinct consequences of Confirm and Release.
+the pending evidence and default wait path. Confirm accepts the recorded end without
+waiting for sync evidence. Release discards that completion as a basis for moving on
+and allows work to be offered again, subject to eligibility. Neither overrides other holds.
 Name the exact ticket, assignment and effect before any destructive confirmation.
 
 Preserve registry controls, role and target checks, additional proof, confirmation codes

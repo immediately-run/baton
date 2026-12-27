@@ -21,7 +21,7 @@ a design review. The examples below are acceptance cases for implementation.
    could change a ticket ID named `leg`, a signed payload, a passthrough argument or the
    operator release check. Help tests wouldn't catch it. Permanent aliases conflict with
    the [command decision](../../spec/BATON_SPEC/91-decisions.md) and B-422. **Changed
-   §§1 and 6:** parse by grammar position, exercise the packaged commands, deny retired
+   proposal sections 1 and 6:** parse by grammar position, exercise the packaged commands, deny retired
    spellings before effects, test mixed versions and require caller migration. The
    workflow-test file flag now has an explicit mapping. B-358 keeps its own cutover.
 3. **A user's intent can go stale.** Suppose a stop confirmation names runner 127 and
