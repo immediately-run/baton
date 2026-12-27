@@ -1183,6 +1183,8 @@ at 20:16:20 UTC. Eleven seconds later claim 4983 ended
 The attempt detail kept only `ready-to-land`. **Before retrying a merge, fetch the
 default branch and check whether it already contains the tested candidate.**
 We verified that [the merge](https://github.com/immediately-run/baton/commit/0d6115f930c992f1fd0c7ae47d3a92a7e349de85)
-had the recorded parents and tree, confirmed delivery on `origin/main`, and left
-[condition 2605](https://baton.immediately.run/repositories/baton/conditions/2605)
-for the [push sync](https://github.com/immediately-run/baton/actions/runs/52165525144).
+had the recorded parents and tree and confirmed delivery on `origin/main`.
+The [push sync](https://github.com/immediately-run/baton/actions/runs/52165525144)
+recognized delivery but left [condition 2605](https://baton.immediately.run/repositories/baton/conditions/2605)
+open. After one owner-authorized retry, claim 4985 verified the existing merge
+and reported `done` without writing to `main` again.
