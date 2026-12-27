@@ -740,8 +740,14 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   there is no action to take, or the authority is unknown. Classification uses the reads,
   registry controls and validated session links, not a client role check. Within a severity,
   groups rank by their highest-impact entry and entries by their own waiting count, then by
-  age and a stable id. Group summaries show entry count, oldest age and the largest single
-  wait, never a sum of overlapping dependents. Technical details and choices expand in place.
+  age and a stable id. Known counts precede unavailable counts within a severity. Group
+  summaries show entry count, oldest age and the largest single known wait, never a sum of
+  overlapping dependents. The inbox and a directly opened condition show the same R-BTN-163
+  `waiting` count and sample for the same scope and data. Mark lower bounds “at least” and
+  limited samples “showing N”. Missing impact, including on older servers, is unavailable;
+  show zero only when measured. Closed conditions show their outcome. Keep `unblocks` separate
+  as “Direct ticket blocks” if displayed. Resolving a condition need not free each waiter.
+  Technical details and choices expand in place.
   The URL carries the type, ticket, authority and questions-only filters and the separate
   history toggle. The repository retry batch is unavailable in filtered views: the filters
   are not batch scope. Its own preview, scope inputs, confirmation and results stay unchanged.

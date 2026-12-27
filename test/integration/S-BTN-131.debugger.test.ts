@@ -26,6 +26,12 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
     expect(warning).toMatchObject({ type: 'baton.old-form', ticket_id: null, disposition: 'notify', restarts: null, detail: { codes } });
     const needs = await readSession(f.cookie, '/v1/repositories/docs/needs-you');
     expect(needs.json.conditions).toContainEqual(expect.objectContaining({ condition_id: warning.condition_id, detail: { codes } }));
+    // S-BTN-455: an arena notice has no ticket on which to measure a wait.
+    const detail = await readSession(f.cookie, `/v1/repositories/docs/conditions/${warning.condition_id}`);
+    expect(detail.status).toBe(200);
+    for (const entry of [warning, detail.json, needs.json.conditions.find((c: { condition_id: number }) => c.condition_id === warning.condition_id)]) {
+      expect(entry).not.toHaveProperty('waiting');
+    }
     expect((await readAs(f.opsOwner, path.replace('/docs/', '/ops/'))).json.conditions).toEqual([]);
 
     expect((await runner.beat({ couriers: [] })).status).toBe(200);

@@ -13,7 +13,7 @@ import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
 import { Band, Empty, KeyValues, PageHeader, RelTime, Section, UtcTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { KindMark, kindOf, Restarts, Severity, TicketLink, UnrankedDetail } from './kit';
+import { KindMark, kindOf, Restarts, Severity, TicketLink, UnrankedDetail, WaitingTickets } from './kit';
 import type { ConditionShown } from './types';
 import { RestartControls } from './RestartControls';
 
@@ -51,7 +51,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
         <Band>
           <p>
             This condition is closed{c.closed_at != null ? <> — <RelTime at={c.closed_at} /></> : null}: <Text mono value={c.outcome} />
-            {c.closed_how ? <> (<Text mono value={c.closed_how} />)</> : null}. Nothing waits on it.
+            {c.closed_how ? <> (<Text mono value={c.closed_how} />)</> : null}.
           </p>
         </Band>
       )}
@@ -76,11 +76,13 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
         {open ? <RestartControls condition={c} repository={repository} /> : null}
         {open && restarts > 0 && allowed.length === 0 ? <p>This session cannot resolve the condition.</p> : null}
       </Section>
-      <Section title="Waiting on its ticket" count={unblocks.length} hint="Tickets blocked on this condition’s ticket.">
-        {unblocks.length === 0
-          ? <Empty>No ticket is blocked on it.</Empty>
-          : <ul className="needs-restarts">{unblocks.map((id) => <li key={textOf(id)}><TicketLink id={id} repository={repository} /></li>)}</ul>}
-      </Section></>}
+      {open && c.ticket_id && <Section title="Waiting on its ticket">
+        <WaitingTickets waiting={c.waiting} repository={repository} />
+        {unblocks.length > 0 && <details>
+          <summary>Direct ticket blocks</summary>
+          <ul className="needs-restarts">{unblocks.map((id) => <li key={textOf(id)}><TicketLink id={id} repository={repository} /></li>)}</ul>
+        </details>}
+      </Section>}</>}
       {list ? <p><Link to={list}>All conditions</Link></p> : null}
     </>
   );

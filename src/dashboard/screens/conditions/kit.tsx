@@ -8,7 +8,7 @@ export { TicketLink } from '../../lib/TicketLabel';
 import { ExtLink } from '../../lib/links';
 import { Text, textOf } from '../../lib/Text';
 import { Badge, CliLine, type Tone } from '../../lib/ui';
-import type { Condition, Question } from './types';
+import type { Condition, Question, Waiting } from './types';
 import './conditions.css';
 
 export interface Kind {
@@ -57,6 +57,16 @@ export function kindOf(c: Pick<Condition, 'type' | 'disposition'>): Kind {
 export function conditionKind(value: unknown): string {
   const type = textOf(value);
   return CORE_KINDS.find(([t]) => type === t || type.startsWith(`${t}.`))?.[0] ?? type;
+}
+
+/** Only `waiting` measures chain impact. Older reads may supply just direct `unblocks`. */
+export function WaitingTickets({ waiting, repository }: { waiting?: Waiting; repository: string }) {
+  if (!waiting) return <p>Waiting count unavailable.</p>;
+  const ids = waiting.ids.slice(0, 50);
+  return <p>{waiting.truncated ? 'At least ' : ''}<Text value={waiting.count} /> {waiting.count === 1 ? 'ticket is' : 'tickets are'} waiting on this ticket
+    {ids.length ? <>: {ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</> : null}
+    {waiting.count > ids.length ? <> (showing {ids.length})</> : null}.
+  </p>;
 }
 
 export function UnrankedDetail({ condition, repository }: { condition: Condition; repository: string }) {

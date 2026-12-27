@@ -64,7 +64,10 @@ function DecisionGroup({ group, repository, first }: { group: InboxGroup; reposi
           <span>{AUTHORITY[lead.authority]}</span>
           <span className={`inbox-severity inbox-${lead.severity}`}>{lead.severity}</span>
           <span>Oldest: {oldest == null ? 'age unknown' : <RelTime at={oldest} />}</span>
-          <span>Largest wait: {lead.partial ? 'at least ' : ''}{lead.waiting}{lead.waiting > 0 ? <> on <Text mono value={lead.question?.ticket_id ?? lead.condition?.ticket_id} /></> : null}</span>
+          {lead.waiting == null ? <span>Waiting count unavailable</span> : <span>
+            {entries.some(e => e.waiting == null || e.partial) ? 'Largest known wait' : 'Largest wait'}: {lead.partial ? 'at least ' : ''}{lead.waiting}
+            {lead.waiting > 0 ? <> on <Text mono value={lead.question?.ticket_id ?? lead.condition?.ticket_id} /></> : null}
+          </span>}
         </span>
       </summary>
       <ul className="needs-list">{entries.map((entry) => <InboxRow key={entry.id} entry={entry} repository={repository} />)}</ul>

@@ -35,7 +35,7 @@ interface Facts {
   authority: Authority;
   severity: ReturnType<typeof severityOf>;
   since?: number;
-  waiting: number;
+  waiting?: number;
   partial: boolean;
 }
 
@@ -51,16 +51,17 @@ export function inboxOf(data: NeedsYou, filter: InboxFilter, actions: readonly A
     const kind = textOf(c.type);
     if (!ticketFits(c.ticket_id) || (type && kind !== type && !kind.startsWith(`${type}.`))) continue;
     entries.push({ condition: c, id: `c:${c.condition_id}`, kind: `c:${kind}`, authority: conditionAuthority(c, data.repository, actions, links),
-      severity: severityOf(c.severity), since: c.raised_at, waiting: c.waiting?.count ?? new Set(c.unblocks).size, partial: c.waiting?.truncated === true });
+      severity: severityOf(c.severity), since: c.raised_at, waiting: c.waiting?.count, partial: c.waiting?.truncated === true });
   }
   // A person's leg is not a condition type and the current registry has no dashboard answer.
   if (questions || !type) for (const q of data.questions ?? []) {
     if (!ticketFits(q.ticket_id)) continue;
     entries.push({ question: q, id: JSON.stringify(['q', q.ticket_id, q.leg, q.question_id]), kind: 'q',
       authority: typeof q.answerable === 'boolean' ? 'elsewhere' : 'unknown', severity: severityOf(q.severity),
-      since: q.waiting_since, waiting: q.waiting?.count ?? 0, partial: q.waiting?.truncated === true });
+      since: q.waiting_since, waiting: q.waiting?.count, partial: q.waiting?.truncated === true });
   }
-  entries.sort((a, b) => priority[a.severity] - priority[b.severity] || b.waiting - a.waiting ||
+  // Known counts (including zero) precede unavailable impact within a severity.
+  entries.sort((a, b) => priority[a.severity] - priority[b.severity] || (b.waiting ?? -1) - (a.waiting ?? -1) ||
     (a.since ?? Infinity) - (b.since ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const groups = new Map<string, InboxGroup>();
   for (const entry of entries) {

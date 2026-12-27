@@ -20,4 +20,12 @@ history does not filter the inbox or change batch availability. An unrecognized 
 filter is shown explicitly and cannot enable the batch. Held sync posts stay linked without
 being counted as inbox entries, even when they are the only work left.
 
-**Rules:** R-BTN-163, R-BTN-155
+A typed dependency diamond with nine distinct waiters has different direct block references.
+The inbox, list and freshly opened condition agree on the nine ids in order. Holding the
+intermediate ticket splits the chain at that ticket. Exercise a 60-ticket count with a
+50-id sample and a chain beyond the traversal bound: only the latter says “at least”.
+Check a measured zero, a closed condition on a still-stuck ticket, and a refused read
+without counts or samples. Legacy direct blocks neither rank the inbox nor supply a
+missing count. The detail labels them separately. Run the reads on both hosts.
+
+**Rules:** R-BTN-163, R-BTN-155, R-BTN-370
