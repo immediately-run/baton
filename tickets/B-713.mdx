@@ -1,0 +1,62 @@
+---
+id: B-713
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-713 — Queue the merge again when an approved change's checks turn green before the fix has run
+depends_on: []
+project: baton
+repos: [baton]
+description: When a check on an approved pull request is red, a sync replaces the queued merge with a fix. If the check is then run again and passes, the fix stays queued, although nothing is left to fix. The way out costs an empty fix leg and another review round.
+order: 1090
+---
+
+**Depends on:** none.
+
+**Spec:** [R-BTN-131](../spec/BATON_SPEC/05-courses.md) (the gate on pull requests outside the home) and [S-BTN-230](../spec/scenarios/S-BTN-230.md).
+
+**Related:** B-427, which queues the merge again after the owner's `accept`.
+
+### Why
+
+`stationsPr` (`src/defaults/course-pr.ts`) lets a sync retire a queued leg in a few cases. At `reviewed`, a red check on a sibling pull request turns the queued `merge` into `fix`. The other direction exists only at `adjudicated` after `decide`: "a later CI retry replaces a fix that has not run".
+
+It happened to `hq:IR-292` on 2026-12-26. GitHub had stopped starting jobs in private repositories because of billing, and reports such jobs as failed.
+
+| Time (UTC) | What happened |
+|---|---|
+| 15:56 | The review approved and queued `merge`. |
+| by 16:11 | A sync read the failed checks and queued `fix`. |
+| 16:17 | The checks had been started again on the same heads, and passed. |
+| 16:24 | The next sync still offered `fix`. |
+
+A claim can't correct it. Before the leg starts, `merge` is refused with `not-queued`. After `fix` has started, the answer to `advance` lists `merge` as `ready`, but asking for it is refused with `off-graph: fix cannot reach reviewed`. What is left is to end `fix` at `fixed` without a change. That costs one of the ticket's three review rounds, for a change that was already approved.
+
+### What to build
+
+1. At `reviewed`, with the newest verdict an approval of the present heads, a sync that finds the gate green replaces a queued `fix` that no claim has started. It queues what it would have queued had the checks never been red.
+2. It leaves the `fix` in place when a claim holds it, when the newest verdict asks for changes, when a head has moved since the approval, or when a person queued it.
+3. The spec and the scenario say so.
+
+### Trust
+
+No new input. The sync already posts the checks of each pull request and the recorded verdicts. Only a verdict that Baton recorded, on the present heads, brings a merge back.
+
+### Invariants
+
+- A queued merge still needs a green gate and a recorded approval of the present heads (R-BTN-131).
+- An active claim keeps the leg it was offered. A sync doesn't take it away.
+- The station and the path don't change, only the next leg (R-BTN-39).
+
+### Exit criteria
+
+- [ ] A test replays the table above: approved, red, `fix` queued, green on the same heads. The next sync offers `merge` or the test run before it, and no review round is spent.
+- [ ] A test for each case in item 2 keeps `fix`.
+- [ ] The change through `decide` (S-BTN-230) works as before.
+- [ ] `npm test` passes.
+
+## Status
+
+_filed 2026-12-26._

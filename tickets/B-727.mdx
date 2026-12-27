@@ -1,0 +1,46 @@
+---
+id: B-727
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-727 — Make navigation, first-use help and empty repositories understandable
+depends_on: [B-726]
+order: 1091
+project: baton-ui-v2
+repos: [baton]
+description: From the bottom of Overview, Inbox opened far below its filters. Settings hid destinations in a second scroll area. An empty board offered no next step.
+---
+
+From the bottom of Overview, Inbox opened far below its filters. Settings hid destinations in a second scroll area. An empty board offered no next step.
+
+**Depends on:** B-726.
+
+**Spec:** [Finding and understanding work](../spec/proposals/dashboard-first-use.md#4-finding-and-understanding-work), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Keep the screen registry and existing five destinations. Group monitoring and administration by scope and expose overflow, active destination, labeled counters, global jump, local filter and vocabulary help.
+2. Distinguish new route, history traversal, delayed anchor, filtering and polling. Manage scroll and heading focus without stealing focus during refresh.
+3. For root and empty Overview/Tickets show observed setup progress, available source instructions, sync age, roles and next steps. Separate no access, unavailable data, no matches and idle history.
+
+### Trust
+
+Respect scoped links and authorized destinations. Treat typed IDs, fragments and names as untrusted. Do not fetch hidden screens or introduce writes for onboarding.
+
+### Invariants
+
+S-BTN-464: preserve every deep link and refusal, scope picker and browser history. No inference of readiness from an online runner. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Exercise the walkthrough from a scrolled Overview to Inbox, Back, deep links and the Running anchor during asynchronous load. Test refresh with focused input and scoped sessions.
+- [ ] Empty, filtered, idle, error and restricted fixtures give distinct guidance. Check keyboard, phone drawer, desktop overflow and reflow per §6.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-464](../spec/scenarios/S-BTN-464.md), [S-BTN-76](../spec/scenarios/S-BTN-76.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

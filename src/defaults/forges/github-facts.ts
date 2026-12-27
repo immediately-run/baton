@@ -46,6 +46,7 @@ type GithubActor = { login: string; id?: number };
 type GithubCheck = { status: string; conclusion?: string | null };
 type GithubRef = { ref: string; repo?: { id?: number; node_id?: string } | null };
 type GithubPr = {
+  mergeable?: boolean | null;
   number: number; head: GithubRef & { sha: string }; base?: Partial<GithubRef>; state: string; merged_at: string | null;
   user?: GithubActor | null; author_association?: string; html_url?: string; merge_commit_sha?: string | null;
   title?: string; body?: string | null;
@@ -68,6 +69,7 @@ type GraphComment = { author?: GraphActor | null; authorAssociation?: string; bo
 type GraphComments = GithubConnection<GraphComment>;
 /** One PR's node of `BatonPrDetail` (src/shared/githubSyncQueries.mjs, B-517). */
 type GraphPr = {
+  mergeable?: string;
   head?: GithubConnection<{ commit?: { oid?: string; checkSuites?: GithubConnection<{ checkRuns?: GithubConnection<{ status?: string; conclusion?: string | null }> | null }> | null } | null }> | null;
   commits?: GithubConnection<{ commit?: { oid: string; committedDate: string; message?: string | null; tree?: { oid: string } | null; parents?: GithubConnection<{ oid: string; tree?: { oid: string } | null }> | null } | null }> | null;
   reviews?: GithubConnection<{ author?: GraphActor | null; authorAssociation?: string; state: GithubReviewState; submittedAt?: string | null; url?: string; commit?: { oid: string } | null }> | null;
@@ -348,6 +350,9 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
       const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: githubHeadInBase(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
+      if (state === 'open' && typeof pr.mergeable === 'boolean' && !fact.mergeability) {
+        fact.mergeability = pr.mergeable ? 'clean' : 'conflict';
+      }
       if (isDraft('github', pr)) fact.draft = true;
       if (obs.outside) {
         const mergedAt = Date.parse(pr.merged_at ?? '');
@@ -428,7 +433,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const head = node.head?.nodes?.[0]?.commit;
     const suites = head?.checkSuites;
     const overflow = !!suites?.pageInfo?.hasNextPage || (suites?.nodes ?? []).some((cs) => cs?.checkRuns?.pageInfo?.hasNextPage);
-    const checks = checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow
+    const checks = pr.state !== 'open' ? []
+      : checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow
       ? await checksOf(conn, repo, pr.head.sha)
       // A run not yet completed has no conclusion: null, as the REST list gives it.
       : (suites?.nodes ?? []).flatMap((cs) => cs?.checkRuns?.nodes ?? []).map((c) => (c?.status === 'COMPLETED' && c.conclusion ? c.conclusion.toLowerCase() : null));
@@ -453,7 +459,11 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       const text = { body: c.body, created_at: c.createdAt, updated_at: c.updatedAt };
       return uneditedGithubComment(text) ? [{ login: loginOf(c.author), userId: c.author?.databaseId ?? undefined, association: c.authorAssociation, at: text.created_at, body: text.body, url: c.url }] : [];
     });
-    return factsOf(conn, repo, commits, checks, reviewFacts, commentFacts);
+    const facts = await factsOf(conn, repo, commits, checks, reviewFacts, commentFacts);
+    if (head?.oid === pr.head.sha && (node.mergeable === 'CONFLICTING' || node.mergeable === 'MERGEABLE')) {
+      facts.mergeability = node.mergeable === 'CONFLICTING' ? 'conflict' : 'clean';
+    }
+    return facts;
   }
 
   /** B-226: fall back only when a check read is forbidden, not on a rate limit or an outage. */
@@ -475,7 +485,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
 
   /** One PR's facts over REST: its head's check runs, commits, reviews and comments. */
   async function detailOf(conn: Connection, repo: string, pr: GithubPr): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
-    const checks = await checksOf(conn, repo, pr.head.sha);
+    const checks = pr.state !== 'open' ? [] : await checksOf(conn, repo, pr.head.sha);
     const commits = await restCommits(conn, repo, pr);
     const reviews = await restReviews(conn, repo, pr);
     const comments = (await all<GithubComment>(conn, `/repos/${repo}/issues/${pr.number}/comments`))

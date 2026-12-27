@@ -1,0 +1,19 @@
+---
+title: "Factory dashboard review, round 1"
+description: "Check runner capacity, queue recovery, evidence links and ordered retry outcomes on PR #1031."
+---
+
+The [independent review of #1031](https://github.com/immediately-run/baton/pull/1031#pullrequestreview-6487922945)
+requested changes to `1cbeaa60f075f311d21d0af8a6e483020f6f9369`.
+A separate Codex session reviewed the source. It used the same model family.
+This owner-requested change has no ticket.
+
+- **Stalled runs.** Every full read checks live claims, including later pages and explicit windows below queue limits.
+- **Evidence links.** The ticket keeps its focused Queue Health and course recovery links. Policy exclusions are named before the session details open.
+- **Paused runners.** The server distinguishes a compatible runner with zero concurrency from one with occupied slots. The dashboard directs the operator to check the pause.
+- **Mixed capability failures.** The read classifies the entire missing set by execution capability, protocol and grant. The allocation gate keeps its first refusal.
+- **Retry ordering.** Each new retry decision records the ticket's prior claim and hold boundaries. A claim, start, station change or renewed hold in the same clock tick can then count after the decision. Earlier history retains the timestamp fallback.
+- **Reopening estimates.** When holds alone exceed the limit, the page withholds a forecast and identifies the holds.
+- **Hourly figures.** The accessible table shows leg finishes and station changes separately.
+
+S-BTN-289 covers the server cases on both hosts. The course, ticket detail and focused Queue Health UI suites exercise the displayed evidence.

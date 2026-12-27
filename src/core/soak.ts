@@ -110,6 +110,7 @@ export class Soak {
     const day = Math.floor(at / DAY);
     if (this.prunedDay !== day) {
       const cutoff = day * DAY - KEEP - interval - SOAK_SAMPLE_JITTER_MS;
+      this.store.exec('DELETE FROM queue_hours WHERE hour < ?', day * DAY - 8 * DAY);
       this.store.exec('DELETE FROM soak_capacity WHERE at < ?', cutoff);
       this.store.exec('DELETE FROM soak_position_observations WHERE at < ?', cutoff);
       this.store.exec(`DELETE FROM soak_positions WHERE at < ? AND EXISTS (

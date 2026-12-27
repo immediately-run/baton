@@ -20,6 +20,7 @@ import { HOST_FLAKY_SCHEMA } from './host-flaky';
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
  * mapped to the same fields. */
 export interface PrFact {
+  mergeability?: 'conflict' | 'clean';
   number: number;
   /** The head branch's name. */
   head: string;
@@ -35,7 +36,8 @@ export interface PrFact {
   /** Every commit's date on the PR, epoch ms, when the adapter has them (GitHub's does); absent,
    * `pushedAt` alone. A fix is a push between a verdict and the next one. */
   pushes?: number[];
-  /** The head's checks; a null conclusion is still running. Empty means none: finished. */
+  /** The head's checks; a null conclusion is still running. Empty means none: finished. On GitHub
+   * a merged or closed PR's list is always empty, because its checks are not read. */
   checks: (string | null)[];
   /** The PR's reviews and its plain comments — a comment is `COMMENTED`, read only for a
    * verdict line (R-BTN-74: "a comment or comment-only review"). */

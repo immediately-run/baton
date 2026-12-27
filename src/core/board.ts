@@ -1,4 +1,4 @@
-import { boundedJson, checkRosterAttestation, GIT_SHA, isSourceBranch } from './validate';
+import { boundedJson, checkDibberSource, checkRosterAttestation, GIT_SHA, isSourceBranch, type DibberSource } from './validate';
 import { ROSTER_TYPE, type RosterAttestation } from '../shared/roster';
 
 /** The owner's ruling (2026-11-26, R-BTN-134): a branch source has no trust model, and wherever
@@ -58,6 +58,7 @@ export const DEFAULT_COURSE = 'roadmap-pr';
 /** A ticket of §7.1's normative post. Only the generic fields are read; `course` (opaque, for the
  *  course, R-BTN-99) and `not_before` (R3-1259) are accepted unread. */
 export interface PostedTicket {
+  recovery?: import('../shared/recovery').ForgeReading;
   id: string;
   course_id: string;
   course?: unknown;
@@ -161,7 +162,7 @@ export interface BoardPayload {
    *  default, or `custom`, the repository's own `.baton/tickets.mjs`), how it reads a ticket
    *  (`versions`: `pinned` at a version, `current` as it is now) and the CLI that posted. Absent:
    *  an older CLI's post, read as none of it. */
-  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string; baton_closure?: boolean } | null;
+  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string; baton_closure?: boolean; dibber?: DibberSource } | null;
   /** R-BTN-10: advisory protocol feature names, ignored by confirmation. */
   sync_features?: string[];
   /** The interim post (docs until R3-1233): factory-state's items and the `rankReady` order. */
@@ -427,7 +428,8 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
     }
     if (s.cli !== undefined && s.cli !== null && (typeof s.cli !== 'string' || s.cli.length > 200)) throw new BatonError('invalid-params', 'source.cli must be a short string naming the posting CLI');
     if (s.baton_closure !== undefined && typeof s.baton_closure !== 'boolean') throw new BatonError('invalid-params', 'source.baton_closure must be boolean');
-    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli', 'baton_closure'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
+    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli', 'baton_closure', 'dibber'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
+    if (s.dibber !== undefined) checkDibberSource(s.dibber);
   }
   if (p.course_data !== undefined) {
     if (!isObj(p.course_data)) throw new BatonError('invalid-params', 'course_data must be keyed by course');
@@ -591,6 +593,12 @@ function checkNormative(p: BoardPayload, repo?: string) {
     if (seen.has(t.id)) fail(`${at}.id`, `${t.id} appears twice`);
     seen.add(t.id);
     if (typeof t.course_id !== 'string' || !COURSE_ID.test(t.course_id)) fail(`${t.id}.course_id`, 'must be a course id');
+    const r = t.recovery;
+    if (r !== undefined && (!isObj(r) || Object.keys(r).some(k => !['head','checks','review','merge'].includes(k)) ||
+      typeof r.head !== 'string' || !SHA.test(r.head) || !['unknown','red','green','running'].includes(r.checks) ||
+      !['unknown','approve','changes'].includes(r.review) || !['unknown','conflict','clean'].includes(r.merge))) {
+      fail(`${at}.recovery`, 'expected a head and bounded check, review and merge states');
+    }
     // B-183 (§4.4): `path` is the ticket's file — required of every source but a `custom` one
     // that reads only as it is now (`versions: "current"`), whose ticket may live in no tree at
     // all. A ticket with neither path nor `key` names nothing stable, so it is refused.

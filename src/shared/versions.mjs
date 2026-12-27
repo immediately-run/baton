@@ -38,7 +38,8 @@ export function compareVersions(a, b) {
     const ln = /^\d+$/.test(l);
     const rn = /^\d+$/.test(r);
     if (ln && rn) {
-      if (Number(l) !== Number(r)) return Number(l) < Number(r) ? -1 : 1;
+      if (l.length !== r.length) return l.length < r.length ? -1 : 1;
+      if (l !== r) return l < r ? -1 : 1;
     } else if (ln) return -1;   // numeric identifiers rank lower than alphanumeric
     else if (rn) return 1;
     else if (l !== r) return l < r ? -1 : 1;
@@ -58,6 +59,33 @@ export function maxVersion(a, b) {
  *  back as nothing, so no unbounded string reaches `runners.client_version`, a refusal's body or
  *  the Needs-you row. */
 export const CLIENT_VERSION_MAX = 64;
+
+/** R-BTN-376: the release this Baton pins and its independent compatibility floor. */
+export const DIBBER_VERSION = '0.7.1';
+export const DIBBER_MIN = '0.0.0';
+export const DIBBER_CLIENT_HEADER = 'Dibber-Client';
+export const DIBBER_VERSIONS_HEADER = 'Dibber-Client-Versions';
+
+const VERSION_PART = '(?:0|[1-9][0-9]{0,8})';
+const FORMAT_VERSION = new RegExp(`^(${VERSION_PART})\\.(${VERSION_PART})(?![\\s\\S])`);
+const DIBBER_RELEASE = new RegExp(`^${VERSION_PART}\\.${VERSION_PART}\\.${VERSION_PART}(?:-[0-9A-Za-z.-]{1,32})?(?![\\s\\S])`);
+
+/** Dibber's bounded subset of semver: no build metadata. */
+export function isDibberVersion(value) {
+  return typeof value === 'string' && value.length <= 62 && DIBBER_RELEASE.test(value) && parseVersion(value) !== null;
+}
+
+export function parseDibberFormatVersion(value) {
+  const m = typeof value === 'string' && FORMAT_VERSION.exec(value);
+  return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+}
+
+/** A present but malformed declaration is the oldest client. The route handles absence. */
+export function dibberClientVersionOf(header) {
+  if (typeof header !== 'string' || header.length > 80 || !header.startsWith('dibber/')) return '0.0.0';
+  const version = header.slice('dibber/'.length);
+  return isDibberVersion(version) ? version : '0.0.0';
+}
 
 /** The `Baton-Client` header's version (`baton/0.1.4+dev` → `0.1.4+dev`), or null for a header
  *  that does not say — absent, malformed, another product's or over `CLIENT_VERSION_MAX`. The
