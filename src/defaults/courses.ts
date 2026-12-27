@@ -391,4 +391,4 @@ export function scaffoldable(id: string): BuiltIn {
 }
 
 /** The course every repository gets when it names none. */
-export const DEFAULT_COURSE = CREATE_PR.id;
+export { DEFAULT_COURSE } from './repo-source';

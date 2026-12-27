@@ -1,0 +1,17 @@
+---
+title: "Factory dashboard review, round 2"
+description: "Check how a retry decision divides activity on an existing claim."
+---
+
+The [second independent review of #1031](https://github.com/immediately-run/baton/pull/1031#pullrequestreview-6487993253)
+requested changes to `af3b450c8931ad6d9bf746773ecd948c7c105cb7`.
+A fresh Codex session verified the other six findings from round 1.
+
+An automatic retry can let a runner claim a ticket while the operator still has a decision open.
+If a leg starts or finishes in the same millisecond as that decision, the claim's age cannot
+tell us which came first. The dashboard now checks the history entry for each tied start
+and finish against the decision's history ID. It uses the same ordering for station changes
+and the before and after counts.
+
+S-BTN-289 exercises an earlier claim with the start on either side of the decision and
+a finish after it, all at the same clock reading. The original case reproduced on both hosts.

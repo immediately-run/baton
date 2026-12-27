@@ -1,0 +1,10 @@
+---
+title: B-629 review round 1
+description: Disposition of the CLI coverage, migration numbering and dashboard notice findings.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/968#pullrequestreview-6427175570) of `764bc16b0340a7a4afbb9cc02e1775d06af5e358`. Verdict: changes requested.
+
+- [Missing CLI flag test](https://github.com/immediately-run/baton/pull/968#discussion_r4990587248): fixed. S-BTN-441 now tests the CLI plan for `--recommended-dibber` and checks that the no-setting error names it.
+- [Migration number collision](https://github.com/immediately-run/baton/pull/968#discussion_r4990587252): handed off to the owner. #958 and #966 both propose migration 213, and the migration ledger cannot distinguish different SQL registered under the same id. Reserving a replacement from Baton's live sequence requires a credential outside this leg's forge access. Keep the migration collision check in place before landing.
+- Dashboard condition label: fixed. Needs you labels `baton.dibber` as a Dibber compatibility notice.

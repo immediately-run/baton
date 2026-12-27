@@ -6,13 +6,15 @@
 // and exits 1; `--busy-retry 0` takes no retry (`busy`, exit 1); and the sync workflow annotates
 // every outcome — a notice for a post, a warning for a held board, an error for a failed run.
 // Node only: it writes a real repository and runs the workflow's own step against a log.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { decodeJwt } from 'jose';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { BUSY_RETRY_S, initMain, parseSyncArgs, syncMain, syncWorkflow, type SyncArgs } from '../../src/defaults/cli';
+import { resolveSyncAuth } from '../../src/defaults/sync';
 import { ORIGIN, observe, rows, setClock, syncToken } from '../helpers';
 
 // The harness's clock, a minute behind the real one `syncMain` signs with (S-BTN-156's reason).
@@ -238,5 +240,160 @@ describe('S-BTN-157 a busy sync is not a success', () => {
     // Neither invokes the CLI with a flag its pin (`838b5ec`) does not know: `--busy-retry`
     // arrives with the pin, not before it (round one, blocking 1).
     expect(ownWf).not.toMatch(/repo sync .*--busy-retry/);
+  });
+});
+
+// GitHub's identity token lasts five minutes, and a sync may read for longer (B-712). Used to be:
+// its last calls were refused, the refused release left its number out, and so the next run was
+// busy too. Real tokens against the real host, except that the run's clock decides when one expires.
+describe('S-BTN-470 a sync outlives its CI identity token', () => {
+  const MINUTE = 60_000;
+  const PATHS = { observation: '/v1/sync/observation', head: '/v1/sync/head', board: '/v1/sync/board' };
+  type Call = 'observation' | 'head' | 'board' | 'release';
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  /** One sync as the workflow runs it. `takes` is how many minutes pass after each call, and
+   *  `noToken` the token requests that GitHub refuses. `calls` names the token of each call. */
+  async function ciSync({ takes = {}, noToken = [], answer, token }: {
+    takes?: Partial<Record<Call | 'wait', number>>; noToken?: number[]; answer?: (call: Call, nth: number) => Response | undefined; token?: string;
+  }) {
+    let now = Date.now();
+    const pass = (what: Call | 'wait') => { now += (takes[what] ?? 0) * MINUTE; };
+    const tokens: (string | null)[] = [];
+    vi.stubEnv('BATON_SYNC_KEY', undefined);
+    vi.stubEnv('BATON_SYNC_TOKEN', undefined);
+    vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://actions.invalid/token');
+    vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'synthetic-actions-token');
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      if (new URL(url).host !== 'actions.invalid') throw new Error('offline'); // the arena roster's read
+      const refused = noToken.includes(tokens.length + 1);
+      tokens.push(refused ? null : await syncToken({ jti: String(tokens.length) }, { expires: new Date(now + 5 * MINUTE) }));
+      return refused ? new Response(null, { status: 500 }) : Response.json({ value: tokens.at(-1) });
+    });
+    const calls: string[] = [];
+    const seen: Call[] = [];
+    const lines: string[] = [];
+    const run = syncMain({
+      ...parseSyncArgs(['--root', dir, '--url', ORIGIN, '--facts', join(dir, '.baton', 'facts.json')], {}),
+      ...(token ? { token } : {}),
+      now: () => now,
+      transport: async (req) => {
+        const sent = req.headers.get('Authorization')!.replace('Bearer ', '');
+        const path = new URL(req.url).pathname;
+        const call = 'release' in (path === PATHS.observation ? await req.clone().json() : {}) ? 'release'
+          : (Object.keys(PATHS) as (keyof typeof PATHS)[]).find((k) => PATHS[k] === path)!;
+        calls.push(`${call} ${tokens.indexOf(sent) + 1}`);
+        seen.push(call);
+        const late = decodeJwt(sent).exp! * 1000 <= now;
+        const res = late ? Response.json({ code: 'unauthenticated', message: 'the token has expired' }, { status: 401 })
+          : answer?.(call, seen.filter((c) => c === call).length) ?? await hostCall(req);
+        pass(call);
+        return res;
+      },
+      sleep: async () => pass('wait'),
+      log: (l) => lines.push(l),
+    });
+    return { code: await run.catch((e: Error) => e.message), calls, lines, requests: tokens.length };
+  }
+
+  const refused = (code: string, status: number) => Response.json({ code, message: `synthetic ${code}` }, { status });
+  /** Whether the next run may read at once, so that no number is outstanding. */
+  const nextIsFree = async () => (await observe()).status === 200;
+
+  it('sends one token for as long as it is valid', async () => {
+    await later();
+    expect(await ciSync({ takes: { observation: 3 } })).toMatchObject({ code: 0, calls: ['observation 1', 'head 1', 'board 1'] });
+  });
+
+  it('reads the head and posts with a new token each time the last one has run out', async () => {
+    await later();
+    expect(await ciSync({ takes: { observation: 6, head: 6 } })).toMatchObject({ code: 0, calls: ['observation 1', 'head 2', 'board 3'] });
+    expect(await boardOf()).toEqual([{ id: 'docs:T-1' }]);
+  });
+
+  it('replaces a token that would run out during the call', async () => {
+    await later();
+    expect(await ciSync({ takes: { observation: 4.5 } })).toMatchObject({ code: 0, calls: ['observation 1', 'head 2', 'board 2'] });
+  });
+
+  it('gives its number back with a new token, so the next run is not busy', async () => {
+    await later();
+    const run = await ciSync({ takes: { observation: 6, head: 6 }, answer: (call) => call === 'head' ? refused('forbidden', 403) : undefined });
+    expect(run).toMatchObject({ code: 1, calls: ['observation 1', 'head 2', 'release 3'] });
+    expect(await nextIsFree()).toBe(true);
+  });
+
+  it('waits for another run and then reads for minutes, and still posts', async () => {
+    await later();
+    const run = await ciSync({ takes: { wait: 1, observation: 4 }, answer: (call, nth) => call === 'observation' && nth === 1 ? refused('sync-busy', 409) : undefined });
+    expect(run).toMatchObject({ code: 0, calls: ['observation 1', 'observation 2', 'head 3', 'board 3'] });
+  });
+
+  it('ends with the token request’s error, and never sends the token that ran out', async () => {
+    await later();
+    const { code, calls, lines } = await ciSync({ takes: { observation: 6 }, noToken: [2, 3] });
+    expect(code).toBe('the Actions OIDC token request answered 500');
+    expect(calls).toEqual(['observation 1']);
+    expect(lines.at(-1)).toMatch(/^baton: could not give back observation \d+ \(the Actions OIDC token request answered 500\)/);
+  });
+
+  it('gives its number back when only the token for the post is refused', async () => {
+    await later();
+    const { code, calls } = await ciSync({ takes: { head: 6 }, noToken: [2] });
+    expect(code).toBe('the Actions OIDC token request answered 500');
+    expect(calls).toEqual(['observation 1', 'head 1', 'release 3']);
+    expect(await nextIsFree()).toBe(true);
+  });
+
+  it('gives its number back when the token for the second attempt at the post is refused', async () => {
+    await later();
+    const { code, calls } = await ciSync({ takes: { wait: 6 }, noToken: [2], answer: (call) => call === 'board' ? refused('unavailable', 503) : undefined });
+    expect(code).toBe('the Actions OIDC token request answered 500');
+    expect(calls).toEqual(['observation 1', 'head 1', 'board 1', 'release 3']);
+    expect(await nextIsFree()).toBe(true);
+  });
+
+  it.each([['unavailable', 503, 2], ['unauthenticated', 401, 1]])('gives its number back when the post ends in %s', async (code, status, posts) => {
+    await later();
+    const run = await ciSync({ answer: (call) => call === 'board' ? refused(code, status) : undefined });
+    expect(run).toMatchObject({ code: 1, calls: ['observation 1', 'head 1', ...Array<string>(posts).fill('board 1'), 'release 1'] });
+    expect(await nextIsFree()).toBe(true);
+  });
+
+  it('does not give its number back when the answer to the post is lost, since Baton may have the board', async () => {
+    await later();
+    const { calls } = await ciSync({ answer: (call) => { if (call === 'board') throw new TypeError('the connection was lost'); return undefined; } });
+    expect(calls.at(0)).toBe('observation 1');
+    expect(calls.at(-1)).toBe('board 1');
+  });
+
+  it('sends a passed token as it is, also after it has expired, and asks for no other', async () => {
+    await later();
+    const token = await syncToken({ jti: 'passed' }, { expires: new Date(Date.now() + 5 * MINUTE) });
+    const run = await ciSync({ token, takes: { observation: 6 } });
+    expect(run).toMatchObject({ code: 1, calls: ['observation 0', 'head 0', 'release 0'], requests: 0 });
+    expect(run.lines.at(-1)).toMatch(/^baton: failed:unauthenticated at /);
+  });
+
+  it('asks for no token when it has a sync key', async () => {
+    const key = join(dir, 'sync-key');
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+    const request = vi.fn<typeof fetch>();
+    const env = { ACTIONS_ID_TOKEN_REQUEST_URL: 'https://actions.invalid/token', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'synthetic-actions-token' };
+    const auth = await resolveSyncAuth({ audience: ORIGIN, explicit: true }, { syncKey: key }, env, request);
+    expect(await auth('GET', `${ORIGIN}/v1/sync/head`, '', null)).toHaveProperty('Signature');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('says that a release was refused, and keeps the run’s own outcome', async () => {
+    await later();
+    const { code, lines } = await ciSync({ answer: (call) => call === 'head' ? refused('forbidden', 403) : call === 'release' ? refused('unauthenticated', 401) : undefined });
+    expect(code).toBe(1);
+    expect(lines.at(-2)).toMatch(/^baton: could not give back observation \d+ \(synthetic unauthenticated\); the next sync may be busy until it lapses/);
+    expect(lines.at(-1)).toMatch(/^baton: failed:forbidden at /);
   });
 });

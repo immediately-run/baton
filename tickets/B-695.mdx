@@ -1,0 +1,53 @@
+---
+id: B-695
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-695 — Compare hold previews with actual decisions and measure potential time gained
+depends_on: [B-693, B-694]
+project: baton
+repos: [baton]
+description: Sampled queue metrics cannot establish how often earlier retries would help or how often a preview predicts the wrong leg.
+---
+
+**Depends on:** B-693, B-694.
+
+**Spec:** [Queue diagnostics](../spec/BATON_SPEC/05-courses.md#sec-5-4), [history](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7), [retries](../spec/BATON_SPEC/07-conditions.md#sec-7-4).
+
+**Proposal:** [HQ #144 · Blocker recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/blocker-recovery.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+Sampled queue metrics cannot establish how often earlier retries would help or how often a preview predicts the wrong leg.
+
+The watch measures aggregate retry signals and a voluntary interruption sample. This report answers a separate question about each projected transition and the population that could benefit.
+
+### What to build
+
+1. Build an offline report over authorized, paginated history exports, dated previews, ordinary actions, proof references and supervision records. Match by arena instance, lineage, decision and revision. Separate prediction errors from intervening state changes, unknown outcomes and cases without an answer.
+2. For two complete weeks per arena and course show all exhaustions, unique qualifying cases, those still held at proof, potential time gained over the ordinary timer and actual movement. Show repeat holds within 24 hours, unresolved cases, supervision minutes and missing coverage. Split by deployed versions, intake and capacity.
+3. Qualify only a reachable first exhaustion with the same admitted dependency cause for every counted failure and positive proof of the bound transition. Require review of at least 20 eligible cases as a screening threshold. Keep preview only when evidence is scarce, incomplete or unhelpful. Meeting the threshold grants no authority.
+
+### Trust
+
+Keep identifiable inputs local to the authorized operator. Accept only scoped evidence with provenance. Publish aggregates without raw text. Do not feed ticket histories to the private observer or factory watch.
+
+### Invariants
+
+Preserve [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4) and [R-BTN-147](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3). Read full histories separately from `src/core/courseMetrics.ts` and its seven-day sample. Distinguish potential timer savings from measured outcomes. No trial, production collection or policy change.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+**Not needed:** B-543 — The urgency work is complete. These checks do not change priority propagation.
+
+### Exit criteria
+
+- [ ] Run `npm test` with report fixtures in `test/unit` spanning two weeks, more than 100 decisions, multiple pages, renumbering, duplicate proof, late proof, changed course, missing follow-up and a second hold at the 24-hour boundary. Assert exact totals and unresolved rows.
+- [ ] Exercise zero, 19 and 20 reviewed eligible cases plus mixed failure causes and zero benefit. Reject inferred eligibility, duplicate savings and any automatic release. Reuse disposable histories from `test/integration` for the preview comparison.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

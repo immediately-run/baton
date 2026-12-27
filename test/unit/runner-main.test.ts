@@ -81,12 +81,14 @@ describe('S-BTN-453 private CLI runner state', () => {
     const available = new Map(approvals);
     available.delete(target);
     const server = supervisor(join(root, 'test'), () => available, host);
-    const env = { ...process.env, XDG_STATE_HOME: dir };
+    // The gate runs this suite inside a leg, whose BATON_PARENT makes `runner upgrade` refuse.
+    const env = { ...process.env, BATON_PARENT: undefined, XDG_STATE_HOME: dir };
     const args = (path: string) => ['--instance', 'test', '--target', path];
     try {
       await server.listen();
       await expect(upgradeCommand(args(target), env)).rejects.toThrow('refused');
       available.set(target, approvals.get(target)!);
+      await expect(upgradeCommand(args(target), { ...env, BATON_PARENT: '1' })).rejects.toThrow('refused');
       const { stdout } = await promisify(execFile)(process.execPath, ['cli/baton.mjs', 'runner', 'upgrade', ...args(target)], { env });
       expect(stdout).toContain('activated 4');
       await expect(upgradeCommand(args(incompatible), env)).rejects.toThrow('refused');

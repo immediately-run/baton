@@ -27,7 +27,7 @@ export const COURSE_SHOW_READS: ReadRoute[] = [
       if (!COURSE_ID.test(id)) throw new BatonError('not-found', 'no such course');
       const after = summary ? null : cursorOf<CoursePosition>(cx, call);
       if (after !== null && !isCoursePosition(after)) throw new BatonError('invalid-params', 'cursor: not a page of this read');
-      const view = courseView(cx, call.repository!, id, { since, until, summary, after, sessionLink: call.sessionLink,
+      const view = courseView(cx, call.repository!, id, { since, until, summary, after, current: q.until == null, sessionLink: call.sessionLink,
         operator: call.principal.kind === 'session' && call.principal.role === 'administrator' });
       // A course the repository's registry does not hold is `not-found` (B-197).
       if (!view) throw new BatonError('not-found', 'no such course');

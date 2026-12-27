@@ -4,13 +4,13 @@ import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
 import { resolveLeg, type Graph, type Step } from './graph';
 import type { Store } from './ports';
 import { repositoryOf } from './registry';
-import { countedRuns } from './runRestarts';
+import { atRunLimit, countedRuns } from './runRestarts';
 
 type Position = { course: string; station: string; path: string; leg: string; ready: number; grants: string | null };
 type SampleState = { at: number; facts: string };
 
 export class NoProgress {
-  constructor(private store: Store, private conditions: Pick<Conditions, 'raiseBlocking' | 'closeBlocking'>,
+  constructor(private store: Store, private conditions: Pick<Conditions, 'raiseBlocking' | 'closeBlocking' | 'refreshBlocks'>,
     private graph: (repo: string, course: string) => Graph | null, private now: () => number) {}
 
   private position(ticket: string) {
@@ -98,7 +98,11 @@ export class NoProgress {
       }
       this.store.exec(`INSERT INTO suspension_samples (ticket_id, claim_id, state) VALUES (?, ?, ?)
         ON CONFLICT(ticket_id) DO UPDATE SET claim_id = excluded.claim_id, state = excluded.state`, ticket, claim, JSON.stringify(state));
-      if (repeats && !this.open(ticket)) {
+      const open = this.open(ticket);
+      const elsewhere = open?.grant && open.leg !== p.leg;
+      if (repeats && (!open || elsewhere)) {
+        // One question is open at a time, and this leg's repeat is the one that blocks it.
+        if (elsewhere) this.conditions.closeBlocking(ticket, NO_PROGRESS);
         this.conditions.raiseBlocking(NO_PROGRESS, ticket, { retry: 'Allow one more claim', park: 'Hold the ticket' },
           { station: p.station, leg: p.leg, claims: [previous.claim_id, claim] });
       }
@@ -116,18 +120,28 @@ export class NoProgress {
     const open = this.open(ticket);
     if (open && !open.grant && (changed || !sample)) this.conditions.closeBlocking(ticket, NO_PROGRESS);
 
-    const graph = p?.ready ? this.graph(repositoryOf(ticket), p.course) : null;
-    const def = p && graph?.legs.get(p.leg);
-    const grants = p?.grants ? JSON.parse(p.grants) as Record<string, number> : {};
-    const exhausted = p?.ready && graph && def?.maxRuns != null && !def.person && !def.arrives
-      && countedRuns(this.store, graph, ticket, p.leg, JSON.parse(p.path) as Step[]) >= def.maxRuns + (grants[p.leg] ?? 0);
-    const sameLimit = open?.grant && open.leg === p?.leg && open.station === p?.station;
-    if (open?.grant && (!exhausted || !sameLimit)) this.conditions.closeBlocking(ticket, NO_PROGRESS);
-    if (!exhausted || !p || sameLimit) return;
+    const graph = p ? this.graph(repositoryOf(ticket), p.course) : null;
+    const exhausted = !!p?.ready && !!graph && this.exhausted(ticket, p, graph, p.leg);
+    // The cause of a `grant` question is that its leg has no runs left at this station. The sync
+    // can queue another leg here meanwhile (stale tests queue the gate): that leg is offered,
+    // and the owner can still answer.
+    const stands = !!open?.grant && !!open.leg && !!p && !!graph && open.station === p.station
+      && !!graph.legs.get(open.leg)?.from.includes(p.station) && this.exhausted(ticket, p, graph, open.leg);
+    if (stands) this.conditions.refreshBlocks(ticket);
+    else if (open?.grant) this.conditions.closeBlocking(ticket, NO_PROGRESS);
+    if (!exhausted || !p || (stands && open?.leg === p.leg)) return;
     if (this.store.exec("SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold_reason = 'parked'", ticket).toArray().length) return;
     this.conditions.closeBlocking(ticket, NO_PROGRESS);
     this.conditions.raiseBlocking(NO_PROGRESS, ticket, { grant: 'Restart the leg count', park: 'Hold the ticket' },
       { station: p.station, leg: p.leg });
+  }
+
+  /** A runner leg with no runs left, by Baton's own count. */
+  private exhausted(ticket: string, p: Position, graph: Graph, leg: string): boolean {
+    const def = graph.legs.get(leg);
+    if (def?.maxRuns == null || def.person || def.arrives) return false;
+    const grants = p.grants ? JSON.parse(p.grants) as Record<string, number> : {};
+    return atRunLimit(graph, leg, countedRuns(this.store, graph, ticket, leg, JSON.parse(p.path) as Step[]), grants[leg] ?? 0);
   }
 
   settleRepository(repo?: string, includeReady = false) {

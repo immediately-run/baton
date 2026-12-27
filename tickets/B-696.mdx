@@ -1,0 +1,72 @@
+---
+id: B-696
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-696 — Test a supervised reconciliation that can never start the displaced leg
+depends_on: [B-695, B-680]
+project: baton
+repos: [baton]
+description: The ordinary release closes a decision and can expose failed work when reconciliation returns unchanged or exhausts.
+---
+
+**Depends on:** B-695, B-680.
+
+**Spec:** [Overrides](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8), [claim ends](../spec/BATON_SPEC/09-claims.md#sec-9-4), [authority](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+**Proposal:** [HQ #144 · Blocker recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/blocker-recovery.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+The ordinary release closes a decision and can expose failed work when reconciliation returns unchanged or exhausts.
+
+B-644 handles stranded evidence. The shared operation guard owns alarm safety. These tests cover the proposed one-run restriction and never enable supervised release.
+
+### What to build
+
+1. Build test-only acceptance fixtures over disposable Baton snapshots and a scripted forge. Use real ordinary outcomes as controls. Specify the proposed restrictions in executable assertions, with no deployable exception, permission or command. Any future implementation requires validated previews and separate policy approval.
+2. Bind the actor and permitted outcome to the exact condition, hold event, course revision, station, displaced leg, full ordered evidence, mappings, policy, effective settings, admission, consent and outstanding operations. Require existing rights and atomic recomputation. Reject a changed plan, a remaining timed retry even before its deadline, or uncertain allowance.
+3. Exercise either one atomic approved fact transition or a durable exception for one named reconcile run under the original hold. Require fresh admitted coverage at confirmation and settlement. Model persistence before availability and revalidation at claim, in-claim advance, end, replay and later claims. Retain actor and evidence references only.
+4. Assert revocation to held review on unchanged, run cap, refusal, expiry, lost claim, changed evidence or restored timer eligibility. Respect newer owner action and confirmed closure. Only a verified authorized transition can settle the decision. Require a new preview to try again.
+
+### Trust
+
+Treat ordinary `liftHold` as a control only. No runner, delegate, observer or unadmitted writer grants an exception. Atomic comparison covers accepted observations only. Keep cases requiring stronger forge guarantees preview-only.
+
+### Invariants
+
+Preserve [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) and [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8). Never permit a parallel session, competing alarm or fallback under the proposed exception. Fixture results are readiness evidence only.
+
+**Not needed:** B-11 — Use current failure classification and backoff as the baseline. This scope adds no per-leg retry policy.
+
+**Not needed:** B-523 — The person-leg routing work is complete and the current behavior remains unchanged.
+
+**Not needed:** B-549 — Account exhaustion handling is already present. Do not treat provider recovery as dependency proof.
+
+**Not needed:** B-57 — Core conditions already exist. Read their current shape.
+
+**Not needed:** B-195 — The existing ticket and decision reads suffice. No new session answer route is used.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+**Not needed:** B-524 — Preserve the current decision source without migrating existing decisions.
+
+**Not needed:** B-543 — The urgency work is complete. These checks do not change priority propagation.
+
+**Not needed:** B-564 — No change to the format or routing of a request for human input is required.
+
+**Not needed:** B-487 — No new notification delivery path is required.
+
+**Not needed:** B-124 — Use existing credential checks. The action registry change is already recorded as complete.
+
+### Exit criteria
+
+- [ ] Run `npm test` with `test/integration` fixtures on both hosts. Race another arrival, a park, revoked consent, a course change, an uncertain operation and a sibling PR opened without sync. Reject each stale plan and accept a timestamp-only refresh of otherwise identical fresh proof.
+- [ ] Cross the timer deadline during confirmation and restore eligibility through a runner-fault correction. Only ordinary policy may proceed. Replay B-456 and B-514 across restart and rollback. The fixture must detect an unsafe advance or lost hold, and a valid trace starts no displaced work.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

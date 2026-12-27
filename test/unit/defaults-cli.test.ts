@@ -29,6 +29,7 @@ import { githubFake } from '../githubFake';
 import { changedBeyondBase } from '../../src/defaults/push-work';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
+import { failureDetail } from '../../src/runner/mask';
 import { replayMain } from '../../src/runner/replay';
 import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
@@ -1995,7 +1996,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('the run-tests stub runs the script itself on the PR branch\'s head — no agent anywhere — green advancing to review, red to fix naming the script and its last lines (B-110; round 1, findings 1, 14, 19)', async () => {
+  it('runs the gate on the candidate and quotes the course diff when leaving it to a person (B-110, S-BTN-447)', async () => {
     const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     const origin = mkdtempSync(join(tmpdir(), 'baton-gate-origin-'));
     const bin = mkdtempSync(join(tmpdir(), 'baton-gate-bin-'));
@@ -2045,6 +2046,48 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
       g('checkout', '-q', 'main');
       expect(await stub.run(ctx('reviewed'))).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: fixed });
+      // S-BTN-447: the merge leg quotes the tested candidate, not its checkout or the PR body.
+      g('checkout', '-q', 'claude/A-1-gate');
+      const courseWithChange = JSON.parse(courseBefore);
+      const cap = courseWithChange.legs.review.max_runs;
+      courseWithChange.legs.review.max_runs = cap + 1;
+      writeFileSync(courseFile, JSON.stringify(courseWithChange));
+      const changedCourse = commitAll(root);
+      g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
+      g('checkout', '-q', 'main');
+      const preMerge = await stub.run(ctx('reviewed'));
+      expect(preMerge).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: changedCourse });
+      const marker = await stub.close(ctx('reviewed'), preMerge);
+      expect(marker).toBe(preMerge.marker);
+      const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: marker, outcome: 'finished' }] }];
+      const courseMerge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
+      vi.stubEnv('GH_TOKEN', 'test-token');
+      const repo = `${'a'.repeat(39)}/${'b'.repeat(100)}`;
+      for (const [number, anchor] of [[42, '#issuecomment-7745218650'], [123456789, '#issuecomment-9007199254740991']] as const) {
+        const home = { forge: 'github', path: repo, webBase: `https://github.com/${repo}` };
+        const commentUrl = `${home.webBase}/pull/${number}${anchor}`;
+        const post = vi.fn(async (_body: string) => Response.json({ html_url: commentUrl }));
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+          const { pathname } = new URL(url);
+          if (pathname === `/repos/${repo}/pulls`) return Response.json([{ number, state: 'open',
+            head: { ref: 'claude/A-1-gate', sha: marker, repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]);
+          if (pathname === `/repos/${repo}`) return Response.json({ default_branch: 'main' });
+          if (pathname === `/repos/${repo}/commits/${marker}/check-runs`) return Response.json({ check_runs: [{ conclusion: 'success' }] });
+          if (pathname === `/repos/${repo}/issues/${number}/comments` && init?.method === 'POST') return post(JSON.parse(String(init.body)).body);
+          throw new Error(`unexpected forge request: ${url}`);
+        }));
+        const handoff = await courseMerge.run({ ...ctx('reviewed'), forge_home: home, previous_attempts }).catch((error: unknown) => error);
+        expect(handoff).toMatchObject({ type: 'error.blocked', message: expect.stringContaining(commentUrl) });
+        expect(failureDetail(handoff.message, [])).toBe(number === 42 ? commentUrl :
+          `Person must land .baton/ changes. Course diff: open home PR #${number} and append ${anchor}`);
+        expect(post).toHaveBeenCalledExactlyOnceWith(
+          `Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${main}\`; PR head: \`${marker}\`\n\n` +
+          `## Resolved course diff\n\n\`\`\`text\ncreate-pr.legs.review.max_runs: ${cap} -> ${cap + 1}\n\`\`\``,
+        );
+        expect(g('ls-remote', '--heads', 'origin', 'claude/A-1-gate')).toContain(marker);
+        expect(g('ls-remote', '--heads', 'origin', 'main')).toContain(main);
+      }
+      g('push', '-q', 'origin', `--force-with-lease=refs/heads/claude/A-1-gate:${marker}`, `${fixed}:refs/heads/claude/A-1-gate`);
       // The course file at the snapshot names another script — `test_script`, default `test`.
       writeFileSync(courseFile, `${JSON.stringify({ ...JSON.parse(courseBefore), test_script: 'verify' }, null, 2)}\n`);
       const other = commitAll(root);
@@ -2092,10 +2135,10 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(deferred).toEqual({ reached: 'pr-open', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
       expect(await stub.close(ctx('pr-open'), deferred)).toBeNull();
       // S-BTN-389: only the explicit waiver for this exact set of live heads can pass.
+      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
       vi.stubEnv('GH_TOKEN', 'test-token');
-      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
       const heads = pulls.map(({ number }) => `example/home#${number}@${tested}`);
@@ -3710,7 +3753,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it('uses GitHub ref activity, not the committer, to identify a current-head push (S-BTN-309)', async () => {
     const at = '2026-10-04T00:00:00Z';
     const ref = 'refs/heads/work/A-1';
-    const pull = { ...pr(1, 'work/A-1', 'open'), user: { login: 'author' },
+    const pull = { ...pr(1, 'work/A-1', 'open'), user: { login: 'author' }, mergeable: false,
       head: { ref: 'work/A-1', sha: 's1', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } };
     serve({
       '/repos/o/r': { default_branch: 'main' },
@@ -3725,6 +3768,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const [fact] = await githubFacts(dir, () => {}, () => true, [], { outside: { sha: null, observed_at: Date.parse('2026-10-06T00:00:00Z'),
       head_accepted_at: null, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } });
     expect(fact.headPush).toEqual({ actor: 'pushed-branch', at: Date.parse(at), changesWork: false });
+    expect(fact.mergeability).toBe('conflict');
     expect(fact.pushedAt).toBe(Date.parse('2026-10-01T00:00:00Z'));
   });
 
@@ -3832,6 +3876,25 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const restOnly = githubFake(routes, [], { graphql: false });
     vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => url.includes('/pulls/7/commits') ? new Response('{}', { status: 403 }) : restOnly(url, init));
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('/repos/o/priv/pulls/7/commits?per_page=100: 403');
+  });
+
+  it('reads the checks of open PRs only: a merged or closed PR has none, and costs no request for them', async () => {
+    const detail = (n: number) => ({
+      [`/repos/o/priv/actions/runs?head_sha=s${n}`]: { workflow_runs: [{ status: 'completed', conclusion: 'success' }] },
+      [`/repos/o/priv/pulls/${n}/commits`]: [{ sha: `c${n}`, commit: { committer: { date: '2026-10-02T00:00:00Z' }, message: 'x' } }],
+      [`/repos/o/priv/pulls/${n}/reviews`]: [],
+      [`/repos/o/priv/issues/${n}/comments`]: [who('MEMBER', '<!-- baton:verdict approve -->', '2026-10-05T00:00:00Z')],
+    });
+    serve({
+      '/repos/o/r/pulls?state=all': [],
+      '/repos/o/priv/pulls?state=all': [pr(7, 'claude/A-1-x', 'open'), { ...pr(8, 'claude/A-1-y', 'closed'), merged_at: '2026-10-06T00:00:00Z' }, pr(9, 'claude/A-1-z', 'closed')],
+      ...detail(7), ...detail(8), ...detail(9), ...may('o/priv', 'x', 'write'),
+    }, { checksForbidden: ['o/priv'] });
+    const facts = await githubFacts(dir, () => {}, (p) => p.repository === 'o/priv', [{ repository: 'o/priv', tickets: ['A-1'] }]);
+    expect(facts.map((f) => [f.number, f.state, f.checks])).toEqual([[7, 'open', ['success']], [8, 'merged', []], [9, 'closed', []]]);
+    // Their verdicts and commits still count: a merged PR's reviews place its ticket.
+    expect(facts.map((f) => [f.reviews.length, f.pushedAt])).toEqual(Array(3).fill([1, Date.parse('2026-10-02T00:00:00Z')]));
+    expect(calls.filter((c) => c.includes('/actions/runs') || c.includes('/check-runs'))).toEqual(['/repos/o/priv/actions/runs?head_sha=s7']);
   });
 
   it('a plain-git home is never read: only the repositories tickets name in repos:, and with none no request and no token (B-182, S-BTN-106)', async () => {

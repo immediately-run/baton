@@ -1,0 +1,51 @@
+---
+id: B-683
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-683 — Show which tests a hand landing would interrupt and attribute each lost attempt
+depends_on: []
+project: baton
+repos: [baton]
+description: Claim endings hide repeated tests and cannot tell supervisors which runs a branch update would waste.
+---
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8), [BATON_SPEC §5.4](../spec/BATON_SPEC/05-courses.md#sec-5-4).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+Claim endings hide repeated tests and cannot tell supervisors which runs a branch update would waste.
+
+B-607 proposes holding a seat in one merge claim. This comparison uses existing leg limits. B-603 owns immutable gate evidence, distinct from these diagnostic observations.
+
+### What to build
+
+1. Emit versioned observations from the standard course gate and merge preflight for each attempt within a claim, including run, ordinal, target, head, tested base, stage, draft state, start, finish, outcome and invalidating update. Export intervals even when publication fails.
+2. Add a read-only CLI preview over supplied host coverage, authorized run history and fresh forge reads. Show affected runs, elapsed time, bases, current tips, draft status and observation ages. Recommend deferral except on a fresh free window. State that the view reserves nothing.
+3. Join updates to independent writer evidence and classify automated, manual, external or unknown. Distinguish draft, running final test, green awaiting publication and real conflict. Export each lost interval once with coverage gaps.
+4. Add a disposable single-course fixture varying only the existing `max_concurrency` on one leg. Export the same observations to expose what this simpler limit covers across suspension and manual writes.
+
+### Trust
+
+Do not infer who drove a write from a shared forge login, commit message or timing. Keep unauthorized runs opaque. Absent hosts, failed reads and stale facts mean unknown.
+
+### Invariants
+
+The preview grants no turn, performs no mutation and changes neither batching guidance nor the course graph. Observation failures never turn into evidence of safety. [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) keeps the course record authoritative.
+
+### Exit criteria
+
+- [ ] Under `npm test`, exercise `test/integration/create-pr-forge.test.ts` with two retests in one claim and duplicate events. Verify exact lost minutes, writer and stage, including ambiguous attribution and a genuine conflict.
+- [ ] In `test/integration/`, simulate a missing host, stale tip and unreadable draft. Assert unknown in each case and zero reservation, forge or board writes by the preview.
+- [ ] Extend `test/integration/S-BTN-459.course-flow.test.ts` to compare concurrent and limited runs on both backends, showing that a hand update still invalidates a test.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

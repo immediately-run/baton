@@ -1,0 +1,20 @@
+---
+title: "Private supervision review, round 1"
+description: "Check capacity observations, report access and enrollment labels on PR #1041."
+---
+
+The [independent review of #1041](https://github.com/immediately-run/baton/pull/1041#pullrequestreview-6493086188)
+requested changes to `92ade78e5251fff3af596ccc9dd2ca72f6a683c6`.
+A separate Codex session reviewed this owner-requested pilot.
+
+- **Empty fleet.** Two inconsistent samples could close an active capacity incident.
+  The validator now rejects any apparent offer with no sampled sessions and checks
+  the offer sample budget. Rejected observations cannot update the streak.
+- **Report permissions.** History and baseline reports could initialize missing
+  databases and failed with read-only permissions. They now open existing files
+  read-only and check enrollment without creating or changing tables.
+- **Scope.** The supervisor briefing now names the tenant, instance and host even
+  when a feed is missing or stale, alongside the arena, course version and leg.
+
+The S-BTN-289 tests exercise the false recovery, missing files, query-only reports
+and complete heading on stale input.

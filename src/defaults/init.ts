@@ -14,7 +14,8 @@ import { DEFAULT_COURSE, builtIn, scaffoldable, type BuiltIn } from './courses';
 import { cliPin, cliSelf, cliVersion, courseFileText, parsePin, sameRepo, splitCourseFile, type BatonJson, type CourseEntry } from './repo-source';
 import { OVERRIDE_SUFFIX } from './stub-config';
 import { courseAssets, instructionsOf, overrideSource, requireCleanStubInputs, runnerLegs, standardSourceFiles, stubBytes, wrapperExample, WRAPPER_EXAMPLE, writeStub, writeWrapper } from './stubs';
-import { builtInSource, resolveSource } from './sync';
+import { builtInSource, resolveSource } from './local-course-source';
+import { courseDiffCommit, resolvedCourseDiff } from './course-diff';
 import { courseFiles, coursePath, isOverride } from './course-tree';
 import { git, gitText } from './git.mjs';
 
@@ -189,6 +190,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   let pin: string | null = null;
   let force = false;
   let check = false;
+  let diff: [string, string] | null = null;
   let agent = selectHarness('opencode')!;
   let agentNamed = false;
   let agentCommand: string | null = null;
@@ -208,6 +210,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     else if (a === '--pin') pin = value();
     else if (a === '--force') force = true;
     else if (a === '--check') check = true;
+    else if (a === '--diff') diff = [value(), value()];
     else if (a === '--override') overrides.push(value());
     else if (a === '--instructions') instructions.push(value());
     else if (a === '--prune') prune = true;
@@ -226,6 +229,14 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     } else throw new Error(`${a}: not a flag of baton repo init`);
   }
   const root = io.root ?? process.env.BATON_HOME ?? process.cwd();
+  if (diff) {
+    if (!check || prune || ownCourse || sourceBranch !== null || force || pin !== null || eject || overrides.length || instructions.length || agentNamed || agentCommand !== null) {
+      throw new Error('usage: baton repo init --check --diff BASE HEAD [--course ID]');
+    }
+    const result = await resolvedCourseDiff(root, courseDiffCommit(root, diff[0]), courseDiffCommit(root, diff[1]), { named, localSource: builtInSource });
+    if (result) log(result);
+    return 0;
+  }
   const settingsPath = join(root, '.baton', 'baton.json');
   const existing = existsSync(settingsPath) ? (JSON.parse(readFileSync(settingsPath, 'utf8')) as BatonJson) : null;
   if (prune) {

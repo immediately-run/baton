@@ -1,0 +1,49 @@
+---
+id: B-680
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-680 — Keep unresolved publications fenced across admissions and retry alarms
+depends_on: [B-679]
+project: baton
+repos: [baton]
+description: A seat can be released and an ordinary retry can become due while an earlier push is still unaccounted for.
+---
+
+**Depends on:** B-679.
+
+**Spec:** [Gates](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [overrides](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8), [retries](../spec/BATON_SPEC/07-conditions.md#sec-7-4) and [claim end](../spec/BATON_SPEC/09-claims.md#sec-9-4).
+
+**Proposal:** [HQ #144 · Shared write recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md).
+
+### Why
+
+A seat can be released and an ordinary retry can become due while an earlier push is still unaccounted for.
+
+B-607 limits an active landing. B-665 covers ticket wait predicates. This guard lasts past claim end and protects a resource even when the next writer belongs to a different arena.
+
+### What to build
+
+1. Provide one transaction-local guard keyed by resource and affected ticket lineage. Serialize competing registration, reservation, claim, in-claim advance, confirmation of new actions, hold lift, reconciliation and timer release with dispatch. Refuse uncertain scope and incompatible writers on participating targets. Expose a redacted blocker to authorized readers.
+2. Keep settlement, safety stops, readback and unrelated work possible. Preserve the outstanding record through manual expiry, crash, reap, fence clearance, replacement and rollback. Refuse a downgrade that would bypass protection until all relevant obligations settle.
+3. Defer conflicting releases without spending an attempt or timed allowance. On settlement re-evaluate the ordinary gates with the original age, current settings and any newer owner action. Preserve runner-fault corrections.
+
+### Trust
+
+Use canonical targets supplied by admitted course bindings. Check access before showing a conflicting arena or ticket. Never infer absence from an unavailable index.
+
+### Invariants
+
+[R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still bounds execution. [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) keeps holds, claims and recorded operations authoritative. A new turn cannot revive a previous writer.
+
+### Exit criteria
+
+- [ ] On both backends expire the seat after dispatch, fire the alarm and request claim, advance, manual retry and emergency preemption concurrently from two arenas. Assert zero conflicting starts, no extra allowance, successful safety cleanup and progress on another resource.
+- [ ] Settle before and after the alarm. Assert one ordinary retry at most, no release over park or a new decision and no stale permission through a simulated downgrade.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._
