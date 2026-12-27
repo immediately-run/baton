@@ -1161,16 +1161,45 @@ request and after eight calls. The operator saw the same suggestion to check
 both. The original cause could not be recovered. The observer now reports
 bounded reasons and the dashboard explains that ranking needs two calls.
 
-## 2026-12-27 — A runner declares the course version at its pinned commit
+## 2026-12-27 — Check the home course pin when a runner reports stale skills
 
-**A course version bump needs the course pin moved as well as the CLI, and the two are separate moves.** vltava2's supervised runner was refused every claim in the `baton` arena with `baton: idle — stale-skills`; the server listed it under `restart_needed`, declaring `create-pr` version 7 against the arena's `min_runner_version` 9. [B-643](https://github.com/immediately-run/baton/pull/1073) (`c4033ab01`) had raised the arena's course to version 9 that morning. The runner's CLI was `00b6e40e6` (2026-12-23) and its course pin was `baf54e9fd4`, whose course file says version 7 — the version a runner declares comes from the course file *at its pinned commit*, not from its CLI. The pinned CLI could already have run the version 9 course: its `protocol.mjs` knew all 45 protocol entries the version 9 legs' stamps name, and those leg bundles carry their own `protocol-access.ts` and `protocol-needs.ts`, so they are self-contained. Moving the pin alone would have sufficed; moving the CLI alone would not have.
+**For a course stored in the home repository, check the course file at the
+runner's pinned commit.** After [B-643](https://github.com/immediately-run/baton/pull/1073)
+raised Baton's `create-pr` floor to 9, vltava2 logged `stale-skills` and the
+server listed it under `restart_needed`. Its CLI was `00b6e40e6`, but its
+explicit course pin `baf54e9fd4` still selected version 7.
 
-Also learned the same day: the supervisor's `approvals.json` names an `initial` build, and `baton-ops.py start` starts that one — so a build upgrade that leaves `initial` behind is undone by the next service restart, silently and without an error. The runner's `stale-skills` was also visible from the server alone, in `restart_needed`, without reading a log. [B-624](https://github.com/immediately-run/baton/blob/main/tickets/B-624.mdx) would make the whole rollout — drain, re-pin CLI, executor and course, restart, verify — one operation with a target pin the arena records; until it lands, it stays a hand loop. The [intervention record](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-1325-vltava2-runner-repinned-to-the-v9-course.mdx) names the commands and digests.
+The [rollout](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-1325-vltava2-runner-repinned-to-the-v9-course.mdx)
+moved both pins to `c4033ab01`. Check both processes after a restart:
+`baton-ops.py start` launches the supervisor from `approvals.json`'s `initial`
+build, while the supervisor prefers the stored controller target when present.
+[B-624](../tickets/B-624.mdx) tracks the rollout.
 
-## 2026-12-27 — A runner that was down longer than its lease cannot start at all
+## 2026-12-27 — An expired lease can block supervisor startup
 
-Evidence: bering's supervised runner died on 2026-12-24 and its host was down for three days. Every `systemctl --user start` since failed with `exit 2` at `baton: drain before starting a new supervisor`, and the host's log ended there. The service unit hides the real reason: it exits 2 on any start failure.
+**The supervisor checks the previous lease before its controller can send
+a new heartbeat.** On bering, the last accepted heartbeat was three days old.
+After recovery of the stale claims and an unbound `upgrade.sock`, startup
+still failed with `runner upgrade refused`. The deadline calculated from
+`last_ok + lease − 240 s` had passed.
 
-**A runner's start is gated on a fence derived from its last accepted heartbeat, so a host that is down longer than the lease cannot be brought back by restarting it — the lease must be renewed first.** The supervisor's boot upgrade computes `fenceAt = last_ok + lease − 240 s` and refuses the activation when the fence is behind, because the refusal is correct: the lease lapsed. With the host down three days the fence was 269,705 s in the past. The renewal is the ordinary one: one `baton run --instance NAME` beats at boot, the sidecar re-keys the reaped runner (R-BTN-14) and the answer sets a fresh `last_ok`, and the runner exits cleanly on its own. Two further refusals hide behind that one: a crashed supervisor leaves its `upgrade.sock` on disk with nothing bound to it, and nothing unlinks it (the concurrency socket does this for itself; the upgrade socket does not), so the next start fails with `EADDRINUSE`; and the private store keeps claims and cleanup records for legs whose sandboxes are long gone, which `supervise` refuses to start over.
+During [recovery](https://github.com/immediately-run/hq/pull/430), a timed
+`baton run` on the same installation obtained a fresh heartbeat. That command
+can claim work. In this case it took none and had stopped before the
+supervisor restarted. No code change; no ticket yet for this startup failure.
 
-What changed: nothing in the code; no ticket yet. The store was cleared through Baton's own installation writer under its exclusive lock, removing only the records whose sessions the provider confirmed absent — the same method the [2026-12-23 08:13 intervention](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-23-0813-confirm-cleanup-of-an-expired-sandbox-before-restarting.mdx) used on vltava2. Note that the writer's `claim` field must be cleared with `claims`, or `parseState` rejects the snapshot as inconsistent. The bering [intervention record](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-1947-bering-runner-recovered-and-repinned-to-the-v9-course.mdx) names the commands and the evidence.
+## 2026-12-27 — The same source pin can select two different courses
+
+**For a built-in course, compare the CLI commit with the source commit
+and check the resolved graph against the arena.** [Fieldhouse #132](https://github.com/immediately-run/fieldhouse/pull/132)
+selected `15e8a935e/create-pr`. On bering, CLI `c4033ab01` fetched that
+commit's checked-in v7 course, which routed a fix to tests. The matching
+CLI `15e8a935e` selected its built-in v9 course, which routed a fix to
+review, as the server did. Both passed the arena's version floor of three
+and required the same capabilities.
+
+The Fieldhouse service now runs the matching CLI. Runner 155 declared v9
+and passed the server's capability checks for `FLDH-102`, `FLDH-118` and
+`FLDH-132`. Check the declaration for the specific session in each arena:
+a machine grant can make a session visible there even when its course list
+is empty.
