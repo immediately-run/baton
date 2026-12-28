@@ -1250,6 +1250,24 @@ but `ticket show` reported `held` with `merge` still next. `leg why` listed
 both the hold and the missing selection for `fix`.
 
 **Check which leg a retry would run before answering a blocked merge.** A
-review comment on the PR author's account cannot select `fix` through the
-[hand verdict rule](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (R-BTN-203).
-We left the hold in place pending a route to fix the findings.
+review comment on the PR author's account cannot select `fix` under the hand
+verdict rule ([R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)).
+After [the reviewed fix](https://github.com/immediately-run/baton/pull/1083)
+changed the branch, the owner answered `retry` on 2026-12-28. Event 164295
+queued `run-tests` against the new head.
+
+## 2026-12-28 — A pre-merge test can finish after the two-hour stall warning
+
+Claim 5070 on vltava2 started testing [the reviewed change](https://github.com/immediately-run/baton/pull/1079#pullrequestreview-6528382338)
+at 09:25:56 UTC. Baton showed `alive` and `stalled` at 11:26 UTC. The runner
+finished at 11:36:29 UTC without intervention. Its
+[test report](https://github.com/immediately-run/baton/commit/b35516c15adc1ca971abae88b24e0f8ab5958ee3)
+recorded the same missing citation on the candidate and the default branch.
+The citation check reports no test file to select, so the comparison can
+run the full suite again.
+
+**Check for a comparison against the default branch before interrupting a quiet
+test run.** The stall flag measures time since reported activity. A heartbeat
+alone cannot tell which test is running. We verified the same failure on
+both trees, isolated [the citation repair](https://github.com/immediately-run/baton/pull/1093)
+and confirmed the ticket was waiting on `default-ci`.
