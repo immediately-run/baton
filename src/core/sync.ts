@@ -5,7 +5,8 @@ import { validate } from '../shared/schema.mjs';
 import type { BatonCore } from './baton';
 import type { Dispatch, DispatchTarget, ForgeDispatch, Workflow } from './ports';
 import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForTicket, rowHash, stationOf, type BoardPayload, type PostedStation, type TicketRow } from './board';
-import { BatonError } from './http';
+import { BatonError, servedDibberVersions } from './http';
+import { dibberSource, settleDibberNotice } from './dibber';
 import type { CourseRefusal } from './courses';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations, type OutsideNeed } from './validate';
@@ -27,7 +28,7 @@ import { keepRoster, type RosterWriter } from './roster';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
-type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress' | 'outside' | 'readRelease'>;
+type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress' | 'outside' | 'readRelease' | 'instance' | 'config'>;
 
 /** A repository's head snapshot (R-BTN-11, per repository), or null before its first. */
 export function headOf(core: Pick<BatonCore, 'sql'>, repo: string): string | null {
@@ -157,6 +158,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       return core.store.transaction(() => {
         acceptObservation();
         core.syncWants.posted(r, n, p.sha);
+        rememberDibber(core, r, p);
         // The snapshot is identical but a later observation may now confirm a completion
         // or judge a run whose observation equalled the previous snapshot's. Read only those
         // claims' placements, preserving a Baton-owned position instead of replaying git.
@@ -213,6 +215,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       requireBranchRegistryInForce(core, r, p);
       acceptObservation();
       core.syncWants.posted(r, n, p.sha);
+      rememberDibber(core, r, p);
       if (readAtHead) {
         rememberClosureMode(core, r, p);
         rememberSource(core, repo, p, at);
@@ -243,7 +246,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       }
       const terminalArrivals = new Map<string, string>();
       const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
-      if (normative) keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer);
+      if (normative) keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer, p.tickets);
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       if (wrote) refreshDependencyNotices(core.store, at, { dependent: r });
@@ -310,7 +313,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.questions.posted(r, p.tickets ?? [], new Set(stations.keys()));
     const terminalArrivals = new Map<string, string>();
     applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
-    keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer);
+    keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer, p.tickets);
     core.conditions.contractWaits(r, at);
     // R-BTN-75–78: the snapshot's causes — `blocked_by`, `requires`, `needs`, `decisions` and
     // where each ticket is queued — rewrite the changed tickets' blocks in this transaction.
@@ -329,6 +332,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // raises nothing new: the head it would name has not moved.
     applyControl(core, r, p, at, head);
     rememberSource(core, repo, p, at);
+    rememberDibber(core, r, p);
     // A hold is against one head (R3-1223): when the head moves — an accepted rewrite or a
     // plain fast-forward — every row held against the head it leaves is retired, answered or
     // not. Left in place, an accepted row would accept a NEW rewrite silently whenever the
@@ -622,6 +626,17 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'sql' | 'conditions' | '
   if (p.source.kind !== 'markdown') core.policies.enforceArenaFloors(r);
 }
 
+function rememberDibber(core: Pick<BatonCore, 'store' | 'conditions' | 'instance' | 'config'>, repo: string, p: BoardPayload) {
+  const declared = p.source?.dibber;
+  const source = declared ?? dibberSource(core.store, repo);
+  if (!source) return;
+  if (declared) {
+    const raw = JSON.stringify(declared);
+    core.store.exec('UPDATE board_head SET source_dibber = ? WHERE repository_id = ? AND source_dibber IS NOT ?', raw, repo, raw);
+  }
+  settleDibberNotice(core.conditions, repo, source, servedDibberVersions(core.config, core.instance.recommendedDibber()));
+}
+
 function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {
   // Older sync clients omit the field; only an explicit declaration changes the mode.
   if (p.source?.baton_closure === undefined) return;
@@ -692,7 +707,8 @@ function settleClosingWrites(core: BoardPostCore, repo: string, p: BoardPayload)
   }
 }
 
-function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['attestations'], observation: number, issuer: string | null) {
+function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['attestations'], observation: number, issuer: string | null, tickets: BoardPayload['tickets']) {
+  const readings = new Map(tickets?.map(t => [qualify(repo, t.id), t.recovery]));
   const old = core.sql<{ ticket_id: string }>('SELECT w.ticket_id FROM ticket_work_heads w JOIN tickets t ON t.id = w.ticket_id WHERE t.repository_id = ?', repo);
   for (const { ticket_id } of old) core.store.exec('DELETE FROM ticket_work_heads WHERE ticket_id = ?', ticket_id);
   const ids = new Set(old.map((r) => r.ticket_id));
@@ -719,7 +735,9 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
     ids.add(ticket);
   }
   for (const [ticket, { head, base, closes }] of heads) {
-    core.store.exec('INSERT INTO ticket_work_heads (ticket_id, head, observation, is_base) VALUES (?, ?, ?, ?)', ticket, head, observation, Number(!!base));
+    const reading = readings.get(ticket);
+    core.store.exec('INSERT INTO ticket_work_heads (ticket_id, head, observation, is_base, recovery) VALUES (?, ?, ?, ?, ?)',
+      ticket, head, observation, Number(!!base), !base && reading?.head === head ? JSON.stringify(reading) : null);
     core.claims.confirmWorkWrites(ticket, new Set([...(base ? [] : [head]), ...(closes ?? [])]));
     ids.add(ticket);
   }

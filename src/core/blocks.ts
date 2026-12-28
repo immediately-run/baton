@@ -342,8 +342,11 @@ export class Blocks {
   /** The rows one kind of cause asks for, from what is stored. */
   private desired(id: string, repo: string, blockedBy: string, kind: BlockKind, course: string): BlockRow[] {
     if (kind === 'attestation') return (this.c.attestationBlocks?.(id, repo, course) ?? []).map((r) => ({ ...r, until: null }));
-    if (kind === 'condition') return this.rows<{ id: number }>(`SELECT id FROM conditions WHERE ticket_id = ? AND outcome = 'open'
-      AND type IN ('baton.no-progress', 'baton.dependency')`, id).map(({ id }) => ({ kind, ref: String(id), leg: '', until: null }));
+    // R-BTN-163: the question about a leg without runs left blocks only while that leg is queued.
+    if (kind === 'condition') return this.rows<{ id: number }>(`SELECT id FROM conditions c WHERE ticket_id = ? AND outcome = 'open'
+      AND type IN ('baton.no-progress', 'baton.dependency')
+      AND NOT (type = 'baton.no-progress' AND json_type(restarts_json, '$.grant') IS NOT NULL
+        AND EXISTS (SELECT 1 FROM ticket_stations s WHERE s.ticket_id = c.ticket_id AND s.next_leg <> c.detail_json->>'$.leg'))`, id).map(({ id }) => ({ kind, ref: String(id), leg: '', until: null }));
     if (kind === 'need') return this.outsideNeeds(id).filter((n) => !n.met)
       .map((n) => ({ kind, ref: n.ref, leg: '', until: null }));
     if (kind === 'ticket') {

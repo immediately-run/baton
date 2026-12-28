@@ -39,35 +39,65 @@
         "requested"
       ],
       "to": "defined",
-      "label": "Draft the product definition"
+      "label": "Draft the product definition",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
+        ]
+      }
     },
     "design": {
       "from": [
         "defined"
       ],
       "to": "designed",
-      "label": "Design the interface and mock it up"
+      "label": "Design the interface and mock it up",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
+        ]
+      }
     },
     "architect": {
       "from": [
         "designed"
       ],
       "to": "architected",
-      "label": "Decide the architecture and operations"
+      "label": "Decide the architecture and operations",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
+        ]
+      }
     },
     "plan": {
       "from": [
         "architected"
       ],
       "to": "planned",
-      "label": "Plan the tickets"
+      "label": "Plan the tickets",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
+        ]
+      }
     },
     "file": {
       "from": [
         "planned"
       ],
       "to": "building",
-      "label": "File the planned tickets"
+      "label": "File the planned tickets",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
+        ]
+      }
     },
     "verify": {
       "from": [
@@ -78,7 +108,13 @@
         "building"
       ],
       "max_runs": 3,
-      "label": "Verify the build, file fixes"
+      "label": "Verify the build, file fixes",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
+        ]
+      }
     }
   }
 }

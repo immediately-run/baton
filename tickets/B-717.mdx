@@ -1,0 +1,80 @@
+---
+id: B-717
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-717 — Review a resolved merge conflict in any of the ticket's repositories when the review rounds are spent
+depends_on: []
+order: 1083
+project: baton
+repos: [baton]
+description: "When the ordinary reviews are spent, a resolved merge conflict gets its own review, but only if it was in the home repository. In any other repository the ticket waits on the owner. Seen on hq IR-250."
+---
+
+**Depends on:** none.
+
+**Spec:** [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses) and [S-BTN-439](../spec/scenarios/S-BTN-439.md) (the gates before the first review and before merge).
+
+**Related:** B-463 (built `review-resolution`), B-29 (a ticket's PRs in other repositories), B-432 (a later review reads only the change since the last one).
+
+### Why
+
+`create-pr` has a separate review for a resolved merge conflict. When an approved change conflicts with the default branch and its three ordinary reviews are spent, the fix is followed by `review-resolution`, which has its own allowance. That only works when the conflict is in the home repository. After the same conflict in one of the ticket's other repositories, no runner can take the next leg.
+
+It happened to `hq:IR-250` on 2026-12-26. Its home PR only links [site-main 929](https://github.com/immediately-run/immediately-run-site-main/pull/929), which holds the code.
+
+| Time (UTC) | What happened |
+|---|---|
+| 03:13 | The third review approves. |
+| 04:28 | `merge` ends at `reviewed` with `fix` next: site-main 929 conflicts with `main`. The fix says "Only the merge commits need review." |
+| 04:35 | `review` has no runs left. The ticket waits for the owner (condition 2539). |
+| 08:16 | `main` conflicts with the PR again, and the conflict is resolved again. |
+| 22:34 | The owner restarts the count of `review`. |
+
+So an approved change waited 18 hours for a review of two merge commits. A ticket whose code is outside the home repository meets this whenever another ticket changes the same file first.
+
+The cause is in `stationsPr` (`src/defaults/course-pr.ts`). `pendingConflictReview` looks for conflict markers in `home` only. A marker is a commit that the gate writes on the home branch, and the gate never merges or tests another repository's PR. There, the merge agent notices the conflict, and nothing that Baton can check records it.
+
+Reproduced on `main` at `a9957b3e` with a throwaway unit test of `stationsPr`: `CREATE_PR_COURSE`, one home PR, one PR in another repository, three reviews (the last one approves), then `merge` at `reviewed` and `fix`.
+
+| Where the conflict was | What `stationsPr` posts at `fixed` |
+|---|---|
+| The home PR | `review-resolution`, ready |
+| The other PR | `adjudicate`, waiting on the owner |
+
+### What to build
+
+1. **The merge stub records a conflict outside the home repository.** After the agent ends without a merge, the stub asks the forge whether each open PR outside the home can be merged. If one conflicts, the leg ends at `reviewed` (or `adjudicated`) with `fix` next, and reports a declared output: the PR, its head and the default branch's commit. The stub reads this itself. It doesn't take the agent's word.
+2. **`stationsPr` counts that record like a home conflict marker.** The newest of a review and a recorded conflict decides, as today. With the ordinary reviews spent, `fixed` queues `review-resolution`.
+3. **A conflict that comes back before that review** needs nothing new: the review is still owed, and it reads the PR's present head.
+4. **`review-resolution.md`, `merge.md` and `docs/standard-courses.mdx`** say that the conflict may be in any of the ticket's PRs. R-BTN-131 or S-BTN-439 says so too, with a spec history entry.
+
+If the forge can't say whether the PR can be merged, nothing is recorded, and the ticket goes on as it does today.
+
+### Trust
+
+One new input: the declared output of a `merge` claim. Baton accepts it only from the claim that ran the leg, and checks it against its schema. A PR that isn't one of the ticket's own is ignored. A false record can only buy a review. It can't approve or merge anything, and `review-resolution` keeps its limit of runs.
+
+### Invariants
+
+- A change is never merged without an approval of its present head.
+- A red check or a review that asks for changes doesn't earn a `review-resolution`.
+- A conflict in the home repository is handled as today.
+
+### Exit criteria
+
+- [ ] A unit test of `stationsPr` with the two rows of the table above: both queue `review-resolution`. The second one fails on today's `main`.
+- [ ] A test through the stub: `merge` meets a conflicting PR in another repository and ends with `fix` next and the output recorded.
+- [ ] A test: when the forge doesn't know yet whether the PR can be merged, nothing is recorded.
+- [ ] A test: a record that names a PR of another ticket changes nothing.
+- [ ] `npm test` and `npm run typecheck` pass.
+
+**Not needed:** B-356 — it moves the choice of the next leg to selectors; this ticket records one more fact for that choice, in the course as it is now.
+
+**Not needed:** B-464 — it lets a host raise the time limit of the test gate; no test gate runs outside the home repository.
+
+## Status
+
+_filed 2026-12-26._

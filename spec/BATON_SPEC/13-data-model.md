@@ -45,7 +45,7 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `course_refusals` | `(repository_id, course_id)` | `version`, `snapshot_sha`, `refused_at`, `violations` JSON | The latest refused version shown beside the accepted course (R-BTN-69) |
 | `deprecated_fields` | `(field, actor, day)` | `seen_at` | Compatibility sightings by spelling and actor (R-BTN-371) |
 | `baton_settings` | `key` | `value`. Keys: `instances_version` (tenant view counter, R-BTN-99), `tenant_id` (R-BTN-135), `frozen_at`, `sealed_at` (R-BTN-88), `retention_runners` (R-BTN-149) | Tenant state |
-| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client`, `recommended_dibber` (each NULL for the code's default; `recommended_dibber` not built, B-629) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376) |
+| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client`, `recommended_dibber` (each NULL for the code's default) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376) |
 
 **Owner settings** — stored on `repositories` unless noted, written by
 `PUT /v1/owner/{repository}/settings` (R-BTN-66); the administrator sets `weight` at registration. A row marked *moves* is built
@@ -154,7 +154,7 @@ or delivery ledger. Notifier public keys are derived from runner grants (R-BTN-2
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
 | `board_snapshots` | `(repository_id, sha)` | `parent_sha`, `received_at`, `ticket_count`, `posted_by`, `course_sources_json` | Accepted posts (R-BTN-11, R-BTN-102, R-BTN-134) |
-| `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `handed_out_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions`, `source_dibber` (JSON, not built, B-629; the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150, R-BTN-376) |
+| `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `handed_out_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions`, `source_dibber` (JSON; the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150, R-BTN-376) |
 | `sync_quota` | `(issuer, kind)` | `hour`, `used` | Each sync issuer's posts this hour, by kind; a refused post uses the quota too (R-BTN-62, R-BTN-187) |
 | `sync_lapses` | `(repository_id, issuer)` | `day`, `lapses`, `at` | Observations an issuer let expire, counted per day, for Needs you; a revoked sync key's row goes (R-BTN-62, R-BTN-187) |
 | `sync_results` | `repository_id` | `observation`, `at`, `failure` | The latest recorded sync result, with a code rather than error text (R-BTN-62) |
@@ -181,7 +181,7 @@ or delivery ledger. Notifier public keys are derived from runner grants (R-BTN-2
 | `person_queue_visits` | (`ticket_id`, `leg`) | `visits` | The visit ordinal for output-built question ids, independent of history retention (R-BTN-116) |
 | `closed_tickets` | `ticket_id` | `closed_as` (`done`\|`withdrawn`\|`dropped`), `final_station`, `final_path` JSON, `parent`, `observation`, `closed_at`, `purged_at`, `claims_due_at` (NULL once its claims are pruned), `kept_json` (kept past the purge) | What a snapshot reported closed or dropped; deleted if the ticket returns, after `kept_json` is restored (R-BTN-10, R-BTN-12, R-BTN-81, R-BTN-86, R-BTN-149) |
 | `queue_hours` | `(repository_id, course_id, leg, hour)` | `arrivals`, `departures`, `returns` | UTC hours with membership changes. Daily alarm pruning keeps eight days plus the current day (R-BTN-79). |
-| `leg_queues` | `(repository_id, course_id, leg)` | `depth`, `max_queue` (NULL until judged) | R-BTN-79 |
+| `leg_queues` | `(repository_id, course_id, leg)` | `depth`, `max_queue` (NULL until judged), `last_departure` (nullable) | R-BTN-79 |
 | `station_pressure` | `(repository_id, course_id, station)` | `high`, `low`, `occupancy`, `paused` | Local feedback at committed positions; the assignment in `claims.slot_leg` counts while active or fence-pending (R-BTN-79) |
 | `course_intake` | `(repository_id, course_id)` | `closed`, `dirty` | Last entry decision for a course with watermarks; recompute changed courses once at commit (R-BTN-79) |
 | `leg_queue_members` | `ticket_id` | `repository_id`, `course_id`, `leg` | The one queue a ticket is counted in (R-BTN-79) |
@@ -222,7 +222,7 @@ or one of the event kinds §13.8 marks as history rows.
 | `attestations` | `id` | `repository_id`, `ticket_id`, `type`, `subject_json`, `value_json`, `writer_class`, `writer_key`, `attested_key`, `nonce`, `lapses_at`, `lapse_refreshed`, `at`, `revoked_at`, `superseded_by` | Work records (R-BTN-181); `lapse_refreshed` tracks whether the alarm updated the block projection, not whether the record was used |
 | `roster_attestations` | `repository_id` | `value_json`, `registration`, `writer_kind`, `writer_key`, `at` | Latest arena-subject `std:roster@1` (R-BTN-181) |
 | `runner_receipts` | `claim_id`, `operation_id` | `kind`, `request_json`, `answer_json` | Active claim's advance and condition receipts. Retired when the claim ends (S-BTN-454). |
-| `ticket_work_heads` | `ticket_id` | `head`, `observation`, `is_base` | Single work head or start-only base read by sync (R-BTN-191) |
+| `ticket_work_heads` | `ticket_id` | `head`, `observation`, `is_base`, `recovery` (nullable bounded PR reading) | Single work head or start-only base read by sync (R-BTN-191, R-BTN-79) |
 | `pending_work_writes` | `(ticket_id, head, run_id)` | `start`, `runner_key` | Completed writing runs awaiting an authenticated observation of their reported end (R-BTN-181) |
 | `work_run_reservations` | `(ticket_id, leg)` | `run_id` | Baton-held id of the next run of a run-bound leg (R-BTN-181) |
 | `person_needs_met` | `(ticket_id, idx)` | `text` | Owner acknowledgements of the current person needs (R-BTN-120); a changed post clears an acknowledgement when that index no longer names a person need with the same text |

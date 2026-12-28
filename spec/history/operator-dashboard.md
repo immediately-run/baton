@@ -14,6 +14,11 @@ R-BTN-79 limits model advice to checks supported by the incident and scopes
 reviewed diagnoses, interventions and outcomes to their arena, course and leg.
 S-BTN-289 covers missing evidence, unsupported choices and withdrawn cases.
 
+The recovery plan now checks for sustained pauses, stalls and repeated failures
+before spending inference budget. R-BTN-79 and S-BTN-289 cover the measured
+remedies, manual investigations, outcome comparisons and advisory sync fields
+in sections 5, 13 and 14.
+
 The [first review](https://github.com/immediately-run/baton/pull/1025#issuecomment-7996921277) of
 [the integration](https://github.com/immediately-run/baton/pull/1025) requested
 changes. The fixes follow renumbered overrides, keep the map faithful to the

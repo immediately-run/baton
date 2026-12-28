@@ -41,7 +41,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
     expect(session.json.ticket).toMatchObject({ ticket_id: 'docs:A', course_id: 'roadmap-pr', station: 'filed' });
     // R-BTN-33: no body, note or leg text — the fields above are all there is.
     expect(Object.keys(session.json).sort()).toEqual(['allowed', 'arena', 'claim_id', 'closed_at', 'closed_how', 'condition_id', 'default', 'disposition', 'leg', 'not_built',
-      'outcome', 'raised_at', 'repository', 'resolve_url', 'restarts', 'run_id', 'severity', 'ticket', 'ticket_id', 'type', 'unblocks', 'url']);
+      'outcome', 'raised_at', 'repository', 'resolve_url', 'restarts', 'run_id', 'severity', 'ticket', 'ticket_id', 'type', 'unblocks', 'url', 'waiting']);
     // The tickets blocked on its ticket, from `ticket_blocks`.
     const blocked = (await rows<{ ticket_id: string }>(`SELECT ticket_id FROM ticket_blocks WHERE kind = 'ticket'`)).map((r) => r.ticket_id);
     expect(session.json.unblocks).toEqual(blocked);
@@ -50,6 +50,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
     for (const [key, allowed] of [[f.owner, ['ticket.resolve']], [f.reader, []], [f.admin, []]] as const) {
       const res = await readAs(key, path);
       expect([res.status, res.json.condition_id, res.json.allowed]).toEqual([200, id, allowed]);
+      expect(res.json.waiting).toEqual(session.json.waiting);
       expect(res.etag).toMatch(/^"/);
     }
   });
@@ -60,6 +61,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
     for (const path of [`/v1/repositories/ops/conditions/${id}`, '/v1/repositories/docs/conditions/9999', '/v1/repositories/docs/conditions/nope', '/v1/repositories/docs/conditions/0']) {
       const res = await readSession(f.cookie, path);
       expect([path, res.status, res.json.code]).toEqual([path, 404, 'not-found']);
+      expect(res.json).not.toHaveProperty('waiting');
     }
     // The owner of another repository, and a repository that does not exist: the one refusal.
     expect((await readAs(f.opsOwner, `/v1/repositories/docs/conditions/${id}`)).json.code).toBe('forbidden');
@@ -76,13 +78,20 @@ describe('S-BTN-275 one condition (B-195)', () => {
     expect(before.json.conditions.map((c: { condition_id: number }) => c.condition_id)).toEqual([interact, ask]);
     expect(before.json.conditions[0]).toMatchObject({ type: 'interact', outcome: 'open', closed_at: null, resolve_url: `/repositories/docs/conditions/${interact}` });
     expect(before.json.cursor).toBeNull();
+    const zero = { count: 0, ids: [] };
+    expect(before.json.conditions[0].waiting).toEqual(zero);
+    expect((await readSession(f.cookie, `/v1/repositories/docs/conditions/${interact}`)).json.waiting).toEqual(zero);
+    expect((await readSession(f.cookie, '/v1/repositories/docs/needs-you')).json.conditions[0].waiting).toEqual(zero);
     // The run ends: its open `interact` closes with it (R-BTN-195); the `suspend` stays.
     expect((await endClaim(run.cred, run.secret, run.claimId, { end_reason: 'released:leg-timeout', reached: 'filed', next: 'implement' })).status).toBe(200);
     const shown = await readSession(f.cookie, `/v1/repositories/docs/conditions/${interact}`);
     expect(shown.json).toMatchObject({ outcome: 'closed', closed_how: 'run-ended', unblocks: [] });
+    expect(shown.json).not.toHaveProperty('waiting');
     expect(typeof shown.json.closed_at).toBe('number');
     const all = await readSession(f.cookie, '/v1/repositories/docs/conditions');
     expect(all.json.conditions.map((c: { condition_id: number; outcome: string }) => [c.condition_id, c.outcome])).toEqual([[interact, 'closed'], [ask, 'open']]);
+    expect(all.json.conditions[0]).not.toHaveProperty('waiting');
+    expect(all.json.conditions[1].waiting).toEqual(zero);
     const open = await readSession(f.cookie, '/v1/repositories/docs/conditions?open=1');
     expect(open.json.conditions.map((c: { condition_id: number }) => c.condition_id)).toEqual([ask]);
   });

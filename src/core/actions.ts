@@ -374,6 +374,17 @@ export const ACTIONS: Action[] = [
     sessionOnly: 'A key answers any option through the owner’s signed resolve route; this one is the session’s, for the options its role covers.',
   },
   {
+    id: 'course.investigate', summary: 'Investigate this queue using the private observer. This uses the shared inference budget.',
+    effect: 'write', http: { method: 'POST', path: '/v1/ui/repositories/{repository}/courses/{course}/investigate' },
+    callers: [SESSION_ADMIN],
+    input: { type: 'object', required: ['leg','notice','reraised','focus'], properties: {
+      leg: { type: 'string' }, notice: { type: 'integer' }, reraised: { type: 'integer' },
+      focus: { type: 'string', enum: ['priority','retry','recurrence','runner'] },
+    } },
+    ui: { view: ['repository/courses/{course}'] },
+    sessionOnly: 'The private investigation and its budget are restricted to administrator dashboard sessions.',
+  },
+  {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
     effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/resolve' },
     legacyHttp: [

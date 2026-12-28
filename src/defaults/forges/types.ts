@@ -18,6 +18,8 @@ export interface ForgeOptions {
   checkout?: string;
   run?: ForgeExec;
   env?: Record<string, string | undefined>;
+  /** B-735: the names of the checks `headChecks` leaves out (`ignoredChecks`). */
+  ignoredChecks?: ReadonlySet<string>;
   fetchImpl?: typeof fetch;
 }
 export interface OpenPr {
@@ -50,6 +52,8 @@ export interface FactContext {
   /** B-311: the outside-work record the sync reads trusted merges and head pushes against. */
   outside?: OutsideRecord;
   mentionSince?: number | null;
+  /** B-735: the names of the checks no fact holds (`ignoredChecks`). */
+  ignoredChecks?: ReadonlySet<string>;
 }
 export interface ForgeClient {
   openPr(pr: OpenPr): Promise<string>;

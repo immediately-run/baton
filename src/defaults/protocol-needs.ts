@@ -8,6 +8,9 @@ const optional = (names: readonly string[]) => IDs('?ctx', names);
 const common = [...IDs('ctx', ['checkout', 'ticket', 'leg', 'claim.station', 'claim.nonce', 'snapshot', 'sourced_course']), ...optional(['run_id', 'signed_control', 'source_course_settings', 'course_sha'])];
 const agent = [...IDs('ctx', ['run', 'instructions', 'signal']), ...optional(['reads_only', 'review_store', 'review_head', 'agent_activity', 'passes']), 'result:conclusion@1'];
 const decision = [...optional(['inputs', 'has_decide']), 'std:decision@1'];
+// A sourced course's reconcile leg reads its destinations from the fetched tree, or from the graph
+// the runner passes for a built-in source.
+const reconcile = optional(['fetched_course', 'graph']);
 const rows: Readonly<Record<string, readonly string[]>> = {
   'create-pr/implement': ['?ctx:can_interact@1', 'std:ticket-dependency@1', 'result:needs@1'],
   'create-pr/review': ['?ctx:replay@1', '?ctx:has_decide@1', '?ctx:fetched_course@1', '?ctx:graph@1', 'std:review-question@1'],
@@ -19,7 +22,7 @@ const rows: Readonly<Record<string, readonly string[]>> = {
 export function legProtocolIds(course: string, leg: string): readonly string[] {
   const key = `${course}/${leg}`;
   return [...common, ...IDs('result', ['reached', 'next', 'suspend', 'end', 'detail', 'release', 'outputs']),
-    ...(key === 'create-pr/run-tests' ? [] : agent), ...(rows[key] ?? [])];
+    ...(key === 'create-pr/run-tests' ? [] : agent), ...(leg === 'reconcile' ? reconcile : []), ...(rows[key] ?? [])];
 }
 
 export function protocolNeeds(stamp: readonly string[], schemas: readonly string[] = [], resolve: Resolve = stdSchema) {

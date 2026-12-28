@@ -144,6 +144,9 @@ export class Queues {
     const bound = before ? before.max_queue : this.c.graph(repo, course)?.legs.get(leg)?.maxQueue ?? null;
     const after = { depth: Math.max(0, (before?.depth ?? 0) + delta), max_queue: bound };
     this.judge(repo, course, leg, before, after);
+    if (delta < 0 && (after.depth > 0 || bound != null)) this.exec(
+      'UPDATE leg_queues SET last_departure = ? WHERE repository_id = ? AND course_id = ? AND leg = ?',
+      this.c.now(), repo, course, leg);
     // Record membership changes only. A return means this ticket previously ran
     // this leg, including abandoned attempts. No inference about the outcome.
     const hour = Math.floor(this.c.now() / 3_600_000) * 3_600_000;
