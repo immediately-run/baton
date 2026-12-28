@@ -357,6 +357,13 @@ once Baton has had nothing for it to claim for that long, and `0` leaves at the 
 It finishes any claim it holds first. An unreachable Baton does not count as idle, so add
 `--until <instant>` to bound the run in every case.
 
+In a Claude Code cloud session, `scripts/cloud-runner.sh` starts such a runner, and the
+`baton-cloud-runner` skill watches it until it exits. By default it takes `run-tests` only, leaves
+after 300 idle seconds and takes no new claim after four hours; `--legs`, `--exit-when-idle-s` and
+`--until` change that. The key must be granted `create-pr`. Set `BATON_HOSTNAME` in the environment,
+and a credential: `BATON_KEY_FILE`, `BATON_KEY`, or `BATON_TOKEN`. If the environment's proxy adds
+the real credential, `BATON_TOKEN` can be any placeholder.
+
 ## 6. Cut over an existing shadow arena
 
 On the dashboard, under the `baton` arena, choose **Cut over** and confirm twice. From then
