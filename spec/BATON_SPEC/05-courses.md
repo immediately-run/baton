@@ -1016,6 +1016,14 @@ Designs for this section that are not built are on the proposal page
     entries, non-string entries, NUL and line breaks. It invokes the command without a shell.
     When absent, the leg runs `npm run <test_script>` (default `test`). Only npm invocations
     use npm dependency setup. Isolated file reruns require `npm run <script>`.
+  - **Checks that do not count.** `ignored_checks` in the home repository's `.baton/baton.json`
+    is an array of check names. A check with one of these names neither holds nor fails a PR, at
+    home or in another repository; every other check still counts. A name matches exactly: the
+    check run's name on GitHub, the status's `name` on GitLab and its `context` on Gitea. If no
+    other check has registered, the PR still waits. The sync and the legs read the same list. The
+    legs read it at the verified `agent_command` revision when signed control applies. Blank or
+    padded names, control characters and any other shape are refused. Where a token cannot read
+    check runs and the sync reads workflow runs instead, nothing is ignored.
   - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
     test command and any `npm ci` are bounded at 1,800 s, the
     leg's own bound. The runner host's operator may raise it, never lower it, with

@@ -3824,6 +3824,33 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/r/pulls?state=all&page=2', 'graphql o/r 1,3', '/repos/o/r/collaborators/x/permission']);
   });
 
+  it('S-BTN-473: a check the arena ignores is in no fact, and its name is read only where a check holds or fails the PR', async () => {
+    const checks = (n: number, ...runs: [string, string | null][]) => ({
+      [`/repos/o/r/commits/s${n}/check-runs`]: { check_runs: runs.map(([name, conclusion]) => ({ name, conclusion })) },
+      [`/repos/o/r/pulls/${n}/commits`]: [], [`/repos/o/r/pulls/${n}/reviews`]: [], [`/repos/o/r/issues/${n}/comments`]: [],
+    });
+    serve({
+      '/repos/o/r/pulls?state=all': [1, 2, 3, 4, 5].map((n) => pr(n, `claude/A-1-${n}`, 'open')),
+      ...checks(1, ['test', 'success'], ['review-gate', null]),
+      ...checks(2, ['test', null], ['review-gate', 'failure']),
+      ...checks(3, ['test', 'success'], ['lint', 'skipped']),
+      ...checks(4, ['review-gate', null]),
+      ...checks(5, ['test', 'failure'], ['Review-Gate', null]),
+      [`/repos/o/r/commits/${'a'.repeat(40)}/check-runs`]: { check_runs: [{ name: 'test', conclusion: 'success' }, { name: 'review-gate', conclusion: null }] },
+    });
+    let headChecks: ((oid: string) => Promise<(string | null)[]>) | undefined;
+    const facts = await githubFacts(dir, () => {}, () => true, [], { ignoredChecks: new Set(['review-gate']), homeChecks: (read) => { headChecks ??= read; } });
+    expect(facts.map((f) => f.checks)).toEqual([['success'], [null], ['success', 'skipped'], [], ['failure', null]]);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', 'graphql o/r 1,2,3,4,5',
+      '/repos/o/r/commits/s1/check-runs', '/repos/o/r/commits/s2/check-runs', '/repos/o/r/commits/s4/check-runs', '/repos/o/r/commits/s5/check-runs']);
+    // The default branch's own checks, which a shared red waits for, are read the same way.
+    expect(await headChecks!('a'.repeat(40))).toEqual(['success']);
+    calls.length = 0;
+    const all = await githubFacts(dir, () => {}, () => true);
+    expect(all.map((f) => f.checks)).toEqual([['success', null], [null, 'failure'], ['success', 'skipped'], [null], ['failure', null]]);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', 'graphql o/r 1,2,3,4,5']);
+  });
+
   it('reads each other repository a live ticket names, and only those, tagging every fact with its repository (B-29)', async () => {
     serve({
       '/repos/o/r/pulls?state=all': [],

@@ -19,7 +19,7 @@ numbers.
   .baton/
     baton.json          # baton_url; courses: [{id, source?, ...explicit overrides}] (R-BTN-134);
                         #   and the CLI's settings (R-BTN-74): default_course, repos,
-                        #   agent_command, agent_wrapper, check, legacy_ids,
+                        #   agent_command, agent_wrapper, check, ignored_checks, legacy_ids,
                         #   the arena's capability_types (R-BTN-121),
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
