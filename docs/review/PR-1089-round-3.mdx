@@ -1,0 +1,18 @@
+---
+title: "Portable leg outputs — review round 3"
+description: "Fresh verification after a refused chain, contract upgrades and confirmed human handoffs."
+---
+
+The [independent GPT-6.3 Astra review](https://github.com/immediately-run/baton/pull/1089#pullrequestreview-6537323048)
+of `f58acc32e5241a77e99876641135cbb15060e641` requested changes before adoption.
+
+- **Refused chains.** A publishing call invalidates earlier evidence for a pending
+  arrival. Recheck the frozen set after `handoff` and reject delayed reports by
+  sequence. Replay an accepted arrival without publishing again.
+- **Earlier contracts.** Require the accepted leg version, matching verification
+  digest, original evidence and any current policy approval. Revocation preserves
+  the producer's history and prevents reuse.
+- **Human landing.** A confirmed control-change comment ends the checked run
+  deliberately with the existing human hold. Uncertain writes require reconciliation.
+
+Section 7 adds acceptance cases for each change. These remain proposed behaviors.

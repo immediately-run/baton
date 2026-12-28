@@ -296,8 +296,35 @@ required one waits under `input-missing` or `input-version` as applicable. Never
 back to an older run. V1 offers no historical selector. A producer may explicitly
 republish and reverify an earlier artifact under a new run.
 
-Record the producer run ID, contract version, output-set digest and selected names
-including omissions with the consumer's run inputs. Record an explicit absence when
+**Contract changes.** Apply these tests to each present runner output, including on a
+chain. The consumer's pinned graph supplies the required producer declaration.
+
+1. Require the producer leg version in R-BTN-82's `accepts` (default: current).
+2. Require an exact match between the recorded verification digest for this output
+   and the digest computed from that declaration. Core computes both at their respective
+   graph admissions. Hash the RFC 8785 canonical JSON with SHA-256: output name, effective
+   `required` and sorted `when` stations, schema IDs and immutable digests in base-first
+   order, applicable station entry requirements by outcome, verification mode, standard
+   check and recipe versions, constraints with defaults expanded and any applicable §3
+   mapping configuration. Exclude the integer leg and course versions. V1 accepts no
+   alternative predicates, even if a human considers them equivalent.
+3. Require the original accepted report bound to that run, outcome and set, including
+   all required historical observations. A fresh read cannot fill a gap in that record.
+   When §6's allow-list is active, require the producer's original course ID and full
+   declaration digest to remain listed as well as the consumer's. Staging both digests
+   permits compatible reuse only. Removing the old one preserves history and makes its
+   outputs ineligible for new use, even when the verification digests match.
+
+For a present output failing any test, omit an optional input or wait on `input-version`
+for a required one. An absent output uses `input-missing` if required. As in R-BTN-82,
+a required wait refuses a chained start atomically; the finishing leg may still settle
+separately under step 5 below. Recheck authorization before dispatch, on recovery and
+in the consumer's acceptance transaction. Revocation after selection blocks success;
+never silently drop a selected input. Settle any effects under the recovery rules below.
+
+Record the producer run ID, contract version, declaration and verification digests,
+output-set digest and selected names including omissions with the consumer's run inputs.
+Record an explicit absence when
 there is no producer. Bind these choices to the consumer report. A chained `advance`
 first accepts the finishing run's set, then resolves the new run against it in the same
 transaction. Recovery reuses this selection; sync may confirm it but cannot replace or
@@ -325,7 +352,8 @@ The same atomic selection and recovery rules apply to the separately identified 
 4. **Verify and report.** After the last publishing call and before reporting success, check
    the complete frozen outputs against §3 and §4. Bind the report to the arena, ticket,
    claim nonce, run, outcome, pinned course and contract versions, policy version, check
-   versions, input selection and digest of the exact output envelopes (SHA-256 over RFC 8785 canonical JSON
+   versions, §5's declaration and verification digests, input selection, the run's current
+   publication sequence and digest of the exact output envelopes (SHA-256 over RFC 8785 canonical JSON
    of the array sorted by unique output name). Include §3's mapping inputs and observations
    for mapped outputs. Record the start ref and tip used by any historical predicate as
    part of the holder's evidence. The runner constructs this binding;
@@ -337,12 +365,19 @@ The same atomic selection and recovery rules apply to the separately identified 
    completed suspensions including self-loops. The [runner already sends outputs](https://github.com/immediately-run/baton/blob/458ee7cff48d9c85f185ce24c53e53a281317977/src/runner/claimRun.ts#L1513-L1523)
    and [core records them](https://github.com/immediately-run/baton/blob/458ee7cff48d9c85f185ce24c53e53a281317977/src/core/claims.ts#L2670-L2680)
    on suspensions finishing a leg, despite §9.4's narrower description. Correct §9.4 on
-   adoption. Add the verification report to the existing finish payload. A refused chain
-   settling as a completed suspension carries the same set and report. If `advance`
-   already recorded that arrival, a later end does not submit it again. A `needs`
-   suspension carries neither. A release or unfinished suspension produces no verified
-   arrival. A failed check cannot be bypassed by choosing
-   another reporting path, spooling an end, publishing a marker or importing it at sync.
+   adoption. Add the verification report to the existing finish payload.
+   - After a definitive chain refusal permitting a completed suspension, preserve the
+     frozen set and original start observations. After any intervening call, including
+     a comment-only `handoff`, wait for its receipt, repeat step 4 in full and submit
+     a replacement report with the suspension. Never rerun `close`. A changed output
+     fails publication; uncertainty follows the settlement rules. Neither permits arrival.
+   - If the reply was lost, resolve the original request by identical replay or its
+     durable result before choosing a fallback. While acceptance is unknown, make no
+     further publishing call. If `advance` recorded the arrival, a later end does not
+     submit it again. A subsequent `handoff` cannot revise that accepted record.
+   - A `needs` suspension carries neither outputs nor a report. A release or unfinished
+     suspension produces no verified arrival. A failed check cannot be bypassed by choosing
+     another reporting path, spooling an end, publishing a marker or importing it at sync.
 6. **Use.** The consuming course owns the first read. Inside the executor it must fetch
    the object or repeat the recipe and verify its ID in the exact object store used by
    the reader before invoking that reader. A script that skips this step can still fail
@@ -367,6 +402,23 @@ head, base, CI, agent clearance, parent order, push lease and human control chec
 [S-BTN-439](../scenarios/S-BTN-439.md) and [S-BTN-447](../scenarios/S-BTN-447.md).
 A valid handoff followed by a missing local tree in the consumer is a consumer defect;
 preserve the producer's successful record.
+
+**Control changes.** Migrate the standard `merge` stub's `handOffControlChange` path.
+Today it throws `error.blocked` even after posting the resolved diff. In checked mode,
+on a confirmed post return a successful `run` result with a deliberate `human-landing`
+stop. Declare that stop on the leg. It is a non-arrival result, allowed only for a
+block at the current station. It cannot name outputs, advance or waive a check.
+The stub supplies the home PR number, comment ID and digest of the exact posted body.
+Using §4's read boundary, the runner reads that comment from the registered forge,
+checks the PR against the gate, the writer against the authorized publisher, the base
+and head against the tested candidate and the body against the digest. The standard
+stub remains responsible for computing and quoting the resolved diff. Record the
+receipt and bounded S-BTN-447 reference.
+This comment completes the handoff; skip further `close` and `handoff` calls on this
+path. End `released:cannot-finish:blocked`, preserving the normal failed-attempt
+accounting and immediate human hold. Settle as `incomplete` in the same transaction.
+Leave the PR open. A lost post response or unconfirmed write requires reconciliation
+before redispatch. Never infer this stop from a thrown error or a bare URL.
 
 **What can race.** Under [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8) the final PR
 read rejects an observed head change. The push leases the tested **default** tip. A
@@ -400,6 +452,12 @@ intent would miss it.
   `(arena, ticket, claim, run_id, call)`. Require acknowledgement before dispatch. Bind
   `close` to the frozen result digest. Keep only the identity, digest, phase and bounded
   evidence references in core. A lost intent response is recovered by that same key.
+  Baton increments a per-run publication sequence once for each new intent, including
+  `handoff`. Identical retries return the same sequence. Before accepting a new arrival,
+  require the report's sequence to equal the latest and all calls through it to have
+  confirmed receipts. Serialize intent and arrival writes so even a delayed earlier
+  report cannot win after a new intent. A post-arrival call leaves the accepted
+  sequence in history; identical replay returns the original acceptance.
   The original runner retains the exact payload privately. Save a confirmed receipt
   before proceeding. Reusing the key with a different payload is refused.
 - A call with no definitive receipt is uncertain, including a failure returned after a
@@ -423,7 +481,7 @@ rule below. Replaying the identical accepted request returns that disposition un
 |---|---|
 | An outstanding call might still execute, an effect is uncertain, or an expected receipt is missing | `unresolved`. Refuse a successful arrival for that run. On end or reaping, retain the intent and hold before any new dispatch. This takes precedence over an intentional stop. |
 | Verified arrival with all required publishing calls accounted for | `arrived`. Record the verified set once. Any later `handoff` has its own intent; an uncertain handoff blocks further dispatch without undoing the arrival. |
-| Accepted intentional `needs`, in-place suspension or voluntary release without arrival; each dispatched call has a successful receipt and the runner records a deliberate stop with no outstanding effect | `incomplete`. Record the stop and bounded references to any partial work. No output becomes an input. Permit a fresh run under normal gates once the need, suspension or release permits it. |
+| Accepted intentional `needs`, in-place suspension, voluntary release or confirmed `human-landing` stop without arrival; each dispatched call has a successful receipt and the runner records a deliberate stop with no outstanding effect | `incomplete`. Record the stop and bounded references to any partial work. No output becomes an input. Permit a fresh run under normal gates once the need, suspension, release or human hold permits it. |
 | Failed validation, rejected report, interruption, cancellation, reaping or any other end without arrival | `unresolved` if a write occurred or cannot be excluded. Otherwise `no-effect`; retain the normal end reason, holds and retry accounting. A pre-dispatch failure with no intent is `no-effect`. |
 
 The runner records successful receipts with Baton under the intent key before requesting
@@ -485,7 +543,8 @@ Changing a script without changing the contract still subjects it to the same ch
 - Use the policy's existing approval and audit path. No sync, course rename, alternate
   route, weaker schema, preset or leg result can remove the requirement. Reject incompatible
   course syncs, preserving the last accepted graph. Support staging both reviewed digests
-  for a transition. A revoked digest blocks new starts and successful reports under it;
+  for a transition. A revoked digest blocks new starts and successful reports under it
+  or relying on its outputs (§5);
   require reconciliation of any already published effects. Check the current authorization
   in the same transaction as accepting a report. A changed policy version requires fresh
   authorization and verification, never reuse of a stale report.
@@ -513,6 +572,8 @@ repositories and credentials. Production PRs are evidence, never test dependenci
 |---|---|
 | Repeat §1 with divergent commits and separate producer, verifier and consumer stores. Delete the producer and verifier. Assert the tree is absent before the consumer starts. | `std:git.tree@1` naming the marker and scratch tree fails. `std:git.merge-tree@1` passes. A deliberately broken consumer reading first gets `bad object` despite that pass. The standard stub reconstructs before its first diff; ordinary PR lands the exact tree and parents, control PR posts the resolved diff and stays open. |
 | Run a producer twice. Only the first emits A. The second emits B or no outputs. Sync later recovers an abandoned attempt with A. | An optional A is absent, a required A waits, and the consumer never combines old A with new B. Repeat on a chained advance and after restart. A tree from a different gate run cannot satisfy home merge. |
+| Produce a branch under v1. Accept `[1, 2]` under v2 with both graphs approved. Add `mapped-pr`, change and ancestry checks; repeat with identical checks and with a missing start observation. Revoke v1 before selection and during consumption. | On fresh and chained starts only the compatible, fully evidenced and still-approved v1 output passes. Otherwise omit or wait on `input-version`. Revocation during use blocks a new successful report. Preserve the accepted producer record. |
+| Run the actual `merge` stub on a control PR. Confirm the comment, replay the end, then repeat with the post response lost. | One resolved diff, open PR, bounded reference, normal human hold, `incomplete`, no arrival or additional reconciliation hold on confirmation. Uncertain publication blocks redispatch until reconciled. |
 | Run the actual multiple-home-PR question through `decide` and checked `run-tests`. Repeat with one changed head, then a new unanswered visit. | Preserve the applied decision and its writer. Only the original heads receive the pre-review waiver. No stale waiver, pre-merge waiver or Git artifact entry is satisfied by the answer. |
 | Start with no open mapped PR, then two PRs, then an unavailable forge. Try `merged` without the branch and `fixed` requiring it. | Absent or ambiguous allows `merged` and fails `fixed` at output verification. An outage prevents dispatch under either outcome. |
 | With two open PRs change only the previous branch pattern to select the other PR. Separately change the ticket's PR list, post a longer matching child ID during a run, supply a fork head and try plain Git. | Mandatory policy rejects unapproved mapping changes. A changed ticket revision or ownership cannot redirect an in-flight check. A fork cannot supply the home branch. Plain Git rejects `mapped-pr` at sync. |
@@ -524,6 +585,7 @@ repositories and credentials. Production PRs are evidence, never test dependenci
 | Move a declared branch before input verification. Separately move the PR before the last read, move the default tip before push, and move only the PR after the last read. | Input check, final read and default lease respectively reject the first three. The fourth can land the tested tree with the old PR parent; assert reconciliation if the PR remains open. |
 | Accept a comment POST and lose the reply. Repeat with the process alive and after destroying the host. Interrupt `run` after a preparation push. | No blind second call. Reuse an authoritative receipt or hold before redispatch. Count writes. Repeat an accepted end, alter its digest, revoke approval and lose the lease: only the identical accepted delivery is idempotent. |
 | Finish by ordinary suspension, finished self-loop or refused-chain fallback. Then suspend for `needs`. | Each completed arrival records its set and verification once. Missing proof refuses completion. The unfinished `needs` case records neither. |
+| Refuse a chain after verification. Move the branch in `handoff` and deliver the old report late. Repeat with a comment-only handoff. Separately lose the reply to an accepted advance. | Reject the old sequence. A fresh check detects the move and leaves no arrival or usable output. The comment-only case rechecks and records one arrival. Identical replay of the accepted advance requires no fallback or second publication. |
 | Push partial work, deliberately suspend for `needs`, lose the host, clear the need and compete for continuation. Repeat with voluntary release, missing receipt, failed validation after a push and reaping. | Confirmed incomplete work permits exactly one new start under normal gates. Uncertainty holds across hosts until an authorized resolution of the exact pending set. A stale resolution or repeated end grants no extra start. |
 | Upgrade with a matching offline `fix` result, with and without `head_changed`. Repeat a lost import acknowledgement and exercise an unchecked leg. | One durable reconciliation record, no retrospective baseline or verified arrival. Checked work needs a new run after reconciliation. Unchecked recovery retains R-BTN-202 behavior. |
 | Return a temporary forge error, private 404, or oversized response. Then return a definitive mismatch. | Bounded read retries, no secret leakage, no publishing retry; only the definitive mismatch is a contract fault. |
