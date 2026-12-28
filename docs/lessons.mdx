@@ -1271,3 +1271,18 @@ test run.** The stall flag measures time since reported activity. A heartbeat
 alone cannot tell which test is running. We verified the same failure on
 both trees, isolated [the citation repair](https://github.com/immediately-run/baton/pull/1093)
 and confirmed the ticket was waiting on `default-ci`.
+
+## 2026-12-28 — A sync can see itself running on the default branch
+
+After [the citation repair](https://github.com/immediately-run/baton/pull/1093)
+landed, [a sync](https://github.com/immediately-run/baton/actions/runs/52326922531)
+was the only unfinished check on `442749456`. It confirmed the board, but
+B-720 still waited on `default-ci`. The pinned [GitHub reader](https://github.com/immediately-run/baton/blob/f6efef6ae6c94d4c2e0422447096f859d7c6977d/src/defaults/forges/github-facts.ts#L469-L483)
+includes the check for the sync itself.
+
+**Compare the running check's job URL with the sync reading it.** Once all
+six checks finished successfully or skipped, we verified that the preceding
+revision of `main` had the same workflow and CLI pin. We
+[reran its sync](https://github.com/immediately-run/baton/actions/runs/52286866087/attempts/2).
+The workflow fetched `--latest main` and confirmed `442749456` at 15:38:56 UTC.
+Claim 5077 started the required pre-merge tests on that commit at 15:39:30 UTC.
