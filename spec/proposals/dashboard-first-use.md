@@ -4,7 +4,8 @@ description: "Show what happened, what happens next and who can act. Specify com
 ---
 **Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx), [B-733](../../tickets/B-733.mdx).
 
-The [walkthrough](../../docs/review/dashboard-first-use-2026-12-27.mdx) found that someone
+The [dashboard information architecture](../../docs/context/ux.mdx) describes where each
+task belongs and how to explain a decision. The [walkthrough](../../docs/review/dashboard-first-use-2026-12-27.mdx) found that someone
 familiar with CI could mistake a routine handoff for a failure and an administrator override
 for the next required step. The first screenful of a ticket should let that person decide
 whether to wait, investigate or act. The same words must work at a terminal.
@@ -61,6 +62,12 @@ lease deadline. **Priority** includes the scheduling rank and any inherited urge
 outcomes. A branch or loop can take longer. These descriptions go in the vocabulary lookup.
 Where a value is a user-defined name or protocol code, put the exact input alongside
 the explanation. Do not introduce a second command spelling for the same option.
+
+Include **hold** (a pause that prevents a ticket being offered to runners) and **backoff**
+(a delay before another attempt) in the shared definitions. Explain the effect of a
+resolution option in the context of its condition. A lookup for `retry` alone cannot
+tell a reader which effect applies. Use the same definition control for optional help
+by touch, keyboard and pointer.
 
 **Parity gate.** Maintain one reviewed table of public concepts in shared source. Give each
 an implementation reference, display term, one-sentence meaning and the applicable
@@ -148,6 +155,51 @@ review again. Cancelling sends nothing. Explain a stale refusal and refresh; nev
 write silently. Where the server only accepts a ticket-scoped request, describe the
 target as the holder at processing time. Never promise that a browser preview locks it
 to the runner on screen. Keep assignment-specific overrides bound to the exact ID.
+
+**Resolution options (B-726).** In the Inbox and on a direct link to a condition, keep
+each action, its visible explanation and its exact option ID in one group. Put the button
+beside its explanation or immediately below it on narrow screens. Associate the explanation
+with the button for screen readers. A list of descriptions followed by a separate list of
+buttons makes readers match the two by position. Give each button an outcome and identify
+its ticket when several are in view. Keep the existing authorization and confirmation rules.
+
+**Worked example: condition 2621 on B-720.** The page showed “Retries exhausted” above
+`non-retryable:blocked`, followed by “Apply retry” and “Apply park”. The same condition
+type covers two different causes ([R-BTN-122](../BATON_SPEC/07-conditions.md#sec-7-4)).
+Use the recorded reason for the heading. Reserve “Retries exhausted” for an actual attempt
+limit. With the observed fields, a reader arriving directly could see:
+
+> **B-720 is paused — the runner reported a blocker**
+>
+> Baton stopped retrying automatically. Leaving this page keeps the decision open and
+> B-720 paused. Next queued step: `run-tests`. **13 tickets are waiting on B-720.**
+>
+> Open for 9 hours · Normal urgency · You can answer here.
+> No further failure details available here.
+>
+> **View ticket history** · **View waiting tickets**
+>
+> **What would you like to do?**
+>
+> **Allow another attempt** (`retry`) — Close this decision, remove the pause, reset the
+> failed-attempt count and clear any retry delay. A runner can take B-720 again once
+> its other requirements are met.
+>
+> **Keep paused** (`park`) — Close this decision and leave B-720 paused. You can lift
+> the pause later from the ticket page.
+
+Before the choices, show the recorded failure detail and last message when the authorized
+data ties them to this failure. If only the classification is known, say “No further
+failure details available here” and link to the ticket history. The queued step need
+not be the failed step. Keep the condition ID, type, raw reason and timestamps available
+under **Technical details**. Never infer that the blocker is fixed or highlight a
+recommended choice from the waiting count. When another automatic attempt is scheduled,
+show that fact instead of reusing this example's waiting text.
+
+Use the effects for the actual condition ([R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3)).
+For a stalled selection, label `retry` **Restart the waiting period** and explain that it
+resets the clock. Preserve the supplied text for unfamiliar options. A session without
+permission still needs to know who can act, where known.
 
 **Counts.** Keep the existing aggregate `needs_you` as **Inbox · N open** across cards,
 navigation and strip. It links to the full open set. Compute **You can act here** only
@@ -259,9 +311,16 @@ affected slice, in addition to the examples above:
 - Exercise restricted sessions, expired actions, hostile labels, unsafe links, partial and
   missing data, changed polls and old payloads. Keep text-only rendering, terminal escaping,
   host checks, scoped caches and polling budgets. No new authority or stored ticket content.
+- For B-726, reproduce the B-720 example locally on both Inbox and condition detail.
+  Compare a reported blocker, exhausted attempts and a stalled selection. Check the effect
+  associated with each focused button and its submitted ID even when option order changes.
+  At phone width, verify that each explanation stays with its control and that a reader
+  can distinguish waiting, retrying and parking without opening help. Include a missing
+  failure message and a session that can only read.
 - Give each behavior a scenario under [§15](../BATON_SPEC/15-verification.md#sec-15).
   Check existing coverage before adding IDs. Promote each implemented part to its owning
-  section, update related command tables, examples and comments, check citations, remove
+  section, update related command tables, examples and comments, point the
+  [UX guide](../../docs/context/ux.mdx) to the promoted material, check citations, remove
   the promoted text and leave the walkthrough as historical evidence.
 
 Test a pinned CLI from the preceding version with old arguments and its own fixtures,

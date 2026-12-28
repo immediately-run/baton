@@ -1784,6 +1784,48 @@ it.each([
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 });
 
+function ignoreChecks(names: unknown) {
+  const path = join(home, '.baton/baton.json');
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), ignored_checks: names }));
+  gitText(home, 'commit', '-qam', 'Name the checks that do not count');
+  gitText(home, 'push', '-q', 'origin', 'main');
+}
+
+it('S-BTN-473: an ignored check of a sibling PR holds neither the board nor the merge leg', async () => {
+  await setup();
+  gitText(home, 'push', 'origin', '--delete', branch);
+  vi.stubEnv('TEST_MERGE_CODE_ONLY', '1');
+  const f = forge!;
+  const counted: { name: string; conclusion: string | null }[] = [{ name: 'build-test', conclusion: 'success' }, { name: 'review-gate', conclusion: null }];
+  f.routes[`/repos/${CODE_REPO}/commits/${f.pr.head.sha}/check-runs`] = { check_runs: counted };
+  const codeRemote = join(dir, 'code.git');
+  gitText(dir, 'clone', '-q', '--bare', remote, codeRemote);
+  gitText(home, 'config', '--unset', `url.${remote}.insteadOf`);
+  gitText(home, 'config', `url.${codeRemote}.insteadOf`, `https://github.com/${CODE_REPO}.git`);
+  f.merge.land = () => {
+    gitText(codeRemote, 'update-ref', 'refs/heads/main', f.pr.head.sha);
+    return f.pr.head.sha;
+  };
+  const refuses = (text: string) => expect(stub('merge', 'reviewed')).rejects.toMatchObject({ stderr: expect.stringContaining(text) });
+  await refuses('their live checks green');
+  ignoreChecks('review-gate');
+  await refuses('ignored_checks must be an array of check names');
+  // A name is exact, and every other check still counts.
+  ignoreChecks(['review']);
+  await refuses('their live checks green');
+  ignoreChecks(['review-gate']);
+  counted[0].conclusion = null;
+  await refuses('their live checks green');
+  counted[0].conclusion = 'failure';
+  await refuses('their live checks green');
+  counted.shift();
+  await refuses('their live checks green'); // No other check yet: CI has not registered.
+  expect(f.merge.attempts).toBe(0);
+  counted.push({ name: 'build-test', conclusion: 'success' });
+  expect(await stub('merge', 'reviewed')).toMatchObject({ reached: 'merged' });
+  expect(f.pr.state).toBe('closed');
+});
+
 it('S-BTN-439: a matching plain-git home branch cannot bypass the pre-merge gate', async () => {
   await setup();
   const main = gitText(remote, 'rev-parse', 'main');
@@ -1830,7 +1872,7 @@ it.each(['sibling-only', 'recorded green home branch'] as const)('S-BTN-214 / S-
 describe('merge retries and verification against a fake forge', () => {
   beforeEach(() => setup(true));
 
-  async function approveAndGate(markerChecks = forge!.checks) {
+  async function approveAndGate(markerChecks: { name?: string; conclusion: string | null }[] = forge!.checks) {
     await review('approve', async () => {
       await sync();
       expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -1860,6 +1902,16 @@ describe('merge retries and verification against a fake forge', () => {
     await sync();
     expect(next()).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
     expect((await run('merge')).outcome).toMatchObject({ end_reason: 'done' });
+  });
+
+  it.each([
+    { ignored: [], next: { state: 'waiting', waiting_on: 'ci' } },
+    { ignored: ['review-gate'], next: { state: 'ready', waiting_on: null } },
+  ])('S-BTN-473: a check held open on the marker head, ignored: $ignored', async ({ ignored, next }) => {
+    ignoreChecks(ignored);
+    await approveAndGate([{ name: 'test', conclusion: 'success' }, { name: 'review-gate', conclusion: null }]);
+    expect((board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next).toEqual([{ leg: 'merge', ...next }]);
+    if (next.state === 'ready') expect((await run('merge')).outcome).toMatchObject({ end_reason: 'done' });
   });
 
   it('S-BTN-439: routes red home CI on the green gate marker to fix', async () => {

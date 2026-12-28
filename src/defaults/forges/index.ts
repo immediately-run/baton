@@ -1,6 +1,7 @@
 import { FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
 import { sameRepo } from '../course-pr';
+import { countedChecks } from '../ignored-checks';
 import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader, graphqlEndpoint } from './github-facts';
 import { forgeConnection, ForgeRouteError, publicHost, tokenOf } from './connection.mjs';
@@ -79,7 +80,7 @@ const ADAPTERS: Record<PrForge, Adapter> = {
       commits: (path, n) => `${mergeRequests(path)}/${n}/commits`,
       commit: (c) => ({ oid: field(c, 'id'), date: field(c, 'committed_date'), message: field(c, 'message'), parent: field(c, 'parent_ids', 0) }),
       checks: (path, oid) => `${project(path)}/repository/commits/${oid}/statuses`,
-      conclusion: (c) => status(field(c, 'status')), user: (note) => field(note, 'system') === true ? null : field(note, 'author'),
+      checkName: (c) => field(c, 'name'), conclusion: (c) => status(field(c, 'status')), user: (note) => field(note, 'system') === true ? null : field(note, 'author'),
       author: (u) => field(u, 'username'), reviewDate: (n) => field(n, 'created_at'),
       permission: (path, id) => `${project(path)}/members/all/${id}`,
       canPush: (p, id) => { const level = field(p, 'access_level'); return field(p, 'id') === id && typeof level === 'number' && Number.isSafeInteger(level) && level >= 30; },
@@ -104,7 +105,7 @@ const ADAPTERS: Record<PrForge, Adapter> = {
       treeOf: (path, oid) => `/repos/${path}/git/commits/${oid}`,
       checks: (path, oid) => `/repos/${path}/commits/${oid}/status`,
       checkItems: (p) => field(p, 'statuses') ?? (p && (field(p, 'total_count') === 0 || Object.keys(p).length === 0) ? [] : undefined),
-      conclusion: (c) => status(field(c, 'status')),
+      checkName: (c) => field(c, 'context'), conclusion: (c) => status(field(c, 'status')),
       user: (c) => field(c, 'user'), author: (u) => field(u, 'login'), reviewDate: (c) => field(c, 'submitted_at') ?? field(c, 'created_at'),
       reviews: (path, n) => `${pulls(path)}/${n}/reviews`,
       unpagedComments: true,
@@ -242,14 +243,15 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     async headChecks(oid) {
       if (!sha(oid)) throw new Error('invalid check head');
       const shape = adapter.restFacts;
-      if (shape) return (await api.list(shape.checks(path, oid), adapter.pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      const ignored = opts.ignoredChecks ?? reader?.facts.ignoredChecks;
+      if (shape) return countedChecks(await api.list(shape.checks(path, oid), adapter.pageSizeKey, shape.checkItems), ignored, shape.checkName).map(shape.conclusion);
       if (reader) return reader.github.headChecks(repo, oid, connection, opts.fetchImpl);
       const list = (endpoint: string, key: string) => {
         const unpack = (body: unknown) => field(body, key);
         return cliApi ? githubCliList((url) => unpack(cliApi(url)), endpoint) : api.list(endpoint, undefined, unpack);
       };
       try {
-        return (await list(`/repos/${path}/commits/${oid}/check-runs`, 'check_runs')).map(checkConclusion);
+        return countedChecks(await list(`/repos/${path}/commits/${oid}/check-runs`, 'check_runs'), ignored, (c) => field(c, 'name')).map(checkConclusion);
       } catch (e) {
         // As in the sync, fine-grained GitHub tokens may read Actions but not Checks.
         const message = (e as Error).message;
