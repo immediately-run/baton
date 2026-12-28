@@ -76,7 +76,10 @@ export function effectiveCourseSettings(defaults: CourseSettings, overrides: Cou
   return merged;
 }
 
+export const DEFAULT_COURSE = 'create-pr';
+
 /** `.baton/baton.json`'s shape (R-BTN-51): the settings these commands read. */
+
 export interface BatonJson {
   capability_types?: import('../core/capabilityTypes').CapabilityTypes;
   baton_url?: string;
@@ -86,6 +89,8 @@ export interface BatonJson {
   repos?: Record<string, string>;
   /** Executable and arguments for create-pr run-tests, read from the pinned repository. */
   test_command?: string[];
+  /** B-735: the names of the forge checks that never hold or fail a PR (ignored-checks.ts). */
+  ignored_checks?: string[];
   agent_command?: string;
   /** A command whose words precede `agent_command`'s in every leg's spawn (B-95);
    * `BATON_AGENT_WRAPPER` in the host's environment wins over it. */

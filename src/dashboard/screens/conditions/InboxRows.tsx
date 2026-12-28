@@ -3,20 +3,12 @@ import { ExtLink } from '../../lib/links';
 import { Text, textOf } from '../../lib/Text';
 import { RelTime } from '../../lib/ui';
 import { isInteraction, type InboxEntry } from './inbox';
-import { KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, Restarts, Severity, TicketLink, UnrankedDetail } from './kit';
+import { KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, Restarts, Severity, TicketLink, UnrankedDetail, WaitingTickets } from './kit';
 import { RestartControls } from './RestartControls';
-import type { Condition, Question, Waiting } from './types';
-
-function WaitingTickets({ waiting, repository }: { waiting: Waiting; repository: string }) {
-  const ids = waiting.ids.slice(0, 50);
-  return <p>{waiting.truncated ? 'At least ' : ''}<Text value={waiting.count} /> {waiting.count === 1 ? 'ticket is' : 'tickets are'} waiting on this ticket
-    {ids.length ? <>: {ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</> : null}
-    {waiting.count > ids.length ? <> (showing {ids.length})</> : null}.
-  </p>;
-}
+import type { Condition, Question } from './types';
 
 function WaitingCount({ entry }: { entry: InboxEntry }) {
-  return entry.waiting > 0 ? <strong>{entry.partial ? 'At least ' : ''}{entry.waiting} waiting</strong> : null;
+  return entry.waiting != null ? <strong>{entry.partial ? 'At least ' : ''}{entry.waiting} waiting</strong> : null;
 }
 
 function QuestionRow({ question, repository, entry }: { question: Question; repository: string; entry: InboxEntry }) {
@@ -39,7 +31,7 @@ function QuestionRow({ question, repository, entry }: { question: Question; repo
         <details className="inbox-detail">
           <summary>Question and choices</summary>
           <Options question={question} />
-          {question.waiting ? <WaitingTickets waiting={question.waiting} repository={repository} /> : null}
+          <WaitingTickets waiting={question.waiting} repository={repository} />
         </details>
       </div>
     </li>
@@ -56,7 +48,6 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = isInteraction(textOf(condition.type));
   const personNeed = condition.type === 'baton.person-need';
-  const unblocks = [...new Set(condition.unblocks)];
   const hasChoices = Object.keys(condition.restarts ?? {}).length > 0;
   return (
     <li className="needs-row">
@@ -103,8 +94,7 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
           </div>
           <UnrankedDetail condition={condition} repository={repository} />
           <Restarts condition={condition} />
-          {condition.waiting ? <WaitingTickets waiting={condition.waiting} repository={repository} />
-            : unblocks.length ? <WaitingTickets waiting={{ ids: unblocks, count: unblocks.length }} repository={repository} /> : null}
+          {condition.ticket_id && <WaitingTickets waiting={condition.waiting} repository={repository} />}
           {oldForm ? <p>Arena owners: move notification delivery off couriers. Remove personal courier registrations and have runner operators omit the couriers field from heartbeats, even when the list is empty. This warning clears automatically.</p> : null}
           {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
             <li key={code}><Text value={oldForm && code === 'personal-courier' ? 'Personal courier keys' : oldForm && code === 'runner-heartbeat' ? 'Runner sessions sending the couriers field' : code} />: <Text value={count} /></li>)}</ul> : null}

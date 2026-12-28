@@ -1,4 +1,4 @@
-// S-BTN-467: read-only explanations of the existing capability match.
+// S-BTN-468: read-only explanations of the existing capability match.
 import { protocolCapabilityLabel } from '../shared/protocol.mjs';
 import { groupBy } from './db';
 import type { Store } from './ports';

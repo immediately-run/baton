@@ -1,5 +1,8 @@
 # create-pr · review — one review round, then a verdict
 
+The first review follows `run-tests` unless a red gate sent the change through `fix`. After
+`fix`, review waits for CI, not another gate. Approval queues `run-tests` before merge.
+
 You are running the `review` leg of the `create-pr` course: one review round of the ticket's PR.
 The ticket's file is `$BATON_TICKET_FILE`. You did not write this PR, and you will not fix it.
 Your output is a set of verified findings and a verdict. **Print the verdict as your last line,
@@ -27,7 +30,7 @@ ends on anything else loses the round. Baton writes the verdict line on the PR f
 
 - If the instructions include a host-flaky gate note, read it as recorded evidence: the full
   suite timed out, and each named file passed alone. This is not a clean full-suite pass;
-  merge preflight still requires one.
+  the pre-merge gate still requires one.
 - **Which model reviews is the repository's choice** (§6.10, R-BTN-131). Your command's own
   `--model` is the one the stub runs; Baton delivers no advice about a model, a key or a route,
   and no `$BATON_ADVICE` file exists. A repository that picks a reviewer at run time writes a

@@ -18,7 +18,7 @@ import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { ForgeClient, OpenPrRef } from './forges/types';
+import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { forgeConnection, gitRepoUrl, publicHost } from './forges/connection.mjs';
@@ -141,6 +141,8 @@ export interface PrOpenAsk extends RegisteredTargets {
   /** The repositories the ticket's `repos:` names, already resolved (`ticketRepositories`). */
   repositories?: string[];
   prRefs?: string[];
+  /** B-735: the checks that do not count (`ignoredChecks`). */
+  ignoredChecks?: ReadonlySet<string>;
 }
 
 /** The bare ticket id the patterns map, as `course-markers`' marker writes it: `docs:B-1` → `B-1`. */
@@ -366,7 +368,7 @@ interface MergedRead {
 }
 
 export class MultipleHomePrs extends LegError {
-  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefOid: string; sameRepository?: boolean }[]) {
+  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefName: string; headRefOid: string; sameRepository?: boolean }[]) {
     super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   }
 }
@@ -380,7 +382,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
     target = fromRemote(remote, true);
   }
   if (!target) return undefined; // Plain git: the course's branch patterns are the only mapping.
-  const forge = forgeClient(target, { run, checkout: ask.checkout });
+  const forge = forgeClient(target, { run, checkout: ask.checkout, ignoredChecks: ask.ignoredChecks });
   const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
   if (prs.length > 1) throw new MultipleHomePrs(target.path, prs);
@@ -389,6 +391,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   const [pr] = prs;
   return { branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
     headChecks: forge.headChecks,
+    comment: (body: string) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
     ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
@@ -400,7 +403,7 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = fa
   for (const repo of siblings) {
     const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
     if (!target) continue; // Outside the effective forge repository registry.
-    const forge = forgeClient(target, { run, checkout: ask.checkout });
+    const forge = forgeClient(target, { run, checkout: ask.checkout, ignoredChecks: ask.ignoredChecks });
     const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
     if (verifyIdentity && entry) await forge.verifyRepository(entry);
     for (const pr of await forge.listOpenPrs()) {

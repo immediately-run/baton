@@ -1,0 +1,49 @@
+---
+id: B-681
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-681 — Preserve write recovery through ticket renumbering and arena changes
+depends_on: [B-680]
+project: baton
+repos: [baton]
+description: An arena can lose its resolver or shed a pending operation during a move after its last claim has ended.
+---
+
+**Depends on:** B-680.
+
+**Spec:** [Arena registry](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [board refresh](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) and [owner state](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8).
+
+**Proposal:** [HQ #144 · Shared write recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md).
+
+### Why
+
+An arena can lose its resolver or shed a pending operation during a move after its last claim has ended.
+
+B-593 defines purge. B-670 validates scheduling changes. Extend lifecycle checks specifically for unfinished writes and retained replay protection.
+
+### What to build
+
+1. Carry affected-work indexes, retry history and spent allowances with an authorized renumber in the sync transaction. Preserve original operation identity. Invalidate stale confirmations and quarantine ambiguous mappings. Reused display IDs start clean.
+2. Serialize freeze, seal, retirement and purge with dispatch. Refuse affected transitions until unused permissions are cancelled and outstanding operations and recovery obligations are settled. Keep minimal terminal replay records outside purge scope. Transfer them in a versioned export or refuse an incompatible move.
+3. Protect the last resolver assignment. Preserve emergency revocation and safety stops, keep the target blocked and raise an actionable condition if revocation removes all coverage. Document how to restore a qualified resolver.
+
+### Trust
+
+Require existing administrative rights for lifecycle changes and arena authority for resolution. Do not retain purged arena contents or infer authority from a reused name.
+
+### Invariants
+
+[R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) protects the operation record. Recovery remains possible after claim loss. A migration or an owner acknowledgement cannot classify a write.
+
+### Exit criteria
+
+- [ ] Race freeze against dispatch in both orders on both stores. After fence clearance exercise retirement, purge, incompatible import and a competing writer in a second arena. Confirm that losing the last resolver alerts without releasing the target.
+- [ ] Renumber, reuse the old number and fire a retry and refund before settlement. Only the original lineage remains guarded, even on a different leg. Replay after a successful move and verify no new mutation.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

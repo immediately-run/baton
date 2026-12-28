@@ -10,6 +10,7 @@ describe('B-515: shared static checks', () => {
 
   it('runs all required checks in order in check:static', () => {
     expect(scripts['check:static']?.split(/\s*&&\s*/)).toEqual([
+      'node scripts/check-course-diff.mjs',
       'npm run lint',
       'npm run check:spec',
       'npm run check:wiki',

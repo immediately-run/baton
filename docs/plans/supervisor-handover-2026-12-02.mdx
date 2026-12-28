@@ -11,7 +11,7 @@ Written by the supervising Claude Code session of 2026-12-01 and 2026-12-02 (ses
 `4780c556`), at the owner's request when its context filled. It replaces the scratchpad that session
 worked from. Read [the 2026-11-24 handover](supervisor-handover-2026-11-24.mdx), `AGENTS.md` (*The
 supervising agent*), [lessons](../lessons.mdx) and the last two days of
-[interventions](../interventions.mdx) too.
+[interventions](https://github.com/immediately-run/hq/tree/main/factory/interventions) too.
 
 ## The runner now
 
@@ -102,7 +102,7 @@ released CLI only). Merge nothing while a merge leg runs. Not covered: other cre
 .github/ changes, deploys or releases other than by PR merge, merging Fieldhouse PRs; don't push
 to a branch while the runner holds its ticket's claim. If the runner has exited, say so and ask
 before restarting. Report briefly what changed, per claim, and what you did. Record every
-intervention in docs/interventions.mdx at once (rec.sh), by PR.
+intervention in HQ at once, by PR.
 ```
 
 ### Helper scripts
@@ -149,21 +149,7 @@ try: d=json.loads(t[t.index('{'):]); print('B-$t',d['position']['station'],d['st
 except Exception as e: print('B-$t',t[:120])"; done
 ```
 
-`rec.sh` appends one intervention, commits and pushes on the current records branch (start a new
-`docs/interventions-<date><letter>` branch from `origin/main` after each records PR merges, and
-change the branch name in it):
-
-```bash
-#!/bin/bash
-# rec.sh "<title>" "<tickets>" "<why>" "<resolution>" "<autonomous handling>" — append one intervention, commit, push
-cd /tmp/claude-1000/-home-neumark-git-baton/4780c556-cc4e-4e46-9ed0-5ed414c70701/scratchpad/ny || exit 1
-[ "$(git branch --show-current)" = docs/interventions-1202e ] || { echo "wrong branch"; exit 1; }
-printf '\n## %s — %s\n\n- **Host:** bering\n- **Tickets:** %s\n- **Why it was needed:** %s\n- **Resolution:** %s\n- **Autonomous handling:** %s\n' "$(date '+%F %H:%M')" "$1" "$2" "$3" "$4" "${5:-not judged: name a ticket or say why none}" >> docs/interventions.mdx
-git commit -qam "Record: $1
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DYatRhfm8WKGnDzKLSsHrh" && git push -q -u origin HEAD 2>/dev/null && git log --oneline -1
-```
+The old `rec.sh` appended to a shared file. Follow [HQ’s intervention guide](https://github.com/immediately-run/hq/tree/main/factory/interventions) for new records.
 
 The released CLI the owner key may run (B-138): `npm install @immediately-run/baton@0.1.4` into
 the scratchpad (`rel014/`), then from `~/git/baton`: `ticket show|history -i ~/.ssh/baton_repo_owner
@@ -177,7 +163,7 @@ no `owner need met` or `repo resync`; `decision list` answers 401.
   merge PRs that affect Baton itself, which eventually would require human approval, but not at
   this early stage." And: the Baton repository owner SSH key (`~/.ssh/baton_repo_owner`) may be
   used to talk to the Baton API, with a released CLI only.
-- **2026-12-01:** append [interventions](../interventions.mdx) and [lessons](../lessons.mdx) as
+- **2026-12-01:** append [interventions](https://github.com/immediately-run/hq/tree/main/factory/interventions) and [lessons](../lessons.mdx) as
   soon as an intervention is applied, so that compaction loses nothing.
 - **Not covered:** other credentials; `.github/` changes; deploys or releases other than by PR
   merge; Fieldhouse merges (the owner's, PR by PR); Dibber merges and npm releases. A change to the

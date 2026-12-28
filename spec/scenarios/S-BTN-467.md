@@ -1,9 +1,9 @@
 ---
-title: "S-BTN-467 protocol skew names the runner builds to upgrade"
-description: "A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice."
-section: "§6"
-order: 467
+title: "S-BTN-467 a posted decision is answered from the dashboard"
+description: "An administrator's session answers a sync-posted decision with an option that grants runs or holds the ticket; every other option keeps needing an owner key."
+section: "§11"
+order: 346
 ---
-A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice. The explanation names only visible live runners in the arena, with their reported builds, and gives a remedy even when none is live. Runner cards and state show declared messages and flag the missing one. A supporting declaration clears the block and the aged capability notice. Before another alarm runs, a runner's lease expiry changes the guidance in the block and on every read of the open notice, without re-raising it. Conditions shows the guidance once. A newer version of an unambiguously known message uses its canonical name, and a capability Baton cannot identify is labelled unknown with its exact ref.
+A ticket's sync posts `review-rounds-3`, asking the owner, with three options: `merge`, one that holds the ticket and `round`, which grants one `review` run. Needs you, the ticket's own read and the arena's needs-you count list it, with the question and what each option does. An administrator's session may take the two that grant or hold; an owner key may take all three, a runner key none. From the session, `round` grants exactly one run, records `admin:<fingerprint>` as the answerer, and closes the decision; a second answer is `not-found`, and a later post of the same decision does not reopen it. The holding option holds the ticket. `merge` from the session is `forbidden` and changes nothing, and an owner key then answers it. An unknown decision is `not-found`; a decision id of Baton's own, an option not offered and an extra field are `invalid-params`. The ticket's page and Needs you draw a button for each option the session may take and the `baton owner resolve` command for the others.
 
-**Rules:** R-BTN-75, R-BTN-79, R-BTN-133, R-BTN-197, §11.4
+**Rules:** R-BTN-57, R-BTN-129, R-BTN-155, R-BTN-163

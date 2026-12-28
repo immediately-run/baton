@@ -12,7 +12,9 @@ import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import documentAnswer from '../../src/defaults/course-assets/build-app/schemas/document-answer@1.json';
 import { answerPlan } from '../../cli/baton.mjs';
-import { claimItem, course, cutover, Git, keyCall, ORIGIN, placed, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, syncToken, tick, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, placed, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, syncToken, tick, withCore } from '../helpers';
+import { readLegInputs } from '../../src/runner/contracts';
+import { stdSchema } from '../../src/shared/std.mjs';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-04T09:00:00Z');
@@ -142,6 +144,51 @@ it('the owner answers with baton decision answer: the same arrival through the a
   expect(res.json).toMatchObject({ ok: true, reached: 'adjudicated', option: 'ship' });
   expect(await station('C')).toEqual([{ station: 'adjudicated', next_leg: 'merge', next_source: 'baton' }]);
   expect(await answerRow('C')).toEqual([{ option: 'ship', answered_by: `owner:${owner.fingerprint}` }]);
+});
+
+it('answers a visit with no question and supplies a valid decision to the next runner leg', async () => {
+  git.registry = [course(4, 3, { course: { ...PERSON, legs: { ...PERSON.legs,
+    merge: { ...PERSON.legs.merge, inputs: { answer: { from: 'decide.answer' } } },
+  } } })];
+  git.add('C', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect((await git.postWithHistory(['C'])).status).toBe(200);
+  const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const claim = await claimItem('vm-a', secret, { ticket_id: 'docs:C' });
+  expect(claim.status).toBe(200);
+  expect((await advance('vm-a', secret, claim.json.claim_id, { leg: 'review' })).status).toBe(200);
+  expect((await advance('vm-a', secret, claim.json.claim_id, { reached: 'reviewed', next: 'decide' })).status).toBe(200);
+  expect((await endClaim('vm-a', secret, claim.json.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'decide' })).status).toBe(200);
+  git.place('C', placed('reviewed', REVIEWED, [['decide', 'ready']]));
+  expect(await git.post()).toMatchObject({ status: 200, confirmed: 1 });
+  expect(await needsYou('C')).toMatchObject({ leg: 'decide', question_id: null });
+
+  const p = answerPlan('docs:C', 'adjudicated');
+  expect((await keyCall(owner, p.path, p.body)).json).toMatchObject({ ok: true, reached: 'adjudicated' });
+  git.place('C', placed('adjudicated', [...REVIEWED, ['decide', 'adjudicated']], [['merge', 'ready']]));
+  expect((await git.post()).status).toBe(200);
+  const next = await claimItem('vm-a', secret, { ticket_id: 'docs:C' });
+  expect(next, JSON.stringify(next.json)).toMatchObject({ status: 200 });
+  const started = await advance('vm-a', secret, next.json.claim_id, { leg: 'merge' });
+  expect(started, JSON.stringify(started.json)).toMatchObject({ status: 200 });
+  const checked = await readLegInputs('.', { schema: stdSchema }, started.json.inputs, { git: [], web: [], buckets: [] });
+  expect(checked).toMatchObject([{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: {
+    id: 'decide-1', leg: 'decide', option: 'adjudicated', reached: 'adjudicated', answered_by: `owner:${owner.fingerprint}`,
+  } }]);
+});
+
+it('rejects a plain std:decision@1 schema violation without writing decision state', async () => {
+  git.add('I', {}, placed('reviewed', REVIEWED, [['decide', 'ready']]));
+  expect((await git.postWithHistory(['I'])).status).toBe(200);
+  const before = await station('I');
+  const history = await kinds('I');
+  const p = answerPlan('docs:I', 'adjudicated');
+  // The direct request accepts a non-empty id; only the output schema limits its length here.
+  const res = await keyCall(owner, p.path, { ...p.body, value: { ...p.body.value, id: 'q'.repeat(257) } });
+  expect(res).toMatchObject({ status: 400, json: { code: 'invalid-params', message: expect.stringContaining('answer fails std:decision@1: /id') } });
+  expect(await station('I')).toEqual(before);
+  expect(await kinds('I')).toEqual(history);
+  expect(await answerRow('I')).toEqual([]);
+  expect(await rows('SELECT 1 FROM leg_outputs WHERE ticket_id = ?', 'docs:I')).toEqual([]);
 });
 
 it('with attestation-only answers a configured key can answer without owning the repository, but the sync and ordinary owner cannot', async () => {

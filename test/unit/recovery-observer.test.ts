@@ -6,6 +6,7 @@ import { analyst, observerServer, status } from '../../scripts/recovery-observer
 import { casebook } from '../../scripts/lib/recoveryCases.mjs';
 import { recoveryObserver } from '../../src/shell/recoveryObserver';
 import type { Incident } from '../../src/core/ports';
+import { triggerFor } from '../../src/core/recoveryEvidence';
 
 const incident: Incident = {
   course: 'change', leg: 'test', depth: 28, limit: 15, occurrence: 40, raised: 100, reraised: 0,
@@ -18,6 +19,131 @@ const config = { repository: 'docs', model: 'pinned-release', lessons: [lesson],
 const suggestion = { hypothesis: 'External wait', check: 'Check the runner', uncertainty: 'Unconfirmed', sources: ['queue', 'check-waits'] };
 
 describe('S-BTN-289 independent recovery observer', () => {
+  it.each([
+    ['congestion', { no_drain: true }, 'did not fall'],
+    ['slowdown', { finishes_before: 6, finishes_after: 1 }, 'from 6 to 1'],
+    ['returns', { returns: 3 }, '3 entries'],
+    ['retry_wait', { retry_waiting: 16 }, '16 tickets'],
+    ['capacity', { unavailable: 2, saturated: 1 }, 'For 1'],
+  ] as const)('supports %s only while its evidence is present', async (choice, signals, hypothesis) => {
+    const db = new DatabaseSync(':memory:');
+    const infer = vi.fn(async () => ({ choice, sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => 3 * 3_600_000);
+    const pressure = { ...incident, groups: [], stalled: 0, stalled_hosts: 0, signals, findings: [], active: 0, closed: false };
+    const input = { ...request, incident: pressure };
+    expect(await run(input)).toMatchObject({ hypothesis: expect.stringContaining(hypothesis), sources: ['queue', 'R-BTN-79'] });
+    await run(input);
+    expect(infer).toHaveBeenCalledTimes(1);
+    expect(await run(request)).toBeNull();
+    expect(infer).toHaveBeenCalledTimes(2);
+    db.close();
+  });
+
+  it('rejects premature signals before recording or reserving, including partial UTC hours', async () => {
+    const db = new DatabaseSync(':memory:');
+    const hour = 3_600_000;
+    const now = 5 * hour + 30_000;
+    const infer = vi.fn(async () => ({ choice: 'stalls', sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => now);
+    for (const [signals, boundary] of [
+      [{ unavailable: 2, saturated: 1 }, now - hour],
+      [{ retry_waiting: 2 }, now - hour],
+      [{ finishes_before: 4, finishes_after: 1 }, 3 * hour],
+      [{ returns: 2 }, 3 * hour],
+      [{ no_drain: true }, 3 * hour],
+    ] as const) {
+      const p = { ...incident, signals, raised: boundary + 1 };
+      expect(await run({ ...request, incident: p })).toBeNull();
+      expect(await run({ repository: 'docs', packets: [p], truncated: false })).toBeNull();
+      expect(await run({ repository: 'docs', packets: [{ ...p, raised: boundary }], truncated: false })).toEqual({ recorded: true });
+    }
+    expect(infer).not.toHaveBeenCalled();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM investigations').get()).toMatchObject({ n: 0 });
+    db.close();
+  });
+
+  const finding = { remedy: 'inspect' as const, count: 22, decisions: 22, other_leg: true, runners: 2, matches: 0,
+    changed: 0, reheld: 0, reports: 1 };
+  const modern: Incident = { ...incident, active: 0, closed: true, depth: 22, stalled: 0, stalled_hosts: 0, findings: [finding] };
+  it('distinguishes sustained idle pressure, missing progress, stalls, repeated reports and unsuccessful retries', () => {
+    expect(triggerFor(modern, 899_999, 899_999)).toBeUndefined();
+    expect(triggerFor(modern, 900_000, 900_000)).toBe('idle');
+    expect(triggerFor({ ...modern, active: 1 }, 900_000, 900_000)).toBeUndefined();
+    expect(triggerFor({ ...modern, active: 1 }, 1_800_000, 0)).toBe('progress');
+    expect(triggerFor({ ...modern, closed: false }, 1_800_000, 1_800_000)).toBeUndefined();
+    expect(triggerFor({ ...modern, stalled: 1 }, 0, 0)).toBe('stalled');
+    expect(triggerFor({ ...modern, findings: [{ ...finding, matches: 3 }] }, 0, 0)).toBe('pattern');
+    expect(triggerFor({ ...modern, findings: [{ ...finding, reheld: 1 }] }, 0, 0)).toBe('retry');
+  });
+
+  it('runs bounded comparisons only after detection, reuses the result and charges every call including follow-ups', async () => {
+    const db = new DatabaseSync(':memory:');
+    let now = 1000;
+    const infer = vi.fn(async (_model: string, messages: { content: string }[]) => {
+      const { options } = JSON.parse(messages[1].content);
+      if (options.tools) return { choice: 'attempts,runners', sources: ['queue'] };
+      expect(options.evidence.runners[0].distinct_runners).toBe(2);
+      return { choice: '0', sources: ['queue'], command: 'retry' };
+    });
+    const run = () => analyst(db, { ...config, dailyLimit: 4, lessons: [] }, infer, () => now);
+    const input = { repository: 'docs', incident: { ...modern, trigger: 'idle' } };
+    expect(await run()({ repository: 'docs', incident: modern })).toBeNull();
+    expect(await run()({ ...input, incident: { ...input.incident, findings: [{ ...finding, detail: 'private' }] } })).toBeNull();
+    expect(infer).not.toHaveBeenCalled();
+    const automatic = await run()(input);
+    expect(automatic).toMatchObject({ trigger: 'idle', priority: [0] });
+    expect(automatic).not.toHaveProperty('command');
+    expect(await run()(input)).toEqual(automatic);
+    expect(infer).toHaveBeenCalledTimes(2);
+    const manual = await run()({ ...input, focus: 'runner' });
+    expect(manual).toMatchObject({ trigger: 'manual', focus: 'runner' });
+    expect(await run()(input)).toEqual(manual);
+    expect(await run()({ ...input, focus: 'retry' })).toBeNull();
+    now += 60_000;
+    expect(await run()({ ...input, focus: 'retry' })).toBeNull();
+    expect(infer).toHaveBeenCalledTimes(4);
+    db.close();
+  });
+
+  it('preserves a manual capacity assessment on the next cache-only alarm', async () => {
+    const db = new DatabaseSync(':memory:');
+    const infer = vi.fn(async () => ({ choice: 'capacity', sources: ['queue'] }));
+    const run = analyst(db, config, infer, () => 1000);
+    const observer = recoveryObserver('docs', async body => Response.json(await run(JSON.parse(body))))!;
+    const queue = { ...modern, groups: [], findings: [] };
+    const manual = await observer.diagnose(queue, 'priority');
+    expect(manual).toMatchObject({ trigger: 'manual', focus: 'priority' });
+    expect(await observer.cached!(queue)).toEqual(manual);
+    expect(infer).toHaveBeenCalledTimes(1);
+    db.close();
+  });
+
+  it('keeps enough budget for the second comparison across concurrent diagnoses', async () => {
+    const db = new DatabaseSync(':memory:');
+    const infer = vi.fn(async (_model: string, messages: { content: string }[]) => {
+      const { options } = JSON.parse(messages[1].content);
+      if (options.tools) return { choice: 'attempts', sources: ['queue'] };
+      expect(options.evidence.outcomes[0].same_reason_last_week).toEqual({ retries: 4, held: 3, finished: 2 });
+      return { choice: '0', sources: ['queue'] };
+    });
+    const run = analyst(db, { ...config, dailyLimit: 4 }, infer, () => 1000);
+    const answers = await Promise.all([1,2,3,4].map(occurrence => run({ repository: 'docs',
+      incident: { ...modern, occurrence, trigger: 'idle', findings: [{ ...finding, history: { retries: 4, held: 3, finished: 2 } }] } })));
+    expect(answers.filter(Boolean)).toHaveLength(2);
+    expect(infer).toHaveBeenCalledTimes(4);
+    db.close();
+  });
+
+  it('abstains on an unknown tool or a rank outside the sampled groups', async () => {
+    for (const choice of ['fetch','attempts']) {
+      const db = new DatabaseSync(':memory:');
+      const infer = vi.fn().mockResolvedValueOnce({ choice, sources: ['queue'] }).mockResolvedValueOnce({ choice: '1', sources: ['queue'] });
+      const run = analyst(db, config, infer, () => 1000);
+      expect(await run({ repository: 'docs', incident: { ...modern, trigger: 'idle' } })).toBeNull();
+      expect(infer).toHaveBeenCalledTimes(choice === 'fetch' ? 1 : 2);
+      db.close();
+    }
+  });
   it('retains reviewed outcomes, confines retrieval and invalidates withdrawn evidence', async () => {
     const db = new DatabaseSync(':memory:');
     const item = { repository: 'docs', id: 'release', course: 'change', leg: 'test',
@@ -76,8 +202,10 @@ describe('S-BTN-289 independent recovery observer', () => {
       if (!address || typeof address === 'string') throw new Error('no local address');
       const observer = recoveryObserver('docs', (body, signal) =>
         fetch(`http://127.0.0.1:${address.port}/diagnose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }))!;
+      expect(await observer.supportsSignals!()).toBe(true);
       expect(status(db, 'docs', now).stale).toBe(true);
       await observer.snapshot!([incident], false);
+      expect(await observer.supportsSignals!()).toBe(true);
       expect(status(db, 'docs', now)).toMatchObject({ stale: false, packets: [incident] });
       expect(status(db, 'docs', now + 180_000).stale).toBe(true);
       const result = await observer.diagnose(incident);
@@ -85,6 +213,10 @@ describe('S-BTN-289 independent recovery observer', () => {
       expect(result?.hypothesis).toContain('3 stalled claims share one host');
       expect(result).not.toHaveProperty('action');
       expect(await start()(request)).toMatchObject(result!);
+      expect(infer).toHaveBeenCalledTimes(1);
+      await expect(observer.diagnose(modern, 'priority')).rejects.toMatchObject({
+        code: 'quota', extra: { reason: 'daily' }, message: expect.stringContaining('two calls'),
+      });
       expect(infer).toHaveBeenCalledTimes(1);
       now = 5000;
       expect(await start()(request)).toBeNull(); // now cites an expired lesson

@@ -18,6 +18,27 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-28 — R-BTN-51, R-BTN-131, S-BTN-473: checks that do not count.** An arena names in
+  `ignored_checks` the forge checks that neither hold nor fail a PR. HQ's backend, site and SDK
+  have a check that stays open until a review of another process passes, so their approved
+  tickets waited at `ci` for good.
+
+- **2026-12-26 — R-BTN-96: checks of open PRs only.** The GitHub adapter reads a PR's
+  checks only while the PR is open. On a private repository that a
+  fine-grained token reads, every owned PR's checks cost a request of their own, merged ones
+  included. HQ's sync passed its 500 requests that way and posted no board from 19:35 UTC.
+
+- **2026-12-24 — R-BTN-79, S-BTN-289.** A separate production reader streams
+  course measurements and outages to the private supervisor. The briefing
+  separates held work and queue limits from station admission.
+
+- **2026-12-24 — R-BTN-79, S-BTN-289.** The optional local supervisor tracks
+  course and host signals separately and consults reviewed outcomes without a model.
+
+- **2026-12-23 — R-BTN-79, S-BTN-289.** The course read separates runner
+  compatibility from ceilings and records queue changes by UTC hour. Retry and
+  park decisions keep a batch reference for measuring later outcomes.
+
 - **2026-12-23 — R-BTN-79: intake recovery (S-BTN-289).**
   Course reads distinguish holds from readiness and show how far each queue is over
   its limit. A person can confirm a selection of current retry decisions. An optional

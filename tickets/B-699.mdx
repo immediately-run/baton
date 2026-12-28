@@ -1,0 +1,51 @@
+---
+id: B-699
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-699 — Retain exact runner outcomes through claim end and confirmation
+depends_on: [B-698]
+project: baton
+repos: [baton]
+description: An omitted claim or a matching end reason cannot prove that Baton accepted a particular request.
+---
+
+**Depends on:** B-698.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3), [BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4), [BATON_SPEC §9.6](../spec/BATON_SPEC/09-claims.md#sec-9-6).
+
+**Proposal:** [HQ #144 · Runner upgrades](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/runner-upgrades.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+An omitted claim or a matching end reason cannot prove that Baton accepted a particular request.
+
+B-651 covers interrupted client operations and active-claim receipts. This extends the server record through disposition, independently of external write evidence.
+
+### What to build
+
+1. Extend `src/core/routes/runner.ts` with negotiated durable outcomes for advances, waits, blocks and ends. In a new migration support retention beyond the active-only trigger in `0213_runner_receipts.sql`. Commit the actual outcome and immutable request digest with each transition.
+2. Bind the arena, installation, generation, claim, run, operation and request kind. Reject conflicting reuse, expose a read-only authenticated lookup and retain pending proof until acknowledged and reconciled.
+3. Append subsequent confirmation or release separately, including sync and administrative paths. Distinguish transformed ends, competing releases and reaps without rewriting the original receipt.
+
+### Trust
+
+Verify current reader authorization and installation scope after claim end. Compute request digests in Baton and expose bounded transition facts only. Keep raw requests and credential material out of this history.
+
+### Invariants
+
+[R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6) remains authoritative for confirmation. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) gives no new lease on lookup. Preserve existing active-only semantics for legacy callers.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+### Exit criteria
+
+- [ ] Run `npm run test:baton -- test/integration/retained-outcomes.test.ts` on both hosts. Drop replies before and after commit, repeat reads after restart and reject changed bodies, runs, unauthorized readers and stale acknowledgements.
+- [ ] In that suite accept a suspension, lose its reply and close the ticket before confirmation. Read back the suspension and subsequent release in order. A competing same-reason end or reap never matches the requested operation.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

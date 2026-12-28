@@ -1,0 +1,46 @@
+---
+id: B-730
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-730 — Make workflow paths and performance readable without tracing the graph
+depends_on: [B-721]
+order: 1094
+project: baton-ui-v2
+repos: [baton]
+description: The create-pr workflow had two ends and repeated return paths. The map needed horizontal scrolling, with the legend below the diagram.
+---
+
+The create-pr workflow had two ends and repeated return paths. The map needed horizontal scrolling, with the legend below the diagram.
+
+**Depends on:** B-721.
+
+**Spec:** [Finding and understanding work](../spec/proposals/dashboard-first-use.md#4-finding-and-understanding-work), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. In the workflow cards and detail explain purpose, version, starts and ends, queue depth, readiness, thresholds and what resumes intake. Link to the exact visible priority issue when known.
+2. Separate path, performance and configuration. Give branching workflows a textual list of stages and steps; show a compact path only when justified. Retain full graph focus, checks, returns and off-graph information.
+3. Keep the legend, scroll controls and full names accessible. Pair chart series with readable numbers, units, timeframe, denominators, missing samples and partial hours.
+
+### Trust
+
+Render arbitrary names as text, validate targets and never interpret a label as a workflow instruction.
+
+### Invariants
+
+S-BTN-457 and S-BTN-458: preserve graph and pressure semantics and recorded choices. No hard-coded PR path or replacement layout engine. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Exercise two end stages, a check, loop, hand transition, long labels, off-graph data and a workflow unrelated to PRs. Keyboard users can inspect each path and return to it.
+- [ ] Show 18 queued vs 13 ready with honest scope. Test missing metrics, a partial hour, narrow screens and independent access to the full chart data.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-457](../spec/scenarios/S-BTN-457.md), [S-BTN-458](../spec/scenarios/S-BTN-458.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

@@ -1,0 +1,13 @@
+---
+title: B-611 review round 1
+description: Record the resolved course comparison, bundle refresh, and human hand-off findings.
+---
+
+- Reviewed head: `7cb2eda22c2278e6860f3a6e1d7ad3482bfaa6bf`.
+- Forge review: [PR #923, round 1](https://github.com/immediately-run/baton/pull/923#pullrequestreview-6355543056).
+- Verdict: changes; three blocking findings and one should-fix.
+
+1. [Hand-off lost the diff](https://github.com/immediately-run/baton/pull/923#discussion_r4932949931): fixed. The merge leg posts the computed block on the mapped PR and includes the comment URL in the bounded claim reason. The fixture checks the posted message, the reason, and the unchanged PR head.
+2. [Bundle refresh omitted the block](https://github.com/immediately-run/baton/pull/923#discussion_r4932949958): fixed. Refresh computes the block from the fetched base and the candidate commit. The fake forge verifies both the new and updated descriptions against the checker.
+3. [Attestation key order caused spurious diffs](https://github.com/immediately-run/baton/pull/923#discussion_r4932949974): fixed. Comparison canonicalizes object keys recursively and preserves array order. The CLI fixture covers both cases.
+4. [Description edits did not refresh the check](https://github.com/immediately-run/baton/pull/923#discussion_r4932949983): addressed. The checker and spec explain that CI reads the triggering event, and refresh updates an existing PR's body before pushing.

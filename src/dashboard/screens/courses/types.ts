@@ -14,6 +14,9 @@ export interface LegState {
 }
 
 export interface LegRun {
+  runner_activity_at?: number | null;
+  session_join?: boolean;
+  stalled?: boolean;
   run: number;
   claim: number;
   leg: string;
@@ -42,9 +45,13 @@ export interface QueueRecovery {
   stalled_runs?: { ticket_id: string; hostname: string; claim_id: number; leg: string | null }[];
   groups: {
     reason: string; count: number; oldest: number;
-    examples?: { ticket_id: string; decision: number | null; last_leg: string | null; last_end: string | null; detail: string | null }[];
+    examples?: { ticket_id: string; decision: number | null; last_leg: string | null; last_end: string | null; detail: string | null;
+      since?: number; finding?: number; evidence?: import('../../../shared/recovery').Evidence }[];
   }[];
-  investigation?: { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number; expires?: number } | null;
+  findings?: import('../../../shared/recovery').Finding[];
+  trigger?: import('../../../shared/recovery').Trigger;
+  watched_since?: number;
+  investigation?: import('../../../shared/recovery').Analysis | null;
 }
 
 export interface CourseLeg {
@@ -91,6 +98,7 @@ export interface CourseTicket {
 export interface Durations { count: number; median_s: number | null; max_s: number | null }
 
 export interface CourseAnswer {
+  metrics?: import('../../../shared/courseMetrics').CourseMetrics;
   course: { id: string; version: number | null; file: unknown; min_runner_version: number | null };
   refused: { version: number; reason: string; refused_at?: number } | null;
   runners: { declaring: number; alive: number };

@@ -1,0 +1,57 @@
+---
+id: B-690
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-690 — Coordinate routine and emergency hand landings through the same bounded turn
+depends_on: [B-683, B-686]
+needs: ["person:Keep B-690 blocked until its external prerequisites are restored by a reviewed ticket edit. Do not acknowledge this need."]
+project: baton
+repos: [baton]
+description: A hand merge can invalidate expensive work without recording who displaced it or which tests need to run again.
+---
+
+**Depends on:** B-683, B-686.
+
+**External prerequisites.** `fieldhouse:FLDH-148` must still be completed.
+The two boards could not publish each other's new tickets. Keep this ticket blocked.
+After Fieldhouse publishes the targets and Baton can resolve them with the required
+visibility, restore the qualified dependencies and remove the person need in the
+same edit. Do not acknowledge the need to release work.
+
+**Spec:** [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A hand merge can invalidate expensive work without recording who displaced it or which tests need to run again.
+
+B-474 owns the human control-path question and B-644 tracks hand-merge arrival handling. This schedules authorized requests and exports evidence only. HQ intervention filing stays outside the command.
+
+### What to build
+
+1. Add opt-in CLI and server requests binding the authorized operator, target, base, head and known candidate. Drain affected tests before starting a five-minute routine dispatch window. Cancel unused permission on changed facts or expiry. Report advisory-only operation for tools unable to name the candidate.
+2. Require distinct emergency authority to skip the scheduling wait. Record actor, urgency, PR, expected base, affected runs and estimated cost before preemption. Atomically revoke competing undispatched work and refuse to bypass outstanding writes.
+3. Recheck normal approvals, scope and authority through the same prepare and dispatch contract. Revalidate after an outside update. Export actual displacement, retest outcomes and measured losses once in a redacted record suitable for an HQ intervention.
+
+### Trust
+
+Verify the acting credential, existing landing rights and emergency authority independently. No reservation grants forge access or converts human-only work into an automated merge.
+
+### Invariants
+
+An emergency skips only scheduling delay. Expiry never clears a dispatched write. Unknown coverage cannot establish a routine free window. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still fences a lost lease.
+
+### Exit criteria
+
+- [ ] Run `npm test` with `test/integration/` scenarios on both backends. Hold a draft open, drain it and exercise both sides of the five-minute boundary with `setClock`. Verify changed inputs cancel unused authority and a lost reply preserves the guard.
+- [ ] Race emergency preemption with dispatch in both orders. Assert no escalation by an ordinary operator, no bypass of approval or outstanding work and exactly one displaced interval in the export after retest.
+- [ ] Use `test/integration/create-pr-forge.test.ts` to move the tip outside the schedule and to request an opaque hand merge. Verify revalidation and zero automated sends for the opaque request.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

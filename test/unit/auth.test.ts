@@ -158,7 +158,7 @@ describe('every response carries the R-BTN-16 headers', () => {
 describe('the test key exists only in the test bindings (§13a)', () => {
   it('wrangler.toml defines none of them', () => {
     const toml = inject('wranglerToml');
-    for (const name of ['BATON_TEST_BINDINGS', 'TEST_OIDC_JWKS', 'TEST_ACCESS_JWKS', 'TEST_SIGNING_JWK', 'TEST_MIN_CLIENT']) expect(toml).not.toContain(name);
+    for (const name of ['BATON_TEST_BINDINGS', 'TEST_OIDC_JWKS', 'TEST_ACCESS_JWKS', 'TEST_SIGNING_JWK', 'TEST_MIN_CLIENT', 'TEST_MIN_DIBBER']) expect(toml).not.toContain(name);
   });
 
   it('wrangler.toml defines no Access setting either: the provision sets none (R3-1208, restated 2026-10-20; R-BTN-16)', () => {

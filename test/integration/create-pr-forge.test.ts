@@ -1,5 +1,5 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +68,16 @@ function pushFiles(ref: string, files: Record<string, string>, message = 'Fixtur
   return sha;
 }
 
+/** Another runner's checkout. A local clone or a linked worktree can also hold the objects no ref
+ *  reaches, such as the gate's scratch merge, which a runner on another host never has. */
+function freshClone() {
+  const clone = join(dir, 'other-runner');
+  gitText(dir, 'clone', '-q', '--no-local', remote, clone);
+  identity(clone);
+  gitText(clone, 'config', `url.${remote}.insteadOf`, `https://github.com/${CODE_REPO}.git`);
+  return clone;
+}
+
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
 async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[], base = 'main', extra: Record<string, unknown> = {}) {
   const ctx = { ...extra, checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
@@ -133,16 +143,13 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   identity(home);
   // B-598: committed bundles are refreshed apart from ticket PRs. Test the course this
   // checkout builds from source, except S-BTN-309, which exercises Baton's checked-in course,
-  // and S-BTN-385, which exercises it with freshly generated launchers and the home-graph patch.
+  // and S-BTN-385, which exercises it with freshly generated launchers.
   if (outsideWork || refresh) cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
   else {
     mkdirSync(join(home, coursePath, 'legs'), { recursive: true });
     for (const [path, bytes] of await sourceCourse()) writeFileSync(join(home, coursePath, path), bytes);
   }
-  if (refresh) {
-    cpSync(join(refresh, coursePath), join(home, coursePath), { recursive: true });
-    gitText(home, 'apply', join(fixture, 'B-514-home-graph.patch'));
-  }
+  if (refresh) cpSync(join(refresh, coursePath), join(home, coursePath), { recursive: true });
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
       ...entry, facts: outsideWork ? undefined : [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
@@ -1565,10 +1572,10 @@ describe('merge preflight against a fake home forge', () => {
   });
 });
 
-describe.each(['home-graph patch', 'source-built graph'] as const)('S-BTN-385 (%s): a red shared by the default branch waits for its CI', (graph) => {
+describe.each(['home graph', 'source-built graph'] as const)('S-BTN-385 (%s): a red shared by the default branch waits for its CI', (graph) => {
   let refresh: string | undefined;
 
-  if (graph === 'home-graph patch') {
+  if (graph === 'home graph') {
     beforeAll(async () => {
       refresh = mkdtempSync(join(tmpdir(), 'baton-B-514-refresh-'));
       await writeStandardSources(refresh);
@@ -1579,10 +1586,8 @@ describe.each(['home-graph patch', 'source-built graph'] as const)('S-BTN-385 (%
 
   async function setupDefaultCi(mixed = false) {
     await setup(true, 3, mixed, undefined, false, refresh);
-    if (graph === 'source-built graph') {
-      const { legs } = JSON.parse(readFileSync(join(home, coursePath, 'course.json'), 'utf8'));
-      expect(legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
-    }
+    const { legs } = JSON.parse(readFileSync(join(home, coursePath, 'course.json'), 'utf8'));
+    expect(legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
   }
 
   function addUnrelatedTicket() {
@@ -1779,6 +1784,48 @@ it.each([
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 });
 
+function ignoreChecks(names: unknown) {
+  const path = join(home, '.baton/baton.json');
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), ignored_checks: names }));
+  gitText(home, 'commit', '-qam', 'Name the checks that do not count');
+  gitText(home, 'push', '-q', 'origin', 'main');
+}
+
+it('S-BTN-473: an ignored check of a sibling PR holds neither the board nor the merge leg', async () => {
+  await setup();
+  gitText(home, 'push', 'origin', '--delete', branch);
+  vi.stubEnv('TEST_MERGE_CODE_ONLY', '1');
+  const f = forge!;
+  const counted: { name: string; conclusion: string | null }[] = [{ name: 'build-test', conclusion: 'success' }, { name: 'review-gate', conclusion: null }];
+  f.routes[`/repos/${CODE_REPO}/commits/${f.pr.head.sha}/check-runs`] = { check_runs: counted };
+  const codeRemote = join(dir, 'code.git');
+  gitText(dir, 'clone', '-q', '--bare', remote, codeRemote);
+  gitText(home, 'config', '--unset', `url.${remote}.insteadOf`);
+  gitText(home, 'config', `url.${codeRemote}.insteadOf`, `https://github.com/${CODE_REPO}.git`);
+  f.merge.land = () => {
+    gitText(codeRemote, 'update-ref', 'refs/heads/main', f.pr.head.sha);
+    return f.pr.head.sha;
+  };
+  const refuses = (text: string) => expect(stub('merge', 'reviewed')).rejects.toMatchObject({ stderr: expect.stringContaining(text) });
+  await refuses('their live checks green');
+  ignoreChecks('review-gate');
+  await refuses('ignored_checks must be an array of check names');
+  // A name is exact, and every other check still counts.
+  ignoreChecks(['review']);
+  await refuses('their live checks green');
+  ignoreChecks(['review-gate']);
+  counted[0].conclusion = null;
+  await refuses('their live checks green');
+  counted[0].conclusion = 'failure';
+  await refuses('their live checks green');
+  counted.shift();
+  await refuses('their live checks green'); // No other check yet: CI has not registered.
+  expect(f.merge.attempts).toBe(0);
+  counted.push({ name: 'build-test', conclusion: 'success' });
+  expect(await stub('merge', 'reviewed')).toMatchObject({ reached: 'merged' });
+  expect(f.pr.state).toBe('closed');
+});
+
 it('S-BTN-439: a matching plain-git home branch cannot bypass the pre-merge gate', async () => {
   await setup();
   const main = gitText(remote, 'rev-parse', 'main');
@@ -1825,7 +1872,7 @@ it.each(['sibling-only', 'recorded green home branch'] as const)('S-BTN-214 / S-
 describe('merge retries and verification against a fake forge', () => {
   beforeEach(() => setup(true));
 
-  async function approveAndGate(markerChecks = forge!.checks) {
+  async function approveAndGate(markerChecks: { name?: string; conclusion: string | null }[] = forge!.checks) {
     await review('approve', async () => {
       await sync();
       expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -1855,6 +1902,16 @@ describe('merge retries and verification against a fake forge', () => {
     await sync();
     expect(next()).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
     expect((await run('merge')).outcome).toMatchObject({ end_reason: 'done' });
+  });
+
+  it.each([
+    { ignored: [], next: { state: 'waiting', waiting_on: 'ci' } },
+    { ignored: ['review-gate'], next: { state: 'ready', waiting_on: null } },
+  ])('S-BTN-473: a check held open on the marker head, ignored: $ignored', async ({ ignored, next }) => {
+    ignoreChecks(ignored);
+    await approveAndGate([{ name: 'test', conclusion: 'success' }, { name: 'review-gate', conclusion: null }]);
+    expect((board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next).toEqual([{ leg: 'merge', ...next }]);
+    if (next.state === 'ready') expect((await run('merge')).outcome).toMatchObject({ end_reason: 'done' });
   });
 
   it('S-BTN-439: routes red home CI on the green gate marker to fix', async () => {
@@ -1894,6 +1951,63 @@ describe('merge retries and verification against a fake forge', () => {
     expect(forge!.pr.state).toBe('closed');
     expect(gitText(remote, 'rev-parse', 'main^{tree}', 'main^1', 'main^2').split('\n')).toEqual([tree, main, head]);
     expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  });
+
+  it('S-BTN-439: lands the tested tree from a clone that never held it', async () => {
+    pushFiles('main', { 'base-only.txt': 'Present only in the candidate' });
+    await approveAndGate();
+    const main = gitText(remote, 'rev-parse', 'main');
+    const head = forge!.pr.head.sha;
+    const tree = gitText(remote, 'show', '-s', '--format=%B', head).match(/^Baton-Tested-Tree: (\w+)$/m)![1];
+    home = freshClone();
+    expect(() => gitText(home, 'cat-file', '-e', tree)).toThrow();
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('closed');
+    expect(gitText(remote, 'rev-parse', 'main^{tree}', 'main^1', 'main^2').split('\n')).toEqual([tree, main, head]);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  });
+
+  it.each([
+    { recorded: 'another existing tree', error: 'the reconstructed merge tree differs from the green gate; retest before merging' },
+    { recorded: 'the tree of a conflicted merge', error: 'the recorded candidate no longer merges cleanly; retest before merging' },
+    { recorded: 'a tree git cannot rebuild', error: 'cannot reconstruct the tested merge tree: exit 128: fatal: fixture merge-tree failure' },
+  ])('S-BTN-439: refuses a green gate that recorded $recorded before any write', async ({ recorded, error }) => {
+    const conflicts = recorded === 'the tree of a conflicted merge';
+    // A .baton/ change in the recorded tree would post a comment if the leg read it unverified.
+    gitText(remote, 'branch', 'other', 'main');
+    const other = pushFiles('other', { '.baton/other.txt': 'Not the tested candidate' });
+    const main = pushFiles('main', conflicts ? { 'change.txt': 'Conflicting change', '.baton/base.txt': 'Base only' } : { 'base-only.txt': 'Base only' });
+    const tested = gitText(remote, 'rev-parse', branch);
+    const merged = spawnSync('git', ['merge-tree', '--write-tree', tested, main], { cwd: remote, encoding: 'utf8' });
+    expect(merged.status).toBe(conflicts ? 1 : 0);
+    const tree = recorded === 'another existing tree' ? gitText(remote, 'rev-parse', `${other}^{tree}`) : merged.stdout.split('\n')[0];
+    const marker = gitText(home, 'commit-tree', `${tested}^{tree}`, '-p', tested, '-m', 'baton: tests green for T-1',
+      '-m', `Baton-Tests: green\nBaton-Tested: ${tested}\nBaton-Tested-Base: ${main}\nBaton-Tested-Tree: ${tree}\nBaton-Claim: fixture-gate`);
+    gitText(home, 'push', '-q', 'origin', `${marker}:refs/heads/${branch}`);
+    gitText(home, 'fetch', '-q', 'origin', 'other');
+    readPrHead();
+    if (recorded === 'a tree git cannot rebuild') {
+      const bin = join(dir, 'broken-merge-tree');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'git'), `#!/bin/sh
+if [ "$1" = 'merge-tree' ]; then echo 'fatal: fixture merge-tree failure' >&2; exit 128; fi
+exec "$TEST_REAL_GIT" "$@"
+`, { mode: 0o755 });
+      vi.stubEnv('TEST_REAL_GIT', execFileSync('which', ['git'], { encoding: 'utf8' }).trim());
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    }
+    vi.stubEnv('TEST_MERGE_NOT_RUN', '1');
+    const refs = gitText(remote, 'for-each-ref');
+    const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: marker, outcome: 'finished' }] }];
+    await expect(stub('merge', 'reviewed', true, undefined, 'main', { previous_attempts })).rejects.toMatchObject({
+      stderr: expect.stringMatching(new RegExp(`${error}[^]*error\\.transient`)),
+    });
+    expect(forge!.comments).toEqual([]);
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('open');
+    expect(gitText(remote, 'for-each-ref')).toBe(refs);
   });
 
   it.each([

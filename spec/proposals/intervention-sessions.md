@@ -528,15 +528,15 @@ Concrete enough to build from; the open items are marked.
 
 ## Evidence: 2026-11-21
 
-Each row is an entry of [`docs/interventions.mdx`](../../docs/interventions.mdx); the rows from
+Each row is an entry of [HQ’s intervention log](https://github.com/immediately-run/hq/tree/main/factory/interventions); the rows from
 PR #327 (open) are named by their exact titles.
 
 | Entry | What an intervention does |
 |---|---|
-| [06:36 — bering's legs cannot reach the Fieldhouse gateway; the runners stopped](../../docs/interventions.mdx#2026-11-21-0636--berings-legs-cannot-reach-the-fieldhouse-gateway-the-runners-stopped): the churn | Runner subject: request a `wind-down` of each runner; the cause, the host's firewall rule, is diagnosed and reported with the exact fix for a person |
+| [06:36 — bering's legs cannot reach the Fieldhouse gateway; the runners stopped](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-21-0636-bering-s-legs-cannot-reach-the-fieldhouse-gateway-the-runners.mdx): the churn | Runner subject: request a `wind-down` of each runner; the cause, the host's firewall rule, is diagnosed and reported with the exact fix for a person |
 | the same entry: after the restart, 39 tickets refused `awaiting-sync` | `baton.runner-starved` names it; the session requests a sync want (R-BTN-105) |
 | PR #327, "08:00 — 31 `attempts-exhausted` holds lifted by a console script" | The batch case: one batch over the 31 `baton.retries` with the same cause, diagnose once, request `retry` for each, one confirmation over the reviewed list (decision 4) |
-| [07:45 — implement agents stop on CLAUDE.md's credential rule: legs fail with no PR](../../docs/interventions.mdx#2026-11-21-0745--implement-agents-stop-on-claudemds-credential-rule-legs-fail-with-no-pr) | Diagnose and report; the rule is the owner's to change |
+| [07:45 — implement agents stop on CLAUDE.md's credential rule: legs fail with no PR](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-11-21-0745-implement-agents-stop-on-claude-md-s-credential-rule-legs-fail.mdx) | Diagnose and report; the rule is the owner's to change |
 | PR #327, "12:45 — this repository's `create-pr` course and sync CLI were pinned before B-257" | A CI workflow: diagnose, put the diff in a report; a person lands it (the gate refuses `.github/`, R-FH-92) |
 | PR #327, "13:58 and 18:35 — bering's executor re-pinned twice (fieldhouse #45, #44)" | Host and deployment: diagnose, report |
 | PR #327, "16:56–18:35 — runners idle after a drain; the live check's sandboxes left running" | No runner was live, so neither `baton.unclaimable` (it needs an asker) nor `baton.runner-starved` raises; `baton.no-runner` does, and a repository-subject intervention on it reads, diagnoses and requests (a sync want; the runners' restart is the host's). The sandboxes are host state: diagnose, report |
