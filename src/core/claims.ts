@@ -3361,7 +3361,7 @@ export class Claims {
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
       `WITH ${fixedWindow}, reviewed AS (
          SELECT f.id, COALESCE(MAX(l.id), f.fix_id) AS review_id
-         FROM fixed f LEFT JOIN fixed_legs l ON l.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+         FROM fixed f LEFT JOIN fixed_legs l ON l.ticket_id = f.id AND l.leg IN ('review', 'review-resolution') AND l.id < f.fix_id
          GROUP BY f.id, f.fix_id
        ), anchors AS (
          SELECT r.id, COALESCE(MAX(l.id), r.review_id) AS first_id
@@ -3382,7 +3382,7 @@ export class Claims {
            AND k.end_reason = 'suspended:' || s.station
        ), retained AS (
          SELECT l.id FROM anchors a JOIN fixed_legs l ON l.ticket_id = a.id
-         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
+         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'review-resolution', 'merge', 'fix')
        )
        SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))

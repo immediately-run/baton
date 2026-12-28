@@ -665,6 +665,7 @@ describe('S-BTN-383: standard protocol', () => {
       'std:review-question@1': 'create-pr/review', 'std:ticket-dependency@1': 'create-pr/implement',
       'std:git.commit@1': 'create-pr/fix', 'std:host-flaky@1': 'create-pr/run-tests',
       'std:owner-question@1': 'create-pr/run-tests', 'std:head-question@1': 'create-pr/run-tests',
+      'std:merge-conflict@1': 'create-pr/merge',
     } satisfies Record<Parameters<typeof protocolOutput>[1], string>;
     for (const id of Object.keys(outputs) as (keyof typeof outputs)[]) {
       const { valid, invalid } = protocolExamples[id];
@@ -707,8 +708,8 @@ describe('S-BTN-383: standard protocol', () => {
 
   it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', async () => {
     // The generated bundles are rendered here, not read from .baton/courses/: a ticket PR leaves
-    // the committed ones alone and the refresh PR lands them (B-598). Baton's own create-pr
-    // course file is hand-kept, so it is read where it is committed.
+    // the committed ones alone and the refresh PR lands them (B-598). Check Baton's own
+    // hand-kept graph against its committed stubs, not against a newer rendered stub.
     const root = mkdtempSync(join(tmpdir(), 'baton-protocol-stamps-'));
     try {
       await writeStandardSources(root);
@@ -725,9 +726,12 @@ describe('S-BTN-383: standard protocol', () => {
             expect(protocolStamp(ids).startsWith('// baton-protocol:')).toBe(true);
             const { capabilities, unknown } = protocolNeeds(ids);
             expect(unknown).toEqual([]);
-            for (const def of [graph.legs.get(leg), graphOf(b.course).legs.get(leg)]) {
-              expect(def?.requires.filter((cap) => /^runner:(std|result|channel|ctx):/.test(cap))).toEqual(capabilities);
-            }
+            const needs = (g: ReturnType<typeof graphOf>) => g.legs.get(leg)?.requires.filter((cap) => /^runner:(std|result|channel|ctx):/.test(cap));
+            expect(needs(graphOf(b.course))).toEqual(capabilities);
+            const graphCapabilities = dir === b.id
+              ? protocolNeeds(readScriptStamp(join(committed, 'legs', `${leg}.mjs`)) ?? []).capabilities
+              : capabilities;
+            expect(needs(graph)?.sort()).toEqual([...graphCapabilities].sort());
           }
         }
       }

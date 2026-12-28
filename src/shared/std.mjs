@@ -143,6 +143,10 @@ export const STD = Object.freeze({
     ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ['question']),
     'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
   },
+  'std:merge-conflict@1': {
+    ...closed({ pr: str({ format: 'uri' }), head: sha, base: sha }, ['pr', 'head', 'base']),
+    'x-baton-view': { title: 'Merge conflict in {/pr}', summary: '{/head} against {/base}' },
+  },
   'std:head-question@1': {
     ...closed({ question: str(), heads: { type: 'array', minItems: 2, maxItems: 24,
       items: str({ maxLength: 96, pattern: '^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$' }) } }, ['question', 'heads']),
@@ -196,6 +200,7 @@ export const stdSchema = (id) => (Object.prototype.hasOwnProperty.call(STD, id) 
 export const TICKET_DEPENDENCY_SCHEMA = 'std:ticket-dependency@1';
 export const DECISION_TYPE_NAME = 'std:decision@1';
 export const OWNER_QUESTION_SCHEMA = 'std:owner-question@1';
+export const MERGE_CONFLICT_SCHEMA = 'std:merge-conflict@1';
 export const HEAD_QUESTION_SCHEMA = 'std:head-question@1';
 export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
 export const HOST_FLAKY_SCHEMA = 'std:host-flaky@1';

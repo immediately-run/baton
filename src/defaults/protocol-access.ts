@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs';
 import type { Output } from '../core/validate';
 import type { ResolvedInput } from '../core/contracts';
 import { DEPENDENCY_OUTPUT } from '../core/decisionTypes';
-import { DECISION_TYPE_NAME, FIX_START_SCHEMA, HEAD_QUESTION_SCHEMA, HOST_FLAKY_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../shared/std.mjs';
+import { DECISION_TYPE_NAME, FIX_START_SCHEMA, HEAD_QUESTION_SCHEMA, HOST_FLAKY_SCHEMA, MERGE_CONFLICT_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../shared/std.mjs';
 import { stdSchema } from '../shared/std.mjs';
 import { validate } from '../shared/schema.mjs';
 import type { CourseSettings } from './repo-source';
@@ -13,7 +13,7 @@ import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 import type { HostFlaky } from './host-flaky';
 
 
-type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA | typeof HOST_FLAKY_SCHEMA | typeof HEAD_QUESTION_SCHEMA | typeof OWNER_QUESTION_SCHEMA;
+type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA | typeof HOST_FLAKY_SCHEMA | typeof HEAD_QUESTION_SCHEMA | typeof OWNER_QUESTION_SCHEMA | typeof MERGE_CONFLICT_SCHEMA;
 export const matchesReviewQuestion = (output: Output): boolean => output.schema === REVIEW_QUESTION_SCHEMA;
 
 // The entry point receives the whole wire context (also handed off unchanged to overrides).
@@ -49,8 +49,8 @@ export interface LegWireCtx extends CloseCtx {
   instructions?: string;
   displaced?: string;
   evidence?: unknown;
-  graph?: { legs?: Map<string, { maxRuns?: number; reconciles?: Record<string, string | null> }> |
-    Record<string, { max_runs?: number; reconciles?: { to: Record<string, string | null> } }> };
+  graph?: { legs?: Map<string, { maxRuns?: number; reconciles?: Record<string, string | null>; outputs?: Record<string, { schema: string }> }> |
+    Record<string, { max_runs?: number; reconciles?: { to: Record<string, string | null> }; outputs?: Record<string, { schema: string }> }> };
 }
 
 function used(leg: string, id: string): void {
@@ -90,6 +90,8 @@ export const hostFlakyOutput = (value: HostFlaky) => protocolOutput('create-pr/r
 export const ownerQuestionOutput = (leg: string, name: string, question: string) => protocolOutput(leg, OWNER_QUESTION_SCHEMA, name, { question });
 export const gateQuestionOutput = (leg: string, value: unknown) => protocolOutput(leg, HEAD_QUESTION_SCHEMA, 'gate-question', value);
 export const validGateQuestion = (value: unknown) => validate(value, HEAD_QUESTION_SCHEMA, stdSchema).length === 0;
+export const mergeConflictOutput = (name: string, value: unknown) => protocolOutput('create-pr/merge', MERGE_CONFLICT_SCHEMA, name, value);
+export const declaresMergeConflict = (output?: { schema: string }) => output?.schema === MERGE_CONFLICT_SCHEMA;
 
 export function standardCtx(leg: string, ctx: LegWireCtx) {
   // Lazy access records the paths the leg actually took, not every field it could read.

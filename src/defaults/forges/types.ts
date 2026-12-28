@@ -64,6 +64,7 @@ export interface ForgeClient {
   listPrs(head?: string): Promise<OpenPrRef[]>;
   listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
   readPr(number: number): Promise<OpenPrRef>;
+  readConflict(number: number, head: string): Promise<{ head: string; base: string } | null>;
   defaultBranch(): Promise<string>;
   comment(number: number, body: string): Promise<string>;
   reviewConversation?(number: number, pusherIds: string[]): Promise<ReviewConversation>;

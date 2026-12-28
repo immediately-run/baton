@@ -291,10 +291,14 @@ commit with the tested base and empty PR marker as its parents. The update must
 fast-forward the exact tested default tip, even if a concurrent update would itself be an
 ancestor of the merge. The PR tip is checked before, not leased at, the write. The runner must
 already have permission to make that fast-forward; it does not change repository rules. A
-conflict at `reviewed` or `adjudicated` is red and queues
-`fix`. The resolution is a merge on the PR branch, and the fix records the prior review head
-and resolution commit. If the ordinary review budget is spent, a verified conflict earns a
-separate `review-resolution` run; ordinary red test results do not earn one. Approval queues a new pre-merge gate. Nothing in git answers the
+home conflict at `reviewed` or `adjudicated` is red and queues `fix`. The resolution is a merge
+on the PR branch, and the home fix records the prior review head and resolution commit. When a
+sibling PR stays open, the merge stub asks its forge whether it conflicts with its default branch.
+A confirmed conflict queues `fix` and records `std:merge-conflict@1` with the PR, its head and
+the base commit. An unknown result leaves the existing merge failure unchanged. If the ordinary
+review budget is spent, a verified conflict in any of the ticket's PRs earns a separate
+`review-resolution` run on the current heads; ordinary red test results do not earn one.
+Approval queues a new pre-merge gate. Nothing in git answers the
 owner's question either — no trailer, no comment line. The sync reads the branch's commits from
 the forge, or from the checkout's own git on a plain git repository. A PR in another repository
 (the ticket's `repos:` — every PR of a plain-git home's ticket) is gated by its own CI instead:

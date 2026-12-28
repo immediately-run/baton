@@ -105,7 +105,8 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
   if (comment != null) {
     const blockers = ctx.leg === 'review' && result.verdict === 'changes' && Number.isSafeInteger(result.openBlockers) && result.openBlockers! > 0
       ? `Blocking findings: ${result.openBlockers}` : null;
-    const heads = ctx.leg === 'review' ? reviewedHeadsLine(result.reviewedHeads) : null;
+    const isReview = ctx.leg === 'review' || ctx.leg === 'review-resolution';
+    const heads = isReview ? reviewedHeadsLine(result.reviewedHeads) : null;
     const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers, heads].filter(Boolean).join('\n');
     // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
@@ -116,7 +117,7 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
     });
     // A review names the PR it reviewed in reviewedHeads; write there when it names no other, so an
     // agent that left the checkout detached (`gh pr checkout --detach`) still closes (B-469, B-568).
-    const reviewed = ctx.leg === 'review' && result.pr == null && Array.isArray(result.reviewedHeads)
+    const reviewed = isReview && result.pr == null && Array.isArray(result.reviewedHeads)
       ? [...new Set(result.reviewedHeads.map((h) => h?.pr).filter((u): u is string => typeof u === 'string' && PR_URL.test(u)))] : [];
     if (result.pr == null && reviewed.length === 1) result = { ...result, pr: reviewed[0] };
     if (typeof result.pr === 'string') {

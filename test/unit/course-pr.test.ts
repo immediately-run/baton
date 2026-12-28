@@ -11,6 +11,7 @@ import { validateCourse } from '../../src/core/course';
 import { legNeedsOf } from '../../src/core/graph';
 import { dependencyGitState, deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket as PostedTicket } from '../../src/defaults/tickets-markdown';
+import { MERGE_CONFLICT_SCHEMA } from '../../src/shared/std.mjs';
 
 const T0 = 1_000_000;
 const ticket = (id: string, over: Partial<PostedTicket> = {}): PostedTicket => ({ id, course_id: 'pr', path: `tickets/${id}.md`, title: id, requires: [], operator_only: false, expedite: false, depends_on: [], blocked_by: [], repos: [], rank: null, ...over });
@@ -354,6 +355,37 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     return stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, pushes: commits.map((c) => c.at), pushedAt: Math.max(...commits.map((c) => c.at)), commits, ...over, reviews })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [...legs, ...reviews.map(reviewRun)], answers } }).stations.A;
   };
   const head = [work(1, T0 - 1000, null)];
+
+  it.each([
+    { location: 'home', next: 'review-resolution' },
+    { location: 'sibling', next: 'review-resolution' },
+    { location: 'unrelated PR', next: 'adjudicate' },
+    { location: 'superseded sibling conflict', next: 'adjudicate' },
+    { location: 'red sibling CI', next: 'fix' },
+  ])('S-BTN-439: a spent review budget after $location queues $next', ({ location, next }) => {
+    const url = 'https://github.com/o/code/pull/2';
+    const reviews = [1, 2, 3].map((n) => ({ author: 'r', state: n === 3 ? 'APPROVED' as const : 'CHANGES_REQUESTED' as const,
+      submittedAt: T0 + n, url: verdictRef(T0 + n) }));
+    const red = marker(5, T0 + 4, 1, 'red');
+    red.message += '\nBaton-Tested-Tree: conflict';
+    const conflict: RecordedLeg = { ...recorded(5), leg: 'merge', reached: 'reviewed', finished_at: T0 + 4,
+      ...(location === 'home' ? {} : { outputs: [{ name: 'merge-conflict', schema: MERGE_CONFLICT_SCHEMA,
+        value: { pr: location === 'unrelated PR' ? 'https://github.com/o/code/pull/99' : url, head: sha(2), base: sha(3) } }] }) };
+    const reviewRuns = reviews.map(reviewRun).reverse();
+    const legs = location === 'superseded sibling conflict' ? [reviewRuns[0], conflict, ...reviewRuns.slice(1)] : [conflict, ...reviewRuns];
+    const path = [{ leg: 'implement', reached: 'pr-open' }, ...reviews.map(() => ({ leg: 'review', reached: 'reviewed' })),
+      { leg: 'merge', reached: 'reviewed' }, { leg: 'fix', reached: 'fixed' }];
+    const placed = stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [
+      pr({ number: 1, repository: 'o/home', head: 'claude/A-home', reviews, commits: location === 'home' ? [...head, red, work(6, T0 + 5, 5)] : head }),
+      pr({ number: 2, repository: 'o/code', head: 'claude/A-code', url, headSha: sha(7),
+        checks: [location === 'red sibling CI' ? 'failure' : 'success'] }),
+    ], closed: new Set(), graph, repository: 'o/home', baton: { legs, outside: {
+      sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {},
+      positions: { A: { station: 'fixed', changed_at: T0, path, run_counts: { review: 3 } } },
+    } } }).stations.A;
+    expect(placed).toMatchObject({ station: 'fixed', next_leg: next });
+    if (next === 'review-resolution') expect(placed.next[0].state).toBe('ready');
+  });
 
   it('no marker is the open gate: run-tests ready at pr-open — no review round starts on an unproven head', () => {
     expect(place(head, [])).toMatchObject({ station: 'pr-open', next_leg: 'run-tests', next: [{ leg: 'run-tests', state: 'ready', waiting_on: null }] });

@@ -84,7 +84,8 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
     snapshot: { sha: gitText(home, 'rev-parse', 'HEAD'), ...(extra.snapshot as object | undefined) }, default_branch: base, decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
-    forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}` })) };
+    forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}`,
+      repo_id: '7001', owner_id: '31' })) };
   const { stdout, stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
     import { run, close } from './${coursePath}/legs/${leg}.mjs';
     const ctx = ${JSON.stringify(ctx)};
@@ -1835,6 +1836,30 @@ it('S-BTN-439: a matching plain-git home branch cannot bypass the pre-merge gate
   });
   expect(forge!.merge.attempts).toBe(0);
   expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+});
+
+it.each([false, null])('S-BTN-439: the merge stub records only a confirmed sibling conflict (%s)', async (mergeable) => {
+  await setup();
+  if (mergeable === false) await review('approve');
+  gitText(home, 'push', 'origin', '--delete', branch);
+  const f = forge!;
+  const base = gitText(remote, 'rev-parse', 'main');
+  f.merge.refusal = 'Cannot merge this PR';
+  f.routes[`/repos/${CODE_REPO}/pulls/7`] = { ...f.pr, mergeable, base: { ...f.pr.base, sha: base } };
+  if (mergeable === false) {
+    const result = await run('merge');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    const [output] = await rows<{ schema: string; value_json: string }>("SELECT schema, value_json FROM leg_outputs WHERE ticket_id = ? AND name = 'merge-conflict'", ticket);
+    expect(output?.schema).toBe('std:merge-conflict@1');
+    expect(JSON.parse(output.value_json)).toEqual({ pr: PR_URL, head: f.pr.head.sha, base });
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+  } else {
+    await expect(stub('merge', 'reviewed')).rejects.toMatchObject({ stderr: expect.stringContaining('is still open') });
+  }
+  expect(f.merge.attempts).toBe(1);
+  expect(f.pr.state).toBe('open');
 });
 
 it.each(['sibling-only', 'recorded green home branch'] as const)('S-BTN-214 / S-BTN-439: merges the code PR from a plain-git home (%s)', async (mode) => {
