@@ -2,6 +2,7 @@
 import { LegError } from '../runner/legClient.mjs';
 import { execRaw, ticketsBranch } from './ticket-state';
 import { retryPush } from './push-failure';
+import { verificationCause } from './verification-cause';
 
 const checkoutGit = (cwd: string, ...args: string[]): string => execRaw('git', args, cwd).trim();
 
@@ -30,13 +31,27 @@ export function fetchPrHead(checkout: string, branch: string, oid?: string): str
   return head;
 }
 
+/** Rebuild the tree the gate tested from its recorded inputs, in the gate's merge order. The gate
+ *  names the tree only in its marker's text, so a fetch of the marker does not bring the tree. */
+export function testedCandidateTree(checkout: string, { base, tested, tree }: { base: string; tested: string; tree: string }): string {
+  let candidate: string;
+  try { candidate = checkoutGit(checkout, 'merge-tree', '--write-tree', tested, base); }
+  catch (e) {
+    // Exit 1 is a conflict: git still prints a tree, one with conflict markers that no gate tested.
+    throw new LegError('error.transient', (e as { status?: number | null }).status === 1
+      ? 'the recorded candidate no longer merges cleanly; retest before merging'
+      : `cannot reconstruct the tested merge tree: ${verificationCause(e)}`);
+  }
+  if (candidate !== tree) throw new LegError('error.transient', 'the reconstructed merge tree differs from the green gate; retest before merging');
+  return candidate;
+}
+
 /** S-BTN-439: land only the tree Baton tested, as a child of the tested default tip. */
 export async function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }, signal?: AbortSignal) {
-  const { base, head, tested, tree } = gate;
+  const { base, head } = gate;
   const git = (...args: string[]) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
-  const candidateTree = git('merge-tree', '--write-tree', tested, base);
-  if (candidateTree !== tree) throw new LegError('error.transient', 'the reconstructed merge tree differs from the green gate; retest before merging');
+  const tree = testedCandidateTree(checkout, gate);
   // The marker is tree-identical to the tested head. Include it so the forge sees the live
   // PR head delivered. The base is a direct parent, so the leased update can only fast-forward.
   const candidate = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'Merge tested PR candidate');

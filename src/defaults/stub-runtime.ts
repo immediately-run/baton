@@ -27,7 +27,7 @@ import { rerunFile, timeoutFiles } from './test-rerun';
 import type { HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
-import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFix, testedCandidateTree } from './pr-merge-candidate';
 import { changesBaton, courseDiffBlock, resolvedCourseDiff } from './course-diff';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
@@ -623,7 +623,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     }
     if (selected && homeLanding) {
       const { gate, branch } = homeLanding;
-      await handOffControlChange(ctx.workdir, { base: gate.base, head: gate.head, candidate: gate.tree, branch }, selected.comment);
+      // The gate may have run on another host: rebuild its tree before anything reads it.
+      const candidate = testedCandidateTree(ctx.workdir, gate);
+      await handOffControlChange(ctx.workdir, { base: gate.base, head: gate.head, candidate, branch }, selected.comment);
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
