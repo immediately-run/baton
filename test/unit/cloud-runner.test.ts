@@ -111,7 +111,8 @@ describe('the cloud runner script (B-115)', () => {
       { name: 'an idle limit past a day', make: () => world(), env: {}, args: ['--check', '--exit-when-idle-s', '86401'], names: /--exit-when-idle-s: an integer from 0 to 86400/ },
       { name: 'an end time with no zone', make: () => world(), env: {}, args: ['--check', '--until', '2099-01-01T00:00:00'], names: /--until: an ISO timestamp with a time zone/ },
       { name: 'an end time that has passed', make: () => world(), env: {}, args: ['--check', '--until', '2020-01-01T00:00:00Z'], names: /--until: .* still ahead/ },
-      { name: 'legs that are not names', make: () => world(), env: {}, args: ['--check', '--legs', 'run-tests,'], names: /--legs: comma-separated leg names/ },
+      { name: 'legs that are not names', make: () => world(), env: {}, args: ['--check', '--legs', 'run-tests,'], names: /--legs: 1 to 50 comma-separated leg names/ },
+      { name: 'a leg name baton run refuses', make: () => world(), env: {}, args: ['--check', '--legs', 'a'.repeat(41)], names: /--legs: 1 to 50 comma-separated leg names/ },
       { name: 'no BATON_HOSTNAME', make: () => world(), env: { BATON_HOSTNAME: undefined }, names: /BATON_HOSTNAME is not set/ },
       { name: 'no CLAUDE_CODE_SESSION_ID', make: () => world(), env: { CLAUDE_CODE_SESSION_ID: undefined }, names: /CLAUDE_CODE_SESSION_ID is not set/ },
       { name: 'a session id a session_name may not be', make: () => world(), env: { CLAUDE_CODE_SESSION_ID: 'bad id!' }, names: /CLAUDE_CODE_SESSION_ID is not a session_name/ },
@@ -318,6 +319,24 @@ exec sleep 600` });
       const would = run(w, ['--check'], { BATON_CONFIG: named }).stdout;
       expect(would).toContain(`--config ${named}`);
       expect(existsSync(named)).toBe(false);
+    } finally { w.cleanup(); }
+  });
+
+  it('S-BTN-475: relative paths name the same files for the preflight and for the run, which starts in the checkout', () => {
+    const w = world({ node: `[ "$2" = doctor ] && exit 0
+shift; { pwd; printf '%s\\n' "$@" "key=$BATON_KEY_FILE"; } >"$HOME/argv"
+exec sleep 600` });
+    try {
+      const out = spawnSync('bash', [SCRIPT, '--home', 'checkout'], { cwd: w.home, encoding: 'utf8', timeout: 120_000, env: {
+        PATH: `${w.bin}:${process.env.PATH}`, HOME: w.home, BATON_HOSTNAME: 'cloud-one', CLAUDE_CODE_SESSION_ID: 'ses_cloud1',
+        BATON_KEY: 'unused-key-material', BATON_KEY_FILE: 'keys/runner', BATON_CONFIG: 'host.json' } });
+      expect(out.status, out.stderr).toBe(0);
+      process.kill(Number(readFileSync(join(CACHE(w.home), 'runner.pid'), 'utf8')), 'SIGTERM');
+      const argv = readFileSync(join(w.home, 'argv'), 'utf8').trim().split('\n');
+      expect(argv[argv.indexOf('--home') + 1]).toBe(w.checkout);
+      expect(argv[argv.indexOf('--config') + 1]).toBe(join(w.home, 'host.json'));
+      expect(argv.at(-1)).toBe(`key=${join(w.home, 'keys/runner')}`);
+      expect(argv[0]).toMatch(/\/checkout$/);
     } finally { w.cleanup(); }
   });
 

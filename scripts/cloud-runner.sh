@@ -15,8 +15,9 @@
 #            checkout — `baton run` takes the checkout's lock (R-BTN-131) and refuses a second.
 #   --legs   the legs it takes (default: run-tests, the one create-pr leg that starts no agent).
 #            With only run-tests the preflight asks for no model and the runner declares
-#            create-pr alone. With any other leg the preflight checks the whole grant, model
-#            included, and the runner declares the grant.
+#            create-pr alone. With any other leg the runner declares the grant and the preflight
+#            checks all of it. Only llm-call has a model check built in: an inference:* name with
+#            no check in runner.json is reported as unchecked, which is not a pass.
 #   --exit-when-idle-s   leave once Baton has had nothing to claim for this long (default: 300)
 #   --until  take no new claim from this instant on, an ISO timestamp with a time zone (default:
 #            four hours from now). A leg in flight finishes.
@@ -27,6 +28,7 @@
 #   BATON_KEY_FILE, BATON_KEY or BATON_TOKEN   the runner's credential, the first one set. Where
 #                                the environment's proxy adds the real one to requests to Baton,
 #                                BATON_TOKEN is a placeholder and the session never holds a key.
+#                                Make it no ordinary word: its value is masked in leg output.
 #   BATON_HOSTNAME               the name the key is registered under, shared by every container
 #   CLAUDE_CODE_SESSION_ID       this session's id — the runner's session_name (R-BTN-3)
 #   GH_TOKEN                     the GitHub identity a leg reads and writes with (R-BTN-144 keeps
@@ -47,6 +49,8 @@ CHECK_ONLY=0
 
 die() { echo "cloud-runner: $*" >&2; exit 2; }
 note() { echo "cloud-runner: $*"; }
+# The runner starts in the home checkout, so a path given relative to this directory is resolved here.
+absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$PWD/$1" ;; esac; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -66,10 +70,10 @@ done
 
 # The identity (§8.1): the credential, the hostname it is registered under, the session's name.
 # The order is the CLI's own (envAuth). A variable is named here, never its value (R-BTN-144).
-if [ -n "${BATON_KEY_FILE:-}" ]; then CRED="BATON_KEY_FILE ($BATON_KEY_FILE)"
+if [ -n "${BATON_KEY_FILE:-}" ]; then BATON_KEY_FILE="$(absolute "$BATON_KEY_FILE")"; export BATON_KEY_FILE; CRED="BATON_KEY_FILE ($BATON_KEY_FILE)"
 elif [ -n "${BATON_KEY:-}" ]; then CRED="BATON_KEY (the cloud environment's secret)"
 elif [ -n "${BATON_TOKEN:-}" ]; then CRED="BATON_TOKEN (it may be a placeholder: a cloud environment's proxy can add the real credential to requests to Baton)"
-else die "no credential: BATON_KEY_FILE, BATON_KEY and BATON_TOKEN are all unset — the environment's owner sets one; where its proxy adds the credential, BATON_TOKEN set to any placeholder will do"
+else die "no credential: BATON_KEY_FILE, BATON_KEY and BATON_TOKEN are all unset — the environment's owner sets one; where its proxy adds the credential, BATON_TOKEN set to any distinctive placeholder will do"
 fi
 [ -n "${BATON_HOSTNAME:-}" ] || die "BATON_HOSTNAME is not set — the name the key is registered under, shared by every container of this cloud environment (§8.1)"
 SESSION="${CLAUDE_CODE_SESSION_ID:-}"
@@ -88,7 +92,7 @@ done
 # The run's bounds, checked here so --check finds a bad one too (baton run checks the rest).
 [[ "$IDLE_S" =~ ^[0-9]{1,5}$ && $((10#$IDLE_S)) -le 86400 ]] || die "--exit-when-idle-s: an integer from 0 to 86400 (got: $IDLE_S)"
 LEGS="${LEGS//[[:space:]]/}"
-[[ "$LEGS" =~ ^[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*$ ]] || die "--legs: comma-separated leg names (got: $LEGS)"
+[[ "$LEGS" =~ ^[a-z][a-z0-9-]{0,39}(,[a-z][a-z0-9-]{0,39}){0,49}$ ]] || die "--legs: 1 to 50 comma-separated leg names (got: $LEGS)"
 UNTIL="$(node -e '
   const given = process.argv[1];
   const at = given === "" ? Date.now() + 4 * 3600_000 : /(?:Z|[+-]\d\d:\d\d)$/i.test(given) ? Date.parse(given) : NaN;
@@ -104,6 +108,7 @@ fi
 
 # The home checkout: a clean clone of the registered repository — legs run in its working tree
 # (R-BTN-131), so uncommitted changes are the next leg's to trip over.
+HOME_DIR="$(absolute "$HOME_DIR")"
 [ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "home: $HOME_DIR is not a git checkout"
 STATUS="$(git -C "$HOME_DIR" status --porcelain 2>&1)" || die "home: git cannot read $HOME_DIR ($STATUS)"
 [ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first"
@@ -131,7 +136,7 @@ fi
 # writes its own, naming every variable of this session the CLI takes for a secret (the endings
 # are mask.ts's namesASecret; a test holds the two together). It is written outside the cache
 # first, so --check leaves nothing behind.
-CONFIG="${BATON_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/baton/runner.json}"
+CONFIG="$(absolute "${BATON_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/baton/runner.json}")"
 OWN_CONFIG=""
 if [ -z "${BATON_CONFIG:-}" ] && [ ! -e "$CONFIG" ]; then
   OWN_CONFIG="$CACHE/runner.json"
