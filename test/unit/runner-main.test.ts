@@ -2814,6 +2814,157 @@ describe('S-BTN-435 role preflight', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  /** Doctor on a checkout whose tools are the shell scripts given; a missing one is not on PATH. */
+  const preflight = async (capability: string, tools: Record<string, string>, o: { args?: string[]; agentCommand?: string; origin?: string | null;
+    env?: Record<string, string>; config?: Record<string, unknown>; timeoutMs?: number } = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-474-'));
+    try {
+      const checkout = join(dir, 'checkout');
+      const bin = join(dir, 'bin');
+      const config = join(dir, 'runner.json');
+      const calls = join(dir, 'calls');
+      mkdirSync(join(checkout, '.baton'), { recursive: true });
+      mkdirSync(bin);
+      writeFileSync(calls, '');
+      execFileSync('git', ['init', '-q', checkout]);
+      if (o.origin !== null) execFileSync('git', ['-C', checkout, 'remote', 'add', 'origin', o.origin ?? 'https://github.com/Example/Arena.git']);
+      if (o.agentCommand) writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: o.agentCommand }));
+      writeFileSync(config, JSON.stringify({ mask_env: ['BATON_TOKEN'], ...o.config }));
+      for (const [name, body] of Object.entries(tools)) writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${body}\n`, { mode: 0o700 });
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: [capability] }, { headers: versions }));
+      const text: string[] = [];
+      const json: string[] = [];
+      const args = ['--home', checkout, '--config', config, ...o.args ?? []];
+      const env = { ...runnerEnv, ...o.env, PATH: bin };
+      const code = await doctorMain([...args, '--json'], baton, env, (line) => json.push(line), o.timeoutMs);
+      const called = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+      expect(await doctorMain(args, baton, env, (line) => text.push(line), o.timeoutMs)).toBe(code);
+      const checks = (JSON.parse(json[0]) as { checks: { check: string; status: string; detail?: string; fix?: string }[] }).checks;
+      return { code, called, output: [...text, ...json].join('\n'), row: (check: string) => checks.find((c) => c.check === check) };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+
+  // B-714: a proxy adds the real credential, so the stored token says nothing about access.
+  const apiOnly = '[ "$1" = api ]';
+  const login = '[ "$1 $2" != "auth status" ]';
+
+  it('S-BTN-474: passes the forge login on a read of origin that works, whatever gh says about the stored token', async () => {
+    const t = await preflight('create-pr', { gh: apiOnly, git: 'exit 0' });
+    expect(t.code).toBe(0);
+    expect(t.row('create-pr: forge login')).toEqual({ check: 'create-pr: forge login', status: 'pass' });
+    expect(t.row('capability create-pr')?.status).toBe('pass');
+    expect(t.called).toEqual(['gh api --hostname github.com --silent repos/example/arena',
+      expect.stringMatching(/^git push --dry-run --no-verify origin HEAD:refs\/baton\/doctor-/)]);
+  });
+
+  it.each([
+    ['the read and the stored token both fail', 'exit 1'],
+    ['only the stored token is good', '[ "$1" = auth ]'],
+  ])('S-BTN-474: fails the forge login when %s', async (_name, gh) => {
+    const t = await preflight('create-pr', { gh, git: 'exit 0' });
+    expect(t.code).toBe(1);
+    expect(t.row('create-pr: forge login')).toMatchObject({ status: 'fail', fix: expect.stringContaining("read origin's repository") });
+    expect(t.row('capability create-pr')?.status).toBe('fail');
+  });
+
+  it('S-BTN-474: a read does not stand for the dry-run push', async () => {
+    const t = await preflight('create-pr', { gh: apiOnly, git: 'exit 1' });
+    expect(t.row('create-pr: forge login')?.status).toBe('pass');
+    expect(t.row('create-pr: dry-run push')?.status).toBe('fail');
+    expect(t.row('capability create-pr')?.status).toBe('fail');
+  });
+
+  it.each([
+    ['git@github.com:Example/Arena.git', '--hostname github.com '],
+    ['ssh://git@github.com/Example/Arena.git', '--hostname github.com '],
+    ['git@ssh.github.com:Example/Arena.git', '--hostname github.com '],
+    ['https://github.example.com/Example/Arena', '--hostname github.example.com '],
+    ['http://127.0.0.1:41999/git/Example/Arena', ''],
+  ])('S-BTN-474: reads the repository origin names: %s', async (origin, host) => {
+    const t = await preflight('create-pr', { gh: login, git: 'exit 0' }, { origin });
+    expect(t.row('create-pr: forge login')?.status).toBe('pass');
+    expect(t.called.find((c) => c.startsWith('gh api'))).toBe(`gh api ${host}--silent repos/example/arena`);
+  });
+
+  it.each([['https://gitlab.com/example/arena'], ['/srv/git/arena.git'], [null]])(
+    'S-BTN-474: leaves the forge login unchecked, never passed, where gh has no repository to read: %s', async (origin) => {
+      const t = await preflight('create-pr', { gh: 'exit 0', git: 'exit 0' }, { origin });
+      expect(t.called.filter((c) => c.startsWith('gh'))).toEqual([]);
+      expect(t.row('create-pr: forge login')).toMatchObject({ status: 'unchecked', detail: 'origin names no repository gh can read' });
+      expect(t.row('capability create-pr')?.status).toBe('unchecked');
+      expect((await preflight('create-pr', { git: 'exit 1' }, { origin })).row('capability create-pr')?.status).toBe('fail');
+    });
+
+  it.each([['https://github.example.com:8443/example/arena'], ['git@github-work:example/arena.git'], ['git@gitlab.example.com:group/sub/arena.git']])(
+    "S-BTN-474: leaves the forge login unchecked where gh holds no login for origin's host: %s", async (origin) => {
+      const t = await preflight('create-pr', { gh: 'exit 1', git: 'exit 0' }, { origin });
+      expect(t.code).toBe(0);
+      expect(t.called.filter((c) => c.startsWith('gh api'))).toEqual([]);
+      expect(t.row('create-pr: forge login')).toMatchObject({ status: 'unchecked', detail: "gh has no login for origin's host" });
+      expect(t.row('capability create-pr')?.status).toBe('unchecked');
+    });
+
+  it('S-BTN-474: fails a read that a login exists for, and a missing gh, on a host of its own', async () => {
+    const origin = 'https://github.example.com/example/arena';
+    for (const tools of [{ gh: '[ "$1" = auth ]', git: 'exit 0' }, { git: 'exit 0' }] as Record<string, string>[]) {
+      expect((await preflight('create-pr', tools, { origin })).row('create-pr: forge login')?.status).toBe('fail');
+    }
+  });
+
+  it.each([
+    ['is missing', {}, 'opencode is not installed or not on PATH'],
+    ['times out', { opencode: 'exec /bin/sleep 20' }, 'opencode timed out after 0.3s'],
+    ['exits with an error', { opencode: 'exit 3' }, 'opencode exited with code 3'],
+    ['is killed', { opencode: 'kill -TERM $$' }, 'opencode was stopped by SIGTERM'],
+    ['answers something else', { opencode: 'echo not today' }, 'opencode gave another answer'],
+  ])('S-BTN-474: says so when the agent %s', async (_name, tools: Record<string, string>, detail) => {
+    const t = await preflight('llm-call', tools, { timeoutMs: 300 });
+    expect(t.code).toBe(1);
+    expect(t.row('capability llm-call')).toMatchObject({ status: 'fail', detail });
+  });
+
+  it("S-BTN-474: says that a leg runs the checkout's agent, not the harness the operator named", async () => {
+    const note = (runs: string) => `a leg runs ${runs}, from the checkout's agent_command, not --harness claude-code`;
+    const named = { args: ['--harness', 'claude-code'], agentCommand: 'opencode run --auto prompt' };
+    const missing = await preflight('llm-call', { claude: 'echo ready' }, named);
+    expect(missing.row('runner config')).toEqual({ check: 'runner config', status: 'pass', detail: note('opencode') });
+    expect(missing.row('capability llm-call')).toMatchObject({ status: 'fail', detail: 'opencode is not installed or not on PATH' });
+    expect(missing.called).toEqual([]);
+    // Whatever the grant holds.
+    expect((await preflight('agent-venue', {}, named)).row('runner config')?.detail).toBe(note('opencode'));
+
+    // Neither run nor named by its path.
+    for (const [command, runs] of [['./odd-agent run', 'a custom command'], ['/opt/odd/opencode run', 'opencode']]) {
+      const custom = await preflight('llm-call', { opencode: 'echo ready' }, { ...named, agentCommand: command });
+      expect(custom.row('runner config')?.detail).toBe(note(runs));
+      expect(custom.row('capability llm-call')).toEqual({ check: 'capability llm-call', status: 'unchecked', detail: 'Configure a runner.json check for this agent command' });
+      expect(custom.called).toEqual([]);
+      expect(custom.output).not.toContain('odd');
+    }
+  });
+
+  it.each([
+    ['the same program', { args: ['--harness', 'claude-code'], agentCommand: 'claude -p prompt' }],
+    ['the same program by its path', { args: ['--harness', 'claude-code'], agentCommand: '/usr/local/bin/claude -p prompt' }],
+    ['no agent_command in the checkout', { args: ['--harness', 'claude-code'] }],
+    ['no harness named', { agentCommand: 'claude -p prompt' }],
+  ])('S-BTN-474: says nothing about the harness with %s', async (_name, o) => {
+    expect((await preflight('agent-venue', {}, o)).row('runner config')).toEqual({ check: 'runner config', status: 'pass' });
+  });
+
+  it('S-BTN-474: never prints what a child said', async () => {
+    const secret = 'unlisted-credential-6d1f';
+    const leak = `echo ${secret}; echo ${secret} >&2; exit 1`;
+    const forge = await preflight('create-pr', { gh: leak, git: leak });
+    expect(forge.row('create-pr: dry-run push')?.status).toBe('fail');
+    expect(forge.output).not.toContain(secret);
+    for (const opencode of [leak, `echo ${secret}`]) {
+      const agent = await preflight('llm-call', { opencode });
+      expect(agent.row('capability llm-call')?.status).toBe('fail');
+      expect(agent.output).not.toContain(secret);
+    }
+  });
+
   it('signs the read-only sync diagnostic with the configured sync key ahead of a bearer token', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-sync-'));
     try {
