@@ -47,16 +47,19 @@ The builtin executor has a check of its own for two names, used when `runner.jso
 
 - **`llm-call`** prompts Claude or OpenCode with the configured model flag, if one is present. A
   failed row names the program and whether it is missing, timed out, exited with an error or gave
-  another answer. It never shows what the program printed. A leg runs the checkout's
-  `agent_command`, which wins over `--harness`. When you name a harness and the checkout runs
-  another program, the row says so: install that program, or change `agent_command`. For custom
-  agent commands or models resolved by a wrapper, supply a named host check.
+  another answer. It never shows what the program printed. For custom agent commands or models
+  resolved by a wrapper, supply a named host check.
 - **`create-pr`** has two parts, and both must pass. *Forge login* reads `origin`'s repository with
   `gh api`. It ignores `gh auth status`, which judges the stored token and is wrong when a proxy
   adds the real credential. It is `unchecked` when `origin` names no repository that `gh` can read,
-  such as a local path or gitlab.com. *Dry-run push* pushes to `origin` without creating the scratch
-  ref, because reading a repository does not show that the runner can push to it. On a self-hosted
-  forge that is not GitHub, supply a named host check.
+  such as a local path or gitlab.com, or a host that `gh` holds no login for, such as an SSH alias
+  or a self-hosted forge; supply a named host check there. *Dry-run push* pushes to `origin`
+  without creating the scratch ref, because reading a repository does not show that the runner can
+  push to it.
+
+A leg runs the checkout's `agent_command`, which wins over `--harness`. When you name a harness and
+the checkout runs another program, the `runner config` row says so: install that program, or change
+`agent_command`.
 
 The owner's freshness limit defaults to 900 seconds; set `--sync-interval-s` to the actual
 schedule. The unsigned webhook probe checks Baton's route, not end-to-end forge delivery.

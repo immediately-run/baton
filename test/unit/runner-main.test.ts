@@ -2846,6 +2846,7 @@ describe('S-BTN-435 role preflight', () => {
 
   // B-714: a proxy adds the real credential, so the stored token says nothing about access.
   const apiOnly = '[ "$1" = api ]';
+  const login = '[ "$1 $2" != "auth status" ]';
 
   it('S-BTN-474: passes the forge login on a read of origin that works, whatever gh says about the stored token', async () => {
     const t = await preflight('create-pr', { gh: apiOnly, git: 'exit 0' });
@@ -2876,11 +2877,13 @@ describe('S-BTN-435 role preflight', () => {
   it.each([
     ['git@github.com:Example/Arena.git', '--hostname github.com '],
     ['ssh://git@github.com/Example/Arena.git', '--hostname github.com '],
+    ['git@ssh.github.com:Example/Arena.git', '--hostname github.com '],
     ['https://github.example.com/Example/Arena', '--hostname github.example.com '],
     ['http://127.0.0.1:41999/git/Example/Arena', ''],
   ])('S-BTN-474: reads the repository origin names: %s', async (origin, host) => {
-    const t = await preflight('create-pr', { gh: apiOnly, git: 'exit 0' }, { origin });
-    expect(t.called[0]).toBe(`gh api ${host}--silent repos/example/arena`);
+    const t = await preflight('create-pr', { gh: login, git: 'exit 0' }, { origin });
+    expect(t.row('create-pr: forge login')?.status).toBe('pass');
+    expect(t.called.find((c) => c.startsWith('gh api'))).toBe(`gh api ${host}--silent repos/example/arena`);
   });
 
   it.each([['https://gitlab.com/example/arena'], ['/srv/git/arena.git'], [null]])(
@@ -2891,6 +2894,22 @@ describe('S-BTN-435 role preflight', () => {
       expect(t.row('capability create-pr')?.status).toBe('unchecked');
       expect((await preflight('create-pr', { git: 'exit 1' }, { origin })).row('capability create-pr')?.status).toBe('fail');
     });
+
+  it.each([['https://github.example.com:8443/example/arena'], ['git@github-work:example/arena.git'], ['git@gitlab.example.com:group/sub/arena.git']])(
+    "S-BTN-474: leaves the forge login unchecked where gh holds no login for origin's host: %s", async (origin) => {
+      const t = await preflight('create-pr', { gh: 'exit 1', git: 'exit 0' }, { origin });
+      expect(t.code).toBe(0);
+      expect(t.called.filter((c) => c.startsWith('gh api'))).toEqual([]);
+      expect(t.row('create-pr: forge login')).toMatchObject({ status: 'unchecked', detail: "gh has no login for origin's host" });
+      expect(t.row('capability create-pr')?.status).toBe('unchecked');
+    });
+
+  it('S-BTN-474: fails a read that a login exists for, and a missing gh, on a host of its own', async () => {
+    const origin = 'https://github.example.com/example/arena';
+    for (const tools of [{ gh: '[ "$1" = auth ]', git: 'exit 0' }, { git: 'exit 0' }] as Record<string, string>[]) {
+      expect((await preflight('create-pr', tools, { origin })).row('create-pr: forge login')?.status).toBe('fail');
+    }
+  });
 
   it.each([
     ['is missing', {}, 'opencode is not installed or not on PATH'],
@@ -2905,27 +2924,32 @@ describe('S-BTN-435 role preflight', () => {
   });
 
   it("S-BTN-474: says that a leg runs the checkout's agent, not the harness the operator named", async () => {
-    const note = "a leg runs opencode, from the checkout's agent_command, not --harness claude-code";
+    const note = (runs: string) => `a leg runs ${runs}, from the checkout's agent_command, not --harness claude-code`;
     const named = { args: ['--harness', 'claude-code'], agentCommand: 'opencode run --auto prompt' };
     const missing = await preflight('llm-call', { claude: 'echo ready' }, named);
-    expect(missing.row('capability llm-call')).toMatchObject({ status: 'fail', detail: `opencode is not installed or not on PATH; ${note}` });
+    expect(missing.row('runner config')).toEqual({ check: 'runner config', status: 'pass', detail: note('opencode') });
+    expect(missing.row('capability llm-call')).toMatchObject({ status: 'fail', detail: 'opencode is not installed or not on PATH' });
     expect(missing.called).toEqual([]);
-    expect((await preflight('llm-call', { opencode: 'echo ready' }, named)).row('capability llm-call')).toEqual({ check: 'capability llm-call', status: 'pass', detail: note });
-    const hostCheck = { capabilities: [{ name: 'llm-call', check: [process.execPath, '-e', 'void 0'] }] };
-    expect((await preflight('llm-call', {}, { ...named, config: hostCheck })).row('capability llm-call')).toEqual({ check: 'capability llm-call', status: 'pass', detail: note });
+    // Whatever the grant holds.
+    expect((await preflight('agent-venue', {}, named)).row('runner config')?.detail).toBe(note('opencode'));
 
-    const custom = await preflight('llm-call', {}, { ...named, agentCommand: './odd-agent run' });
-    expect(custom.row('capability llm-call')).toEqual({ check: 'capability llm-call', status: 'unchecked',
-      detail: "Configure a runner.json check for this agent command; a leg runs a custom command, from the checkout's agent_command, not --harness claude-code" });
-    expect(custom.output).not.toContain('odd-agent');
+    // Neither run nor named by its path.
+    for (const [command, runs] of [['./odd-agent run', 'a custom command'], ['/opt/odd/opencode run', 'opencode']]) {
+      const custom = await preflight('llm-call', { opencode: 'echo ready' }, { ...named, agentCommand: command });
+      expect(custom.row('runner config')?.detail).toBe(note(runs));
+      expect(custom.row('capability llm-call')).toEqual({ check: 'capability llm-call', status: 'unchecked', detail: 'Configure a runner.json check for this agent command' });
+      expect(custom.called).toEqual([]);
+      expect(custom.output).not.toContain('odd');
+    }
   });
 
   it.each([
     ['the same program', { args: ['--harness', 'claude-code'], agentCommand: 'claude -p prompt' }],
+    ['the same program by its path', { args: ['--harness', 'claude-code'], agentCommand: '/usr/local/bin/claude -p prompt' }],
     ['no agent_command in the checkout', { args: ['--harness', 'claude-code'] }],
     ['no harness named', { agentCommand: 'claude -p prompt' }],
   ])('S-BTN-474: says nothing about the harness with %s', async (_name, o) => {
-    expect((await preflight('llm-call', { claude: 'echo ready' }, o)).row('capability llm-call')).toEqual({ check: 'capability llm-call', status: 'pass' });
+    expect((await preflight('agent-venue', {}, o)).row('runner config')).toEqual({ check: 'runner config', status: 'pass' });
   });
 
   it('S-BTN-474: never prints what a child said', async () => {
