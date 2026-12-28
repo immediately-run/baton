@@ -1,0 +1,50 @@
+---
+id: B-685
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-685 — Reserve one target across a suspended test and a successor claim
+depends_on: [B-684, B-680, B-698]
+project: baton
+repos: [baton]
+description: A capacity seat ends with its claim and leaves an opening between a final test and a separate publisher.
+---
+
+**Depends on:** B-684, B-680, B-698.
+
+**Spec:** [BATON_SPEC §6.11](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1), [BATON_SPEC §9.3](../spec/BATON_SPEC/09-claims.md#sec-9-3).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A capacity seat ends with its claim and leaves an opening between a final test and a separate publisher.
+
+B-607 owns the proposed single-claim seat and in-merge test. This generic mechanism spans claims and manual requests and does not change seat semantics.
+
+### What to build
+
+1. Add an opt-in tenant reservation indexed by the canonical resource shared with the operation record. Store ticket lineage or manual request, bound input revision, head, holder, allowed phases, absolute expiry, budget counters and generation. Use an append-only migration.
+2. Serialize acquisition with claim, in-claim advance and the operation guard. Check eligible capacity before queuing demand. Refuse contention as a yield that releases worker resources without spending an attempt.
+3. During suspension retain only a bounded turn. Authorize a named successor after fencing the prior writer. Validate reservation identity at prepare and dispatch. Cancel unused authority at expiry or revocation and preserve any outstanding operation.
+4. Bind publisher requests to the authenticated installation generation from B-698. Reject a delayed pre-transfer mutation at the actual transaction. Manual requests keep their own independently verified authorization.
+
+### Trust
+
+Baton allocates turns using current credentials and server time. Course readers supply verified resource identity. Holding a turn conveys no forge permission.
+
+### Invariants
+
+One exclusive writer per target across participating arenas of a tenant. A transfer changes neither deadline nor counters. Unrelated targets continue. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still fences a lost lease.
+
+### Exit criteria
+
+- [ ] Add `test/integration/` scenarios to `npm test` on both backends. Race claim against advance from different arenas sharing a resource. Assert one acquisition, zero attempts spent on contention and progress on a distinct ref.
+- [ ] With `setClock`, suspend and transfer between hosts, try a wrong successor and replay old authority. Race expiry against dispatch in both orders. Assert no second permission and no loss of an outstanding write.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

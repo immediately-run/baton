@@ -20,6 +20,8 @@
 // (`RequestRing`, R-BTN-87 — in memory, emptied by a restart), the counts the envelope's own
 // (`Capacity.counts`), and what no store holds — a session's last use and client address, the
 // store's size in bytes, a probe's added time — is left out and named in `not_built`.
+import { staleDibber } from '../dibber';
+import { servedDibberVersions } from '../http';
 import { keysNotice } from '../views';
 import { sha256Hex } from '../runnerApi';
 import type { ReadCtx, ReadRoute } from './kit';
@@ -149,6 +151,7 @@ function instanceOverview(cx: ReadCtx) {
       keys: keysNotice(cx.core),
       ...cx.core.capacity.envelopeWarnings(figures),
       stale_clients: cx.core.runners.staleClients(cx.core.runners.runnersView(now), cx.core.instance.recommendedClient()),
+      stale_dibber: staleDibber(cx.store, servedDibberVersions(cx.config, cx.core.instance.recommendedDibber()).recommended),
       stale_skills_no_course: cx.core.claims.staleSkills(now).filter((r) => r.repository_id == null),
     },
     // What the ticket lists and no store holds: the store's size in bytes.

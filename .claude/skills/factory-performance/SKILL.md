@@ -26,8 +26,11 @@ node .claude/skills/factory-performance/measure.mjs --from 2026-12-01T08:36 --sp
 - `--tickets B-1,B-2`: read only these. Otherwise every ticket with a `claude/<ID>-*` branch whose PR
   was updated since `--from`. For a runner session, use the tickets it claimed, so the two windows
   hold the same work.
-- `--log-ref REF`: the ref whose `docs/interventions.mdx` is counted. The default, `origin/main`,
-  misses entries in an unmerged records PR: name its branch.
+- `--hq PATH` points to the HQ checkout (default `../hq`). Fetch its latest records first.
+  `--log-ref REF` selects the **HQ** ref (default `origin/main`). To include an unmerged
+  records PR, name its fetched branch. Missing history displays as “log not read”.
+  The counter reads UTC start times from filenames in `factory/interventions/`.
+  Date-only records count only in windows covering their whole UTC day.
 - `--json` also writes the result to a file, for a later comparison.
 
 Ask the user for the window only if it is unclear; otherwise take the last 24 hours, or the time

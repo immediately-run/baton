@@ -13,7 +13,7 @@ import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
 import type { WorkAttestation } from './attestations';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
-import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
+import { CLIENT_VERSION_MAX, DIBBER_VERSION, compareVersions, isDibberVersion, parseDibberFormatVersion, parseVersion } from '../shared/versions.mjs';
 import { MAX_CLAIMS_CAP, ROLES } from '../shared/vocabulary.mjs';
 import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
@@ -1229,6 +1229,22 @@ export const TICKET_VERSION = /^[A-Za-z0-9._:+/=-]{1,128}$/;
  *  (`ticket-b`, `rule`, `scenario`, `gate`, `migration`). */
 export const SEQUENCE_KIND = /^[a-z][a-z0-9-]{0,31}$/;
 
+export interface DibberSource { pin?: string; spec?: string; reads: string }
+
+export function checkDibberSource(v: unknown): asserts v is DibberSource {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) bad('source.dibber', 'must be an object');
+  const d = v as Record<string, unknown>;
+  for (const k of Object.keys(d)) if (!['pin', 'spec', 'reads'].includes(k)) bad('source.dibber', 'unknown field');
+  if (d.pin !== undefined && !isDibberVersion(d.pin)) bad('source.dibber.pin', 'must be a Dibber version');
+  if (d.spec !== undefined && !parseDibberFormatVersion(d.spec)) bad('source.dibber.spec', 'must be a format version');
+  if (!parseDibberFormatVersion(d.reads)) bad('source.dibber.reads', 'must be a format version');
+}
+
+export function checkRecommendedDibber(v: unknown): string {
+  if (isDibberVersion(v) && compareVersions(v, DIBBER_VERSION) >= 0) return v;
+  return bad('recommended_dibber', `must be a Dibber version at or above ${DIBBER_VERSION}`);
+}
+
 /** B-176 (§4.3 R-BTN-199): what `POST …/sequences/{kind}/next` carries — a `floor`, the highest
  *  number the caller sees in git, and `for`, a ticket the number is for. `for` is recorded,
  *  never trusted: it names a ticket for the event, and decides nothing. */
@@ -1456,6 +1472,17 @@ export function checkResync(body: unknown): { repository: string } {
   if (b.force !== undefined || b.sha !== undefined) bad('force', 'a forced resync is not built (R-BTN-11): a rewritten history is held, and accepted with POST /v1/ui/board/accept');
   for (const k of Object.keys(b)) if (k !== 'repository') bad(`body.${k}`, 'unknown field');
   return { repository: checkRepositoryId(b.repository) };
+}
+
+export function checkInvestigation(course: string, body: unknown) {
+  if (!isObj(body) || Object.keys(body).some(k => !['leg','notice','reraised','focus'].includes(k)) ||
+    typeof body.notice !== 'number' || !Number.isSafeInteger(body.notice) || body.notice < 0 ||
+    typeof body.reraised !== 'number' || !Number.isSafeInteger(body.reraised) || body.reraised < 0 ||
+    typeof body.focus !== 'string' || !['priority','retry','recurrence','runner'].includes(body.focus)) {
+    return bad('body', 'expected a queue leg, warning id, generation and investigation focus');
+  }
+  return { course: matches(COURSE_ID, 'course')(course), leg: matches(COURSE_ID, 'leg')(body.leg),
+    notice: body.notice, reraised: body.reraised, focus: body.focus as import('../shared/recovery').Focus };
 }
 
 /** §6.7: the owner's resolution of an unconfirmed completion. */

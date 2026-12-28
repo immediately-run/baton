@@ -8,7 +8,7 @@ export { TicketLink } from '../../lib/TicketLabel';
 import { ExtLink } from '../../lib/links';
 import { Text, textOf } from '../../lib/Text';
 import { Badge, CliLine, type Tone } from '../../lib/ui';
-import type { Condition, Question } from './types';
+import type { Condition, Question, Waiting } from './types';
 import './conditions.css';
 
 export interface Kind {
@@ -35,6 +35,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['baton.course-refused', { name: 'Course file refused', glyph: '■', tone: 'bad' }],
   ['baton.course-changed', { name: 'Course changed under a queued leg', glyph: '▲', tone: 'warn' }],
   ['baton.capability-missing', { name: 'Capability missing', glyph: '▲', tone: 'warn' }],
+  ['baton.dibber', { name: 'Dibber compatibility notice', glyph: '▲', tone: 'warn' }],
   ['baton.queue-over', { name: 'Queue over its limit', glyph: '▲', tone: 'warn' }],
   ['baton.deadlock', { name: 'Course deadlock check', glyph: '▲', tone: 'warn' }],
   ['baton.unconfirmed', { name: 'Completion not confirmed', glyph: '▲', tone: 'warn' }],
@@ -56,6 +57,16 @@ export function kindOf(c: Pick<Condition, 'type' | 'disposition'>): Kind {
 export function conditionKind(value: unknown): string {
   const type = textOf(value);
   return CORE_KINDS.find(([t]) => type === t || type.startsWith(`${t}.`))?.[0] ?? type;
+}
+
+/** Only `waiting` measures chain impact. Older reads may supply just direct `unblocks`. */
+export function WaitingTickets({ waiting, repository }: { waiting?: Waiting; repository: string }) {
+  if (!waiting) return <p>Waiting count unavailable.</p>;
+  const ids = waiting.ids.slice(0, 50);
+  return <p>{waiting.truncated ? 'At least ' : ''}<Text value={waiting.count} /> {waiting.count === 1 ? 'ticket is' : 'tickets are'} waiting on this ticket
+    {ids.length ? <>: {ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</> : null}
+    {waiting.count > ids.length ? <> (showing {ids.length})</> : null}.
+  </p>;
 }
 
 export function UnrankedDetail({ condition, repository }: { condition: Condition; repository: string }) {
