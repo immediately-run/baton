@@ -191,6 +191,24 @@ it('rejects a plain std:decision@1 schema violation without writing decision sta
   expect(await rows('SELECT 1 FROM leg_outputs WHERE ticket_id = ?', 'docs:I')).toEqual([]);
 });
 
+it('refuses a direct answer when the station requires an output other than answer (rule entry)', async () => {
+  git.registry = [course(4, 3, { course: { ...PERSON, stations: { ...PERSON.stations,
+    adjudicated: { label: 'Adjudicated', entry: [{ output: 'document', schema: 'std:url@1' }] },
+  } } })];
+  atDecide('P');
+  expect((await git.postWithHistory(['P'])).status).toBe(200);
+  const before = await station('P');
+  const history = await kinds('P');
+  const { path, body } = answerPlan('docs:P', 'ship');
+  expect(await keyCall(owner, path, body)).toMatchObject({
+    status: 409, json: { code: 'not-eligible', rule: 'entry', rule_code: 'output-invalid' },
+  });
+  expect(await station('P')).toEqual(before);
+  expect(await kinds('P')).toEqual(history);
+  expect(await answerRow('P')).toEqual([{ option: null, answered_by: null }]);
+  expect(await rows('SELECT 1 FROM leg_outputs WHERE ticket_id = ?', 'docs:P')).toEqual([]);
+});
+
 it('with attestation-only answers a configured key can answer without owning the repository, but the sync and ordinary owner cannot', async () => {
   atDecide('P');
   expect((await git.postWithHistory(['P'])).status).toBe(200);

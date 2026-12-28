@@ -6,6 +6,8 @@ order: 90
 ---
 A queued person leg is stored with its question and listed under Needs you; no runner may claim it; the person's answer arrives as a `fact-arrival` with the answer as its output; an answer naming no option is refused; an expired question arrives at its expiry outcome, and a later answer is `arrival-unapplied`. When a runner queues a person leg without a question, a direct answer gets a visit id and the
 next leg reads it as a valid `std:decision@1` input. A direct answer that fails the schema is
-refused without recording an output or moving the ticket.
+refused `invalid-params`. A direct answer to an option whose destination requires an output
+other than `answer` is refused `not-eligible` (rule `entry`). Neither refusal records an output
+or moves the ticket.
 
-**Rules:** R-BTN-116
+**Rules:** R-BTN-109, R-BTN-116
