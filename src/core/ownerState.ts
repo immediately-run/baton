@@ -491,8 +491,8 @@ export class OwnerState {
   }
 
   private schemaVersion(): number {
-    // Arena notices and the live boards from which they are derived aren't exported.
-    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id <> ?', DEPENDENCY_NOTICE_BACKFILL)[0].n;
+    // Arena notices, the live boards from which they are derived, and deferred person answers aren't exported.
+    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, 222)', DEPENDENCY_NOTICE_BACKFILL)[0].n;
   }
 
   /** Step 4 (§4.8): the import — one transaction, into an empty Baton of the same schema, every

@@ -68,6 +68,7 @@ interface QuestionRow {
   answered_by: string | null;
   option: string | null;
   answered_ref: string | null;
+  pending_id: string | null;
   pending_leg: string | null;
   pending_option: string | null;
   pending_reached: string | null;
@@ -230,6 +231,7 @@ export class Questions {
            answered_by = CASE WHEN ? THEN ticket_questions.answered_by END,
            option = CASE WHEN ? THEN ticket_questions.option END,
            answered_ref = CASE WHEN ? THEN ticket_questions.answered_ref END,
+           pending_id = CASE WHEN ? THEN ticket_questions.pending_id END,
            pending_leg = CASE WHEN ? THEN ticket_questions.pending_leg END,
            pending_option = CASE WHEN ? THEN ticket_questions.pending_option END,
            pending_reached = CASE WHEN ? THEN ticket_questions.pending_reached END,
@@ -239,7 +241,7 @@ export class Questions {
            pending_value_ref = CASE WHEN ? THEN ticket_questions.pending_value_ref END`,
         id, q.id, leg, url, q.severity ?? null, JSON.stringify(options), now,
         keepAnswer, keepAnswer, keepAnswer, keepAnswer,
-        keepPending, keepPending, keepPending, keepPending, keepPending, keepPending, keepPending);
+        keepPending, keepPending, keepPending, keepPending, keepPending, keepPending, keepPending, keepPending);
       // `question-posted` once per id: only a new one logs (§4.4).
       if (have?.question_id !== q.id) {
         logEvent(this.c.store, now, 'question-posted', 'sync', { ticket: id, question: q.id, leg, ...(options.length ? { options } : {}) }, id);
@@ -422,14 +424,14 @@ export class Questions {
       const mine = stored?.leg === leg ? stored : null;
       this.exec(
         `INSERT INTO ticket_questions (ticket_id, question_id, leg, url, severity, options_json, posted_at,
-            pending_leg, pending_option, pending_reached, pending_by, pending_ref, pending_at, pending_value_ref)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (ticket_id) DO UPDATE SET leg = excluded.leg, pending_leg = excluded.pending_leg, pending_option = excluded.pending_option,
+            pending_id, pending_leg, pending_option, pending_reached, pending_by, pending_ref, pending_at, pending_value_ref)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (ticket_id) DO UPDATE SET leg = excluded.leg, pending_id = excluded.pending_id, pending_leg = excluded.pending_leg, pending_option = excluded.pending_option,
            pending_reached = excluded.pending_reached, pending_by = excluded.pending_by,
            pending_ref = excluded.pending_ref, pending_at = excluded.pending_at, pending_value_ref = excluded.pending_value_ref,
            question_id = coalesce(excluded.question_id, ticket_questions.question_id)`,
         id, mine?.question_id ?? null, leg, mine?.url ?? null, mine?.severity ?? null, mine?.options_json ?? '[]',
-        stored?.posted_at ?? this.c.now(), leg, option.id, option.reached, who.by, who.ref ?? null, this.c.now(), valueRef ?? null);
+        stored?.posted_at ?? this.c.now(), value.id || null, leg, option.id, option.reached, who.by, who.ref ?? null, this.c.now(), valueRef ?? null);
       return { reached: option.reached, deferred: true };
     }
     for (const granted of option.grants ?? []) this.c.restartRuns(id, granted);
@@ -450,17 +452,17 @@ export class Questions {
    *  longer meets every other condition then is recorded (unapplied or invalid) by `apply`
    *  itself; the pending goes either way. */
   applyPending(): void {
-    const due = this.rows<{ ticket_id: string; leg: string; option: string; reached: string; by: string; ref: string | null; value_ref: string | null }>(
-      `SELECT ticket_id, pending_leg AS leg, pending_option AS option, pending_reached AS reached, pending_by AS by, pending_ref AS ref, pending_value_ref AS value_ref
+    const due = this.rows<{ ticket_id: string; id: string | null; leg: string; option: string; reached: string; by: string; ref: string | null; value_ref: string | null }>(
+      `SELECT ticket_id, pending_id AS id, pending_leg AS leg, pending_option AS option, pending_reached AS reached, pending_by AS by, pending_ref AS ref, pending_value_ref AS value_ref
         FROM ticket_questions WHERE pending_option IS NOT NULL ORDER BY pending_at, ticket_id`);
     for (const p of due) {
       if (this.c.isHeld(p.ticket_id)) continue;
       this.exec(
-        `UPDATE ticket_questions SET pending_leg = NULL, pending_option = NULL, pending_reached = NULL,
+        `UPDATE ticket_questions SET pending_id = NULL, pending_leg = NULL, pending_option = NULL, pending_reached = NULL,
            pending_by = NULL, pending_ref = NULL, pending_at = NULL, pending_value_ref = NULL WHERE ticket_id = ?`, p.ticket_id);
       if (this.rows('SELECT 1 FROM closed_tickets WHERE ticket_id = ?', p.ticket_id).length) continue;
       this.apply(repositoryOf(p.ticket_id), p.ticket_id,
-        { id: '', leg: p.leg, option: p.option, reached: p.reached, ...(p.value_ref != null ? { ref: p.value_ref } : {}) },
+        { id: p.id ?? '', leg: p.leg, option: p.option, reached: p.reached, ...(p.value_ref != null ? { ref: p.value_ref } : {}) },
         { by: p.by, ref: p.ref ?? undefined });
     }
   }
@@ -571,7 +573,7 @@ export class Questions {
                VALUES (?, NULL, ?, NULL, NULL, '[]', ?, ?, ?, ?, ?)
                ON CONFLICT (ticket_id) DO UPDATE SET leg = excluded.leg, answered_at = excluded.answered_at, answered_by = excluded.answered_by,
                  option = excluded.option, answered_ref = excluded.answered_ref,
-                 pending_leg = NULL, pending_option = NULL, pending_reached = NULL, pending_by = NULL, pending_ref = NULL, pending_at = NULL, pending_value_ref = NULL`,
+                 pending_id = NULL, pending_leg = NULL, pending_option = NULL, pending_reached = NULL, pending_by = NULL, pending_ref = NULL, pending_at = NULL, pending_value_ref = NULL`,
       id, leg, now, now, meta.by, option.id, meta.ref);
     if (meta.expired) {
       logEvent(this.c.store, now, 'question-expired', 'baton', { ticket: id, leg, reached: option.reached }, id);

@@ -176,6 +176,38 @@ it('answers a visit with no question and supplies a valid decision to the next r
   } }]);
 });
 
+it.each([
+  { case: 'keeps a supplied id', given: { id: 'my-own-id' }, expected: 'my-own-id', legacy: false },
+  { case: 'defaults an omitted id', given: {}, expected: 'decide-1', legacy: false },
+  { case: 'defaults the id of a pre-migration answer', given: {}, expected: 'decide-1', legacy: true },
+])('$case when a claim defers an answer', async ({ given, expected, legacy }) => {
+  git.add('D', {}, placed('reviewed', REVIEWED, [['fix', 'ready']]));
+  expect((await git.postWithHistory(['D'])).status).toBe(200);
+  const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const claim = await claimItem('vm-a', secret, { ticket_id: 'docs:D' });
+  expect(claim).toMatchObject({ status: 200 });
+
+  const p = answerPlan('docs:D', 'adjudicated');
+  expect(await keyCall(owner, p.path, { ...p.body, value: { ...p.body.value, leg: 'decide', ...given } }))
+    .toMatchObject({ status: 200, json: { reached: 'adjudicated', deferred: true } });
+  if (legacy) {
+    await withCore((core) => {
+      core.store.transaction(() => {
+        core.store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_id');
+        core.store.exec('DELETE FROM _baton_migrations WHERE id = 222');
+      });
+      core.migrate();
+    });
+  }
+  const output = () => rows(`SELECT json_extract(value_json, '$.id') AS id FROM leg_outputs WHERE ticket_id = ? AND name = 'answer'`, 'docs:D');
+  await tick();
+  expect(await output()).toEqual([]);
+
+  expect(await endClaim('vm-a', secret, claim.json.claim_id, { end_reason: 'released:requested' })).toMatchObject({ status: 200 });
+  await tick();
+  expect(await output()).toEqual([{ id: expected }]);
+});
+
 it('rejects a plain std:decision@1 schema violation without writing decision state', async () => {
   git.add('I', {}, placed('reviewed', REVIEWED, [['decide', 'ready']]));
   expect((await git.postWithHistory(['I'])).status).toBe(200);
