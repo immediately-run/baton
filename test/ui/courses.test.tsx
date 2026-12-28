@@ -17,6 +17,7 @@ import { CourseGraph, legMark, type Picked } from '../../src/dashboard/screens/c
 import { CoursePage } from '../../src/dashboard/screens/courses/CoursePage';
 import { CoursesScreen } from '../../src/dashboard/screens/courses/CoursesScreen';
 import { RecoveryPlan } from '../../src/dashboard/screens/courses/Recovery';
+import { FactoryHealth } from '../../src/dashboard/screens/courses/FactoryHealth';
 import { fileLeg, type CourseAnswer, type CourseLeg, type CourseTicket } from '../../src/dashboard/screens/courses/types';
 import { rankedCourse } from '../fixtures/ranked-course';
 import { goTo, mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell } from './helpers';
@@ -271,6 +272,21 @@ describe('the Courses list (B-212 item 3)', () => {
 });
 
 describe('the course page (B-223)', () => {
+  it('S-BTN-289: promotes the next current check when the largest excess has expired advice', () => {
+    const c = course();
+    for (const i of [0, 1]) {
+      c.legs[i].queue = { over: true, depth: 6 - i, max_queue: 2, intake: 'closed',
+        recovery: { notice: null, held: 0, groups: [], stalled: 0,
+          investigation: { created: NOW - H, expires: NOW + i * H, hypothesis: 'Check waits', check: `Check ${i}`,
+            uncertainty: 'Unconfirmed', sources: ['queue'] } } };
+    }
+    renderWithShell(<><FactoryHealth repository="docs" course={c} />
+      <RecoveryPlan repository="docs" course={c} stale={false} fold /></>, { repos, now: NOW });
+    expect(screen.queryByText('Check 0')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Factory health' })).getByText('Check 1')).toBeDefined();
+    expect(screen.getAllByText('Check 1')).toHaveLength(1);
+  });
+
   it('S-BTN-459: distinguishes a station pause without a queue warning from a warning with open intake', () => {
     const c = course({ entries: [{ leg: LEGS[0], pending: 2, paused: [STATIONS[1]] }] });
     const warning = c.legs[0].queue;
@@ -323,11 +339,18 @@ describe('the course page (B-223)', () => {
     const path = '/v1/repositories/docs/resolve';
     const { calls } = mockFetch({ ...routes, [`POST ${path}`]: { ok: true } });
     renderApp(PAGES['repository/courses/{course}']);
+    const health = within(await screen.findByRole('region', { name: 'Factory health' }));
+    expect(health.getByText('Model suggestion · unverified')).toBeDefined();
+    expect(health.getByText('Check the runner').closest('details')).toBeNull();
+    fireEvent.click(health.getByText(/Why this check/));
+    expect(health.getByText(HOSTILE)).toBeDefined();
+    expect(health.getByText(/Uncertainty: Unknown/)).toBeDefined();
+    expect(health.getByText(/Sources: queue/)).toBeDefined();
     fireEvent.click(await screen.findByText('Recovery controls and supporting evidence'));
     const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
     expect(plan.getByText('All 2 held')).toBeDefined();
     expect(plan.getByText(/on vm-a/)).toBeDefined();
-    expect(plan.getByText(HOSTILE)).toBeDefined();
+    expect(plan.queryByText(HOSTILE)).toBeNull();
     expect(document.querySelector('img')).toBeNull();
     fireEvent.click(plan.getByText(/Reported blocked/, { selector: 'summary' }));
     expect(plan.getByText('leg-a')).toBeDefined();
@@ -344,6 +367,49 @@ describe('the course page (B-223)', () => {
       selection: { course: 'course-a', leg: 'leg-b', notice: 8, reraised: 0, reason: 'non-retryable:blocked',
         tickets: [{ ticket_id: 'docs:HELD', condition_id: 4 }] },
     } }]);
+  });
+
+  it('S-BTN-289: puts the ranked remedy first, links the exact decision and investigates without selecting a retry', async () => {
+    const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
+    const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
+    const r = answer.legs[0].queue.recovery!;
+    const common = { count: 1, decisions: 1, other_leg: true, runners: 1, changed: 0, reheld: 0, matches: 0, reports: 0 };
+    r.findings = [{ ...common, remedy: 'inspect' }, { ...common, remedy: 'conflict' }];
+    r.groups[0].examples!.forEach((item, index) => { item.finding = index; });
+    r.investigation = { hypothesis: 'Check the first group', check: 'Check', sources: ['queue'], created: NOW,
+      priority: [1], trigger: 'pattern', uncertainty: 'Unconfirmed' };
+    const path = '/v1/ui/repositories/docs/courses/course-a/investigate';
+    const { calls } = mockFetch({ ...routes, [`POST ${path}`]: { created: NOW } });
+    renderApp(PAGES['repository/courses/{course}']);
+    const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
+    expect(plan.getAllByRole('heading', { level: 4 })[0].textContent).toContain('Resolve branch conflicts');
+    expect(plan.getAllByRole('link', { name: 'Review first decision' })[0].getAttribute('href')).toBe('/repositories/docs/conditions/5');
+    fireEvent.change(plan.getByLabelText('Investigation focus'), { target: { value: 'runner' } });
+    fireEvent.click(plan.getByRole('button', { name: 'Reinvestigate' }));
+    await screen.findByText(/Investigation completed/);
+    expect(calls.filter(c => c.method === 'POST')).toMatchObject([{ path, body: { leg: 'leg-b', notice: 8, reraised: 0, focus: 'runner' } }]);
+    expect(document.querySelector('.recovery input[type=checkbox]:checked')).toBeNull();
+  });
+
+  it('S-BTN-289: shows the manual call requirement and the exact cooldown without retrying', async () => {
+    const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
+    const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
+    const r = answer.legs[0].queue.recovery!;
+    r.findings = [{ count: 2, decisions: 2, other_leg: true, runners: 1, changed: 0, reheld: 0, matches: 0, reports: 0, remedy: 'inspect' }];
+    r.investigation = null;
+    const path = '/v1/ui/repositories/docs/courses/course-a/investigate';
+    const { calls, routes: replies } = mockFetch({ ...routes, [`POST ${path}`]: { created: NOW } });
+    renderApp(PAGES['repository/courses/{course}']);
+    const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
+    expect(plan.getByText('Requires budget for two model calls.')).toBeTruthy();
+    fireEvent.click(plan.getByRole('button', { name: 'Investigate now' }));
+    await plan.findByText(/Investigation completed/);
+    replies[`POST ${path}`] = () => refuse('rate-limited', 'Try again in 17 seconds.', 429);
+    fireEvent.click(plan.getByRole('button', { name: 'Investigate now' }));
+    expect((await plan.findByRole('alert')).textContent).toContain('Try again in 17 seconds.');
+    expect(plan.queryByText(/Investigation completed/)).toBeNull();
+    expect(calls.filter(c => c.method === 'POST')).toHaveLength(2);
+    expect(document.querySelector('.recovery input[type=checkbox]:checked')).toBeNull();
   });
 
   const PAGE1 = [ticket('T-1', 0), ticket('T-2', 0, { blocks: [{ leg: '', kind: 'ticket', ref: 'docs:T-1', since: NOW, until: null }] }),

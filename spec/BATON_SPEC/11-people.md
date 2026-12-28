@@ -468,7 +468,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-629 B-631`
+- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-631`
   The Dibber that files tickets under Baton's coordinator (R-BTN-199) is held to a floor and a
   recommendation of its own, as R-BTN-197 holds the CLI. The floor protects arenas from a Dibber
   Baton no longer serves; it is not a control, since a caller can name any version.
@@ -740,8 +740,15 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   there is no action to take, or the authority is unknown. Classification uses the reads,
   registry controls and validated session links, not a client role check. Within a severity,
   groups rank by their highest-impact entry and entries by their own waiting count, then by
-  age and a stable id. Group summaries show entry count, oldest age and the largest single
-  wait, never a sum of overlapping dependents. Technical details and choices expand in place.
+  age and a stable id. An unavailable count ties with zero for ordering only. Group
+  summaries show entry count, oldest age and the largest single known wait, never a sum of
+  overlapping dependents. The inbox and a directly opened condition show the same R-BTN-163
+  `waiting` count and sample for the same scope and data. Mark lower bounds “at least” and
+  limited samples “showing N”. Missing impact, including on older servers, is unavailable;
+  show zero only when measured. Closed conditions show their outcome. Keep `unblocks` separate
+  as “Direct blocks naming this ticket” on condition detail if displayed. Resolving a condition
+  need not free each waiter.
+  Technical details and choices expand in place.
   The URL carries the type, ticket, authority and questions-only filters and the separate
   history toggle. The repository retry batch is unavailable in filtered views: the filters
   are not batch scope. Its own preview, scope inputs, confirmation and results stay unchanged.

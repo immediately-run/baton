@@ -61,6 +61,31 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(link.parentElement?.textContent).toContain('13 over');
   });
 
+  it('S-BTN-467: draws a posted decision with a button for what this session may answer', async () => {
+    const decision = (local: string) => ({ ticket_id: `docs:${local}`, title: `${local} — a fixture`, decision_id: 'review-rounds-3', leg: 'adjudicate', asks: 'owner', url: null, since: NOW - 60_000,
+      question: `${HOSTILE} start a 4th round?`, options: [
+        { id: 'merge', action: 'records this answer', answerable: false }, { id: 'round', action: 'grants one more run', answerable: true }] });
+    const answer = needs({ decisions: [decision('A'), decision('B')] });
+    const { calls } = renderList(answer, { 'POST /v1/ui/tickets/docs%3AB/decisions/review-rounds-3/answer': { ok: true } });
+    const list = await screen.findByRole('list', { name: 'Decisions waiting for an answer' });
+    expect(list.textContent).toContain(HOSTILE);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByText('Nothing needs you right now.')).toBeNull();
+    const b = rowsOf()[1];
+    expect(within(b).queryByRole('button', { name: /merge/ })).toBeNull();
+    expect(b.textContent).toContain('baton owner -i KEY resolve docs B review-rounds-3 merge');
+    fireEvent.click(within(b).getByRole('button', { name: /^Answer round/ }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { answer: 'round' } }));
+    // The ticket page's link lands on that ticket's decision alone.
+    for (const [query, left] of [['ticket=docs%3AA', 1], ['authority=here', 2], ['authority=elsewhere', 0], ['type=hitl', 0]] as const) {
+      cleanup();
+      goTo(`/repositories/docs/conditions?${query}`);
+      renderList(answer);
+      await screen.findByRole('heading', { name: 'Needs you' });
+      expect(rowsOf(), query).toHaveLength(left);
+    }
+  });
+
   it('S-BTN-131: explains the courier warning and shows its counts without a resolve action', async () => {
     renderList(needs({ conditions: [condition(9, { type: 'baton.old-form', disposition: 'notify', ticket_id: undefined, leg: undefined,
       restarts: null, detail: { codes: [{ code: 'personal-courier', count: 2 }, { code: 'runner-heartbeat', count: 3 }] } })] }));
@@ -115,6 +140,12 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.queryByText(/whole instance/)).toBeNull();
   });
 
+  it('S-BTN-442: labels the arena Dibber notice in Needs you', async () => {
+    renderList(needs({ conditions: [condition(9, { type: 'baton.dibber', disposition: 'notify', ticket_id: undefined, leg: undefined, restarts: null })] }));
+    expect(await screen.findByText('Dibber compatibility notice', { selector: '.inbox-group-title' })).toBeDefined();
+    expect(within(rowsOf()[0]).getByText('Dibber compatibility notice')).toBeDefined();
+  });
+
   it('S-BTN-338: opens the arena report from its advisory and shows age, counts and runners', async () => {
     mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions },
       '/v1/repositories/docs/needs-you': needs({ conditions: [condition(9, { type: 'baton.queue-health', disposition: 'notify', ticket_id: undefined, leg: undefined, restarts: null })] }),
@@ -134,7 +165,7 @@ describe('the Conditions list (B-219 item 1)', () => {
   });
 
   it('restarts are text where the read allows none, and a control only where it names one', async () => {
-    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], unblocks: ['docs:B'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
+    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], waiting: { count: 1, ids: ['docs:B'] } })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
     await screen.findByRole('heading', { name: 'Needs you' });
     const [allowed, denied] = rowsOf();
     fireEvent.click(within(allowed).getByText('Details and restarts'));
@@ -314,6 +345,27 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(details.querySelector('img')).toBeNull();
   });
 
+  it('S-BTN-455: preserves zero and never ranks or counts legacy direct blocks as waiters', async () => {
+    renderList(needs({ conditions: [
+      condition(3, { ticket_id: 'docs:Legacy', unblocks: ['docs:Z'] }),
+      condition(2, { ticket_id: 'docs:Zero', waiting: { count: 0, ids: [] } }),
+      condition(4, { ticket_id: 'docs:Older', unblocks: [], raised_at: NOW - 120_000 }),
+    ], questions: [question({ severity: 'normal' })] }));
+    await screen.findByRole('heading', { name: 'Needs you' });
+    expect(rowsOf().map(row => within(row).getAllByRole('link')[0].getAttribute('href'))).toEqual([
+      '/repositories/docs/tickets/Older', '/repositories/docs/tickets/Zero',
+      '/repositories/docs/tickets/Legacy', '/repositories/docs/tickets/P',
+    ]);
+    const [older, zero, legacy, asked] = rowsOf();
+    expect(older.textContent).toContain('Waiting count unavailable.');
+    expect(zero.textContent).toContain('0 tickets are waiting on this ticket.');
+    expect(legacy.textContent).toContain('Waiting count unavailable.');
+    expect(asked.textContent).toContain('Waiting count unavailable.');
+    expect(screen.queryByText('docs:Z')).toBeNull();
+    expect(screen.getByText('Largest known wait: 0')).toBeDefined();
+    expect(screen.getByText('Waiting count unavailable')).toBeDefined();
+  });
+
   it('S-BTN-455: ranks urgency then impact and age, without adding overlapping waits or merging issues on one ticket', async () => {
     const shared = { count: 61, ids: ['docs:W'] };
     renderList(needs({ conditions: [
@@ -429,6 +481,22 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(screen.queryByText(/offers no restart/)).toBeNull();
   });
 
+  it('S-BTN-455: displays the same chain, sample and lower bound in Inbox and on a fresh detail read', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `docs:W${i}`);
+    for (const waiting of [{ count: 9, ids: ids.slice(0, 9) }, { count: 60, ids }, { count: 60, ids, truncated: true as const }]) {
+      renderList(needs({ conditions: [condition(4, { waiting, unblocks: ['docs:B'] })] }));
+      const impact = await screen.findByText(/tickets are waiting on this ticket/);
+      const headline = impact.textContent;
+      expect(headline).toContain(`${waiting.truncated ? 'At least ' : ''}${waiting.count} tickets are waiting`);
+      expect(impact.querySelectorAll('a')).toHaveLength(waiting.ids.length);
+      expect(headline?.includes('showing 50')).toBe(waiting.count > 50);
+      cleanup();
+      renderOne(() => shown({ waiting, unblocks: [] }));
+      expect((await screen.findByText(/tickets are waiting on this ticket/)).textContent).toBe(headline);
+      cleanup();
+    }
+  });
+
   it('draws the condition, the ticket’s position, the restarts and what waits on it — and says when it closed after a poll', async () => {
     let closed = false;
     const { store } = renderOne(() => shown(closed ? { outcome: 'closed', closed_at: NOW, closed_how: 'resolved', unblocks: [] } : {}));
@@ -439,11 +507,14 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByText('This session cannot resolve the condition.')).toBeDefined();
     const waiting = screen.getByRole('heading', { name: 'Waiting on its ticket' }).closest('section') as HTMLElement;
+    expect(waiting.textContent).toContain('Waiting count unavailable.');
+    fireEvent.click(within(waiting).getByText('Direct blocks naming this ticket'));
     expect(within(waiting).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
     expect(screen.queryByText(/This condition is closed/)).toBeNull();
     closed = true;
     await act(() => store.refresh());
-    expect((await screen.findByText(/This condition is closed/)).textContent).toContain('closed (resolved). Nothing waits on it.');
+    expect((await screen.findByText(/This condition is closed/)).textContent).toContain('closed (resolved).');
+    expect(screen.queryByRole('heading', { name: 'Waiting on its ticket' })).toBeNull();
     expect(screen.queryByText('This session cannot resolve the condition.')).toBeNull();
   });
 

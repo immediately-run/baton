@@ -223,6 +223,19 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(runs.textContent).toContain('example-org/sessions:a/b.jsonl');
   });
 
+  it('S-BTN-467: asks the open decision above the actions and answers it on the page', async () => {
+    const decision = { ticket_id: 'docs:T-1', decision_id: 'review-rounds-3', leg: 'adjudicate', asks: 'owner', url: null, since: NOW - HOUR, question: 'Start a 4th round?',
+      options: [{ id: 'merge', action: 'records this answer', answerable: false }, { id: 'round', action: 'grants one more run', answerable: true }] };
+    const { calls } = serve(show({ decisions: [decision] }), 'administrator', { 'POST /v1/ui/tickets/docs%3AT-1/decisions/review-rounds-3/answer': { ok: true } });
+    renderApp('/repositories/docs/tickets/T-1');
+    const asked = within(await screen.findByRole('region', { name: /Waiting for an answer/ }));
+    expect(asked.getByText('Start a 4th round?')).toBeDefined();
+    expect(asked.getAllByRole('button')).toHaveLength(1);
+    expect(controlNames().some((name) => /[Aa]nswer/.test(name ?? ''))).toBe(false);
+    fireEvent.click(asked.getByRole('button', { name: /^Answer round/ }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { answer: 'round' } }));
+  });
+
   it('orders attempts, failures, holds and changes and pages both event streams without interpreting hostile or omitted details', async () => {
     const ticket = show();
     const { calls } = serve(show({ attempts: [...ticket.attempts, { ...ticket.attempts[0], run: 2, claim_id: 6, ended_at: NOW - 3 * HOUR, detail: 'second attempt failed' }] }), 'administrator', {

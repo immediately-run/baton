@@ -1,0 +1,19 @@
+---
+title: "Course investigations review, round 2"
+description: "Negotiate on cold starts, release the local queue during inference and retain matching results."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1064#issuecomment-8097410983)
+and [additional findings](https://github.com/immediately-run/baton/pull/1064#issuecomment-8097439872)
+against `e93be2932db21307fe6043f6d4511f8abb0abfd6`: **changes requested**.
+
+- A cold start on every alarm kept postponing diagnosis. A concurrent
+  manual request could pay for advice that immediately disappeared. Check
+  support before sending the new counts, independently for each request.
+  The check leaves the feed and model budget untouched.
+- A slow manual request blocked other work on the local host. Release the
+  gate during observer I/O. Use the complete local evidence as the cache key
+  so a late answer cannot displace one for a newer capacity measurement.
+- Reject a question about held groups if those groups have cleared. Test
+  this before reserving a model call.
+- Document the grouped observer at `f6efef6ae` as the compatibility floor.
