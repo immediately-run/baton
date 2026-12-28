@@ -18,6 +18,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-28 — R-BTN-51, R-BTN-131, S-BTN-473: checks that do not count.** An arena names in
+  `ignored_checks` the forge checks that neither hold nor fail a PR. HQ's backend, site and SDK
+  have a check that stays open until a review of another process passes, so their approved
+  tickets waited at `ci` for good.
+
 - **2026-12-26 — R-BTN-96: checks of open PRs only.** The GitHub adapter reads a PR's
   checks only while the PR is open. On a private repository that a
   fine-grained token reads, every owned PR's checks cost a request of their own, merged ones

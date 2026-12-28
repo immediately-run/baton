@@ -35,6 +35,7 @@ import type { PostedControl, PostedAttestation } from '../core/board';
 import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
+import { ignoredChecks } from './ignored-checks';
 import { FORGE_SHAPES } from '../core/forges';
 import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
@@ -375,7 +376,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
   let homeChecks: ((head: string) => Promise<(string | null)[]>) | undefined;
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs ? await readForgeFacts(root, log, owns, [...siblings.values()], {
-    ...record, home: forgeHome, outside, mentionSince,
+    ...record, home: forgeHome, outside, mentionSince, ignoredChecks: ignoredChecks(batonJson),
     homeChecks: (read) => { homeChecks = read; },
   }) : [];
   const commits: MentionCommit[] = [];
