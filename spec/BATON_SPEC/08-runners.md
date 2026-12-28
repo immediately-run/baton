@@ -394,6 +394,17 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     `until` as `start_before` (Unix milliseconds) on an advance; Baton refuses without recording
     a start if its clock has reached that instant. The runner checks its own clock before dispatch
     too. Local queue orders do not supersede a leg list.
+  - **Leaving when idle.** With `--exit-when-idle-s <seconds>` (0 to 86400) the runner takes the
+    graceful drain path and exits `0` once Baton has had nothing for it to claim for that long.
+    The time runs from Baton's first answer that nothing is claimable and starts again when a
+    claim is granted, a request fails, or no request is made because placement is paused. A
+    refusal because Baton is frozen (R-BTN-88) or the arena is not cut over is such an answer. A
+    refused local order (R-BTN-202) is not, nor is an answer to a request made while the runner
+    held a claim. When the time is up the runner asks once more, and leaves only if that answer
+    grants nothing either; `0` leaves at the first such answer. It never leaves while it holds a
+    claim, has one to recover, or has an end that Baton has not acknowledged. The log says how
+    long it was idle. With `--until`, whichever comes first applies. Without the flag the runner
+    keeps asking.
   - **The session never talks to Baton**; the runner makes every Baton call.
   - **The runner checks each channel move** using the same graph checks as for a script's result: `reached` an outcome of the
     leg, each output valid against its schema, every entry requirement

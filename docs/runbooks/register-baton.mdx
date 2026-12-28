@@ -352,6 +352,11 @@ if the update fails. The runner does not update or relaunch its own CLI. The pin
 by this repository's `scripts/start-runner.sh` has no tracking branch; update its release pin
 through the usual operator process.
 
+**A runner for a short time** can leave by itself. With `--exit-when-idle-s <seconds>` it exits `0`
+once Baton has had nothing for it to claim for that long, and `0` leaves at the first such answer.
+It finishes any claim it holds first. An unreachable Baton does not count as idle, so add
+`--until <instant>` to bound the run in every case.
+
 ## 6. Cut over an existing shadow arena
 
 On the dashboard, under the `baton` arena, choose **Cut over** and confirm twice. From then
