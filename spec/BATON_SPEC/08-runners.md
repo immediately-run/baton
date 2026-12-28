@@ -585,6 +585,13 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     result. Otherwise the CLI may use its authentication or placement probe for the corresponding
     name. A non-executor capability uses its host check (R-BTN-121) when configured. A name with
     no applicable check is `unchecked`. Preflight changes no grants and follows R-BTN-144.
+    For `create-pr` the builtin check reads the checkout's `origin` repository through `gh api`
+    and tries a dry-run push there; both must succeed. What `gh` says about its stored token
+    decides nothing, since a proxy may add the real credential. An `origin` that names no
+    repository `gh` can read leaves the read `unchecked`. A failed `llm-call` names the program
+    tried and whether it was missing, timed out, exited with an error or gave another answer,
+    never what it printed. When the operator names a `--harness` and the checkout's
+    `agent_command` runs another program, the `llm-call` row says so.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
     On a digest mismatch the refusal gives the replacement pin command. It also names the
