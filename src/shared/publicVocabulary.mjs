@@ -33,6 +33,7 @@ export const vocabulary = [
   concept('Leg', 'Legs', ['leg', 'next_leg', 'claim.leg'], 'A transition that can return to the same station; next_leg is queued and claim.leg is running.', [
     'leg why TICKET LEG', 'leg stop TICKET', ...replay, raise, 'leg status', 'leg output NAME --value JSON',
     'leg done --reached STATION', 'leg suspend --reached STATION', ...moves, 'course show COURSE LEG',
+    'repo init --override LEG', 'repo init --instructions LEG',
     'leg release --reason REASON', session, bar, requiredBar, ...start,
   ]),
   concept('Leg run', 'Leg runs', ['run_id', 'leg.runs'], 'One execution of a leg, identified by number or ID; a retry starts another run.', replay),
