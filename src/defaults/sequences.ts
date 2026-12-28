@@ -175,14 +175,14 @@ export async function takeNumber(o: {
  *  the repository's own `baton_url`, else the default — the key (`-i`, else `BATON_KEY_FILE`),
  *  and this checkout's Baton repository: the `repos` short name whose forge path is the
  *  checkout's origin, else the origin path's last segment, `admin repo add`'s own default id. */
-export function batonTarget(root: string, io: { url?: string; identity?: string }): { url: string; keyFile: string | null; repository: string | null; forgePath: string | null } {
+export function batonTarget(root: string, io: { url?: string; identity?: string; remote?: string }, env = process.env): { url: string; keyFile: string | null; repository: string | null; forgePath: string | null } {
   const json = readSettingsJson(root);
-  const forgePath = remoteSlug(root);
+  const forgePath = remoteSlug(root, io.remote);
   const slug = forgePath?.toLowerCase() ?? null;
   const short = slug != null ? Object.entries(json.repos ?? {}).find(([, path]) => path.toLowerCase() === slug)?.[0] : undefined;
   return {
-    url: io.url ?? process.env.BATON_URL ?? json.baton_url ?? DEFAULT_URL,
-    keyFile: identityFile(io.identity),
+    url: io.url ?? env.BATON_URL ?? json.baton_url ?? DEFAULT_URL,
+    keyFile: identityFile(io.identity, env),
     repository: short ?? (slug != null ? (slug.split('/').at(-1) ?? null)?.toLowerCase() ?? null : null),
     forgePath,
   };

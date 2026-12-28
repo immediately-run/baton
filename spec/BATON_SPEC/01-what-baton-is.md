@@ -37,7 +37,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   | transcripts | pointers to them |
   | | runners, messages, readings; keys, grants, owners, settings, bars (R-BTN-66); overrides; conditions, timers and the outbox (§7) |
 
-- **R-BTN-193 (git is never a lock or a counter).** `status: partly B-176 B-178 B-289` Baton is the one place concurrent writers are
+- **R-BTN-193 (git is never a lock or a counter).** `status: partly B-176 B-289` Baton is the one place concurrent writers are
   serialized: who holds a ticket is Baton's lease (R-BTN-4), and a number that must be unique
   across concurrent branches is one Baton hands out (R-BTN-199). Git records the work; it never
   decides who holds something or which number is next.
@@ -45,7 +45,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     to Baton, not in it, and goes to the owner.
   - **Legacy, removed with its code.** What remains of coordinating through git is marked legacy
     where it is specified, is never extended, and leaves with the work that retires each: the
-    next-free scans of git (B-176, B-178); the cutover, which serves an arena that
+    next-free scans of git (B-176); ticket commands in stores with no Baton configured (R-BTN-74,
+    [B-178](../../tickets/B-178.mdx) retired their git lock for Baton-served stores); the cutover, which serves an arena that
     coordinated its claims through git before Baton (§16, B-566); and every passage elsewhere that
     serves only one of these. A collision one still produces is caught by the sync's duplicate-id
     refusal (R-BTN-74, R-BTN-147) or at merge.

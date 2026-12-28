@@ -14,6 +14,7 @@ export type RepositoryRow = {
   /** The forge path (R-BTN-92), under its stored name. */
   github: string;
   forge: string;
+  remote: string;
   web_base: string | null;
   default_branch: string;
   weight: number;
@@ -98,7 +99,7 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
     repositories: repos.map((r) => {
       const h = heads.get(r.id);
       return {
-        id: r.id, github: r.github, forge: r.forge, web_base: r.web_base, default_branch: r.default_branch, weight: r.weight,
+        id: r.id, github: r.github, forge: r.forge, remote: r.remote, web_base: r.web_base, default_branch: r.default_branch, weight: r.weight,
         courses: courses.get(r.id) ?? [],
         head: h?.sha ? { sha: h.sha, received_at: h.received_at, observation: h.observation } : null,
         mode: r.cutover_at != null ? 'cut-over' as const : 'shadow' as const,

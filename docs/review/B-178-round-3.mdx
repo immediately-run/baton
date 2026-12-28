@@ -1,0 +1,14 @@
+---
+title: B-178 review round 3
+description: Full forge paths for claim guards and arena-qualified session moves.
+---
+
+[PR #947, round 3](https://github.com/immediately-run/baton/pull/947#pullrequestreview-6384775506)
+reviewed head `7bd93ccbcfae17b24e8a16d6253d5fabeec0a8a1`. Verdict: changes.
+
+- [Same-host GitLab projects](https://github.com/immediately-run/baton/pull/947#discussion_r4956973547):
+  fixed. Claim compares the full forge path. S-BTN-189 checks that a `git/` group is not dropped
+  and that SSH and HTTPS spellings of the nested project still match.
+- [Bare ticket moves](https://github.com/immediately-run/baton/pull/947#discussion_r4956973552):
+  fixed. Bare moves resolve the checkout's arena with Baton before looking up an exact ticket id.
+  S-BTN-189 verifies that neither `set` nor `done` sends a request to a sibling-only holder.

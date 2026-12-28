@@ -1,0 +1,17 @@
+---
+title: B-178 review round 1
+description: Three blockers on ticket command routing, the rules guard, and pickup guidance.
+---
+
+[PR #947, round 1](https://github.com/immediately-run/baton/pull/947#pullrequestreview-6370224950)
+reviewed head `22376043e17065fbb5ce91b48c15dd044e4ed3f3`. Verdict: changes.
+
+- [Configuration](https://github.com/immediately-run/baton/pull/947#discussion_r4945097465):
+  fixed. Both `BATON_URL` and a Baton `coordinator.next` opt out of the git lock. S-BTN-189
+  exercises both with a missing key and verifies the default ref does not move.
+- [Same local ticket id](https://github.com/immediately-run/baton/pull/947#discussion_r4945097477):
+  fixed. Claim refuses a qualified id from another arena before inspecting the local ticket.
+  S-BTN-189 exercises this with a stale same-number ticket in the checkout.
+- [Pickup instructions](https://github.com/immediately-run/baton/pull/947#discussion_r4945097483):
+  fixed. The generated page and help teach session leases or runners for served stores. The
+  readiness check remains diagnostic and does not direct a served store to the git lock.
