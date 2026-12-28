@@ -1,5 +1,5 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,6 +66,16 @@ function pushFiles(ref: string, files: Record<string, string>, message = 'Fixtur
   gitText(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${ref}`);
   gitText(home, 'worktree', 'remove', tree);
   return sha;
+}
+
+/** Another runner's checkout. A local clone or a linked worktree can also hold the objects no ref
+ *  reaches, such as the gate's scratch merge, which a runner on another host never has. */
+function freshClone() {
+  const clone = join(dir, 'other-runner');
+  gitText(dir, 'clone', '-q', '--no-local', remote, clone);
+  identity(clone);
+  gitText(clone, 'config', `url.${remote}.insteadOf`, `https://github.com/${CODE_REPO}.git`);
+  return clone;
 }
 
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
@@ -1941,6 +1951,63 @@ describe('merge retries and verification against a fake forge', () => {
     expect(forge!.pr.state).toBe('closed');
     expect(gitText(remote, 'rev-parse', 'main^{tree}', 'main^1', 'main^2').split('\n')).toEqual([tree, main, head]);
     expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  });
+
+  it('S-BTN-439: lands the tested tree from a clone that never held it', async () => {
+    pushFiles('main', { 'base-only.txt': 'Present only in the candidate' });
+    await approveAndGate();
+    const main = gitText(remote, 'rev-parse', 'main');
+    const head = forge!.pr.head.sha;
+    const tree = gitText(remote, 'show', '-s', '--format=%B', head).match(/^Baton-Tested-Tree: (\w+)$/m)![1];
+    home = freshClone();
+    expect(() => gitText(home, 'cat-file', '-e', tree)).toThrow();
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('closed');
+    expect(gitText(remote, 'rev-parse', 'main^{tree}', 'main^1', 'main^2').split('\n')).toEqual([tree, main, head]);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  });
+
+  it.each([
+    { recorded: 'another existing tree', error: 'the reconstructed merge tree differs from the green gate; retest before merging' },
+    { recorded: 'the tree of a conflicted merge', error: 'the recorded candidate no longer merges cleanly; retest before merging' },
+    { recorded: 'a tree git cannot rebuild', error: 'cannot reconstruct the tested merge tree: exit 128: fatal: fixture merge-tree failure' },
+  ])('S-BTN-439: refuses a green gate that recorded $recorded before any write', async ({ recorded, error }) => {
+    const conflicts = recorded === 'the tree of a conflicted merge';
+    // A .baton/ change in the recorded tree would post a comment if the leg read it unverified.
+    gitText(remote, 'branch', 'other', 'main');
+    const other = pushFiles('other', { '.baton/other.txt': 'Not the tested candidate' });
+    const main = pushFiles('main', conflicts ? { 'change.txt': 'Conflicting change', '.baton/base.txt': 'Base only' } : { 'base-only.txt': 'Base only' });
+    const tested = gitText(remote, 'rev-parse', branch);
+    const merged = spawnSync('git', ['merge-tree', '--write-tree', tested, main], { cwd: remote, encoding: 'utf8' });
+    expect(merged.status).toBe(conflicts ? 1 : 0);
+    const tree = recorded === 'another existing tree' ? gitText(remote, 'rev-parse', `${other}^{tree}`) : merged.stdout.split('\n')[0];
+    const marker = gitText(home, 'commit-tree', `${tested}^{tree}`, '-p', tested, '-m', 'baton: tests green for T-1',
+      '-m', `Baton-Tests: green\nBaton-Tested: ${tested}\nBaton-Tested-Base: ${main}\nBaton-Tested-Tree: ${tree}\nBaton-Claim: fixture-gate`);
+    gitText(home, 'push', '-q', 'origin', `${marker}:refs/heads/${branch}`);
+    gitText(home, 'fetch', '-q', 'origin', 'other');
+    readPrHead();
+    if (recorded === 'a tree git cannot rebuild') {
+      const bin = join(dir, 'broken-merge-tree');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'git'), `#!/bin/sh
+if [ "$1" = 'merge-tree' ]; then echo 'fatal: fixture merge-tree failure' >&2; exit 128; fi
+exec "$TEST_REAL_GIT" "$@"
+`, { mode: 0o755 });
+      vi.stubEnv('TEST_REAL_GIT', execFileSync('which', ['git'], { encoding: 'utf8' }).trim());
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    }
+    vi.stubEnv('TEST_MERGE_NOT_RUN', '1');
+    const refs = gitText(remote, 'for-each-ref');
+    const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: marker, outcome: 'finished' }] }];
+    await expect(stub('merge', 'reviewed', true, undefined, 'main', { previous_attempts })).rejects.toMatchObject({
+      stderr: expect.stringMatching(new RegExp(`${error}[^]*error\\.transient`)),
+    });
+    expect(forge!.comments).toEqual([]);
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('open');
+    expect(gitText(remote, 'for-each-ref')).toBe(refs);
   });
 
   it.each([
