@@ -1,0 +1,20 @@
+---
+title: "Portable leg outputs — review round 2"
+description: "How the proposal handles decisions, incomplete publications, PR mapping and offline work."
+---
+
+The [fresh-context GPT-6.3 Astra review](https://github.com/immediately-run/baton/pull/1089#pullrequestreview-6537234436)
+of `e28af0021c248d5a043e2777d6fc05847cf29a38` requested changes before adoption.
+The proposal was unchanged at `25ba07c8e`. This round addresses four findings:
+
+- **Person decisions.** Preserve the applied decision and its provenance separately
+  from runner artifacts. Exercise the exact-head pre-review waiver and its invalidation.
+- **Ends without arrival.** Settle deliberate partial work separately from uncertain
+  effects. Allow one continuation after an accepted incomplete end and require
+  reconciliation before repeating an uncertain operation.
+- **PR mapping.** Bind the matching rule and effective configuration to approval,
+  pin the ticket inputs, and recheck ownership. Cover forks and plain Git explicitly.
+- **Offline work.** Reconcile saved effects before new checked execution. Preserve
+  legacy recovery for unchecked work.
+
+The proposal adds acceptance cases for all four. It changes no live course or runner.
