@@ -13,8 +13,9 @@ gives the runner a way to check it for declared Git and forge outputs.
 
 **A successful handoff means that a fresh runner with the declared read access could obtain
 the promised object, or reproduce it exactly from published inputs, at verification time.**
-The consumer checks again before use. A hash in JSON tells the consumer what to look for.
-It gives Git no reason to transfer the object.
+The runner checks again before dispatch. The generic guarantee ends at reproducibility;
+putting a derived object in the checkout that will read it is a separate course obligation.
+A hash in JSON tells the consumer what to look for. It gives Git no reason to transfer the object.
 
 The runner ships the verification code. The course selects checks through versioned output
 types and a closed set of constraints. An arena can require those checks through policy.
@@ -150,9 +151,17 @@ An example envelope from a leg with that declaration:
 | `head_changed: true` | Branch with `mapped-pr` | Reported tip differs from the remote tip observed at start. |
 | `descends_from: "start-head"` | Branch with `mapped-pr` | The starting tip is an ancestor of or equal to the reported tip. A missing history segment is inconclusive. |
 
-The runner captures start observations before repository code executes, bound to the run
-and repository identity. If the mapping is absent or ambiguous, the leg cannot start under
-that constraint. A result cannot supply its own baseline. A changed head alone does not
+**Observe before dispatch; apply at the outcome.** For every possible `mapped-pr` output
+the runner captures the mapping before repository code executes. Save the observation under
+the run and repository identity: either the PR number, ref and tip, or `absent` or
+`ambiguous`. Those last two are definitive observations. They allow the leg to run, but
+fail `contract-output` if the accepted outcome requires the branch or the leg supplies
+that optional output. An outcome excluding the output, or allowing its omission and
+receiving none, needs no mapping. An unavailable read is different: retry only that read
+within bounds, then fail transiently before dispatch. A late observation could never
+establish the starting tip. Reattachment must recover the original observation.
+
+A result cannot supply its own baseline. A changed head alone does not
 prove the agent pushed it. In particular, `create-pr` can push a preparation merge before
 the agent begins. Keep its stricter existing checks for work beyond preparation, sibling PRs
 and owner questions. The example applies only where a changed home head is mandatory.
@@ -213,25 +222,50 @@ of scratch state. A deployment missing a required bound cannot offer the check.
 Proposed ordering for [R-BTN-83](../BATON_SPEC/05-courses.md#sec-5-3),
 [R-BTN-106](../BATON_SPEC/08-runners.md) and [§9](../BATON_SPEC/09-claims.md).
 
-1. **Start.** Pin the contract, required policy checks and actual input versions to this run.
+### Select a run before selecting its outputs
+
+For `portable@1` inputs, replace R-BTN-82's latest-by-name lookup. At start, for each
+producer on this ticket, select its most recent **completed run** in Baton's course
+history, following renames. Use the arrival order, including finished self-loops, even
+when the run emitted zero outputs. An abandoned run, a release, a sync observation or
+an unfinished suspension never becomes a producer by supplying a marker.
+
+Resolve every input from that producer against the **same run's** accepted, verified
+set. A missing name, including one excluded by `when`, is absent. An incompatible run
+or one without the required verification is ineligible. Omit an optional input; a
+required one waits under `input-missing` or `input-version` as applicable. Never fall
+back to an older run. V1 offers no historical selector. A producer may explicitly
+republish and reverify an earlier artifact under a new run.
+
+Record the producer run ID, contract version, output-set digest and selected names
+including omissions with the consumer's run inputs. Record an explicit absence when
+there is no producer. Bind these choices to the consumer report. A chained `advance`
+first accepts the finishing run's set, then resolves the new run against it in the same
+transaction. Recovery reuses this selection; sync may confirm it but cannot replace or
+supplement it. An abandoned run's recovered outputs remain diagnostic only in this mode.
+
+### Publication and consumption
+
+1. **Start.** Pin the contract, policy checks and selection above. Capture §3's observations.
    Fetch and check inputs before invoking the consumer, including on a same-claim chain.
    Recheck the standard observations and mutable facts such as a branch tip against the
    recorded value. Change and ancestry relative to the producer's start are historical
    predicates; never substitute the consumer's start for the producer's. Supply the verified
-   inputs to the leg. Scratch verification stores never serve as the handoff.
+   values and reconstruction inputs to the leg. Dispose of the verification store before
+   dispatch. It never serves as the consumer's checkout.
 2. **Before publication.** Validate the proposed move, names, presence, schema, bounds, URI
    reach and already supplied values. A pointer whose bytes are published by `close` can
    only be checked structurally here; its contents remain unverified. Freeze this result.
    Channel and direct script returns use the same path. A rejected channel proposal remains
    correctable under R-BTN-106 until the runner accepts the ending.
-3. **Publish.** Run the existing executor's `close` and any required `handoff` under their
-   existing rules. They cannot alter the frozen outputs or supply a verification verdict.
-   Preserve the scope audit on every exit. A write may already have occurred if a later
-   check fails.
+3. **Publish.** Invoke `close` under the recovery rules below. A required `handoff`
+   remains subject to its existing ordering relative to `advance` and `end`. It may
+   describe the position but cannot publish or change a required output. Neither hook
+   may alter the frozen set or supply a verification verdict. Audit scope on every exit.
 4. **Verify and report.** After the last publishing call and before reporting success, check
    the complete frozen outputs against §3 and §4. Bind the report to the arena, ticket,
    claim nonce, run, outcome, pinned course and contract versions, policy version, check
-   versions and digest of the exact output envelopes (SHA-256 over RFC 8785 canonical JSON
+   versions, input selection and digest of the exact output envelopes (SHA-256 over RFC 8785 canonical JSON
    of the array sorted by unique output name). Record the start ref and tip used by any
    historical predicate as part of the holder's evidence. The runner constructs this binding;
    the leg never does. Core recomputes the binding from the complete submitted set and its
@@ -239,15 +273,20 @@ Proposed ordering for [R-BTN-83](../BATON_SPEC/05-courses.md#sec-5-3),
    A successful observation remains the holder's statement. It grants no additional
    attestation authority and never substitutes for sync confirmation.
 5. **All completion paths.** Apply step 4 to finishing `advance`, terminal `end`, and
-   completed suspensions including self-loops. Extend the §9.4 wire format for a suspension
-   that finishes a run with outputs; today it cannot carry that set. A release or unfinished
-   suspension produces no verified arrival. A failed check cannot be bypassed by choosing
+   completed suspensions including self-loops. The [runner already sends outputs](https://github.com/immediately-run/baton/blob/458ee7cff48d9c85f185ce24c53e53a281317977/src/runner/claimRun.ts#L1513-L1523)
+   and [core records them](https://github.com/immediately-run/baton/blob/458ee7cff48d9c85f185ce24c53e53a281317977/src/core/claims.ts#L2670-L2680)
+   on suspensions finishing a leg, despite §9.4's narrower description. Correct §9.4 on
+   adoption. Add the verification report to the existing finish payload. A refused chain
+   settling as a completed suspension carries the same set and report. If `advance`
+   already recorded that arrival, a later end does not submit it again. A `needs`
+   suspension carries neither. A release or unfinished suspension produces no verified
+   arrival. A failed check cannot be bypassed by choosing
    another reporting path, spooling an end, publishing a marker or importing it at sync.
-6. **Use.** The consumer needs a working copy of the object in its own execution environment.
-   A shipped helper obtains it there from the verified inputs and verifies its ID **before
-   the first read**. For derived trees it repeats the recipe there. Recheck mutable facts at
-   consequential writes using the existing lease or compare-and-set. Verification observes
-   a point in time; branch deletion, force pushes and credential revocation remain possible.
+6. **Use.** The consuming course owns the first read. Inside the executor it must fetch
+   the object or repeat the recipe and verify its ID in the exact object store used by
+   the reader before invoking that reader. A script that skips this step can still fail
+   after every runner check passes. The runner cannot guarantee arbitrary code uses its
+   inputs correctly. A course-specific integration test must exercise that boundary.
 
 **Migrating `create-pr`.** Today's `fixHead` is a result field consumed by `close`, and
 `Baton-Tested-Tree` is a marker trailer. Neither automatically passes through the declared
@@ -258,14 +297,23 @@ and input with the home gate check below, or split the paths to enforce presence
 the graph. Only the latter gives a mandatory presence check independent of course code.
 The generic verifier never parses arbitrary trailer text or invents outputs from a leg's name.
 
-A home merge must refuse a missing derived output. A green gate supplying it must bind `tested` to the empty
-marker's parent, `base` and `tree` to its trailers, and the live marker to Baton's recorded
-gate evidence. A valid merge of two unrelated public commits is insufficient. Before
-`changesBaton`, `merge` reconstructs and verifies in its own checkout. Keep the final
+A home merge must refuse a missing derived output. Require its producer run ID to match
+the current station's recorded green pre-merge gate. Bind `tested` to the empty marker's
+parent, `base` and `tree` to its trailers, and the live marker to that run's evidence.
+A valid merge of two unrelated public commits is insufficient. The standard `merge` stub
+calls the shipped reconstruction helper in its own checkout before `changesBaton`. Keep the final
 head, base, CI, agent clearance, parent order, push lease and human control checks in
 [S-BTN-439](../scenarios/S-BTN-439.md) and [S-BTN-447](../scenarios/S-BTN-447.md).
-A moved base requires a new gate. A valid handoff followed by a missing local tree in
-the consumer is a consumer defect; preserve the producer's successful record.
+A valid handoff followed by a missing local tree in the consumer is a consumer defect;
+preserve the producer's successful record.
+
+**What can race.** Under [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8) the final PR
+read rejects an observed head change. The push leases the tested **default** tip. A
+changed default tip at push rejects the write and requires a new gate. A change to the
+PR alone after the last read can leave the push successful with the previously tested
+head as second parent. Keep forge confirmation and reconcile any discrepancy; do not
+report a still-open PR as merged. This proposal supplies no atomic condition on both
+refs. Deployments requiring that stronger property must decline this landing path.
 
 ### Failure and recovery
 
@@ -279,13 +327,34 @@ the consumer is a consumer defect; preserve the producer's successful record.
 
 Use the accounting and holds in [§9.4](../BATON_SPEC/09-claims.md#sec-9-4). Record the
 output name, type, failed predicate and a bounded, masked cause. No credentials, response
-bodies or raw command lines. Preserve enough evidence to reconcile a published effect.
-Persist the frozen result and publication phase under the run identity before calling
-`close`. After a confirmed publication retry only observation or delivery of the identical
-report. If a crash leaves publication uncertain, reconcile against the recorded identity
-before any further write. Hold for a person when that cannot be done safely. A new claim
-must not repeat an unresolved external effect automatically. Losing the lease still fences
-the old holder. No rollback push is authorized.
+bodies or raw command lines.
+
+**Retries of publishing calls.** The following replaces R-BTN-72's unconditional `close`
+retries for checked legs. It governs dispatch by a cooperating runner. It cannot count or
+deduplicate writes inside arbitrary `run`, `close` or `handoff` code. A push from
+`prepareFix` during `run` is already an external effect; waiting until `close` to record
+intent would miss it.
+
+- Before dispatching each of those calls, durably record intent with Baton under
+  `(arena, ticket, claim, run_id, call)`. Require acknowledgement before dispatch. Bind
+  `close` to the frozen result digest. Keep only the identity, digest, phase and bounded
+  evidence references in core. A lost intent response is recovered by that same key.
+  The original runner retains the exact payload privately. Save a confirmed receipt
+  before proceeding. Reusing the key with a different payload is refused.
+- A call with no definitive receipt is uncertain, including a failure returned after a
+  write or a timeout while the process remains alive. Do not redispatch on that basis.
+  Reconcile against a matching executor receipt or authoritative external evidence.
+  Retry within the existing limit only with proof the call never executed and cannot
+  still execute, or if the publisher enforces deduplication for that same operation ID
+  across **all** its effects. A negative lookup during an outstanding request is insufficient.
+  An ordinary course declaration cannot establish either fact.
+- A confirmed publication permits only rechecking and reporting the same result.
+  If observation fails after a write, retain the unresolved publication across the
+  failure end. Block automatic redispatch on subsequent claims, including after reaping
+  or host loss. A successor can inspect the durable record but cannot report success on
+  the old lease. When the exact result, authority or publication outcome cannot be
+  recovered, hold the ticket for a person to reconcile before permitting another write.
+  An accepted arrival settles its publication atomically. No rollback push is authorized.
 
 ## 6. Preventing an opt-out
 
@@ -327,14 +396,17 @@ repositories and credentials. Production PRs are evidence, never test dependenci
 
 | Challenge | Required outcome |
 |---|---|
-| Repeat §1 with divergent commits, a fresh bare remote and two independent clones. Delete the producer. Assert the tree is absent before the first consumer operation. | `std:git.tree@1` naming the marker and scratch tree fails. `std:git.merge-tree@1` succeeds; ordinary PR lands the exact tree and parents, control PR posts the resolved diff and stays open. Removing reconstruction before the diff makes the test fail. |
+| Repeat §1 with divergent commits and separate producer, verifier and consumer stores. Delete the producer and verifier. Assert the tree is absent before the consumer starts. | `std:git.tree@1` naming the marker and scratch tree fails. `std:git.merge-tree@1` passes. A deliberately broken consumer reading first gets `bad object` despite that pass. The standard stub reconstructs before its first diff; ordinary PR lands the exact tree and parents, control PR posts the resolved diff and stays open. |
+| Run a producer twice. Only the first emits A. The second emits B or no outputs. Sync later recovers an abandoned attempt with A. | An optional A is absent, a required A waits, and the consumer never combines old A with new B. Repeat on a chained advance and after restart. A tree from a different gate run cannot satisfy home merge. |
+| Start with no open mapped PR, then two PRs, then an unavailable forge. Try `merged` without the branch and `fixed` requiring it. | Absent or ambiguous allows `merged` and fails `fixed` at output verification. An outage prevents dispatch under either outcome. |
 | Seed the verifier's apparent home with the right blob, a local-only branch, a linked worktree or alternates. | No local hit supplies remote proof. Repeat with a real push as the positive control. |
 | Return an existing but unrelated head, wrong repository with the same path, swapped parents, wrong tree, or conflict output containing a valid ID. | Each applicable identity, mapping, ancestry or recipe check fails. A genuine allowed independent branch passes only its declared predicates. |
 | Use a custom refinement, hide a typed artifact under `$ref`, omit a required output, or submit a different result after `close`. | Inherited checks still run. Unsupported nesting and missing or substituted declarations cannot pass. |
 | Add a repository `verify.mjs`, an executable schema field, a custom merge driver or a redirect to an unregistered host. | No repository code runs in verification. No read credentials leave approved routes. Unsupported check syntax is rejected. |
 | Override the course to return success, remove its output, add an unchecked incoming edge, rename it or select another course. | Under mandatory policy, the retained contract is enforced or the graph refused. An ordinary custom leg cannot confer verifier authority. |
-| Move the branch after publication, then between input verification and push. | Input check catches the first move; the final write guard catches the second. Neither lands stale work. |
-| Lose a response after `close`, restart the runner, repeat an end, change its digest, revoke approval, or let the lease expire. | One external effect at most for the reconciled run. Identical accepted reports are idempotent. Stale or changed reports cannot advance. |
+| Move a declared branch before input verification. Separately move the PR before the last read, move the default tip before push, and move only the PR after the last read. | Input check, final read and default lease respectively reject the first three. The fourth can land the tested tree with the old PR parent; assert reconciliation if the PR remains open. |
+| Accept a comment POST and lose the reply. Repeat with the process alive and after destroying the host. Interrupt `run` after a preparation push. | No blind second call. Reuse an authoritative receipt or hold before redispatch. Count writes. Repeat an accepted end, alter its digest, revoke approval and lose the lease: only the identical accepted delivery is idempotent. |
+| Finish by ordinary suspension, finished self-loop or refused-chain fallback. Then suspend for `needs`. | Each completed arrival records its set and verification once. Missing proof refuses completion. The unfinished `needs` case records neither. |
 | Return a temporary forge error, private 404, or oversized response. Then return a definitive mismatch. | Bounded read retries, no secret leakage, no publishing retry; only the definitive mismatch is a contract fault. |
 | Offer a legacy runner a checked leg by claim and by chaining; replay legacy output at a protected entry. | No unsupported execution or downgrade. Existing unprotected courses still run. Extend [S-BTN-452](../scenarios/S-BTN-452.md) and [S-BTN-48](../scenarios/S-BTN-48.md). |
 
@@ -347,9 +419,8 @@ repositories and credentials. Production PRs are evidence, never test dependenci
 3. Which deployments can provide a read route as restricted as the consumer's and keep
    the verifier separate from the leg? Where this is impossible, which checks should be
    unavailable rather than described as independent?
-4. Can a successor runner reconcile a lost publication using only durable state after
-   destruction of the entire host? Require a demonstrated recovery path or a hold before
-   allowing a non-idempotent publisher.
+4. Does recording dispatch intent for every checked call justify the extra Baton writes?
+   A narrower design must still account for publication during `run` and complete host loss.
 
 On adoption, move each part to its owning rule, update the claim and end wire contracts
 and protocol fixtures, and promote the cases above to scenarios and verification gates.
