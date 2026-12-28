@@ -1286,3 +1286,18 @@ revision of `main` had the same workflow and CLI pin. We
 [reran its sync](https://github.com/immediately-run/baton/actions/runs/52286866087/attempts/2).
 The workflow fetched `--latest main` and confirmed `442749456` at 15:38:56 UTC.
 Claim 5077 started the required pre-merge tests on that commit at 15:39:30 UTC.
+
+## 2026-12-28 — Passing focused tests can leave a fix queued at review
+
+Claim 5077 recorded [five failures](https://github.com/immediately-run/baton/commit/08ca664e8dc5bf91e0af50936bf8264613e01728).
+The [reruns on both trees](https://github.com/immediately-run/baton/pull/1079#issuecomment-8159253777)
+and [GitHub CI](https://github.com/immediately-run/baton/actions/runs/52342834099)
+passed. The fix leg had already merged the default branch into the PR.
+That merge produced exactly the tree that failed. The runner found no
+change to make and Baton raised [condition 2631](https://baton.immediately.run/repositories/baton/conditions/2631).
+
+**Compare the prepared head's tree with `Baton-Tested-Tree` before retrying
+a fix.** After [sync](https://github.com/immediately-run/baton/actions/runs/52352529316),
+`leg why` showed the hold was the only obstacle to `fix`, while `run-tests`
+also lacked a station prerequisite. Retrying on this tree would send another
+runner to investigate the same failures. We left the hold in place.
