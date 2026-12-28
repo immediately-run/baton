@@ -1,30 +1,32 @@
 /// <reference path="../src/modules.d.ts" />
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { HELP_TOPICS, main, plan } from '../cli/baton.mjs';
 import { actionsFor, matchAction } from '../src/core/actions';
 import { NAV_LABEL } from '../src/dashboard/app/nav';
-import { showCourseMain } from '../src/defaults/init';
+import * as gitClient from '../src/defaults/git.mjs';
+import { initMain, showCourseMain } from '../src/defaults/init';
+import { requestMain } from '../src/defaults/request';
 import { parseSyncArgs } from '../src/defaults/sync';
 import { parseRunArgs } from '../src/runner/main';
 import { parseReplayArgs } from '../src/runner/replay';
 import { sessionMain } from '../src/session/main';
 import * as transport from '../src/client/send.mjs';
 import { definitionOf, vocabulary } from '../src/shared/publicVocabulary.mjs';
+import * as bundle from './bundle.mjs';
 import { checkVocabularyDocs } from './public-vocabulary.mjs';
 
 // Independent examples for the positions that must migrate together. Check each
 // term, even when two terms use the same command (course/leg, condition/restart).
 const inputs = {
-  course: ['course show COURSE', 'course test', 'test-course', 'repo init --course', 'request TEXT --course',
+  course: ['course test', 'test-course', 'repo init --course', 'request TEXT --course',
     'owner bar REPO --course', 'owner settings REPO --required-bar LEG --course',
     ...['run', 'runner start'].flatMap(cmd => ['--course', '--course-commit', '--follow-course-branch'].map(flag => `${cmd} ${flag}`))],
-  station: ['--station STATION', '--eject stations', 'leg done --reached STATION', 'leg suspend --reached STATION'],
-  leg: ['leg why', 'leg stop', 'leg replay', 'leg raise', 'leg status', 'leg output', 'leg done', 'leg suspend',
-    'leg done --reached STATION --next LEG', 'leg suspend --reached STATION --next LEG', 'course show COURSE LEG',
+  station: ['--station STATION', '--eject stations'],
+  leg: ['leg why', 'leg stop', 'leg replay', 'leg raise', 'leg status', 'leg output',
     'leg release', 'session claim TICKET --leg', 'owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs',
     'owner settings REPO --required-bar', 'run --course COURSE --legs LEGS --max-legs', 'runner start --course COURSE --legs LEGS --max-legs'],
   run_id: ['--run N', '--run-id ID'],
@@ -32,7 +34,6 @@ const inputs = {
     'owner grant REPO --key FILE --max-claims', 'admin grant REPO --key FILE --max-claims'],
   holder: ['--stop-holder', '--release-holders'],
   'session.claim': ['session claim', 'session release'],
-  expedite: ['ticket expedite TICKET', '--clear'],
   'runner.status-request': ['runner status ID'],
   'runner.wind-down': ['runner wind-down ID'],
   'repo.board': ['board REPO'],
@@ -55,12 +56,29 @@ const inputs = {
   stateView: ['admin state'], freeze: ['admin freeze', 'admin unfreeze'], seal: ['admin seal'],
 };
 
+// A longer example can contain the entire shorter one and do the opposite.
+// Check complete forms independently of the shared flag and operand inventory.
+const exactInputs = {
+  course: ['course show COURSE', 'course show COURSE LEG'],
+  expedite: ['ticket expedite TICKET', 'ticket expedite TICKET --clear'],
+  station: ['leg done --reached STATION --next LEG', 'leg suspend --reached STATION --next LEG'],
+  leg: ['course show COURSE LEG', 'repo init --override LEG', 'repo init --instructions LEG',
+    'leg done --reached STATION', 'leg done --reached STATION --next LEG',
+    'leg suspend --reached STATION', 'leg suspend --reached STATION --next LEG'],
+};
+
 function checkInputs(rows, topics) {
   const advertised = new Set();
   for (const [core, positions] of Object.entries(inputs)) {
     const row = rows.find(row => row.core.includes(core));
     for (const position of positions) {
       if (!row?.syntax.some(usage => ` ${usage} `.includes(` ${position} `))) throw new Error(`missing ${core}: ${position}`);
+    }
+  }
+  for (const [core, examples] of Object.entries(exactInputs)) {
+    const row = rows.find(row => row.core.includes(core));
+    for (const usage of examples) {
+      if (!row?.syntax.includes(usage)) throw new Error(`missing ${core}: ${usage}`);
     }
   }
   for (const row of rows) {
@@ -118,7 +136,7 @@ const cli = (...args) => spawnSync(process.execPath, ['cli/baton.mjs', ...args],
   encoding: 'utf8', env: { PATH: process.env.PATH, BATON_HOME: '/nonexistent', BATON_URL: 'invalid' },
 });
 
-async function checkCourseShow(argv, usage) {
+async function checkCourse(argv, usage) {
   const root = mkdtempSync(join(tmpdir(), 'vocabulary-course-'));
   try {
     const dir = join(root, '.baton/courses/create-pr');
@@ -131,12 +149,64 @@ async function checkCourseShow(argv, usage) {
     git('init', '-q');
     git('add', '-f', '.baton');
     git('commit', '-qm', 'Course fixture');
+    if (argv[1] !== 'show') {
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      // Stop where the CLI hands the parsed checkout and flags to the test kit.
+      const stop = new Error('fixture checkout');
+      const checkCheckout = vi.fn().mockRejectedValue(stop);
+      const kit = vi.spyOn(bundle, 'bundleLocal').mockResolvedValue({ checkCheckout });
+      try {
+        await main(argv.map(arg => arg === 'ROOT' ? root : arg)).catch(error => {
+          if (error !== stop) throw error;
+        });
+        expect(checkCheckout).toHaveBeenCalledWith(root, values.COURSE, {
+          base: argv.includes('--base') ? 'REF' : 'origin/main',
+          board: argv.includes('--board') ? 'FILE' : null,
+        });
+      } finally { kit.mockRestore(); }
+      return;
+    }
     const log = vi.fn();
-    expect(await showCourseMain(argv, root, log), usage).toBe(0);
+    expect(await showCourseMain(argv.slice(2), root, log), usage).toBe(0);
     expect(log).toHaveBeenCalledWith('--- legs/review.md ---\nReview fixture');
-    if (argv.length === 1) expect(log).toHaveBeenCalledWith('--- course.json ---\n{}');
+    if (argv.length === 3) expect(log).toHaveBeenCalledWith('--- course.json ---\n{}');
     else expect(log).toHaveBeenCalledTimes(1);
   } finally { rmSync(root, { force: true, recursive: true }); }
+}
+
+async function checkInit(argv, usage) {
+  const root = mkdtempSync(join(tmpdir(), 'vocabulary-init-'));
+  try {
+    expect(await initMain(argv, { root, log: vi.fn() }), usage).toBe(0);
+    const dir = join(root, '.baton/courses/create-pr');
+    if (argv.includes('--eject')) {
+      expect(readFileSync(join(dir, 'sync.mjs'), 'utf8')).not.toBe('');
+      return;
+    }
+    const settings = JSON.parse(readFileSync(join(root, '.baton/baton.json'), 'utf8'));
+    expect(settings.default_course).toBe(values.COURSE);
+    if (argv.includes('--override')) expect(readFileSync(join(dir, 'legs/review.run.mjs'), 'utf8')).not.toBe('');
+    if (argv.includes('--instructions')) expect(readFileSync(join(dir, 'legs/review.md'), 'utf8')).not.toBe('');
+  } finally { rmSync(root, { force: true, recursive: true }); }
+}
+
+async function checkSessionClaim(argv) {
+  const cwd = mkdtempSync(join(tmpdir(), 'vocabulary-session-'));
+  const send = vi.spyOn(transport, 'send').mockResolvedValue({ status: 403, json: { code: 'fixture' } });
+  try {
+    execFileSync('git', ['init', '-q', cwd]);
+    const env = { BATON_KEY_FILE: 'fixture', BATON_URL: 'https://fixture.invalid' };
+    expect(await sessionMain(argv, { cwd, env, err: vi.fn() })).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][1]).toMatchObject({
+      method: 'POST', path: '/v1/session/claims',
+      body: {
+        ticket_id: values.TICKET,
+        ...(argv.includes('--leg') ? { leg: values.LEG } : {}),
+        ...(argv.includes('--lease') ? { lease_timeout_s: Number(values.SECONDS) } : {}),
+      },
+    });
+  } finally { send.mockRestore(); rmSync(cwd, { force: true, recursive: true }); }
 }
 
 async function checkParser(usage) {
@@ -152,12 +222,21 @@ async function checkParser(usage) {
     expect(replay).toMatchObject({ leg: 'review', ...(argv.includes('--run') ? { run: 2 } : { runId: '7' }) });
   } else if (command === 'repo sync') {
     expect(parseSyncArgs(argv.slice(2), {})).toBeDefined();
-  } else if (['course test', 'test-course', 'repo init', 'request', 'session claim'].includes(command)) {
-    // A final unknown flag stops these parsers before any checkout, key or network work.
-    const dev = command === 'session claim' ? ['--dev'] : [];
-    await expect(main([...argv, ...dev, '--fixture-end']), usage).rejects.toThrow('--fixture-end');
-  } else if (command === 'course show') {
-    await checkCourseShow(argv.slice(2), usage);
+  } else if (['course show', 'course test', 'test-course'].includes(command)) {
+    await checkCourse(argv, usage);
+  } else if (command === 'repo init') {
+    await checkInit(argv.slice(2), usage);
+  } else if (command === 'request') {
+    // --repo can override the fixture root. Stop at the first Git lookup even
+    // for a real path, before allocation, fetch or any write to a checkout.
+    const root = mkdtempSync(join(tmpdir(), 'vocabulary-request-'));
+    const lookup = vi.spyOn(gitClient, 'gitText').mockImplementation(() => { throw new Error('fixture checkout'); });
+    try {
+      await expect(requestMain(argv.slice(1), { root, env: {}, offline: true }), usage).rejects.toThrow('fixture checkout');
+      expect(lookup, 'request must stay in the fixture checkout').toHaveBeenCalledWith(root, 'rev-parse', '--show-toplevel');
+    } finally { lookup.mockRestore(); rmSync(root, { force: true, recursive: true }); }
+  } else if (command === 'session claim') {
+    await checkSessionClaim(argv.slice(1));
   } else if (command.startsWith('owner policy ')) {
     const send = vi.spyOn(transport, 'send').mockRejectedValue(new Error('fixture request'));
     try {
@@ -183,6 +262,7 @@ async function checkParser(usage) {
     } finally { err.mockRestore(); vi.unstubAllEnvs(); }
   } else {
     const parsed = plan(argv[0], argv.slice(1), () => 'fixture', () => '{}');
+    if (command === 'ticket expedite') expect(parsed.body, usage).toEqual({ expedite: !argv.includes('--clear') });
     if (Object.hasOwn(routes, command)) expect(parsed.path, usage).toBe(routes[command]);
     else {
       expect(Object.hasOwn(actions, command), usage).toBe(true);
@@ -193,7 +273,7 @@ async function checkParser(usage) {
 }
 
 async function checkParserFixtures(rows, topics) {
-  const usages = new Set([...rows.flatMap(row => row.syntax), ...checkInputs(rows, topics)]);
+  const usages = new Set([...checkInputs(rows, topics), ...rows.flatMap(row => row.syntax)]);
   for (const usage of usages) await checkParser(usage);
 }
 
@@ -235,9 +315,36 @@ describe('S-BTN-97 public vocabulary and shipped CLI', () => {
     await expect(checkParserFixtures(vocabulary, topics)).rejects.toThrow('--made-up');
   });
 
+  it.each([
+    ['session', 'claim', 'claim TICKET [EXTRA]', 'usage: baton session claim'],
+    ['repo', 'init', 'init [--check --override LEG]', '--check is read-only'],
+    ['request', 'TEXT --course COURSE', 'TEXT --course COURSE [--forge WRONG]', 'not a forge'],
+    ['request', 'TEXT --course COURSE', 'TEXT --course COURSE [--repo .]', 'request must stay in the fixture checkout'],
+    ['course', 'test ROOT COURSE', 'test ROOT COURSE [EXTRA]', 'no further argument'],
+    ['test-course', HELP_TOPICS['test-course'], 'ROOT COURSE [EXTRA]', 'no further argument'],
+  ])('checks %s help when "%s" becomes "%s"', async (noun, from, to, error) => {
+    const topics = { ...HELP_TOPICS, [noun]: HELP_TOPICS[noun].replace(from, to) };
+    await expect(checkParserFixtures(vocabulary, topics)).rejects.toThrow(error);
+  });
+
+  it.each([
+    ['course', 'course show COURSE'],
+    ['course', 'course show COURSE LEG'],
+    ['expedite', 'ticket expedite TICKET'],
+    ['expedite', 'ticket expedite TICKET --clear'],
+    ['leg', 'leg done --reached STATION'],
+    ['leg', 'leg suspend --reached STATION'],
+    ['leg', 'repo init --override LEG'],
+    ['leg', 'repo init --instructions LEG'],
+  ])('requires the complete %s example: %s', (core, omitted) => {
+    const rows = vocabulary.map(row => row.core.includes(core)
+      ? { ...row, syntax: row.syntax.filter(usage => usage !== omitted) } : row);
+    expect(() => checkInputs(rows, HELP_TOPICS)).toThrow(`missing ${core}: ${omitted}`);
+  });
+
   it('rejects extra operands in a listed course example', async () => {
     const rows = vocabulary.map(row => row.term === 'Course' ? { ...row,
-      syntax: row.syntax.map(usage => usage === 'course show COURSE LEG' ? `${usage} EXTRA` : usage),
+      syntax: [...row.syntax, 'course show COURSE LEG EXTRA'],
     } : row);
     await expect(checkParserFixtures(rows, HELP_TOPICS)).rejects.toThrow('usage: baton course show');
   });

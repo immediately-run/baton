@@ -14,5 +14,13 @@ help and both vocabulary tables. A missing position, unsupported input, stale ma
 or mismatched example fails even if the glossary still contains the term. Test advertised
 optional help arguments and parse the exact listed examples, including both `course show`
 forms against a committed local course and the station and next-leg flags for leg moves.
+Reject help that adds an extra operand to `session claim` or either course test command,
+combines `repo init --check` with `--override`, or names an invalid request forge.
+Keep the request fixture local even if help adds `--repo .`: intercept the first Git
+lookup and fail if it targets another checkout. Require both `course show` forms
+and each leg move with and without `--next` independently.
+Check the files created by `repo init --override LEG` and `repo init --instructions LEG`.
+Removing either of those examples or either `ticket expedite` form fails the check.
+The planned priority request sets `expedite` to `true` by default and `false` with `--clear`.
 
 **Rules:** R-BTN-127
