@@ -188,7 +188,8 @@ export class Runner {
   private epoch = 0;
   /** B-244: one line on entry and on a changed refusal, not one per beat. */
   private idle: { since: number; line: string } | null = null;
-  /** B-718: Baton answered this attempt's claim request, and nothing was claimable. */
+  /** B-718: Baton answered this attempt's claim request, made while holding no work, and nothing
+   *  was claimable. */
   private nothingClaimable = false;
   /** B-718: when an unbroken run of those answers began. Unlike `idle`, which only words the log,
    *  a failed request or work of any kind starts it again. */
@@ -424,8 +425,6 @@ export class Runner {
         if (this.slots.size >= this.concurrency && !this.placement.paused) await this.roomWait();
         else await this.idleWait();
       } catch (e) {
-        // B-718: no answer says nothing about whether there is work.
-        this.nothingSince = null;
         // R-BTN-197 (B-254): a runner the deploy refuses as too old takes no claim — every call
         // of its own would be refused the same way — logs the versions it and Baton name, and
         // exits non-zero. The claim it held ends as its lease lapses (R-BTN-9); nothing of the
@@ -437,6 +436,8 @@ export class Runner {
           process.exit(1);
         }
         this.log(`baton: the loop failed (${msg(e)}) — retrying after a beat`);
+        // B-718: a frozen Baton did answer; any other failure starts the time again.
+        this.drainWhenIdle();
         // R-BTN-18, S-BTN-459: a local order also needs a server-allocated slot.
         await this.idleWait();
       }
@@ -526,14 +527,18 @@ export class Runner {
     process.on('unhandledRejection', (e: unknown) => { fatal('unhandled rejection', e); });
   }
 
+  /** B-718: a claim held, to recover, or ended without Baton's acknowledgement. */
+  private holdsWork(): boolean {
+    return this.tasks.size > 0 || this.slots.size > 0 || this.persisted.length > 0 || this.parked.size > 0
+      || this.state.get().claiming != null || this.sidecar.hasPendingEnds;
+  }
+
   /** B-718 (R-BTN-72): called after an attempt that claimed nothing. Drains once Baton's answers
    *  have offered nothing for the host's limit, so the runner always leaves on a fresh answer. */
   private drainWhenIdle(): void {
     const limit = this.o.exitWhenIdleSeconds;
     if (limit == null) return;
-    const holdsWork = this.tasks.size > 0 || this.slots.size > 0 || this.persisted.length > 0 || this.parked.size > 0
-      || this.state.get().claiming != null || this.sidecar.hasPendingEnds;
-    if (!this.nothingClaimable || holdsWork) {
+    if (!this.nothingClaimable || this.holdsWork()) {
       this.nothingSince = null;
       return;
     }
@@ -700,6 +705,9 @@ export class Runner {
     const requestId = `run-${randomBytes(8).toString('hex')}`;
     if (this.pastRunDeadline()) return null;
     const checkout = this.freeCheckout();
+    // B-718: an answer to a runner that held work when it asked describes that moment, even if the
+    // work ends before it arrives; a named order's refusal is about its ticket.
+    const asksForAny = wanted === undefined && !this.holdsWork();
     const request = { request_id: requestId, ...(wanted ? { ticket_id: wanted } : legs ? { legs } : {}) };
     if (this.state.installed) this.state.set({ claiming: { request, checkout, start_before: this.o.bounds?.until } });
     this.claimsOut++;
@@ -746,8 +754,7 @@ export class Runner {
       // R-BTN-4 (B-188): `max-claims` among them — the runner is at its bound for now.
       // B-244: the idle reason, said once on entry and again only when it changes.
       if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || e.code === 'runner-backing-off' || (e.code === 'stale-skills' && e.detail != null))) {
-        // A named order's refusal is about its ticket, not about whether there is work.
-        this.nothingClaimable = wanted === undefined;
+        this.nothingClaimable = asksForAny;
         if (!this.slots.size) {
           const line = maskLegOutput(`baton: idle — ${e.code}: ${idleReason(e)}`, []);
           if (line !== this.idle?.line) {
@@ -757,6 +764,7 @@ export class Runner {
         }
         return null;
       }
+      if (e instanceof BatonRefusal && (e.code === 'frozen' || e.code === 'not-cut-over')) this.nothingClaimable = asksForAny;
       throw e;
     } finally {
       this.claimsOut--;

@@ -34,7 +34,8 @@ const refused = (code = 'no-eligible-ticket') => new BatonRefusal(code, undefine
 const left = () => lines.filter((l) => l.includes('draining (nothing to claim'));
 
 /** A runner against a scripted Baton, on a clock the test moves. */
-function idleRunner(answer: (n: number) => unknown, options: Partial<RunnerOptions> = {}) {
+function idleRunner(answer: (n: number) => unknown, options: Partial<RunnerOptions> = {},
+  prepare: (runner: Runner) => void = () => {}) {
   const clock = { at: T0 };
   const seen = { claims: 0, at: [] as number[] };
   const api = {
@@ -48,6 +49,7 @@ function idleRunner(answer: (n: number) => unknown, options: Partial<RunnerOptio
   const runner = testRunner({ api, home: dir, session: 'idle', courses: [{ course: 'create-pr', version: 1 }],
     stateFile: join(dir, 's.json'), beatEvery: 120 * S, exitWhenIdleSeconds: 60, now: () => clock.at, log: (l) => lines.push(l), ...options });
   runners.push(runner);
+  prepare(runner);
   const work = runner.work();
   works.push(work);
   let code: number | undefined;
@@ -72,7 +74,7 @@ describe('S-BTN-472 a runner leaves when nothing is claimable', () => {
     expect(left()).toEqual([expect.stringContaining('nothing to claim for 60s, the limit is 60s')]);
   });
 
-  it.each(['not-eligible', 'no-eligible-ticket', 'runner-backing-off'])('0 leaves at the first answer that nothing is claimable (%s)', async (code) => {
+  it.each(['not-eligible', 'no-eligible-ticket', 'runner-backing-off', 'frozen', 'not-cut-over'])('0 leaves at the first answer that nothing is claimable (%s)', async (code) => {
     const t = idleRunner(() => { throw refused(code); }, { exitWhenIdleSeconds: 0 });
     expect(await t.work).toBe(0);
     expect(t.seen.claims).toBe(1);
@@ -163,6 +165,30 @@ describe('S-BTN-472 a runner leaves when nothing is claimable', () => {
     await settle();
     expect(queue.read().orders).toEqual([]);
     expect(t.code()).toBeUndefined();
+    t.clock.at += 120 * S;
+    expect(await t.work).toBe(0);
+    expect(t.seen.claims).toBe(3);
+  });
+
+  it('an answer to a request made while a claim was running does not end the run after it', async () => {
+    let answerLate!: () => void;
+    const late = new Promise<void>((resolve) => { answerLate = resolve; });
+    let endClaim!: () => void;
+    const t = idleRunner((n) => {
+      if (n === 1) return { claim_id: 1, ticket_id: 'docs:T-1', nonce: 'n' };
+      if (n === 2) return late.then(() => { throw refused(); });
+      throw refused();
+    }, { exitWhenIdleSeconds: 0, concurrency: 2 }, (runner) => {
+      const inner = runner as unknown as { slots: Set<unknown>; runInSlot(claim: unknown, slot: unknown): Promise<unknown> };
+      inner.runInSlot = (_claim, slot) => new Promise((resolve) => {
+        endClaim = () => { inner.slots.delete(slot); resolve({}); };
+      });
+    });
+    await t.asked(2); // asked for a second claim while the first runs
+    endClaim();
+    await settle();
+    answerLate(); // the refusal arrives with nothing held any more
+    await settle();
     t.clock.at += 120 * S;
     expect(await t.work).toBe(0);
     expect(t.seen.claims).toBe(3);
