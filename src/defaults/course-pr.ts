@@ -260,6 +260,7 @@ export const checksDone = (f: PrFact): boolean => f.checks.every((c) => c != nul
  *  other conclusion — `failure`, `cancelled`, `timed_out`, `action_required`, `startup_failure`,
  *  `stale` — is red. */
 const CI_GREEN = new Set(['success', 'neutral', 'skipped']);
+export const checkPassed = (conclusion: string | null): boolean => conclusion != null && CI_GREEN.has(conclusion.toLowerCase());
 
 /** The run-tests gate's reading of the PRs it cannot test itself (B-255): the forge's checks on
  *  each one's current head decide in its place. Any concluded red on any of them is `red`; else
