@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { request as httpRequest } from 'node:http';
+import { existsSync } from 'node:fs';
 
 // Only the commands this course and its scripted agent use. Never falls through to real gh.
 const [group, command, target, ...flags] = process.argv.slice(2);
@@ -32,7 +33,8 @@ async function request(path, method = 'GET', body) {
   return json;
 }
 try {
-  if (process.env.TEST_FORGE_UNREADABLE) throw new Error('fixture forge unavailable');
+  if (process.env.TEST_FORGE_UNREADABLE || (useSibling && process.env.TEST_SIBLING_UNREADABLE_WHEN
+    && existsSync(process.env.TEST_SIBLING_UNREADABLE_WHEN))) throw new Error('fixture forge unavailable');
   if (group === 'api') {
     const args = process.argv.slice(2);
     const endpoint = args.find((arg) => arg.startsWith(`repos/${repo}`));

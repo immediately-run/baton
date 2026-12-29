@@ -421,6 +421,21 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = fa
   }
 }
 
+/** S-BTN-309: only a complete reading can support a no-push owner question. */
+export async function readSiblingHeads(ask: PrOpenAsk, run: PrExec): Promise<Map<string, string> | undefined> {
+  try {
+    const heads = new Map<string, string>();
+    for (const { repo, pr } of await mappedSiblingPrs(ask, run, true)) {
+      if (!/^[0-9a-f]{40}$/.test(pr.headRefOid)) throw new Error(`${repo} PR #${pr.number} has no readable head`);
+      heads.set(`${repo}#${pr.number}`, pr.headRefOid);
+    }
+    return heads;
+  } catch (e) {
+    if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${ask.ticket.id}: cannot compare sibling PR heads: ${verificationCause(e)}\n`);
+    return undefined;
+  }
+}
+
 /** S-BTN-385: a sibling fix must move an already mapped PR, not open a different one. */
 export async function redSiblingPushCheck(ask: PrOpenAsk, run: PrExec): Promise<() => Promise<boolean>> {
   const before = (await mappedSiblingPrs(ask, run, true)).filter(({ pr }) =>

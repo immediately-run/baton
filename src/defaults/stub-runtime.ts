@@ -20,7 +20,7 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, branchMatches, isReviewRound, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readSiblingHeads, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
@@ -484,6 +484,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
   let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
+  let siblingHeadsBefore: Awaited<ReturnType<typeof readSiblingHeads>>;
   let siblingPushed: (() => Promise<boolean>) | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signedControl?.course;
@@ -591,6 +592,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
             detail: `Review, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
             outputs: [fixStartOutput(FIX_START, { repository: ctx.forge_home?.path ?? homeSlug(ctx.workdir) ?? 'origin', sha: head })] };
         }
+      }
+      if (preparedFix.mayWait && otherRepos.length) {
+        siblingHeadsBefore = await readSiblingHeads({ ...prAsk, repositories: otherRepos }, legRun);
       }
     }
   }
@@ -956,10 +960,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid) {
-          // Sync matches this unchanged fix to a completed review before asking the owner.
-          return { reached: 'fixed', next: ctx.hasDecisionLeg ? 'decide' : null, suspend: true, fixHead,
-            outputs: [fixStartOutput(FIX_START, { repository: ctx.forge_home?.path ?? homeSlug(ctx.workdir) ?? 'origin', sha: preparedFix.start })],
-            ...(conclusion ? { conclusion } : {}) };
+          const before = siblingHeadsBefore;
+          const after = before && await readSiblingHeads({ ...prAsk, repositories: otherRepos,
+            prRefs: [...prAsk.prRefs, ...ticketPrRefs(ticketTextOf(ctx))] }, legRun);
+          // A new or moved mapped PR goes back to review, as does uncertainty about a sibling.
+          if (!otherRepos.length || (before && after && [...after].every(([pr, head]) => before.get(pr) === head))) {
+            // Sync matches this unchanged fix to a completed review before asking the owner.
+            return { reached: 'fixed', next: ctx.hasDecisionLeg ? 'decide' : null, suspend: true, fixHead,
+              outputs: [fixStartOutput(FIX_START, { repository: ctx.forge_home?.path ?? homeSlug(ctx.workdir) ?? 'origin', sha: preparedFix.start })],
+              ...(conclusion ? { conclusion } : {}) };
+          }
         }
         if (conflict) {
           fetchPrHead(ctx.workdir, branch, fixHead);

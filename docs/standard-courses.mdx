@@ -199,9 +199,12 @@ its answered fix goes to review after CI.
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
 review or a fix finds only the owner's findings open, when a merge needs a person to land the
 change, and when the test gate cannot choose between PRs. No runner is offered it. A `review` that
-answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
-pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
-next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
+answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above). For a `fix`
+eligible to ask the owner, the stub compares every open PR of the ticket, in the home repository
+and in its other repositories, before and after the agent runs. A moved head, a new mapped PR,
+or a sibling forge read the stub can't complete sends `fixed` to the usual CI-waited `review`.
+If nothing was pushed to any mapped PR, the fix instead names `decide` at `fixed` (B-449).
+Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
 runs before the question exists. B-522 adds the fallback: a claim that ends after any other
 arrival at `pr-open`, `reviewed`, `fixed` or `adjudicated` with no next leg queued, no verdict
 and no `next` (except for a finished self-loop, which leaves a selection want,
