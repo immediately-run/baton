@@ -16,14 +16,14 @@ export function settleStationWaits(store: Store, now: number, seed = false) {
        w.arrived, w.seeded, w.state AS previous, (w.repository_id = m.repository_id AND w.course_id = m.course_id
          AND w.station = s.station AND w.leg = m.leg) AS same_route,
        w.blocked_until AS old_blocked, w.retry_after AS old_retry, o.retry_after AS retry,
-       (SELECT MAX(COALESCE(b.until, ?)) FROM ticket_blocks b WHERE b.ticket_id = d.ticket_id
+       (SELECT MAX(COALESCE(b.until, ?)) FROM ticket_blocks b WHERE b.ticket_id = m.ticket_id
            AND b.leg IN ('', m.leg) AND b.binds = 'gate') AS blocked,
        CASE WHEN o.hold THEN 'held'
          WHEN m.leg IN (SELECT value FROM json_each(c.person_legs_json)) THEN 'person'
          WHEN n.state = 'ready' THEN 'ready' ELSE 'waiting' END AS state
      FROM station_wait_changes d
-     LEFT JOIN station_waits w ON w.ticket_id = d.ticket_id
      LEFT JOIN leg_queue_members m ON m.ticket_id = d.ticket_id
+     LEFT JOIN station_waits w ON w.ticket_id = m.ticket_id
      LEFT JOIN ticket_stations s ON s.ticket_id = m.ticket_id
      LEFT JOIN ticket_next_legs n ON n.ticket_id = m.ticket_id AND n.leg = m.leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = m.ticket_id
@@ -33,12 +33,17 @@ export function settleStationWaits(store: Store, now: number, seed = false) {
   const close: [string, number][] = [];
   const open: (string | number | null)[][] = [];
   for (const r of changes) {
+    // A claim removes membership. Close by the unique open-ticket index
+    // without first reading that interval or the ticket's remaining gates.
+    if (!r.repo) { close.push([r.id, 1]); continue; }
     if (r.same_route && r.previous === r.state && r.blocked === r.old_blocked && r.retry === r.old_retry) continue;
     if (r.previous) close.push([r.id, Number(!r.same_route)]);
-    if (r.repo && r.station != null) open.push([r.id, r.repo, r.course, r.station, r.leg, r.state,
+    if (r.station != null) open.push([r.id, r.repo, r.course, r.station, r.leg, r.state,
       r.same_route ? r.arrived : now, Number(!r.same_route && !seed), r.same_route ? r.seeded : Number(seed), r.blocked, r.retry]);
   }
-  for (let i = 0; i < close.length; i += 500) store.exec(`UPDATE station_waits SET ended = ?, departed = x.value ->> 1, ticket_id = NULL
+  if (close.length === 1) {
+    store.exec('UPDATE station_waits SET ended = ?, departed = ?, ticket_id = NULL WHERE ticket_id = ?', now, close[0][1], close[0][0]);
+  } else for (let i = 0; i < close.length; i += 500) store.exec(`UPDATE station_waits SET ended = ?, departed = x.value ->> 1, ticket_id = NULL
     FROM json_each(?) x WHERE ticket_id = x.value ->> 0`, now, JSON.stringify(close.slice(i, i + 500)));
   for (let i = 0; i < open.length; i += 500) store.exec(`INSERT INTO station_waits(ticket_id, repository_id, course_id, station, leg, state,
       arrived, entered, seeded, blocked_until, retry_after, since)
@@ -115,16 +120,23 @@ export function stationWaitReport(store: Store, repo: string, course: string, si
   }
   const lo = `${repo}:`, hi = `${repo};`;
   for (const x of store.exec<{ station: string; leg: string; starts: number; running: number; tickets: number; elapsed: number; abandoned: number }>(
-    `SELECT l.from_station AS station, l.leg,
-       COUNT(*) FILTER (WHERE l.started_at >= ?) AS starts,
-       COUNT(*) FILTER (WHERE COALESCE(l.finished_at, l.abandoned_at, k.ended_at, ?) > ?) AS running,
-       COUNT(DISTINCT k.ticket_id) FILTER (WHERE l.started_at >= ?) AS tickets,
-       SUM(MIN(COALESCE(l.finished_at, l.abandoned_at, k.ended_at, ?), ?) - MAX(l.started_at, ?)) AS elapsed,
-       COUNT(*) FILTER (WHERE l.abandoned_at BETWEEN ? AND ?) AS abandoned
-     FROM claims k JOIN claim_legs l ON l.claim_id = k.id
-     WHERE k.course_id = ? AND k.ticket_id >= ? AND k.ticket_id < ?
-       AND l.started_at <= ? AND COALESCE(l.finished_at, l.abandoned_at, k.ended_at, ?) >= ?
-     GROUP BY l.from_station, l.leg`, since, until + 1, until, since, until, until, since, since, until, course, lo, hi, until, until, since)) {
+    `WITH bounds AS (SELECT ? AS window_start, ? AS window_end),
+     runs AS (
+       SELECT k.ticket_id, l.from_station AS station, l.leg, l.started_at, l.abandoned_at,
+         COALESCE(l.finished_at, l.abandoned_at, k.ended_at) AS stopped_at
+       FROM claims k JOIN claim_legs l ON l.claim_id = k.id
+       WHERE k.course_id = ? AND k.ticket_id >= ? AND k.ticket_id < ?
+     )
+     SELECT station, leg,
+       COUNT(*) FILTER (WHERE started_at >= window_start) AS starts,
+       COUNT(*) FILTER (WHERE stopped_at IS NULL OR stopped_at > window_end) AS running,
+       COUNT(DISTINCT ticket_id) FILTER (WHERE started_at >= window_start) AS tickets,
+       SUM(CASE WHEN stopped_at < window_end THEN stopped_at ELSE window_end END
+           - CASE WHEN started_at < window_start THEN window_start ELSE started_at END) AS elapsed,
+       COUNT(*) FILTER (WHERE abandoned_at BETWEEN window_start AND window_end) AS abandoned
+     FROM runs CROSS JOIN bounds
+     WHERE started_at <= window_end AND (stopped_at IS NULL OR stopped_at >= window_start)
+     GROUP BY station, leg`, since, until, course, lo, hi)) {
     const r = route(x.station, x.leg);
     r.starts = x.starts;
     r.running = x.running;

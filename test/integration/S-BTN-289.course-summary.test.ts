@@ -16,7 +16,8 @@ import { call as hostCall, HOST } from '#host';
 import { postSession } from '../lib/needsYouFixture';
 import { project } from '../../scripts/watch/signals.mjs';
 import { drainEstimate } from '../../src/core/courseMetrics';
-import { settleStationWaits, STATION_WAITS_MIGRATION } from '../../src/core/stationWaits';
+import { STATION_WAITS_MIGRATION } from '../../src/core/stationWaits';
+import { rewindStationWaits } from '../lib/migrationRewind';
 import { capacitySignals, movementSignals } from '../../src/core/recoverySignals';
 import { recoveryObserver } from '../../src/shell/recoveryObserver';
 import { incident, queueEvidence, Recovery, stalledRuns } from '../../src/core/recovery';
@@ -44,11 +45,9 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     f.git.add('P', { question: { id: 'q-1', severity: 'high', options: [{ id: 'ship', reached: 'merged' }] } },
       placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]));
     expect((await f.git.postWithHistory(['P'])).status).toBe(200);
-    await setMigrationAppliedAt(STATION_WAITS_MIGRATION, T0);
-    await withCore(({ store }) => store.transaction(() => {
-      store.exec('DELETE FROM station_waits');
-      store.exec('INSERT INTO station_wait_changes SELECT ticket_id FROM leg_queue_members');
-      settleStationWaits(store, T0, true);
+    await withCore(core => core.store.transaction(() => {
+      rewindStationWaits(core.store);
+      core.migrate();
     }));
     await setClock(T0 + 60_000);
     expect((await f.git.close('A1', 'withdrawn').post()).status).toBe(200);
