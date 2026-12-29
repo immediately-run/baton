@@ -1333,3 +1333,16 @@ for claim 5226 at 12:22 UTC. We stopped the interrupted suite, continued the
 pushed draft under claim 5237, and verified the launcher requested
 `PreventSystemSleep` on AC power for that process too. A power assertion is
 no guarantee against interruption. The pushed commit remains the recovery point.
+
+## 2026-12-29 — A test run's last line can hide the gate's reason
+
+**Check the run duration and test marker before diagnosing a held test from its
+last line.** After [approval](https://github.com/immediately-run/baton/pull/1109#issuecomment-8188697893),
+B-721's pre-merge tests ran for 3,661 seconds on bering. Claim 5249 ended
+`released:cannot-finish:spec` with `tenant-mismatch` and
+[condition 2684](https://baton.immediately.run/repositories/baton/conditions/2684).
+The [gate](https://github.com/immediately-run/baton/blob/82f6f4a4a103a8d79296d69c8df3505296a47771/src/defaults/stub-runtime.ts#L1082-L1089)
+can append test output after its diagnosis. The runner's `failureDetail` keeps
+only the last nonempty line. That line alone cannot establish a tenant issue or
+a timeout. The approved head had no new marker, and `main` had advanced
+during testing. We checked the queued leg and left the hold for an owner decision.
