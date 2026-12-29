@@ -8,5 +8,7 @@ Markup and script URLs in a view render as text in every renderer, and a link to
 On Access, Policy, Rules and Attestations the same strings are text as a grant's label, a key's fingerprint, a guarantee's or a floor's name, a policy document's value, a setting's key and value, a bar's reason and an unfamiliar attestation type, including inside the disclosures that hold exact values.
 An unknown vocabulary label remains inert text and never becomes a command example.
 The CLI rejects hostile lookup text without printing terminal control characters.
+The tenant screens likewise keep hostile instance names, service labels, probe labels and
+settings values as text, including inside disclosures.
 
 **Rules:** R-BTN-112, R-BTN-127
