@@ -31,14 +31,18 @@ breaks the tie; the mixed group's largest known wait is zero. The detail labels 
 blocks separately. Run the reads on both hosts.
 With 45 open entries and 22 actionable ones, follow both totals from a filtered
 view. Check all three entry kinds, an invalid interaction link, a missing grant,
-and permissions changing on refresh. Remove a collection and check the missing
+and permissions changing on refresh. Fail the registry refresh without revoking
+the target grants: the condition and posted decision move to Permission unknown,
+not Action elsewhere. Check both authority filters and the direct condition link.
+Remove a collection and check the missing
 totals. The root makes no extra read. Choose a type and edit its prefix.
 Reproduce condition 2621 from §11.4 in the Inbox and by direct link. Change the
 option order under keyboard focus and verify the described effect and submitted
 ID. Check a read-only session, a stale refusal on one ticket as another succeeds,
 and resolved condition 2641 without live actions. Compare a stalled selection,
 a blocker without further details, an exhausted ticket with a scheduled retry,
-the automatic release, and a second hold after that retry. Check linked failure
+the automatic release, and a second hold after that retry. When retry context
+is missing, explain that a separate hold can remain. Check linked failure
 text on both hosts.
 
 **Rules:** R-BTN-163, R-BTN-155, R-BTN-370

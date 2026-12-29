@@ -102,20 +102,33 @@ describe('the Conditions list (B-219 item 1)', () => {
   });
 
   it('S-BTN-455: an unknown session or failed registry refresh cannot supply an exact actionable count or stale button', async () => {
+    const granted = condition(4, { allowed: ['ticket.resolve'] });
+    const decision = { ticket_id: 'docs:X', decision_id: 'round', leg: null, asks: 'owner', since: NOW, url: null,
+      question: 'Run another review?', options: [{ id: 'more', action: 'Allow another review', answerable: true }] };
     const { routes } = mockFetch({
       '/v1/repositories': repoList([repoRow('docs')], null), '/v1/actions': { actions },
-      '/v1/repositories/docs/needs-you': needs({ conditions: [condition(4, { allowed: ['ticket.resolve'] })] }),
+      '/v1/repositories/docs/needs-you': needs({ conditions: [granted, condition(5, { ticket_id: 'docs:Y' })], decisions: [decision] }),
     });
     const { store } = renderApp('/repositories/docs/conditions');
     await screen.findByText(/Incomplete Inbox/);
     expect(screen.queryByRole('button', { name: /Choose retry/ })).toBeNull();
     routes['/v1/repositories'] = repos;
     await act(() => store.refresh());
-    await screen.findByRole('link', { name: 'You can act here · 1' });
+    await screen.findByRole('link', { name: 'You can act here · 2' });
     routes['/v1/actions'] = () => refuse('unavailable', 'temporary failure', 503);
     await act(() => store.refresh());
     expect(screen.queryByRole('navigation', { name: 'Inbox totals' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Choose retry/ })).toBeNull();
+    expect(rowsOf().every(row => !within(row).queryByRole('button'))).toBe(true);
+    fireEvent.change(screen.getByLabelText('Who can act'), { target: { value: 'unknown' } });
+    expect(window.location.search).toBe('?authority=unknown');
+    expect(rowsOf()).toHaveLength(2);
+    expect(rowsOf().map(row => row.textContent?.match(/docs:[AX]/)?.[0]).sort()).toEqual(['docs:A', 'docs:X']);
+    const headings = [...document.querySelectorAll('.inbox-group > summary')];
+    expect(headings).toHaveLength(2);
+    expect(headings.every(heading => heading.textContent?.includes('Permission unknown'))).toBe(true);
+    fireEvent.change(screen.getByLabelText('Who can act'), { target: { value: 'elsewhere' } });
+    expect(rowsOf()).toHaveLength(1);
+    expect(rowsOf()[0].textContent).toContain('docs:Y');
   });
 
   it('S-BTN-467: a posted-only read needs a drawable action and a specific option grant', async () => {
@@ -444,6 +457,8 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(badge.textContent).toBe('1');
     expect(badge.classList.contains('tone-warn')).toBe(true);
     expect(within(section).getByText('1 open retry decisions')).toBeDefined();
+    expect(within(section).getByText('1 open retry decisions').parentElement?.textContent)
+      .toContain('unless a separate hold remains');
 
     fireEvent.click(screen.getByLabelText('Show closed conditions'));
     await screen.findByRole('heading', { name: 'Every condition' });
@@ -608,7 +623,8 @@ describe('the Resolve page (B-219 item 2)', () => {
   it('S-BTN-455: a direct blocker link explains waiting and loses its controls when permission changes', async () => {
     let allowed = ['ticket.resolve'];
     const { store, calls } = renderOne(() => shown({ condition_id: 2621, ticket_id: 'docs:B-720', type: 'baton.retries',
-      detail: { reason: 'non-retryable:blocked' }, allowed, waiting: { count: 13, ids: [] } }));
+      detail: { reason: 'non-retryable:blocked' }, allowed, waiting: { count: 13, ids: [] },
+      retry_context: { next_leg: 'leg-b', held: true, reason: 'non-retryable:blocked' } }));
     const button = await screen.findByRole('button', { name: /Allow another attempt · docs:B-720/ });
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('reset failed attempts');
     expect(screen.getByText(/Leaving this decision open/)).toBeDefined();
@@ -619,6 +635,27 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByText(/This session cannot resolve/)).toBeDefined();
     expect(calls.every(c => c.method === 'GET')).toBe(true);
+  });
+
+  it('S-BTN-455: a direct link distinguishes failed permissions from denial', async () => {
+    const { routes } = mockFetch({
+      '/v1/repositories': repos, '/v1/actions': { actions },
+      '/v1/repositories/docs/conditions/4': shown({ allowed: ['ticket.resolve'] }),
+    });
+    const { store } = renderApp('/repositories/docs/conditions/4');
+    await screen.findByRole('button', { name: /Choose retry/ });
+    routes['/v1/actions'] = () => refuse('unavailable', 'temporary failure', 503);
+    await act(() => store.refresh());
+    expect(screen.getByText(/high urgency · Permission unknown/)).toBeDefined();
+    expect(screen.queryByText(/Action elsewhere|This session cannot resolve/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Choose retry/ })).toBeNull();
+  });
+
+  it('S-BTN-455: a legacy retry decision does not promise to clear a separate hold', async () => {
+    renderOne(() => shown({ type: 'baton.retries', allowed: ['ticket.resolve'] }));
+    const button = await screen.findByRole('button', { name: /Close the retry decision/ });
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent)
+      .toContain('unless a separate hold remains');
   });
 
   it('S-BTN-455: resolved condition 2641 retains its outcome without a live pause or offered action', async () => {

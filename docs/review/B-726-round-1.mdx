@@ -1,0 +1,23 @@
+---
+title: B-726 review round 1
+description: Findings and dispositions for the dashboard Inbox review.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1113#pullrequestreview-6550622248)
+of `8c0bca2dea9f1f0cd5c113e5bf59a0d05bfab501`. Verdict: changes (one blocker).
+
+- [Blocking: a failed registry refresh looked like a denial](https://github.com/immediately-run/baton/pull/1113#discussion_r5090484450).
+  Fixed. Registry-dependent choices with target grants move to Permission unknown when
+  registry permissions cannot be verified. S-BTN-455 checks group labels, both authority
+  filters, the direct link and the absence of stale buttons.
+- [Should-fix: batch copy overpromised retry effects](https://github.com/immediately-run/baton/pull/1113#discussion_r5090484459).
+  Fixed. The summary explains that a separate hold can remain.
+- [Should-fix: legacy retry options overpromised the same effects](https://github.com/immediately-run/baton/pull/1113#discussion_r5090484465).
+  Fixed. Without retry context, the button names the known effect (closing the decision)
+  and the description qualifies the retry effects. Covered with an older response fixture.
+- Should-fix: the repository API table omitted posted decisions from `needs_you`.
+  Fixed. The table refers to §11.4's definition of the open Inbox count.
+- Should-fix: retry batch membership can change between preview and confirmation.
+  Deferred as a pre-existing issue. B-726 preserves the batch request and confirmation
+  contract. A separate change should bind the write to the reviewed decision identities
+  and refuse a stale selection without writing, not rely on polling alone.

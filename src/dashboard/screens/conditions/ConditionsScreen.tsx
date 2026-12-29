@@ -34,7 +34,7 @@ function RetryDecisions({ repository, decisions, filtered }: { repository: strin
   return (
     <div className="retry-summary inbox-batch">
       {decisions.length > 0 ? <>
-        <p><strong>{decisions.length} open retry decisions</strong> · Repository-wide batch. Retry resets attempts and delay. Park keeps or sets a pause.</p>
+        <p><strong>{decisions.length} open retry decisions</strong> · Repository-wide batch. Retry lifts retry pauses, resets attempts and clears retry delays unless a separate hold remains. Park keeps or sets a pause.</p>
         <Controls view="repository/conditions" target={target} allowed={BATCH_ACTIONS}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
@@ -82,7 +82,7 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
   const links = useLinkContext();
   const search = useSearch();
   const repository = data.repository;
-  const entries = entriesOf(data, permissionsIncomplete ? [] : actions, links);
+  const entries = entriesOf(data, permissionsIncomplete ? null : actions, links);
   const complete = !permissionsIncomplete && [data.conditions, data.questions, data.decisions].every(Array.isArray) &&
     !data.partial && !data.truncated && data.cursor == null;
   const groups = inboxOf(entries, filter, repository);

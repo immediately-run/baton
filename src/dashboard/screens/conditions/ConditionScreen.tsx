@@ -22,7 +22,7 @@ import { causeOf, DecisionContext, RestartControls } from './RestartControls';
 function Body({ c, repository }: { c: ConditionShown; repository: string }) {
   const kind = causeOf(c);
   const { actions, permissionsIncomplete } = useShell();
-  const authority = conditionAuthority(c, repository, permissionsIncomplete ? [] : actions, useLinkContext());
+  const authority = conditionAuthority(c, repository, permissionsIncomplete ? null : actions, useLinkContext());
   const open = c.outcome === 'open';
   const interact = textOf(c.type) === 'interact' || textOf(c.type).startsWith('interact.');
   const restarts = Object.keys(c.restarts ?? {}).length;

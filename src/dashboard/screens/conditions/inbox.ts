@@ -39,13 +39,16 @@ export function answerTarget(d: PostedDecision, option: PostedDecision['options'
   return controlsOf(actions, view, target, ANSWER_ACTION).some(c => c.form.drawable) ? target : null;
 }
 
-export function conditionAuthority(c: Condition, repository: string, actions: readonly Action[], links: LinkContext): Authority {
+// null means the registry could not be verified, not that it returned no actions.
+export function conditionAuthority(c: Condition, repository: string, actions: readonly Action[] | null, links: LinkContext): Authority {
   if (c.outcome !== 'open') return 'unknown';
-  if (Object.keys(c.restarts ?? {}).some(id => restartTarget(c, id, repository, actions))) return 'here';
+  const restarts = Object.keys(c.restarts ?? {});
+  if (actions && restarts.some(id => restartTarget(c, id, repository, actions))) return 'here';
   if (isInteraction(textOf(c.type))) return safeHref(c.url, links, 'session') ? 'here' : 'unknown';
+  if (actions === null && restarts.length && Array.isArray(c.allowed) && c.allowed.includes(RESOLVE_ACTION[0])) return 'unknown';
   // Acknowledgment, consent and completion decisions use separate routes.
   if (['baton.person-need', 'baton.dependency-unconsented', 'baton.unconfirmed'].includes(c.type)) return 'elsewhere';
-  if (Object.keys(c.restarts ?? {}).length) return Array.isArray(c.allowed) ? 'elsewhere' : 'unknown';
+  if (restarts.length) return Array.isArray(c.allowed) ? 'elsewhere' : 'unknown';
   return c.disposition === 'notify' || c.disposition === 'interrupt' ? 'notice' : 'unknown';
 }
 
@@ -67,7 +70,7 @@ export type InboxEntry = Facts & (
 export type InboxGroup = { key: string; lead: InboxEntry; entries: InboxEntry[]; oldest?: number };
 export type InboxFilter = { type: string; ticket: string; questions: boolean; authority: string; group: string | null };
 
-export function entriesOf(data: NeedsYou, actions: readonly Action[], links: LinkContext): InboxEntry[] {
+export function entriesOf(data: NeedsYou, actions: readonly Action[] | null, links: LinkContext): InboxEntry[] {
   const entries: InboxEntry[] = [];
   for (const c of Array.isArray(data.conditions) ? data.conditions : []) {
     if (c.outcome != null && c.outcome !== 'open') continue;
@@ -83,8 +86,9 @@ export function entriesOf(data: NeedsYou, actions: readonly Action[], links: Lin
   }
   for (const d of Array.isArray(data.decisions) ? data.decisions : []) {
     const options = Array.isArray(d.options) ? d.options : [];
-    const here = options.some(o => answerTarget(d, o, { actions, repository: data.repository, view: 'repository/conditions' }));
-    const unknown = !Array.isArray(d.options) || options.some(o => typeof o.answerable !== 'boolean');
+    const here = actions !== null && options.some(o => answerTarget(d, o, { actions, repository: data.repository, view: 'repository/conditions' }));
+    const unknown = !Array.isArray(d.options) || options.some(o =>
+      typeof o.answerable !== 'boolean' || (actions === null && o.answerable));
     entries.push({ decision: d, id: JSON.stringify(['d', d.ticket_id, d.decision_id]), kind: 'd',
       authority: here ? 'here' : unknown ? 'unknown' : options.length ? 'elsewhere' : 'notice',
       severity: 'normal', since: d.since ?? undefined, waiting: d.waiting?.count, partial: d.waiting?.truncated === true });

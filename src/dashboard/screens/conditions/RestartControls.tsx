@@ -60,6 +60,7 @@ function choice(c: Condition, id: string, supplied: string) {
       if (r?.reason === 'owner' || (c.type === 'baton.retries' && r?.reason === 'non-retryable:contract-input')) {
         return ['Close the retry decision', 'The separate hold remains. Resolve it on the ticket before work can resume.'];
       }
+      if (!r) return ['Close the retry decision', 'Lift the retry pause, reset failed attempts and clear the retry delay unless a separate hold remains. Other requirements still apply.'];
       return ['Allow another attempt', 'Close this decision, lift the retry pause, reset failed attempts and clear the retry delay. Other requirements still apply.'];
     }
     if (id === 'park') return [r?.held === false ? 'Pause the ticket' : 'Keep paused',
