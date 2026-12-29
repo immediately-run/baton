@@ -446,7 +446,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       if (course === 'create-pr' && leg === 'adjudicate') return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
       const close = closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
-      if (!spec.tests || !('landingObservation' in result)) return close;
+      if (!spec.tests || !result || typeof result !== 'object' || !('landingObservation' in result)) return close;
       const attempt = result.landingObservation as LandingAttempt;
       if (!attempt || attempt.run !== standard.runId) return close;
       return Promise.resolve(close).then((marker) => {

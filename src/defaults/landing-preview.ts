@@ -52,7 +52,7 @@ type Reads = {
   pr: (number: number) => Promise<PrRead>;
   now: () => number;
 };
-type Attempt = { start: LandingObservation; finish?: LandingObservation; publication?: LandingObservation; active: boolean };
+type Attempt = { start: LandingObservation; finish?: LandingObservation; publications: LandingObservation[]; active: boolean };
 
 function parseObservation(input: unknown): LandingObservation | undefined {
   if (typeof input === 'string') {
@@ -80,44 +80,48 @@ function attemptsOf(rows: LandingObservation[], active: Set<string>, gaps: Set<s
     const key = `${row.run}/${row.ordinal}`;
     const events = grouped.get(key) ?? new Map<string, LandingObservation>();
     grouped.set(key, events);
-    const previous = events.get(row.phase);
+    // Close retries describe the same test. Preserve earlier updates even if a later retry succeeds.
+    const phase = row.phase === 'publication' ? `publication/${JSON.stringify(row)}` : row.phase;
+    const previous = events.get(phase);
     if (previous && JSON.stringify(previous) !== JSON.stringify(row)) {
       gaps.add('conflicting-attempt-events');
       events.set('invalid', row);
     }
-    events.set(row.phase, row);
+    events.set(phase, row);
   }
   const result: Attempt[] = [];
   for (const events of grouped.values()) {
     const start = events.get('start');
     const finish = events.get('finish');
-    const publication = events.get('publication');
+    const publications = [...events.values()].filter(e => e.phase === 'publication')
+      .sort((a, b) => a.at - b.at || Number(a.outcome === 'published') - Number(b.outcome === 'published'));
     if (events.has('invalid') || !start || [...events.values()].some(e => e.start !== start.start || e.base !== start.base
       || e.head !== start.head || e.stage !== start.stage || e.pr !== start.pr || e.draft !== start.draft)
-      || (publication && (!finish || publication.at < finish.at))) {
+      || publications.some(p => !finish || p.at < finish.at)) {
       gaps.add('incomplete-attempt');
       continue;
     }
     const running = active.has(start.run);
     if (!finish && !running) gaps.add('unfinished-observation');
-    result.push({ start, finish, publication, active: running });
+    result.push({ start, finish, publications, active: running });
   }
   return result;
 }
 
 function lossReport(attempts: Attempt[], updates: Update[], gaps: Set<string>) {
   const linked = new Set<Attempt>();
-  const losses = attempts.flatMap(({ start, finish, publication }) => {
+  const losses = attempts.flatMap(({ start, finish, publications }) => {
     if (start.stage === 'merge-preflight' || finish?.outcome !== 'green') return [];
     const preflights = finish.marker ? attempts.filter(a => a.start.stage === 'merge-preflight' && a.finish?.marker === finish.marker
       && a.start.pr === start.pr && a.start.base === start.base && a.start.start >= finish.at) : [];
-    const invalidations = [finish, publication, ...preflights.flatMap(a => [a.finish, a.publication])].filter(e => e?.update);
+    const local = [finish, ...publications].filter(e => e.update);
+    const invalidations = [...local, ...preflights.flatMap(a => [a.finish, ...a.publications]).filter(e => e?.update)];
     if (!invalidations.length) return [];
     if (preflights.length && attempts.some(a => a.finish && a.finish !== finish && a.finish.marker === finish.marker
       && a.start.stage !== 'merge-preflight' && a.start.pr === start.pr)) {
       gaps.add('ambiguous-marker-link');
-      if (!finish.update && !publication?.update) return [];
-      invalidations.splice(Number(!!finish.update) + Number(!!publication?.update));
+      if (!local.length) return [];
+      invalidations.splice(local.length);
     } else {
       preflights.forEach(a => linked.add(a));
     }
@@ -141,7 +145,7 @@ function lossReport(attempts: Attempt[], updates: Update[], gaps: Set<string>) {
       stage: start.stage === 'draft' ? 'draft' : !match ? 'unknown'
         : match.at > finish.at ? 'green-awaiting-publication' : start.stage }];
   });
-  if (attempts.some(a => a.start.stage === 'merge-preflight' && (a.finish?.update || a.publication?.update) && !linked.has(a))) {
+  if (attempts.some(a => a.start.stage === 'merge-preflight' && (a.finish?.update || a.publications.some(p => p.update)) && !linked.has(a))) {
     gaps.add('invalidated-gate-not-covered');
   }
   return losses;
@@ -197,26 +201,28 @@ export async function landingPreview(coverage: LandingCoverage, target: { reposi
   }
   for (const a of attempts) {
     const { pr, stage, base, head, draft, start, run, ordinal } = a.start;
+    const publication = a.publications.at(-1);
     const finishedGreen = a.finish?.outcome === 'green';
     const live = (!a.finish && a.active) || (stage === 'merge-preflight' && a.active && finishedGreen)
       || (finishedGreen && stage !== 'merge-preflight' && pr !== null && latest.get(pr) === a
-        && (stage === 'final-test' || (a.active && !a.publication)));
+        && (stage === 'final-test' || (a.active && !publication)));
     if (!live) continue;
     const current = pr === null ? undefined : await read.pr(pr).catch(() => undefined);
     if (!current || !current.state) gaps.add('pr-unreadable');
-    if (current?.state === 'merged' || current?.state === 'closed') {
+    const prFresh = current && fresh(current.at, read.now());
+    if (current && !prFresh) gaps.add('pr-stale');
+    if (prFresh && (current.state === 'merged' || current.state === 'closed')) {
       if (a.active) gaps.add('active-pr-closed');
       else continue;
     }
     if (typeof current?.draft !== 'boolean' || draft === null) gaps.add('draft-unreadable');
-    if (current && !fresh(current.at, read.now())) gaps.add('pr-stale');
-    const expected = a.publication?.outcome === 'published' ? a.finish?.marker : head;
+    const expected = publication?.outcome === 'published' ? a.finish?.marker : head;
     if (current && (current.sameRepository !== true || `refs/heads/${current.baseRefName}` !== target.ref || current.headRefOid !== expected)
       || tip && tip.head !== base) gaps.add('candidate-moved');
     const now = read.now();
     affected.push({ run, ordinal, pr, stage: finishedGreen ? 'green-awaiting-publication' : stage, draft: current?.draft ?? null,
       elapsed_ms: (a.finish?.at ?? now) - start, base, tip: tip?.head ?? null, head, current_head: current?.headRefOid ?? null,
-      observation_age_ms: now - (a.publication ?? a.finish ?? a.start).at, pr_age_ms: current ? now - current.at : null });
+      observation_age_ms: now - (publication ?? a.finish ?? a.start).at, pr_age_ms: current ? now - current.at : null });
   }
   const now = read.now();
   if (hosts.some(h => !fresh(h.at, now)) || now < observeAt) gaps.add('host-coverage-stale');

@@ -19,6 +19,7 @@ import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
+import { LANDING_LINE } from '../defaults/landing-observation';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { checkEnd, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
@@ -668,11 +669,13 @@ export class ClaimRun {
   }
 
   /** R-BTN-144: mask each wrapper's stderr across frames before it reaches the runner log. */
-  private legSink(secrets: readonly string[], call?: string): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
+  private legSink(secrets: readonly string[], call?: string, landingOnly = false): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
     const sink = createLegMasker(secrets, () => forgeFileSecrets(process.env));
     const log = (out: string) => {
       if (out === '') return;
-      if (call === undefined) this.o.log(out);
+      if (landingOnly) {
+        for (const line of out.split('\n')) if (line.startsWith(LANDING_LINE)) this.o.log(line);
+      } else if (call === undefined) this.o.log(out);
       else for (const line of out.split('\n')) this.o.log(`baton: ${call}: ${line}`);
     };
     return {
@@ -690,11 +693,12 @@ export class ClaimRun {
   /** One wrapper call (R-BTN-133) through the executor's `exec`: `node <wrapper> <call> <script>`,
    *  its arguments on stdin's first line, its outcome on stdout's last. `sink` is the leg's
    *  running stream sink (R-BTN-144, B-170), which the leg's `run` passes and the runner releases
-   *  at the call's end. The verbose drain owns a separate sink for each other call. */
+   *  at the call's end. Other calls own a separate drain under verbose, and close
+   *  retains landing diagnostics even in quiet mode. */
   private wrapperCall(h: Handle, call: string, script: string, args: unknown[], timeout_s?: number, sink?: () => ReturnType<ClaimRun['legSink']>, cwd = this.checkout): Running {
     // Bind this call's literals now, not when the next leg may already own the slot.
-    const drain = !sink && this.o.verbose
-      ? this.legSink([...this.legSecrets, ...secretValues(builtinSessionRoutes(h) ?? {}, this.o.maskEnv)], call)
+    const drain = !sink && (this.o.verbose || call === 'close')
+      ? this.legSink([...this.legSecrets, ...secretValues(builtinSessionRoutes(h) ?? {}, this.o.maskEnv)], call, !this.o.verbose)
       : undefined;
     const stderr = sink?.() ?? drain;
     try {

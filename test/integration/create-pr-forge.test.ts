@@ -1,6 +1,8 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -1327,6 +1329,63 @@ describe('S-BTN-382: the host-flaky test gate', () => {
 describe('merge preflight against a fake home forge', () => {
   beforeEach(() => setup(true, 3));
 
+  it('S-BTN-468 reads paginated history, default ref and draft state through the landing CLI without writing', async () => {
+    const repository = `https://github.com/${CODE_REPO}`;
+    const base = gitText(remote, 'rev-parse', 'main');
+    const run_id = 'r_landing_cli';
+    const path = '/v1/repositories/home/tickets/T-1/history';
+    const requests: string[] = [];
+    let repeatCursor = false;
+    const server = createServer((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.setHeader('content-type', 'application/json');
+      if (req.method !== 'GET' || !req.url?.startsWith(`${path}?`)) { res.writeHead(404).end('{}'); return; }
+      const before = new URL(req.url, ORIGIN).searchParams.get('before');
+      res.end(JSON.stringify(before && !repeatCursor ? { rows: [{ kind: 'leg-started', leg: 'run-tests', run_id }] }
+        : { rows: [], next_before: 100 }));
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('expected a TCP address');
+      const coveragePath = join(dir, 'coverage.json');
+      const at = Date.now();
+      const forgeRoute = join(dir, 'preview-forge.mjs');
+      writeFileSync(forgeRoute, `const fetchReal = globalThis.fetch;
+        globalThis.fetch = (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (url.origin === 'https://api.github.com') return fetchReal(${JSON.stringify(forge!.url)} + url.pathname + url.search, init);
+          if (url.origin !== 'http://127.0.0.1:${address.port}') throw new Error('unexpected network request');
+          return fetchReal(input, init);
+        };`);
+      const observation: LandingObservation = { version: 1, repository, ref: 'refs/heads/main', run: run_id,
+        ordinal: 1, pr: 7, head: forge!.pr.head.sha, base, draft: false, stage: 'final-test', phase: 'start', start: at, at };
+      const coverage: LandingCoverage = { version: 1, expectedHosts: ['fixture'], hosts: [{ host: 'fixture', at, tickets: [ticket], observations: [observation] }] };
+      const refs = () => gitText(remote, 'show-ref');
+      const originalRefs = refs();
+      const preview = async () => {
+        requests.length = 0;
+        forge!.requests.length = 0;
+        writeFileSync(coveragePath, JSON.stringify(coverage));
+        const { stdout } = await promisify(execFile)(process.execPath, ['--import', forgeRoute, join(source, 'cli/baton.mjs'), 'landing', 'preview',
+          'github', repository, 'main', coveragePath, '--url', `http://127.0.0.1:${address.port}`, '-i', syncKey],
+        { cwd: home, timeout: 10_000, env: { ...process.env, HOME: dir, BATON_HOME: '', XDG_CONFIG_HOME: join(dir, 'config'), GITHUB_TOKEN: 'fixture-token' } });
+        expect(requests).toEqual([`GET ${path}?limit=200`, `GET ${path}?before=100&limit=200`]);
+        expect(forge!.requests).toEqual(repeatCursor ? [`GET /repos/${CODE_REPO}`] : [`GET /repos/${CODE_REPO}`, `GET /repos/${CODE_REPO}/pulls/7`]);
+        expect(refs()).toBe(originalRefs);
+        return JSON.parse(stdout);
+      };
+      expect(await preview()).toMatchObject({ status: 'busy', notice: 'This view reserves nothing.', affected: [{ draft: false, tip: base, run: run_id }] });
+      coverage.expectedHosts.push('absent');
+      expect(await preview()).toMatchObject({ status: 'unknown', recommendation: 'defer', gaps: ['missing-or-duplicate-host'] });
+      coverage.expectedHosts.pop();
+      forge!.routes[`/repos/${CODE_REPO}/pulls/7`] = { ...forge!.pr, draft: undefined };
+      expect(await preview()).toMatchObject({ status: 'unknown', recommendation: 'defer', gaps: ['draft-unreadable'] });
+      repeatCursor = true;
+      expect(await preview()).toMatchObject({ status: 'unknown', affected: [], gaps: ['history-unavailable', 'history-not-covered'] });
+    } finally { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); }
+  });
+
   it('S-BTN-468 exports two attempts in one run and counts each lost interval once', async () => {
     const configPath = join(home, '.baton/baton.json');
     const clock = join(dir, 'observation-clock');
@@ -1427,7 +1486,20 @@ describe('merge preflight against a fake home forge', () => {
     expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
     await confirmEvidence(forge!.comments.at(-1)!.html_url);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
-    await testHead();
+    // Drop the first marker push as an ordinary transport failure (not a typed refusal).
+    const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(dir, 'git'), `#!/bin/sh
+      if [ "$1" = push ] && [ "$2" = origin ] && [ ! -f '${join(dir, 'failed-once')}' ]; then
+        touch '${join(dir, 'failed-once')}'; exit 1
+      fi
+      exec '${git}' "$@"\n`, { mode: 0o755 });
+    const { log } = await run('run-tests');
+    const observed = log.filter(line => line.startsWith(LANDING_LINE)).map(line => JSON.parse(line.slice(LANDING_LINE.length)));
+    expect(observed.map(({ phase, outcome }) => [phase, outcome]), log.join('\n')).toEqual([
+      ['start', undefined], ['finish', 'green'], ['publication', 'error'], ['publication', 'published'],
+    ]);
+    expect(new Set(observed.map(({ run, ordinal }) => `${run}/${ordinal}`)).size).toBe(1);
+    readPrHead();
     await confirmEvidence(forge!.pr.head.sha);
     expect(forge!.pr.draft).toBe(false);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });

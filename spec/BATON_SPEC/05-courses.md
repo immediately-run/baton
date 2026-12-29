@@ -1019,7 +1019,9 @@ Designs for this section that are not built are on the proposal page
   - **Landing diagnostics (S-BTN-468).** The standard test gate and merge preflight emit
     versioned attempt observations separately from their course result. A new invocation of
     the standard leg within the same run gets a new ordinal. Export attempt intervals even if
-    publication fails, and distinguish draft work, running tests, green results awaiting
+    publication fails, including on a runner without verbose logging. Retried closes
+    can add publication observations to the same attempt, not new test intervals.
+    Distinguish draft work, running tests, green results awaiting
     publication and actual conflicts. Export a lost interval once per attempt; independently
     verified ref-update evidence supplies the writer type, or it is unknown. A shared login,
     commit message or timing alone never proves attribution. These observations are not gate

@@ -25,8 +25,8 @@ describe('S-BTN-468 read-only landing preview', () => {
     return { read, request };
   }
 
-  it.each(['missing host', 'stale tip', 'unreadable draft'] as const)('reports unknown for %s and makes no writes', async (failure) => {
-    const { read, request } = fixture();
+  it.each(['missing host', 'stale tip', 'unreadable draft'] as const)('reports unknown for %s', async (failure) => {
+    const { read } = fixture();
     const c = coverage();
     if (failure === 'missing host') c.expectedHosts.push('absent');
     if (failure === 'stale tip') read.tip = async () => ({ head: base, at: now - 60_001 });
@@ -36,7 +36,33 @@ describe('S-BTN-468 read-only landing preview', () => {
     }
     const report = await landingPreview(c, target, read);
     expect(report).toMatchObject({ status: 'unknown', recommendation: 'defer', notice: 'This view reserves nothing.' });
-    expect(request.mock.calls.filter(([method]) => method !== 'GET')).toEqual([]);
+  });
+
+  it('does not trust stale terminal PR reads to clear a green candidate', async () => {
+    const { read } = fixture();
+    const c = coverage();
+    const gate = { ...start, draft: false, stage: 'final-test' } as const;
+    c.hosts[0].observations = [gate, { ...gate, phase: 'finish', outcome: 'green', at: now - 60_000 }];
+    const report = await landingPreview(c, target, { ...read,
+      history: async () => ['leg-started', 'leg-finished'].map(kind => ({ kind, leg: 'run-tests', run_id: gate.run })),
+      pr: async n => ({ ...await read.pr(n), state: 'closed', draft: false, at: now - 60_001 }),
+    });
+    expect(report).toMatchObject({ status: 'unknown', recommendation: 'defer', gaps: ['pr-stale'], affected: [{ run: gate.run }] });
+  });
+
+  it('keeps the update from a failed publication without counting another attempt', async () => {
+    const { read } = fixture();
+    const c = coverage();
+    const gate = { ...start, draft: false, stage: 'final-test' } as const;
+    const marker = '3'.repeat(40), after = '4'.repeat(40);
+    const finish = { ...gate, phase: 'finish', outcome: 'green', at: now - 60_000, marker } as const;
+    const error = { ...gate, phase: 'publication', outcome: 'error', at: now - 5_000, update: { before: base, after } } as const;
+    const published = { ...gate, phase: 'publication', outcome: 'published', at: now } as const;
+    c.hosts[0].observations = [published, error, gate, finish, error, published];
+    c.updates = [{ ...target, before: base, after, at: now - 10_000, id: 'outside', writer: 'external', evidence: 'independent fixture receipt' }];
+    const report = await landingPreview(c, target, { ...read, pr: async n => ({ ...await read.pr(n), draft: false, headRefOid: marker }) });
+    expect(report).toMatchObject({ status: 'busy', gaps: [], affected: [{ run: gate.run, observation_age_ms: 0 }] });
+    expect(report.losses).toEqual([expect.objectContaining({ run: gate.run, lost_minutes: 1, writer: 'external', stage: 'green-awaiting-publication' })]);
   });
 
   it('only declares a fresh covered window free and does not disclose unauthorized runs', async () => {

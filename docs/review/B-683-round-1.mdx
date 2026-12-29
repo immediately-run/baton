@@ -1,0 +1,18 @@
+---
+title: B-683 review round 1
+description: Disposition of the first review of landing diagnostics and the read-only preview.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1107#pullrequestreview-6546097540) of
+`a7ff59c0f7b7db9063d4cf251c9c5ee72da55677`: **changes**.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the slot comparison supplied its own invalidation](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793857) | Fixed: both hosts run admitted gates against a disposable origin, push to its default ref during the suite and compare the emitted intervals. |
+| [Blocking: quiet runners drop publication observations](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793859) | Fixed: drain close stderr through the usual masker and retain landing observations without verbose logging. |
+| [Should-fix: retrying close drops valid attempts](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793859) | Fixed: retain distinct publication rows, use the latest for current publication state, and keep earlier invalidation evidence without charging a new interval. |
+| [Should-fix: stale terminal PR reads clear candidates](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793867) | Fixed: check freshness before using terminal state. |
+| [Should-fix: late displacement is not immediately counted](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793873) | Keep the distinction between an advisory moved-candidate gap and an observed loss. The preview defers; a preflight that observes the stale marker links it to the earlier gate. |
+| [Should-fix: a multi-update chain is not attributed](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793880) | Keep `unknown` when the observed transition lacks an exact, independent match. Supplied receipts do not certify a complete ordered ref history. |
+| [Should-fix: the no-write test only inspects its own read callbacks](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793886) | Fixed: invoke the CLI and assert actual history and forge request methods and unchanged refs. |
+| [Nit: primitive close input masks the contract error](https://github.com/immediately-run/baton/pull/1107#discussion_r5086793896) | Fixed: guard the diagnostic property check without changing the close contract. |
