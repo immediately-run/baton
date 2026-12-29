@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, type Command } from '../../src/dashboard/screens/credentials/commands';
+import { definitionOf } from '../../src/shared/publicVocabulary.mjs';
 
 /** The CLI's own planner: argv in, the request it would sign out — or its refusal thrown. The
  *  CLI is plain JavaScript with no declarations, so it is imported by a path the compiler does
@@ -22,6 +23,25 @@ const cli = readFileSync(join(import.meta.dirname, '../../cli/baton.mjs'), 'utf8
 const flagsOf = (line: string) => [...line.matchAll(/--[a-z][a-z-]*/g)].map((m) => m[0]);
 
 describe('the CLI lines the read-only screens name', () => {
+  it('S-BTN-97: the public vocabulary and the displayed operator examples agree', () => {
+    // The lines can offer more options than the short forms in the lookup. Check the
+    // command and each affected flag before the worked examples reach plan below.
+    const examples = {
+      grantAdd: 'claim', barAdd: 'holder', barLift: 'bar', requiredBarsSet: 'required_bars',
+      policyFloorAdd: 'floor', policyFloorLegacyRemove: 'floor', settingsSet: 'pusher',
+      resourceAdd: 'resource', readingSet: 'reading', instanceAdd: 'instance', probeAdd: 'probe',
+      capacitySet: 'capacity', instanceSettingsSet: 'admin.settings.show', freeze: 'freeze',
+      unfreeze: 'freeze', seal: 'seal',
+    } as const;
+    for (const [id, term] of Object.entries(examples)) {
+      const { line } = COMMANDS[id as keyof typeof examples];
+      const prefix = line.split(/ [<[]/)[0];
+      const usages = definitionOf(term)!.syntax.filter(usage => `baton ${usage} `.startsWith(`${prefix} `));
+      expect(usages.length, id).toBeGreaterThan(0);
+      for (const usage of usages) expect(flagsOf(line), id).toEqual(expect.arrayContaining(flagsOf(usage)));
+    }
+  });
+
   it('each is a command the CLI plans a request for', () => {
     for (const [id, c] of entries) {
       if (!c.argv) continue;
