@@ -702,7 +702,7 @@ Designs for this section that are not built are on the proposal page
     (R-BTN-39).
   - **A person's answer** follows [R-BTN-116](06-prerequisites-blocks-advice.md#sec-6-4): a direct
     answer that fails its output schema is refused `invalid-params`; one whose station `entry`
-    no answer can meet is refused `not-eligible` (rule `entry`).
+    fails R-BTN-116's structural checks is refused `not-eligible` (rule `entry`).
   - A leg whose work is only a side effect arrives at a station with no `entry`, or with one
     `std:effect@1` requirement.
 - **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-487 B-521` Baton ships beside its
