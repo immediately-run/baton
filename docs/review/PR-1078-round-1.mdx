@@ -1,0 +1,13 @@
+---
+title: "Inference budget indicator — review round 1"
+description: "Distinguish a pair of rolling reservations returning together from a single release."
+---
+
+[Independent review](https://github.com/immediately-run/baton/pull/1078#pullrequestreview-6521469709)
+of `f4f5fe6712b6d73641db2d0b6afb29a4bc6edd4a` approved the change with one
+minor finding. When the oldest reservations returned together, the panel
+named only the first slot. A grouped investigation needs two.
+
+The panel now states when two slots return by the same displayed second.
+When the window is full and their times differ, it shows both times.
+The course UI suite covers both cases.

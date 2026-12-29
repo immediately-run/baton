@@ -506,6 +506,25 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       expect(observed[0][0]).toMatchObject({ course: 'roadmap-pr', leg: 'implement' });
       const full = await get('roadmap-pr');
       expect(full.json.legs[0].queue.recovery.investigation).toBeNull();
+      expect(full.json.inference_budget).toBe(true);
+      const path = '/v1/repositories/docs/inference-budget';
+      const budget = { state: 'active', as_of: T0, daily_limit: 16, automatic_limit: 8, used_today: 4,
+        resets_at: (Math.floor(T0 / 86_400_000) + 1) * 86_400_000, rolling: null };
+      let reply: unknown = { ...budget, secret: 'private' };
+      observer.budget = recoveryObserver('docs', async body => {
+        expect(JSON.parse(body)).toEqual({ repository: 'docs', budget: true });
+        return Response.json(reply);
+      })!.budget;
+      const read = await sessionCall(f.cookie, path);
+      expect(read.headers.has('ETag')).toBe(false);
+      expect(await read.json()).toEqual({ budget });
+      expect((await hostCall(await signedRequest(f.owner, ORIGIN + path, { created: T0 / 1000 }))).status).toBe(403);
+      expect((await sessionCall(f.cookie, path + '?extra=true')).status).toBe(400);
+      for (reply of [{ ...budget, automatic_limit: 19 }, { ...budget, rolling: { releases: ['private'] } }, null]) {
+        expect(await (await sessionCall(f.cookie, path)).json()).toEqual({ budget: null });
+      }
+      observer.budget = async () => { throw new Error('private'); };
+      expect(await (await sessionCall(f.cookie, path)).json()).toEqual({ budget: null });
       expect(full.json.legs[0].queue.recovery.findings[0]).toMatchObject({ count: 2, decisions: 2 });
       const { id, reraised } = full.json.legs[0].queue.recovery.notice;
       const ask = (extra = {}) => postSession(f.cookie, '/v1/ui/repositories/docs/courses/roadmap-pr/investigate',
@@ -536,10 +555,13 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       expect(updated.held).toBe(2);
       expect(full.etag).toBeNull();
       const summary = await get('roadmap-pr?summary=1');
+      expect(summary.json).not.toHaveProperty('inference_budget');
       expect(summary.json.legs[0].queue.recovery).not.toHaveProperty('investigation');
       expect(summary.etag).toBeTruthy();
       const owner = await hostCall(await signedRequest(f.owner, `${ORIGIN}/v1/repositories/docs/courses/roadmap-pr`, { created: T0 / 1000 }));
-      expect((await owner.json() as Json).legs[0].queue.recovery).not.toHaveProperty('investigation');
+      const ownerCourse = await owner.json() as Json;
+      expect(ownerCourse).not.toHaveProperty('inference_budget');
+      expect(ownerCourse.legs[0].queue.recovery).not.toHaveProperty('investigation');
       expect(observed).toHaveLength(1);
     } finally {
       await withCore(restore);

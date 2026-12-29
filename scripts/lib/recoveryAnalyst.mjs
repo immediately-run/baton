@@ -68,14 +68,37 @@ export function analyst(db, config, infer, clock = Date.now) {
   CREATE TABLE IF NOT EXISTS investigations (
     digest TEXT PRIMARY KEY, created INTEGER NOT NULL, result TEXT
   ) STRICT;
+  CREATE INDEX IF NOT EXISTS investigations_created ON investigations(created);
   CREATE TABLE IF NOT EXISTS manual_investigations (
     scope TEXT PRIMARY KEY, requested INTEGER NOT NULL, evidence TEXT NOT NULL, focus TEXT NOT NULL
   ) STRICT`);
   const book = casebook(db, repository);
+  // S-BTN-289. Count reserved slots, including in-flight and failed calls.
+  // Never look up a result or run the investigation path for a budget read.
+  function budget(now) {
+    if (!model) return { state: 'disabled' };
+    const day = 86_400_000;
+    const today = Math.floor(now / day) * day;
+    const used = start => db.prepare('SELECT COUNT(*) AS n FROM investigations WHERE created >= ?').get(start).n;
+    const window = config.budgetWindow;
+    let rolling = null;
+    if (window) {
+      // The reservation gate includes the lower bound. Capacity returns
+      // one millisecond after a reservation reaches the window's age.
+      const oldest = db.prepare('SELECT created FROM investigations WHERE created >= ? ORDER BY created LIMIT 2').all(window.start);
+      const releases = oldest.map(row => row.created + window.duration + 1);
+      rolling = { limit: window.limit, days: window.duration / day, used: used(window.start), releases };
+    }
+    return { state: 'active', as_of: now, used_today: used(today), daily_limit: dailyLimit,
+      automatic_limit: automaticLimit, resets_at: today + day, rolling };
+  }
   return async (request, report = () => {}) => {
     if (request?.repository !== repository) return null;
     if (request.capabilities === true && only(request, ['repository', 'capabilities'])) return { capabilities: true };
     const now = clock();
+    if ('budget' in request) {
+      return request.budget === true && only(request, ['repository', 'budget']) ? budget(now) : null;
+    }
     if (Array.isArray(request.packets)) {
       const { packets, truncated } = request;
       if (typeof truncated !== 'boolean' || packets.length > 8 || !packets.every(p => validIncident(p, now))) return null;

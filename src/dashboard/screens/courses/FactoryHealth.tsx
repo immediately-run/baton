@@ -7,6 +7,7 @@ import { RelTime, Section, Table, useClock } from '../../lib/ui';
 import { kindOf } from '../conditions/kit';
 import { RunnerLink, TicketLink } from '../tickets/parts';
 import { Capacity, breakdown } from './Capacity';
+import { InferenceBudget } from './InferenceBudget';
 import { Advice, useFeaturedQueue } from './Recovery';
 import { Throughput, trend } from './Throughput';
 import { seconds, type CourseAnswer } from './types';
@@ -161,6 +162,7 @@ export function FactoryHealth({ course, repository }: Props) {
         <Link to={pathOf('repository/board', { repository })}>Board</Link>
       </div>
       <Capacity capacity={metrics?.capacity} minimum={course.course.min_runner_version} repository={repository} />
+      {course.inference_budget && <InferenceBudget repository={repository} />}
     </section>
     {metrics && <div className="factory-grid">
       {!!metrics.flows.length && <Throughput flows={metrics.flows} />}

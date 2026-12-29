@@ -293,6 +293,7 @@ it('S-BTN-289: manual checks can use calls 9–16 while an automatic ranking is 
   for (let i = 0; i < 6; i++) reserve.run('today-' + i, start);
   const automatic = run(request({ incident: queue }));
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(await (await run(request({ budget: true }))).json()).toMatchObject({ used_today: 8, rolling: { used: 8 } });
   expect((await run(request({ incident: { ...queue, occurrence: 2 } }))).status).toBe(422);
   const ask = occurrence => run(request({ incident: { ...queue, occurrence }, focus: 'priority' }));
   const answers = await Promise.all([2, 3, 4, 5, 6].map(ask));
@@ -314,4 +315,36 @@ it('S-BTN-289: verifies a fixed private manual assessment and never retries a re
   expect(binding.fetch).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledTimes(2);
   await expect(verifyManual({ fetch: async () => Response.json({ unrelated: true }) })).rejects.toThrow('ranked manual');
+});
+
+it('S-BTN-289: budget reads include failed reservations, reset at UTC midnight and release rolling slots individually', async () => {
+  const db = journal();
+  let now = start;
+  const send = vi.fn(async () => new Response(null, { status: 503 }));
+  const run = service(db, env, send, () => now);
+  const read = () => run(request({ budget: true }));
+  const first = await read();
+  expect(first.headers.get('Cache-Control')).toBe('no-store');
+  expect(await first.json()).toEqual({ state: 'active', as_of: start, used_today: 0, daily_limit: 16,
+    automatic_limit: 8, resets_at: start + day / 2, rolling: { days: 31, used: 0, limit: 250, releases: [] } });
+  expect((await run(request({ budget: true, incident }))).status).toBe(422);
+  expect((await run(request({ repository: 'other', budget: true }))).status).toBe(403);
+  expect(send).not.toHaveBeenCalled();
+  await run(request({ incident }));
+  expect((await (await read()).json()).used_today).toBe(1);
+  now = start + day / 2;
+  const insert = db.prepare('INSERT INTO investigations(digest,created) VALUES (?,?)');
+  insert.run('first', now - 31 * day);
+  insert.run('second', now - 31 * day + 100);
+  expect(await (await read()).json()).toMatchObject({ used_today: 0, resets_at: now + day,
+    rolling: { used: 3, releases: [now + 1, now + 101] } });
+  now++;
+  expect(await (await read()).json()).toMatchObject({ rolling: { used: 2, releases: [now + 100, start + 31 * day + 1] } });
+  for (const mode of ['probe', undefined]) {
+    const off = service(db, { ...env, OBSERVER_MODE: mode }, send, () => now);
+    expect(await (await off(request({ budget: true }))).json()).toEqual({ state: 'disabled' });
+  }
+  now = start + 31 * day;
+  expect(await (await read()).json()).toEqual({ state: 'disabled' });
+  expect(send).toHaveBeenCalledTimes(1);
 });

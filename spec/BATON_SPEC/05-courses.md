@@ -569,6 +569,11 @@ Designs for this section that are not built are on the proposal page
     the observer reports them. Show only recognized reasons and bounded counts.
     Never infer exhaustion from a missing result. Do not retry a refusal automatically.
     Reuse unchanged evidence. Dashboard reads spend no inference budget.
+    Only administrator sessions of the enrolled arena can read the remaining
+    inference budget. Show the shared daily and rolling limits, reset and
+    release times, and how many one-call or two-call investigations fit under
+    each ceiling. An absent reading is unknown. A budget read never reserves
+    a call or submits evidence.
     For held work the observer compares attempts, runners, revisions or outcomes
     over at most 20 groups, then ranks up to five. An automatic investigation
     may select one supported queue check in place of a group ranking.

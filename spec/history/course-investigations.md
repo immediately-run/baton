@@ -21,3 +21,8 @@ manual results that arrive while an alarm waits on a failing observer.
 every missing result into `invalid-params`. It now distinguishes stale input,
 concurrent work, cooldowns, budget limits and unavailable assessments. An
 observer that omits its reason leaves the cause unknown.
+
+2026-12-27 — R-BTN-79, S-BTN-289. The enrolled repository now exposes
+a read-only aggregate of its observer reservations to administrator sessions.
+The course page reports how many investigations each ceiling allows and
+when the daily and rolling limits release capacity.

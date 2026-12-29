@@ -198,6 +198,7 @@ export type Incident = {
 export type Investigation = import('../shared/recovery').Analysis;
 export type Observer = {
   repository: string;
+  budget?: () => Promise<import('../shared/inferenceBudget').InferenceBudget | null>;
   supportsSignals?: () => Promise<boolean>;
   snapshot?: (packets: Incident[], truncated: boolean) => Promise<void>;
   cached?: (packet: Incident) => Promise<Investigation | null>;

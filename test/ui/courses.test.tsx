@@ -391,6 +391,40 @@ describe('the course page (B-223)', () => {
     expect(document.querySelector('.recovery input[type=checkbox]:checked')).toBeNull();
   });
 
+  it.each([
+    [3, 10, ['2', '6'], ['5', '13'], false],
+    [8, 8, ['0', '4'], ['0', '8'], false],
+    [1, 249, ['0', '0'], ['1', '1'], false],
+    [0, 250, ['0', '0'], ['0', '0'], false],
+    [5, 250, ['0', '0'], ['0', '0'], true],
+  ] as const)('S-BTN-289: shows overlapping budget after %i daily and %i rolling calls', async (used_today, used, pairs, singles, together) => {
+    const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
+    const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
+    answer.inference_budget = true;
+    const budget = { state: 'active', as_of: NOW, used_today, daily_limit: 16, automatic_limit: 8,
+      resets_at: NOW + 12 * H, rolling: { used, days: 31, limit: 250, releases: [NOW + H, together ? NOW + H : NOW + 2 * H] } };
+    const { calls } = mockFetch({ ...routes, '/v1/repositories/docs/inference-budget': { budget } });
+    renderApp(PAGES['repository/courses/{course}']);
+    const panel = within(await screen.findByRole('region', { name: 'Inference budget' }));
+    const rows = panel.getAllByRole('row');
+    expect(within(rows[1]).getAllByRole('cell').map(td => td.textContent)).toEqual(pairs);
+    expect(within(rows[2]).getAllByRole('cell').map(td => td.textContent)).toEqual(singles);
+    expect(panel.getByText(/Resets at 00:00 UTC/)).toBeTruthy();
+    expect(panel.getByText(together ? /Two slots return by/ : /Next slot returns/).textContent).toContain('2026-11-20 13:00:00 UTC');
+    if (used === 250 && !together) expect(panel.getByText(/Second slot returns/).textContent).toContain('14:00:00 UTC');
+    expect(calls.filter(c => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it.each([[null, 'Inference budget unavailable'], [{ state: 'disabled' }, 'Inference disabled']] as const)(
+    'S-BTN-289: distinguishes an unknown budget from disabled inference (%j)', async (budget, message) => {
+      const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
+      (routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer).inference_budget = true;
+      mockFetch({ ...routes, '/v1/repositories/docs/inference-budget': { budget } });
+      renderApp(PAGES['repository/courses/{course}']);
+      expect(await screen.findByText(new RegExp(message))).toBeTruthy();
+      expect(screen.queryByRole('table', { name: 'Investigations remaining' })).toBeNull();
+    });
+
   it('S-BTN-289: shows the manual call requirement and the exact cooldown without retrying', async () => {
     const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
     const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
