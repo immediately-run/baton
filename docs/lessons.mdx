@@ -1313,3 +1313,13 @@ the release in ticket history and archived the disconnected socket. A new
 assignment can continue the pushed draft after backoff. Separately, moving
 the checkout's HEAD mid-suite invalidated two CLI pins; use a fixed commit
 for the entire run, including while editing the ticket's PR link elsewhere.
+
+## 2026-12-29 — Idle sleep can strike during a focused check
+
+**Keep the host awake for the lifetime of an active runner on a Mac that
+permits it.** A process-scoped assertion protected [the long test run](https://github.com/immediately-run/baton/pull/1109#issuecomment-8182111573).
+During focused checks on [B-724](https://baton.immediately.run/repositories/baton/tickets/B-724),
+metallic slept again. The last maintenance sleep lasted 901 seconds and
+claim 5212 lost its lease at 11:32:23 UTC (event 198024). The local launcher
+now uses `caffeinate -i -w` with the runner's PID. The assertion ends when
+that process exits and leaves the machine's power settings alone.
