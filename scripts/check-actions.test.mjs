@@ -85,6 +85,7 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
   for (const [file, ids] of [
     ['index.ts', ['admin.repo.purge']],
     ['admin.ts', writeDispatches(sources['admin.ts']).map(({ id }) => id)],
+    ['session.ts', writeDispatches(sources['session.ts']).map(({ id }) => id)],
     ['owner.ts', writeDispatches(sources['owner.ts']).filter(({ prefixes }) => prefixes.includes('/v1/owner/'))
       .map(({ id }) => id).filter((id) => id !== 'ticket.resolve')],
   ]) {
@@ -97,15 +98,19 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
   }
 });
 
-test('S-BTN-100: a literal owner or admin dispatch cannot bypass the registry', () => {
+test('S-BTN-100: a literal dispatch on a migrated surface cannot bypass the registry', () => {
   const source = `function ownerRoute() {
     if (m === 'POST' && rest === 'surprise') return run();
   }`;
   const admin = `function adminRoute() {
     if (m === 'GET' && p === '/v1/admin/surprise') return run();
   }`;
-  assert.deepEqual(checkDispatchSources([], [], [source, admin]), [
+  const session = `function sessionRoute() {
+    if (req.method === 'POST' && url.pathname === '/v1/session/surprise') return run();
+  }`;
+  assert.deepEqual(checkDispatchSources([], [], [source, admin, session]), [
     'POST /v1/owner/{}/surprise: owner route must dispatch through the registry',
     'GET /v1/admin/surprise: admin route must dispatch through the registry',
+    'POST /v1/session/surprise: session route must dispatch through the registry',
   ]);
 });

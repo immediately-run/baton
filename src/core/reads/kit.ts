@@ -10,6 +10,7 @@ import { liveness } from '../stateVersion';
 import { runnerKeyAllowed } from '../runnerKeyPolicy';
 import type { BatonCore } from '../baton';
 import type { Config, Row, Store } from '../ports';
+import { repositoryOf } from '../registry';
 
 /** Who reads (B-192). A session authorizes with its minting key's role (R-BTN-155): `id` is
  *  that key's fingerprint, and `repositories` the ones an owner's session reaches — null for an
@@ -85,14 +86,28 @@ type RepositoryTarget = {
   refuse?: () => BatonError;
   ownerProof?: { signed: boolean; breakGlass: boolean };
 };
+type SessionClaimTarget = {
+  sessionClaim: number;
+  access: RepositoryAccess;
+};
 
 /** R-BTN-129: resolve reach for a concrete repository even if the caller has instance scope.
  *  The legacy operator target is for compatibility handlers still resolving their own targets. */
-export function authorize(principal: ReadPrincipal, action: Action, target: RepositoryTarget): Caller;
+export function authorize(principal: ReadPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget): Caller;
 export function authorize(principal: ActionPrincipal, action: Action, target: 'instance' | 'legacy-operator'): Caller;
-export function authorize(principal: ActionPrincipal | ReadPrincipal, action: Action, target: RepositoryTarget | 'instance' | 'legacy-operator'): Caller {
+export function authorize(principal: ActionPrincipal | ReadPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget | 'instance' | 'legacy-operator'): Caller {
   const caller = callerFor(action, principal, target !== 'instance');
   if (!caller) throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
+  if (typeof target === 'object' && 'sessionClaim' in target) {
+    const claim = target.access.store.exec<{ ticket_id: string; person: string | null }>(
+      'SELECT ticket_id, person FROM claims WHERE id = ?', target.sessionClaim).toArray()[0];
+    if (caller.scope !== 'claim-holder' || principal.kind !== 'key' || principal.role !== 'owner' || !('cred' in principal) || !claim || claim.person !== principal.cred) {
+      throw new BatonError('not-holder', 'you do not hold that claim');
+    }
+    const repository = repositoryOf(claim.ticket_id);
+    if (!canRead(target.access, principal, repository)) throw new BatonError('forbidden', `your key owns no arena of ${claim.ticket_id} (R-BTN-372)`);
+    return caller;
+  }
   if (typeof target === 'object') {
     const proof = target.ownerProof;
     const recovery = principal.kind === 'key' && principal.role === 'owner' && proof?.signed && proof.breakGlass && action.breakGlass;

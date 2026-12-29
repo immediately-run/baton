@@ -15,6 +15,8 @@ import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { PROTECTED } from '../../src/core/policy';
+import { matchAction } from '../../src/core/actions';
+import { validate } from '../../src/shared/schema.mjs';
 import type { Ports } from '../../src/core/ports';
 import {
   ORIGIN, Git, SYNC_REPO_PATH, adminSession, claimItem, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, seedRepositoryPolicyIn, sessionCall,
@@ -104,6 +106,26 @@ describe('S-BTN-414 a session claim at the gates', () => {
     expect((await sessionCall(cookie, '/v1/session/claims', { method: 'POST', body: JSON.stringify({ request_id: rid(), ticket_id: 'docs:T-1' }) })).status).toBe(403);
     // A key Baton does not know is no one's.
     expect((await claim(stranger, 'docs:T-1')).status).toBe(401);
+  });
+
+  it('S-BTN-100: the session claim registry distinguishes the arena owner from the holder', async () => {
+    await seedRepositoryOwner({ repository_id: 'docs', public_key: stranger.publicKey, fingerprint: stranger.fingerprint,
+      added_by: `admin:${admin.fingerprint}`, added_at: T0 });
+    const c = await claim(owner, 'docs:T-1');
+    expect(c.status).toBe(200);
+    const path = `/v1/session/claims/${c.json.claim_id}`;
+    const state = await keyCall(owner, path);
+    expect(state.status).toBe(200);
+    for (const [method, route, body] of [
+      ['POST', '/v1/session/claims', c.json], ['GET', path, state.json],
+    ] as const) {
+      const { action } = matchAction(method, route)!;
+      expect(action.output).toBeDefined();
+      expect(validate(body, action.id, () => action.output ?? null)).toEqual([]);
+    }
+    expect((await keyCall(stranger, path)).json.code).toBe('not-holder');
+    expect((await on(stranger, c.json.claim_id, 'renew')).json.code).toBe('not-holder');
+    expect((await on(stranger, c.json.claim_id + 100, 'renew')).json.code).toBe('not-holder');
   });
 
   it('holds two claims a person at most; a second claimant is refused rule 3; a retried request answers the same claim', async () => {

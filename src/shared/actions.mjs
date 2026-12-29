@@ -22,6 +22,8 @@ const RUNNER = { principal: 'runner', scope: 'repository' };
 /** @type {Caller} */
 const OWNER = { principal: 'owner', scope: 'repository' };
 /** @type {Caller} */
+const SESSION_CLAIM_HOLDER = { principal: 'owner', scope: 'claim-holder' };
+/** @type {Caller} */
 const ADMIN = { principal: 'administrator', scope: 'instance' };
 /** @type {Caller} */
 const OWNER_INSTANCE = { principal: 'owner', scope: 'instance' };
@@ -92,6 +94,22 @@ const RECORD = { type: 'object' };
 /** @type {InputProperty} */
 const ROWS = { type: 'array', items: RECORD };
 /** @type {InputProperty} */
+const JSON_VALUE = { type: ['object', 'array', 'string', 'number', 'boolean', 'null'] };
+const SESSION_STATE_FIELDS = {
+  claim_id: INT, ticket_id: STR, status: STR, end_reason: NULLABLE_TEXT, station: STR, leg: NULLABLE_TEXT,
+  deadline_at: NULLABLE_INT, lease_timeout_s: INT, lease_ends_at: NULLABLE_INT,
+  messages: { type: /** @type {const} */ ('array'), items: object({ id: INT, kind: STR, payload: JSON_VALUE }, ['id', 'kind', 'payload']) },
+};
+const SESSION_STATE = object(SESSION_STATE_FIELDS, Object.keys(SESSION_STATE_FIELDS));
+const SESSION_BRIEF_FIELDS = {
+  ticket_id: STR, title: NULLABLE_TEXT, path: NULLABLE_TEXT, course_id: NULLABLE_TEXT, leg: NULLABLE_TEXT,
+  handoff_url: NULLABLE_TEXT, outputs: { type: /** @type {const} */ ('array'), items: object({ name: STR, schema: NULLABLE_TEXT }, ['name', 'schema']) },
+  branch_pattern: STR, scope: STRINGS, snapshot_sha: STR,
+};
+const NEXT_LEGS = { type: /** @type {const} */ ('array'), items: object({ leg: STR, state: STR, waiting_on: STR }, ['leg', 'state']) };
+const LOCAL_ORDER = object({ by: STR, ran_at: STR }, ['by', 'ran_at']);
+const OUTPUTS = { type: /** @type {const} */ ('array'), items: object({ name: STR, schema: STR, uri: STR, digest: STR, value: JSON_VALUE }, ['name', 'schema']) };
+/** @type {InputProperty} */
 const SYNC_KEYS = { type: 'array', items: object({ public_key: STR, role: { type: 'string', const: 'sync' } }, ['public_key', 'role']) };
 const CUTOVER_INVENTORY = object({ collect_at: INT, frozen_at: NULLABLE_INT, retired_at: NULLABLE_INT,
   credentials: { type: 'array', items: { type: 'object', properties: {
@@ -109,6 +127,49 @@ const CUTOVER_INVENTORY = object({ collect_at: INT, frozen_at: NULLABLE_INT, ret
 
 /** @type {Action[]} */
 export const ACTIONS = [
+  {
+    id: 'session.claim', summary: 'Take a session claim on a ticket in an arena the owner key holds.',
+    effect: 'write', http: { method: 'POST', path: '/v1/session/claims' }, callers: [OWNER], delegated: false,
+    input: object({ request_id: STR, ticket_id: STR, leg: NULLABLE_TEXT, lease_timeout_s: { type: 'number' } }, ['request_id', 'ticket_id']),
+    output: object({ ...SESSION_STATE_FIELDS, brief: object(SESSION_BRIEF_FIELDS, Object.keys(SESSION_BRIEF_FIELDS)),
+      course_id: NULLABLE_TEXT, course_version: NULLABLE_INT, path: NULLABLE_TEXT, next: NEXT_LEGS, legs: STRINGS,
+      nonce: STR, snapshot_sha: STR, version: STR, scope: STRINGS, previous_attempts: ROWS, lapsed_head: STR,
+    }, [...Object.keys(SESSION_STATE_FIELDS), 'brief', 'course_id', 'course_version', 'next', 'legs', 'nonce', 'snapshot_sha', 'version', 'scope', 'previous_attempts']),
+  },
+  {
+    id: 'session.state', summary: 'Read the state of a session claim held by this key.',
+    effect: 'read', http: { method: 'GET', path: '/v1/session/claims/{claim}' }, callers: [SESSION_CLAIM_HOLDER], delegated: false,
+    input: NONE, output: SESSION_STATE,
+  },
+  {
+    id: 'claim.renew', summary: 'Renew a session claim and deliver its pending messages.',
+    effect: 'write', http: { method: 'POST', path: '/v1/session/claims/{claim}/renew' }, callers: [SESSION_CLAIM_HOLDER], delegated: false,
+    input: NONE, output: SESSION_STATE,
+  },
+  {
+    id: 'session.advance', summary: 'Advance a session claim held by this key.',
+    effect: 'write', http: { method: 'POST', path: '/v1/session/claims/{claim}/advance' }, callers: [SESSION_CLAIM_HOLDER], delegated: false,
+    input: object({ leg: NULLABLE_TEXT, next: NULLABLE_TEXT, reached: NULLABLE_TEXT, evidence: NULLABLE_TEXT, course: JSON_VALUE,
+      bars: STRINGS, head_sha: NULLABLE_TEXT, outputs: OUTPUTS, scope_exceeded: RECORD, run_inputs: ROWS,
+      session_url: NULLABLE_TEXT, local_order: LOCAL_ORDER, start_before: NULLABLE_INT }),
+    output: object({ ...OK.properties, station: STR, run_id: STR, run: INT, seq: INT, inputs: ROWS, next: NEXT_LEGS,
+      session_url_dropped: STR, session: SESSION_STATE }, ['ok', 'station', 'session']),
+  },
+  {
+    id: 'session.end', summary: 'End a session claim held by this key.',
+    effect: 'write', http: { method: 'POST', path: '/v1/session/claims/{claim}/end' }, callers: [SESSION_CLAIM_HOLDER], delegated: false,
+    input: object({ end_reason: STR, reached: NULLABLE_TEXT, next: NULLABLE_TEXT, detail: NULLABLE_TEXT, unsupported: STR, error: RECORD,
+      ended_at_sha: NULLABLE_TEXT, verdict_ref: NULLABLE_TEXT, verdict: RECORD, finished_self_loop: BOOL, prerequisite: RECORD,
+      spawned: STRINGS, outputs: OUTPUTS, needs: RECORD, scope_exceeded: RECORD, session_url: NULLABLE_TEXT, local_order: LOCAL_ORDER }, ['end_reason']),
+    output: object({ ...OK.properties, session_url_dropped: STR, session: SESSION_STATE }, ['ok', 'session']),
+  },
+  {
+    id: 'session.conditions', summary: 'Report a condition on a session claim held by this key.',
+    effect: 'write', http: { method: 'POST', path: '/v1/session/claims/{claim}/conditions' }, callers: [SESSION_CLAIM_HOLDER], delegated: false,
+    input: object({ type: STR, disposition: NULLABLE_TEXT, handler: NULLABLE_TEXT, restarts: { type: ['object', 'null'], additionalProperties: STR },
+      default: NULLABLE_TEXT, severity: NULLABLE_TEXT, url: NULLABLE_TEXT }, ['type']),
+    output: object({ ...OK.properties, condition_id: INT, disposition: STR }, ['ok', 'condition_id', 'disposition']),
+  },
   {
     id: 'owner.runner-credential-cutover.show', summary: 'Inspect the arena’s legacy runner credential migration.',
     delegated: true, effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/runner-credential-cutover' },

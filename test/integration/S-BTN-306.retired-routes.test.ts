@@ -64,8 +64,9 @@ describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
       expect([path, refused.status, refused.json.code, refused.json.message]).toEqual([path, 403, 'forbidden', `${id} is not this caller's to call`]);
       expect([path, (await readSession(f.cookie, path)).status]).toEqual([path, 200]);
     }
-    // The writes on the same paths are the administrator's route's still.
-    expect((await keyCall(f.owner, '/v1/admin/repositories', { id: 'docs', weight: 2 })).json).toMatchObject({ code: 'forbidden', message: expect.stringContaining('R-BTN-57') });
+    // The writes stay administrator-only, with the same registry refusal as the reads.
+    const refused = await keyCall(f.owner, '/v1/admin/repositories', { id: 'docs', weight: 2 });
+    expect([refused.status, refused.json.code, refused.json.message]).toEqual([403, 'forbidden', "admin.repo.set is not this caller's to call"]);
     expect((await keyCall(f.admin, '/v1/admin/repositories', { id: 'docs', weight: 2 })).status).toBe(200);
   });
 });

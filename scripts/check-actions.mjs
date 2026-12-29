@@ -63,10 +63,10 @@ export function checkDispatch(table, readIds, writes, guarded = new Set()) {
 
 export function checkDispatchSources(table, readIds, sources) {
   const guarded = new Set(sources.flatMap((source) => [...legacyRoutes(source)]));
-  // The owner and administrator handlers are migrated; a literal route must not take over a
+  // The owner, administrator and session claim handlers are migrated; a literal route must not take over a
   // registered action or introduce an action the registry cannot describe.
   const errors = [...guarded].flatMap((route) => {
-    const surface = / \/v1\/(owner|admin)\//.exec(route)?.[1];
+    const surface = / \/v1\/(owner|admin|session)\//.exec(route)?.[1];
     return surface ? [`${route}: ${surface} route must dispatch through the registry`] : [];
   });
   return [...errors, ...checkDispatch(table, readIds, sources.flatMap(writeDispatches), guarded)];

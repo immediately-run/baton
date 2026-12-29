@@ -229,7 +229,7 @@ function expectedDelegated(action: Action): Action['delegated'] {
     case 'owner.bar.add':
       return true;
     default:
-      return action.effect === 'read' && keyCaller(action, 'owner') !== null;
+      return action.effect === 'read' && keyCaller(action, 'owner') !== null && keyCaller(action, 'owner')?.scope !== 'claim-holder';
   }
 }
 
