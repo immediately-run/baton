@@ -216,7 +216,7 @@ describe('S-BTN-41 the runner', () => {
       };
     `);
     const result = spawnSync(process.execPath, ['--require', preload, resolve('cli/baton.mjs'), ...command,
-      '--home', home.dir, '--url', 'http://127.0.0.1:1', '--follow-course-branch', '--test-harness'], {
+      '--home', home.dir, '--url', 'http://127.0.0.1:1', '--follow-workflow-branch', '--test-harness'], {
       env: { PATH: process.env.PATH, HOME: home.dir, BATON_KEY: 'synthetic-inline-key', BATON_KEY_FILE: keyFile, BATON_TOKEN: 'synthetic-token' },
       encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL',
     });
@@ -267,7 +267,7 @@ describe('S-BTN-41 the runner', () => {
     const drain = () => process.listeners('SIGTERM').find((handler) => !handlers.has(handler));
     const running = runMain([
       '--home', home.dir, '--hostname', 'vm-a', '--session', 'credentials-test', '--url', ORIGIN,
-      '--repository', 'docs', '--follow-course-branch', '--config', config, '--beat-every-ms', '50', '--verbose',
+      '--repository', 'docs', '--follow-workflow-branch', '--config', config, '--beat-every-ms', '50', '--verbose',
     ], { log: (line) => logs.push(line), transport: async (req) => {
       if (req.headers.get('Authorization') !== `Bearer ${bearer}`) return new Response(null, { status: 401 });
       requests.push({ path: new URL(req.url).pathname, secret: req.headers.get('X-Runner-Secret') });
@@ -407,7 +407,7 @@ describe('S-BTN-41 the runner', () => {
     let finished = false;
     const running = runMain([
       '--harness', third.name, '--home', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
-      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every-ms', '50', '--follow-course-branch',
+      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every-ms', '50', '--follow-workflow-branch',
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))
       .finally(() => { finished = true; });

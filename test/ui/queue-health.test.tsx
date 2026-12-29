@@ -102,16 +102,16 @@ it('S-BTN-462: follows a deep entry from Tickets, restores it on Back, and clear
   expect(await screen.findByRole('table', { name: 'Tickets' })).toBeDefined();
 });
 
-it('S-BTN-462: direct entry keeps a changed leg separate from the selected episode', async () => {
+it('S-BTN-462: direct entry keeps a changed step separate from the selected episode', async () => {
   serve(report, { ...ticket, position: { station: 'filed', next_leg: 'implement' } });
   renderApp(`${REPORT}?ticket=docs%3AB-601&leg=test`);
   expect(await screen.findByText(/No matching queue entry/)).toBeDefined();
-  expect(await screen.findByText(/selected ticket or leg is no longer ready/)).toBeDefined();
+  expect(await screen.findByText(/selected ticket or step is no longer ready/)).toBeDefined();
   expect(screen.queryByText('Observations by runner')).toBeNull();
   expect(screen.queryByText('Automatic offers paused')).toBeNull();
 });
 
-it('S-BTN-462: direct entry works without a leg and distinguishes no observations', async () => {
+it('S-BTN-462: direct entry works without a step and distinguishes no observations', async () => {
   serve({ ...report, legs: [{ ...report.legs[203], codes: [] }], by_runner: [] });
   renderApp(`${REPORT}?ticket=docs%3AB-601`);
   expect(await screen.findByText(/No observations recorded for this queue episode/)).toBeDefined();
@@ -147,7 +147,7 @@ it('S-BTN-462: ignores unrelated query parameters', async () => {
   const { calls } = serve();
   renderApp(`${REPORT}?utm=x`);
   expect(await screen.findByText('docs:OTHER-0')).toBeDefined();
-  expect(screen.queryByText(/Invalid ticket or leg filter/)).toBeNull();
+  expect(screen.queryByText(/Invalid ticket or step filter/)).toBeNull();
   expect(screen.queryByRole('link', { name: 'Clear filters and view full report' })).toBeNull();
   expect(calls.some(({ path }) => path === `${BASE}/tickets/B-601`)).toBe(false);
 });
@@ -156,7 +156,7 @@ it.each(['ticket=other%3AB-601&leg=review', `ticket=docs%3AB-601&leg=${encodeURI
   'ticket=docs%3AB-601&ticket=other%3AB-601'])('S-BTN-462: rejects invalid or foreign filters (%s)', async (query) => {
   const { calls } = serve();
   renderApp(`${REPORT}?${query}`);
-  expect(await screen.findByText(/Invalid ticket or leg filter/)).toBeDefined();
+  expect(await screen.findByText(/Invalid ticket or step filter/)).toBeDefined();
   expect(await screen.findByText('docs:OTHER-0')).toBeDefined();
   expect(calls.some(({ path }) => path.includes('/tickets/') && path.endsWith('B-601'))).toBe(false);
   expect(document.querySelector('img[src="x"]')).toBeNull();

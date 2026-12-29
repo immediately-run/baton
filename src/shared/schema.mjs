@@ -2,7 +2,7 @@
 // R-BTN-149; B-3). The restricted JSON Schema subset, a pattern engine that runs in time linear in
 // its input (a Thompson automaton, no backtracking), the `$ref`/`x-baton-base` cycle check and
 // the static refinement check. Baton's own module, not vendored from docs: the server, the CLI
-// and runner, the sync and `baton course test` all import it, so no two parts of Baton disagree
+// and runner, the sync and `baton workflow test` all import it, so no two parts of Baton disagree
 // on validity. No dependency, and nothing here reads what a schema means (R-BTN-50).
 
 /** A schema's id: `std:<name>@<n>` or `<course>:<name>@<n>` (R-BTN-108). */
@@ -673,7 +673,7 @@ export function unboundedAt(id, resolve) {
 // ── refinement ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * The static refinement check `baton course test` runs (R-BTN-108): every place `schema` does
+ * The static refinement check `baton workflow test` runs (R-BTN-108): every place `schema` does
  * not provably refine `base`, as `{path, keyword, message}`. Sound but conservative: a
  * refinement it cannot prove is reported with its keyword, and a course fixes it by restating
  * the base's keyword. `$ref`s are resolved through `resolve` on both sides.

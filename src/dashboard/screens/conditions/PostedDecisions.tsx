@@ -39,7 +39,7 @@ export function PostedDecisions({ decisions, repository, view, tickets = false }
             <div className="needs-title">{d.question ? <Text value={d.question} /> : 'A decision is open.'}</div>
             <div className="needs-detail">
               <Text mono value={d.decision_id} />
-              {d.leg ? <span>leg <Text mono value={d.leg} /></span> : null}
+              {d.leg ? <span>step <Text mono value={d.leg} /></span> : null}
               <span>asks <Text mono value={d.asks} /></span>
               {d.since != null ? <span>open since <RelTime at={d.since} /></span> : null}
               <QuestionLink url={d.url} />

@@ -210,7 +210,7 @@ describe('the tenant screens, part two (B-215)', () => {
     expect(needs.querySelector('.count')?.textContent).toBe('2');
     const bands = [...needs.querySelectorAll('.band-warn')].map((b) => b.textContent);
     expect(bands[0]).toContain(`Runner vm-a / ${HOSTILE} runs client 0.9.0, below the recommended 1.4.0`);
-    expect(bands[1]).toContain(`Runner ${HOSTILE} / s-7 declares no course`);
+    expect(bands[1]).toContain(`Runner ${HOSTILE} / s-7 declares no workflow`);
     // The hostile values are text: no element of theirs exists.
     expect(needs.querySelector('img, script')).toBeNull();
     expectNoControl(container);

@@ -77,13 +77,13 @@ function ClaimBlock({ repository, claim, now, compact, live }: { repository: str
     <div className="claim-block">
       <p className="claim-line">
         <TicketLink repository={repository} id={claim.ticket_id} />
-        {claim.leg != null ? <> · leg <Text mono value={claim.leg} /></> : <> · <span className="mut">no leg started</span></>}
+        {claim.leg != null ? <> · step <Text mono value={claim.leg} /></> : <> · <span className="mut">no step started</span></>}
         {' '}· running for {span(now - claim.claimed_at)}
       </p>
       <p className="runner-line">Activity: {claim.activity ? <><Text mono value={claim.activity.kind} />{claim.activity.label != null ? <> · <Text value={claim.activity.label} /></> : null} · since <RelTime at={claim.activity.started_at} /></> : 'none reported'}</p>
       {live ? <p className="runner-line">
         {claim.session_url != null ? <ExtLink href={claim.session_url} kind="session" showHost join={claim.session_join === true ? claim.claim_id : null} />
-          : claim.session_link ? 'Leg page is not accessible to this session' : 'No leg page reported'}
+          : claim.session_link ? 'Step page is not accessible to this session' : 'No step page reported'}
       </p> : null}
       <LeaseBar claim={claim} now={now} />
       {compact ? <details className="runner-disclosure"><summary>Run diagnostics</summary>{diagnostics}</details> : diagnostics}

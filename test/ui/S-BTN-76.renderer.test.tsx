@@ -109,7 +109,7 @@ describe('S-BTN-76 hostile values are text on every V2 screen (B-216)', () => {
       resetShell();
       const main = await draw(page, 'https://evil.example/s/1');
       expect([...document.querySelectorAll('a[href*="evil.example"]')]).toEqual([]);
-      expect([...main.querySelectorAll('.unlinked')].some((el) => el.textContent === 'Open leg page')).toBe(true);
+      expect([...main.querySelectorAll('.unlinked')].some((el) => el.textContent === 'Open step page')).toBe(true);
       cleanup();
       resetShell();
     }

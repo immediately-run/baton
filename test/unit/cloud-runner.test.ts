@@ -111,8 +111,8 @@ describe('the cloud runner script (B-115)', () => {
       { name: 'an idle limit past a day', make: () => world(), env: {}, args: ['--check', '--exit-when-idle-s', '86401'], names: /--exit-when-idle-s: an integer from 0 to 86400/ },
       { name: 'an end time with no zone', make: () => world(), env: {}, args: ['--check', '--until', '2099-01-01T00:00:00'], names: /--until: an ISO timestamp with a time zone/ },
       { name: 'an end time that has passed', make: () => world(), env: {}, args: ['--check', '--until', '2020-01-01T00:00:00Z'], names: /--until: .* still ahead/ },
-      { name: 'legs that are not names', make: () => world(), env: {}, args: ['--check', '--legs', 'run-tests,'], names: /--legs: 1 to 50 comma-separated leg names/ },
-      { name: 'a leg name baton run refuses', make: () => world(), env: {}, args: ['--check', '--legs', 'a'.repeat(41)], names: /--legs: 1 to 50 comma-separated leg names/ },
+      { name: 'legs that are not names', make: () => world(), env: {}, args: ['--check', '--steps', 'run-tests,'], names: /--steps: 1 to 50 comma-separated step names/ },
+      { name: 'a leg name baton run refuses', make: () => world(), env: {}, args: ['--check', '--steps', 'a'.repeat(41)], names: /--steps: 1 to 50 comma-separated step names/ },
       { name: 'no BATON_HOSTNAME', make: () => world(), env: { BATON_HOSTNAME: undefined }, names: /BATON_HOSTNAME is not set/ },
       { name: 'no CLAUDE_CODE_SESSION_ID', make: () => world(), env: { CLAUDE_CODE_SESSION_ID: undefined }, names: /CLAUDE_CODE_SESSION_ID is not set/ },
       { name: 'a session id a session_name may not be', make: () => world(), env: { CLAUDE_CODE_SESSION_ID: 'bad id!' }, names: /CLAUDE_CODE_SESSION_ID is not a session_name/ },
@@ -257,7 +257,7 @@ exec sleep 600` });
   it('S-BTN-475: the launch is one bounded run-tests run by default', () => {
     const before = Date.now();
     const { flag } = launch([]);
-    expect(flag('--legs')).toBe('run-tests');
+    expect(flag('--steps')).toBe('run-tests');
     expect(flag('--exit-when-idle-s')).toBe('300');
     expect(flag('--capabilities')).toBe('create-pr');
     const ahead = Date.parse(flag('--until')!) - 4 * 3600_000;
@@ -266,9 +266,9 @@ exec sleep 600` });
   });
 
   it('S-BTN-475: given values are passed on, and a leg that may start an agent brings the whole grant into the preflight', () => {
-    const args = ['--legs', 'run-tests,reconcile', '--exit-when-idle-s', '0', '--until', '2099-01-01T00:00:00+02:00'];
+    const args = ['--steps', 'run-tests,reconcile', '--exit-when-idle-s', '0', '--until', '2099-01-01T00:00:00+02:00'];
     const { flag } = launch(args);
-    expect(flag('--legs')).toBe('run-tests,reconcile');
+    expect(flag('--steps')).toBe('run-tests,reconcile');
     expect(flag('--exit-when-idle-s')).toBe('0');
     expect(flag('--until')).toBe('2099-01-01T00:00:00+02:00');
     expect(flag('--capabilities')).toBeUndefined();

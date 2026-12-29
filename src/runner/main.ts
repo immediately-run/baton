@@ -87,7 +87,7 @@ export interface RunArgs {
 
 /** `baton run [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]
  * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every-ms <ms>]
- * [--course <id>] [--lock <capability>=<path>]… [--test-harness] [--verbose]`.
+ * [--workflow <id>] [--lock <capability>=<path>]… [--test-harness] [--verbose]`.
  * Unknown flags are refused, never dropped. `--capabilities` narrows the grant: without it the
  * runner declares what the grant allows (B-86). `--home` keeps R-BTN-131's meaning for a
  * checkout path; a name resolves to its home's `checkout` (B-121). `--help` prints this,
@@ -121,17 +121,17 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     else if (a === '--import-session') out.importSession = true;
     else if (a === '--repository') out.repository = value();
     else if (a === '--hostname') out.hostname = value();
-    else if (a === '--course') out.course = value();
-    else if (a === '--course-commit') out.courseCommit = value();
-    else if (a === '--follow-course-branch') out.followCourseBranch = true;
+    else if (a === '--workflow') out.course = value();
+    else if (a === '--workflow-commit') out.courseCommit = value();
+    else if (a === '--follow-workflow-branch') out.followCourseBranch = true;
     else if (a === '--executor') { out.executor = value(); out.executorExplicit = true; }
-    else if (a === '--legs') {
+    else if (a === '--steps') {
       const legs = [...new Set(value().split(',').map((leg) => leg.trim()))];
-      if (legs.length > 50 || legs.some((leg) => !/^[a-z][a-z0-9-]{0,39}$/.test(leg))) throw new Error('--legs: 1 to 50 comma-separated leg names');
+      if (legs.length > 50 || legs.some((leg) => !/^[a-z][a-z0-9-]{0,39}$/.test(leg))) throw new Error('--steps: 1 to 50 comma-separated step names');
       (out.bounds ??= {}).legs = legs;
-    } else if (a === '--max-legs') {
+    } else if (a === '--max-steps') {
       const n = Number(value());
-      if (!Number.isSafeInteger(n) || n < 1) throw new Error('--max-legs: a positive integer');
+      if (!Number.isSafeInteger(n) || n < 1) throw new Error('--max-steps: a positive integer');
       (out.bounds ??= {}).maxLegs = n;
     } else if (a === '--until') {
       const instant = value();
@@ -170,60 +170,70 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       const n = Number(value());
       if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every-ms: an integer of at least 50 ms');
       out.beatEvery = n;
-    } else throw new Error(`${a}: not a flag of baton run`);
+    } else {
+      // Only flag positions migrate. A workflow is a course; step bounds still
+      // constrain legs on the wire and in the runner's stored configuration.
+      const replacement = new Map([
+        ['--course', '--workflow'], ['--course-commit', '--workflow-commit'],
+        ['--follow-course-branch', '--follow-workflow-branch'],
+        ['--legs', '--steps'], ['--max-legs', '--max-steps'],
+      ]).get(a);
+      if (replacement) throw new Error(`${a} was renamed to ${replacement}`);
+      throw new Error(`${a}: not a flag of baton run`);
+    }
   }
   const adapter = selectHarness(harness, adapters);
   if (!adapter) throw new Error(`--harness: ${adapters.map((entry) => entry.name).join(' or ')}`);
   out.courseCommit ??= env.BATON_COURSE_COMMIT;
-  if (out.courseCommit !== undefined && !GIT_SHA.test(out.courseCommit)) throw new Error('--course-commit / BATON_COURSE_COMMIT requires a full lowercase commit SHA');
-  if (out.courseCommit && out.followCourseBranch) throw new Error('--course-commit and --follow-course-branch are mutually exclusive');
+  if (out.courseCommit !== undefined && !GIT_SHA.test(out.courseCommit)) throw new Error('--workflow-commit / BATON_COURSE_COMMIT requires a full lowercase commit SHA');
+  if (out.courseCommit && out.followCourseBranch) throw new Error('--workflow-commit and --follow-workflow-branch are mutually exclusive');
   return { ...out, harness: adapter };
 }
 
 /** B-86: `baton run --help` (and `-h`) — the usage `parseRunArgs` reads, and what the ticket's
  * What-to-build 2 asks the runner to say: `--capabilities` narrows the grant, it never enables
- * what the grant does not allow, and absent it the runner declares the grant; `--course` narrows
+ * what the grant does not allow, and absent it the runner declares the grant; `--workflow` narrows
  * the courses served, and absent it the runner serves every course its home declares (B-103).
  * Printed before any credential or network work, and the exit is 0. */
 export const RUN_USAGE = [
   'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
   '                      [--instance <name>] [--import-session --session <legacy-id>]',
   '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
-  '                 [--beat-every-ms <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
+  '                 [--beat-every-ms <ms>] [--workflow <id>] [--executor <source>] [--concurrency <k>]',
   '                 [--config FILE] [--test-harness] [--verbose] [--restart-when-behind]',
   '',
-  'Runs this machine\'s runner: it heartbeats, claims a ticket of a course its home checkout',
-  'declares and runs each claim\'s legs one at a time. --home names a checkout, or a home of',
+  'Runs this machine\'s runner: it heartbeats, claims a ticket of a workflow its home checkout',
+  'declares and runs each claim\'s steps one at a time. --home names a checkout, or a home of',
   '~/.config/baton/homes.json, whose checkout it works (B-121).',
   '',
   '  --capabilities a,b  narrows what the grant allows; it never enables what the grant does not.',
   '                      Absent, the runner declares what the grant allows — no flag is needed to',
   '                      serve the grant. A machine without a browser narrows, e.g. llm-call,create-pr.',
-  '  --course <id>       narrows the courses served to this one, of those the home declares.',
-  '                      Absent, the runner serves and declares every course the home declares.',
-  '  --course-commit SHA pins course files and declarations in the home repository. Also',
+  '  --workflow <id>       narrows the workflows served to this one, of those the home declares.',
+  '                      Absent, the runner serves and declares every workflow the home declares.',
+  '  --workflow-commit SHA pins workflow files and declarations in the home repository. Also',
   '                      BATON_COURSE_COMMIT; defaults to the CLI commit for its own repository.',
-  '  --follow-course-branch  development only: follow home snapshots and allow branch sources,',
-  '                          warning at every claim that uses an unpinned course.',
-  '  --legs a,b         claims and chains into only these named legs.',
-  '  --max-legs <n>     suspends before running more than n legs in one claim (default 8).',
-  '  --until <instant>  stops starting legs at this timestamp (ISO with time zone).',
+  '  --follow-workflow-branch  development only: follow home snapshots and allow branch sources,',
+  '                          warning at every claim that uses an unpinned workflow.',
+  '  --steps a,b         claims and chains into only these named steps.',
+  '  --max-steps <n>     suspends before running more than n steps in one claim (default 8).',
+  '  --until <instant>  stops starting steps at this timestamp (ISO with time zone).',
   '  --exit-when-idle-s <s>  exits 0 once Baton has had nothing to claim for this long, 0 to 86400;',
   '                          0 leaves at the first such answer. Absent, the runner keeps asking.',
   '  --beat-every-ms <ms>  heartbeat cadence in milliseconds (minimum 50; default 120000).',
   '  --lease-timeout-s <s>  requested lease in seconds, 900 to 86400. Longer leases delay recovery after host loss.',
-  '  --executor <source> how legs run (R-BTN-107): builtin (the default — child processes) or',
+  '  --executor <source> how steps run (R-BTN-107): builtin (the default — child processes) or',
   '                      pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
   '                      matches. Also BATON_EXECUTOR; never read from the repository.',
   '  --concurrency <k>   starting claim limit, 1 to 32 (default 1; R-BTN-4):',
-  '                      each claim\'s legs run one at a time, claims side by side, each beside',
+  '                      each claim\'s steps run one at a time, claims side by side, each beside',
   '                      another in a clone of the home of its own. The owner\'s grant bounds it',
   '                      (--max-claims). Change it until exit with',
   '                      baton runner concurrency [<n>] [--session <name>] (0 to 32 live).',
   '  --restart-when-behind  exit 75 between claims if this CLI is behind its local tracking ref.',
   '  --lock cap=path     one machine\'s singleton (R-BTN-178), repeatable: the capability is declared',
   '                      only while this runner holds an exclusive lock on the file, and it takes',
-  '                      the lock before a claim for, or the advance into, a leg requiring it.',
+  '                      the lock before a claim for, or the advance into, a step requiring it.',
   '                      Needs util-linux `flock` on PATH (macOS: `brew install flock`).',
 ].join('\n');
 
@@ -321,13 +331,13 @@ async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof re
   const sameHome = self && remoteSlug(home)?.toLowerCase() === `${self.namespace}/${self.repository}`.toLowerCase();
   const commit = a.courseCommit ?? (sameHome || cli.commit && ensureSha(home, cli.commit, () => {}) ? cli.commit : null);
   const sha = commit ?? readHead(home);
-  if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`course commit ${sha || '(unknown)'} is not in the home repository; set --course-commit`);
+  if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`course commit ${sha || '(unknown)'} is not in the home repository; set --workflow-commit`);
   const config = await withCourseDefaults(home, settingsAt(home, sha, COURSE_SETTINGS), a.course, false, log, true);
   const courses = selectCourses(declareCourses(home, config, true, sha), a.course, false);
   const pins = courses.map(({ course }) => {
     const source = courseSourceAt(home, sha, course);
     if (!source) {
-      if (!commit) throw new Error(`course ${course} is local to this home; set --course-commit to a commit in the home repository (or --follow-course-branch for development)`);
+      if (!commit) throw new Error(`course ${course} is local to this home; set --workflow-commit to a commit in the home repository (or --follow-workflow-branch for development)`);
       return `${course} ${sha}`;
     }
     return `${course} ${parseSource(source).ref}`;
@@ -336,7 +346,7 @@ async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof re
 }
 
 /** The courses a runner serves (B-103): every course the home checkout declares, or — when
- * `--course` names one — that one alone, a machine serving a subset of what its home declares.
+ * `--workflow` names one — that one alone, a machine serving a subset of what its home declares.
  * The claim answer names its ticket's `course_id` (and the course's version at the snapshot), so
  * one runner loads each claim's course from the snapshot and serves several courses from one
  * checkout; its only limit is one leg at a time (rule 3, §6.13). The flag is a loud refusal when
@@ -350,7 +360,7 @@ function selectCourses(declared: RunnerOptions['courses'], chosen: string | unde
   const one = declared.find((c) => c.course === chosen);
   if (!one) {
     if (refreshing) return [];
-    throw new Error(`--course ${chosen}: the home checkout declares ${declared.map((c) => c.course).join(', ')}`);
+    throw new Error(`--workflow ${chosen}: the home checkout declares ${declared.map((c) => c.course).join(', ')}`);
   }
   return [one];
 }
@@ -528,7 +538,7 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     if (!Array.isArray(config.courses) || !config.courses.length) {
       return validSelection(config) || (pending ? needsInterim : false);
     }
-    // Like --course, parse only the first matching entry. A bad or unresolved sibling
+    // Like --workflow, parse only the first matching entry. A bad or unresolved sibling
     // cannot invalidate that selection or prevent checking the remaining selections.
     const names = new Set<string>();
     for (const entry of config.courses) {
@@ -576,14 +586,14 @@ async function withCourseDefaults(home: string, config: Record<string, unknown> 
   const entries = config.courses;
   const selected = chosen === undefined ? entries : entries.filter((entry) => entry?.id === chosen).slice(0, 1);
   if (chosen !== undefined && !selected.length && !refreshing) {
-    throw new Error(`--course ${chosen}: the home checkout declares ${entries.map((entry) => entry?.id).filter((id) => typeof id === 'string').join(', ')}`);
+    throw new Error(`--workflow ${chosen}: the home checkout declares ${entries.map((entry) => entry?.id).filter((id) => typeof id === 'string').join(', ')}`);
   }
   const courses = [];
   for (const entry of selected) {
     if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
     if (typeof entry?.id === 'string' && typeof entry.source === 'string') {
       if (pinned && !parseSource(entry.source).pinned) {
-        throw new Error(`course ${entry.id} has a branch source; pin the source to a commit (or use --follow-course-branch for development)`);
+        throw new Error(`course ${entry.id} has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)`);
       }
       if (entry.version === undefined) {
         const cache = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-sources');
@@ -832,7 +842,7 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   if (runtimeAdapter && paths === undefined && executorSource !== 'builtin') {
     throw new Error(`runtime harness ${adapter.name} uses an activityPaths callback, which requires the builtin executor; declare activityPaths as an array of paths or { env, path? } entries for other executors`);
   }
-  if (agentCommand) say(`baton: .baton/baton.json names no agent_command — the legs will run the ${a.harness.name} command (--harness)`);
+  if (agentCommand) say(`baton: .baton/baton.json names no agent_command — the steps will run the ${a.harness.name} command (--harness)`);
   // B-253 (R-BTN-72): the CLI says what its own code is — its commit, and whether a push moves
   // it — before any credential is read, so an operator starting a runner whose key is missing
   // still learns the code is unpinned. The same statement rides every heartbeat as
@@ -856,13 +866,13 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
     } catch { return []; } // A failed read must not discard the literals already known.
   };
   const startupSecrets = [...secretValues({ ...credentials, BATON_KEY_FILE: undefined, TRIMMED_KEY: credentials.BATON_KEY?.trim() }), ...keyFileValues()];
-  // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
+  // Every course the home declares, or the one `--workflow` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
   const pin = a.followCourseBranch ? null : await pinnedCourses(home, a, cli, () => (io.fetch ?? ((home) => fetchMain(home, say)))(home), say);
   const readCourses = pin ? undefined : courseReader(home, a.repository, a.course, say);
   const courses = pin?.courses ?? await readCourses!();
   checkDeclaredCourses(courses.map((course) => ({ ...course, repository: a.repository })));
-  say(`baton: course ${pin ? `pin: ${pin.pins.join(', ') || '(none)'}` : 'follows the home branch (development only)'}; CLI ${cli.commit ?? '(unknown)'}`);
+  say(`baton: workflow ${pin ? `pin: ${pin.pins.join(', ') || '(none)'}` : 'follows the home branch (development only)'}; CLI ${cli.commit ?? '(unknown)'}`);
   // R-BTN-144 class 7 (B-170): the names this host's `runner.json` `mask_env` lists are masked
   // with the ones that say a secret by their ending. A repository's own settings file is never
   // read for it: only the runner host's configuration names what its legs must not print. The
@@ -877,17 +887,17 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   const declared = a.capabilities?.join(',') ?? 'grant (--capabilities to narrow)';
   // 2026-10-24: the identity banner — which source, what it declares, which course. Every
   // historical log this week began with no hint of what code produced it. B-103: the courses
-  // field names every course the heartbeat declares (`--course` narrowed it, or the home's list).
+  // field names every course the heartbeat declares (`--workflow` narrowed it, or the home's list).
   try {
     const head = gitText(home, 'rev-parse', '--short', 'HEAD');
-    say(`baton: runner starting: home ${home} @ ${head}, capabilities ${declared}, course${courses.length === 1 ? '' : 's'} ${courses.map((c) => `${c.course}@${c.version}`).join(', ')}, host ${a.hostname}, session ${a.session}`);
+    say(`baton: runner starting: home ${home} @ ${head}, capabilities ${declared}, workflow${courses.length === 1 ? '' : 's'} ${courses.map((c) => `${c.course}@${c.version}`).join(', ')}, host ${a.hostname}, session ${a.session}`);
   } catch { /* a home with no git yet: the rest of the banner still names the run */ }
   // B-464: the host's raise of the test gate's bound, said once at start beside the banner — the
   // value every leg this runner starts inherits, or why a value set is ignored.
   {
     const tb = runTestsBound(io.env ?? process.env);
     if (tb.ignored) say('baton: ' + tb.ignored);
-    else if (tb.source === 'host') say(`baton: the test gate's bound is ${Math.round(tb.ms / 1000)} s on this host (${RUN_TESTS_TIMEOUT_ENV}; the leg's own is ${Math.round(RUN_TESTS_TIMEOUT_MS / 1000)} s)`);
+    else if (tb.source === 'host') say(`baton: the test gate's bound is ${Math.round(tb.ms / 1000)} s on this host (${RUN_TESTS_TIMEOUT_ENV}; the step's own is ${Math.round(RUN_TESTS_TIMEOUT_MS / 1000)} s)`);
   }
   // One runner per home checkout: its legs run in the working tree (R-BTN-131). Node's default
   // SIGINT/SIGTERM exit skips \`finally\`, so the lock is released on those signals too.

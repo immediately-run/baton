@@ -37,13 +37,13 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     setup(home);
     setup(remote);
     const init = (args: string[]) => initMain(args, { root: home, log: () => {} });
-    await expect(init(['--course', 'create-pr', '--source-branch', 'a'.repeat(40)])).rejects.toThrow('expected a valid branch');
+    await expect(init(['--workflow', 'create-pr', '--source-branch', 'a'.repeat(40)])).rejects.toThrow('expected a valid branch');
     await init([]);
     const settings = join(home, '.baton', 'baton.json');
     const pinnedConfig = readFileSync(settings, 'utf8');
     const source = () => JSON.parse(readFileSync(settings, 'utf8')).courses[0].source as string;
     expect(source()).toMatch(/\/[0-9a-f]{40}\/standard-create-pr$/);
-    await init(['--course', 'create-pr', '--source-branch', 'main']);
+    await init(['--workflow', 'create-pr', '--source-branch', 'main']);
     const branchSource = source().replace(/\/standard-create-pr$/, '/create-pr');
     expect(source()).toMatch(/\/main\/standard-create-pr$/);
     writeFileSync(settings, readFileSync(settings, 'utf8').replace('/main/standard-create-pr', '/main/create-pr'));
@@ -176,7 +176,7 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     } finally {
       dropCourse(recorded.scratch);
     }
-    const pinError = 'course create-pr has a branch source; pin the source to a commit (or use --follow-course-branch for development)';
+    const pinError = 'course create-pr has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)';
     await expect(loadCourse(home, homeSha, 'create-pr', homeSha, claim.json.course_source, homeSha)).rejects.toThrow(pinError);
     for (const name of ['BATON_PARENT', 'BATON_KEY', 'BATON_KEY_FILE']) vi.stubEnv(name, undefined);
     vi.stubEnv('BATON_TOKEN', TOKENS['vm-a']);
@@ -187,7 +187,7 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     const explicitVersion = commit(home, 'declare branch version explicitly', '.baton/baton.json');
     for (const sha of [homeSha, explicitVersion]) {
       await expect(runMain(['--home', home, '--hostname', 'vm-a', '--repository', 'docs', '--session', 's430',
-        '--url', ORIGIN, '--course-commit', sha], { log: () => {}, transport: noRequest })).rejects.toThrow(pinError);
+        '--url', ORIGIN, '--workflow-commit', sha], { log: () => {}, transport: noRequest })).rejects.toThrow(pinError);
     }
     expect(noRequest).not.toHaveBeenCalled();
 

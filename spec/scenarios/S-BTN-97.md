@@ -12,15 +12,25 @@ a command that has not shipped. Unknown input fails without echo.
 Check the reviewed input positions against parser fixtures, the registry where present,
 help and both vocabulary tables. A missing position, unsupported input, stale mapping
 or mismatched example fails even if the glossary still contains the term. Test advertised
-optional help arguments and parse the exact listed examples, including both `course show`
-forms against a committed local course and the station and next-leg flags for leg moves.
-Reject help that adds an extra operand to `session claim` or either course test command,
+optional help arguments and parse the exact listed examples, including both `workflow show`
+forms against a committed local course and the stage and next-step flags for step moves.
+Reject help that adds an extra operand to `session claim` or `workflow test`,
 combines `repo init --check` with `--override`, or names an invalid request forge.
 Keep the request fixture local even if help adds `--repo .`: intercept the first Git
-lookup and fail if it targets another checkout. Require both `course show` forms
-and each leg move with and without `--next` independently.
-Check the files created by `repo init --override LEG` and `repo init --instructions LEG`.
+lookup and fail if it targets another checkout. Require both `workflow show` forms
+and each step move with and without `--next` independently.
+Check the files created by `repo init --override STEP` and `repo init --instructions STEP`.
 Removing either of those examples or either `ticket expedite` form fails the check.
 The planned priority request sets `expedite` to `true` by default and `false` with `--clear`.
+
+Run the preceding pinned CLI and the new package against separate local fixtures.
+Check the workflow, step and stage inputs in the vocabulary, including branch and commit
+selection, both runner entry points, bounds, channels, session claim and stage ejection.
+Replay one nonempty path, detect a removed step, and reject an Overview response.
+Keep a step named `leg`, a path with spaces, a flag-like value, repeated limits,
+arguments after `--` and a GitHub workflow path unchanged. Check two required bars
+including `--required-bar '*' --except leg,review`. Reject misplaced group options.
+Obsolete and mixed spellings exit 2 with the replacement and no sensitive arguments,
+key access, network call or checkout change.
 
 **Rules:** R-BTN-127

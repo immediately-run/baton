@@ -1,6 +1,6 @@
 // S-BTN-175 the request (BATON_SPEC §15 S-BTN-175, R-BTN-131, R-BTN-74, §6.1; B-98; B-174): a
-// fresh repository runs `baton repo init --course create-spec`, and its request is filed the way
-// an operator files one — `baton request "<one sentence>" --course create-spec`, through the CLI's
+// fresh repository runs `baton repo init --workflow create-spec`, and its request is filed the way
+// an operator files one — `baton request "<one sentence>" --workflow create-spec`, through the CLI's
 // own entry, which commits the ticket and pushes it to the default branch. Must hold: the ticket
 // lands as one commit on the bare origin's main, the sentence as its title and description,
 // `course: create-spec`, `available`, `tags: [request]`; the next sync posts it to the board at
@@ -153,16 +153,16 @@ const SENTENCE = 'Decide the export format, so two implementations agree';
 describe('S-BTN-175 the request', () => {
   it('one sentence, one commit on the default branch: the board places it at create-spec’s start with converse ready, and a claim offers converse', async () => {
     if (repo === null) return; // the Workers runtime: no repository, and nothing this scenario tests
-    expect(await init(repo.dir, '--course', 'create-spec')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'create-spec')).toBe(0);
     repo.publish();
     const before = repo.git('rev-parse', 'HEAD');
 
     // The request, as an operator files it. B-176: with no key in this environment the id is
     // the scan's, and the fallback's note is said on stderr.
-    const filed = repo.request(SENTENCE, '--course', 'create-spec');
+    const filed = repo.request(SENTENCE, '--workflow', 'create-spec');
     expect(filed).toMatchObject({ status: 0 });
     expect(filed.stderr).toMatch(/^… id by the next-free scan — Baton did not answer/);
-    expect(filed.stdout).toBe('baton request: filed B-1 (course create-spec) — the next claim starts converse at requested\n');
+    expect(filed.stdout).toBe('baton request: filed B-1 (workflow create-spec) — the next claim starts converse at requested\n');
 
     // One commit on the origin's main, on top of the scaffold, the ticket file and nothing else —
     // and the caller's own branch, HEAD and tree untouched by it.
@@ -196,7 +196,7 @@ describe('S-BTN-175 the request', () => {
   // the sync's tests inject recorded facts: the forge's API is not reached.
   it('protected, with a credential: baton-request/B-1 and a PR from it, nothing on main; after the merge the board as above, no PR among the ticket’s', async () => {
     if (repo === null) return; // the Workers runtime: no repository, and nothing this scenario tests
-    expect(await init(repo.dir, '--course', 'create-spec')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'create-spec')).toBe(0);
     repo.publish();
     const before = execFileSync('git', ['-C', repo.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
 
@@ -210,7 +210,7 @@ describe('S-BTN-175 the request', () => {
     process.env.PATH = `${bin}:${path}`;
     let code: number;
     try {
-      code = await requestMain([SENTENCE, '--course', 'create-spec', '--forge', 'github'], {
+      code = await requestMain([SENTENCE, '--workflow', 'create-spec', '--forge', 'github'], {
         root: repo.dir, log: (l) => out.push(l), env: { GITHUB_TOKEN: 'tok' }, fetchImpl: pr.fetchImpl,
       });
     } finally {
@@ -219,7 +219,7 @@ describe('S-BTN-175 the request', () => {
     // The request landed on the side branch — the commit is the ticket file alone — and the PR
     // opened from it with the caller's credential; the default branch never moved.
     expect(code).toBe(0);
-    expect(out).toEqual(['baton request: filed B-1 (course create-spec) on baton-request/B-1 — the default branch refused the push as protected; PR https://github.com/o/requests/pull/7; its merge starts converse at requested']);
+    expect(out).toEqual(['baton request: filed B-1 (workflow create-spec) on baton-request/B-1 — the default branch refused the push as protected; PR https://github.com/o/requests/pull/7; its merge starts converse at requested']);
     expect(pr.calls.length).toBe(1);
     expect(JSON.parse(await pr.calls[0].text())).toMatchObject({ head: 'baton-request/B-1', base: 'main' });
     expect(execFileSync('git', ['-C', repo.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim()).toBe(before);
@@ -248,13 +248,13 @@ describe('S-BTN-175 the request', () => {
 
   it('protected, no credential: the branch printed and the exit non-zero; again with the branch present: the next free id', async () => {
     if (repo === null) return; // the Workers runtime: no repository, and nothing this scenario tests
-    expect(await init(repo.dir, '--course', 'create-spec')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'create-spec')).toBe(0);
     repo.publish();
     const before = execFileSync('git', ['-C', repo.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
     const bin = refuseMain(repo.bare);
 
     // No GITHUB_TOKEN: the side branch is pushed, and the command says so and exits non-zero.
-    const no = repo.spawn({ PATH: `${bin}:${process.env.PATH}`, GITHUB_TOKEN: '' }, [SENTENCE, '--course', 'create-spec', '--forge', 'github']);
+    const no = repo.spawn({ PATH: `${bin}:${process.env.PATH}`, GITHUB_TOKEN: '' }, [SENTENCE, '--workflow', 'create-spec', '--forge', 'github']);
     expect(no.status).toBe(2);
     expect(said(no.stderr)[0])
       .toBe('baton: the push was refused as protected and no GITHUB_TOKEN is set to open a PR — the request is pushed on baton-request/B-1; set the credential and open the PR from it yourself');
@@ -272,28 +272,28 @@ describe('S-BTN-175 the request', () => {
     process.env.PATH = `${bin}:${path}`;
     let code: number;
     try {
-      code = await requestMain([SENTENCE, '--course', 'create-spec', '--forge', 'github'], {
+      code = await requestMain([SENTENCE, '--workflow', 'create-spec', '--forge', 'github'], {
         root: repo.dir, log: (l) => out.push(l), env: { GITHUB_TOKEN: 'tok' }, fetchImpl: pr.fetchImpl,
       });
     } finally {
       process.env.PATH = path;
     }
     expect(code).toBe(0);
-    expect(out[0]).toContain('filed B-2 (course create-spec) on baton-request/B-2');
+    expect(out[0]).toContain('filed B-2 (workflow create-spec) on baton-request/B-2');
     expect(execFileSync('git', ['-C', repo.bare, 'show', 'refs/heads/baton-request/B-2:tickets/B-2.mdx'], { encoding: 'utf8' })).toContain('id: B-2');
     expect(execFileSync('git', ['-C', repo.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim()).toBe(before);
   }, 120_000);
 
   it('a git forge refusing as protected, and a refusal that is not protection: git’s words, nothing opened, non-zero', async () => {
     if (repo === null) return; // the Workers runtime: no repository, and nothing this scenario tests
-    expect(await init(repo.dir, '--course', 'create-spec')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'create-spec')).toBe(0);
     repo.publish();
     const before = execFileSync('git', ['-C', repo.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
 
     // The origin is a plain git path and --forge names nothing: no adapter, whatever the words.
     // A `git` server has no PRs to open, so the refusal is the operator's, in git's own words.
     const bin = refuseMain(repo.bare);
-    const git1 = repo.spawn({ PATH: `${bin}:${process.env.PATH}` }, [SENTENCE, '--course', 'create-spec']);
+    const git1 = repo.spawn({ PATH: `${bin}:${process.env.PATH}` }, [SENTENCE, '--workflow', 'create-spec']);
     expect(git1.status).toBe(2);
     expect(said(git1.stderr)[0]).toBe('baton: the push was refused: remote: error: GH006: Protected branch update failed for refs/heads/main.; remote: error: Cannot push to this protected branch; ! [remote rejected] HEAD -> main (protected branch hook declined)');
 
@@ -317,7 +317,7 @@ describe('S-BTN-175 the request', () => {
       '',
     ].join('\n');
     writeFileSync(join(plain, 'git'), shim, { mode: 0o755 });
-    const other = repo.spawn({ PATH: `${plain}:${process.env.PATH}`, GITHUB_TOKEN: 'tok' }, [SENTENCE, '--course', 'create-spec', '--forge', 'github']);
+    const other = repo.spawn({ PATH: `${plain}:${process.env.PATH}`, GITHUB_TOKEN: 'tok' }, [SENTENCE, '--workflow', 'create-spec', '--forge', 'github']);
     expect(other.status).toBe(2);
     expect(said(other.stderr)[0]).toBe('baton: the push was refused: remote: error: this repository wants no tickets by push; ! [remote rejected] HEAD -> main (pre-receive hook declined)');
 

@@ -102,11 +102,11 @@ earlier local commit as S-BTN-452 and warns about new runner needs without conta
 | `src/core/text.ts` | Pure: §10.4's free text as one predicate (`isFreeText`) — a length, no control characters, none of `< > { }` |
 | `src/cloudflare/` | The Cloudflare host: the Worker (`src/cloudflare/worker.ts`) and the `Baton` Durable Object (`src/cloudflare/baton.ts`), wiring `ctx.storage`, the alarm and `waitUntil` into the ports |
 | `src/local/` | The local host: `node:sqlite` as the `Store` (`src/local/store.ts`), one queue for every request and alarm tick (`src/local/queue.ts`), a timer as the alarm (`src/local/host.ts`), `node:http` (`src/local/server.ts`), the command line (`src/local/main.ts`); the course test kit (`src/local/testCourse.ts`, R3-1248) |
-| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the arena's checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton leg replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
+| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the arena's checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton step replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
 | `src/migrations/` | Numbered schema migrations, applied before the object serves |
 | `src/dashboard/` | The dashboard (BATON-UI-V2), in React 19 and TypeScript with no other runtime dependency: a walk down the entity tree — sign in, pick a repository, then one entity a screen. `src/dashboard/app/` is the frame, the router, the sign-in and the controls drawn from the registry; `src/dashboard/screens/` one folder per entity (`root`, `board`, `tickets`, `goals`, `courses`, `conditions`, `runners`, `credentials`, `governance`, `attestations`, `sync`, `tenant`), each registered in `src/dashboard/screens/index.ts` under its id in `src/core/screens.ts` and kept to `src/dashboard/screens/README.md`'s contract; `src/dashboard/lib/` the shared pieces (`Text` and `View`, the polling store, the link rule). Every screen draws its entity's reads (`src/core/reads/`) and the registry entries `ui.view` places on it — never the whole state. Built by `npm run build:ui` (esbuild) into src/dashboard/dist/ (gitignored): one bundle served as text by both hosts (R-BTN-55), never Workers assets |
 | `test/ui/` | The dashboard's tests (vitest project `ui`, jsdom): each screen over a mocked `fetch`, the source gate (no markup-parsing API under `src/dashboard/**`, §12.3), hostile values through the real screens (S-BTN-76) and a screen drawing only its caller's actions (S-BTN-307) |
-| `cli/` | `baton admin …` and `baton owner …` (`cli/baton.mjs`); `baton decision list` (`cli/decisions.mjs`, R-BTN-163's reader of what waits on a person; its courier half is R-BTN-80's retired sense): local key files selected by `-i` or `BATON_KEY_FILE` (`src/client/config.mjs`); `baton test-course`, which needs no Baton. The command tree the spec now defines is R-BTN-127's (`baton runner start`, `baton ticket …`, `baton course test`); the built names move to it under B-157 |
+| `cli/` | `baton admin …` and `baton owner …` (`cli/baton.mjs`); `baton decision list` (`cli/decisions.mjs`, R-BTN-163's reader of what waits on a person; its courier half is R-BTN-80's retired sense): local key files selected by `-i` or `BATON_KEY_FILE` (`src/client/config.mjs`); `baton workflow test`, which needs no Baton. The command tree the spec now defines is R-BTN-127's (`baton runner start`, `baton ticket …`, `baton workflow test`); the built names move to it under B-157 |
 | `src/shared/` | Baton's source modules (R-BTN-37), including `src/shared/batonSync.mjs` (driven by S-BTN-13), `src/shared/schema.mjs` (R-BTN-108), and `src/shared/std.mjs` (R-BTN-110) |
 | `test/unit/`, `test/integration/` | Vitest; `S-BTN-n` scenarios in `test/integration/`. Project `cloudflare` runs everything in the Workers runtime; project `local` runs every scenario again on the local host, plus the Node-only tests |
 | `test/model/core-interleavings.test.ts` | S-BTN-334: generated interleavings exercise safety invariants on the real local core |
@@ -191,7 +191,7 @@ stores. The reader test uses vendored fixtures from Dibber's conformance suite.
   only lists, as undetermined, an older ticket without one. It also lists, never as a finding,
   the live tickets citing a rule amended since they were filed or re-read it (`check.rules`), and
   says so when a shallow clone skips that list.
-- `node cli/baton.mjs request "<one sentence>" --course C [--repo DIR] [--branch B]` —
+- `node cli/baton.mjs request "<one sentence>" --workflow C [--repo DIR] [--branch B]` —
   start a course whose product is a spec or a ticket — `create-spec`, `build-app` — from one
   sentence (B-98). Files one request ticket (the sentence as title and description, `course: C`,
   `tags: [request]`, the next free id under the repository's own prefix) as one commit pushed straight to the repository's default
@@ -311,8 +311,8 @@ baton admin -i ~/.config/baton/admin grant docs --key op.pub --hostname op-mac -
 baton admin -i ~/.config/baton/admin revoke SHA256:…|bak_…           # any key, at once
 baton admin -i ~/.config/baton/admin open                            # a one-time dashboard link (5 minutes)
 baton owner -i ~/.config/baton/docs_owner grant docs --key vm.pub --hostname vm-a --capabilities agent-venue
-baton owner -i ~/.config/baton/docs_owner bar docs --course '*' --tag account:go_plus --applies claim --starts-at 2026-10-17T00:00:00Z --reason go-quota
-baton owner -i ~/.config/baton/docs_owner settings docs --required-bar '*' --course roadmap-pr --except implement,review,adjudicate --tag-prefix family: \
+baton owner -i ~/.config/baton/docs_owner bar docs --workflow '*' --tag account:go_plus --applies claim --starts-at 2026-10-17T00:00:00Z --reason go-quota
+baton owner -i ~/.config/baton/docs_owner settings docs --required-bar '*' --workflow roadmap-pr --except implement,review,adjudicate --tag-prefix family: \
                                                --retry 1h,4h --max-failed 3
 ```
 

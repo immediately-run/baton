@@ -1,6 +1,6 @@
 import { publicHost } from './forges';
 import { hasForgeRoute } from './forges/connection.mjs';
-// request.ts — `baton request "<one sentence>" --course <course>` (B-98, BATON_SPEC §5.8
+// request.ts — `baton request "<one sentence>" --workflow <course>` (B-98, BATON_SPEC §5.8
 // R-BTN-131, §2f R-BTN-74): a course whose product is tickets or specs — `create-spec`,
 // `build-app` — is not started ticket-less. It is started by a **request ticket**: one sentence,
 // `course:` naming the course, filed by this command instead of written by hand. Everything after
@@ -171,8 +171,8 @@ export function requestFile(id: string, course: string, sentence: string, date =
     '',
     `${sentence}`,
     '',
-    `A request on the \`${course}\` course, filed with \`baton request\`. The board places it at the`,
-    `course's start, and the next claim starts it: nothing else is needed to begin.`,
+    `A request on the \`${course}\` workflow, filed with \`baton request\`. The board places it at the`,
+    `workflow's start, and the next claim starts it: nothing else is needed to begin.`,
     '',
     '## Status',
     '',
@@ -242,20 +242,20 @@ export function readRequestPlan(root: string, course: string, sentence: string, 
   }
   const listed = (settings.courses ?? []).map((c) => c.id);
   if (!listed.includes(course)) {
-    throw new Error(`${site}: course ${course} is not one .baton/baton.json lists (${listed.length ? listed.join(', ') : 'none'}) — add it to \`courses\` with \`baton repo init --course ${course}\``);
+    throw new Error(`${site}: workflow ${course} is not one .baton/baton.json lists (${listed.length ? listed.join(', ') : 'none'}) — add it to \`courses\` with \`baton repo init --workflow ${course}\``);
   }
   const courseFile = join(at, '.baton', 'courses', course, 'course.json');
-  if (sourceGraph === undefined && !existsSync(courseFile)) throw new Error(`${site}: .baton/courses/${course}/course.json is missing — run \`baton repo init --course ${course}\``);
+  if (sourceGraph === undefined && !existsSync(courseFile)) throw new Error(`${site}: .baton/courses/${course}/course.json is missing — run \`baton repo init --workflow ${course}\``);
   let graph: { starts_from?: unknown; start?: unknown; start_leg?: unknown };
   try {
     graph = JSON.parse(sourceGraph ?? readFileSync(courseFile, 'utf8')) as typeof graph;
   } catch (e) {
     throw new Error(`.baton/courses/${course}/course.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
   }
-  // R-BTN-131 (B-98): the course opts in. An ordinary course keeps its hand-filed tickets — its
+  // R-BTN-131 (B-98): the course opts in. An ordinary workflow keeps its hand-filed tickets — its
   // start leg is written by whoever knows the work, not by one sentence.
   if (graph.starts_from !== REQUEST_ENTRY) {
-    throw new Error(`${site}: course ${course} does not start from a request — its course.json carries no starts_from: request. An ordinary course keeps its hand-filed tickets; a course that has gained one (create-spec, build-app) refreshes it with \`baton repo init --course ${course} --force\``);
+    throw new Error(`${site}: workflow ${course} does not start from a request — its course.json carries no starts_from: request. An ordinary workflow keeps its hand-filed tickets; a workflow that has gained one (create-spec, build-app) refreshes it with \`baton repo init --workflow ${course} --force\``);
   }
   if (typeof graph.start !== 'string' || typeof graph.start_leg !== 'string') {
     throw new Error(`.baton/courses/${course}/course.json names no start and start_leg`);
@@ -465,7 +465,7 @@ async function fileOnRequestBranch(
 }
 
 /**
- * `baton request "<one sentence>" --course <course> [--repo DIR] [--branch B]
+ * `baton request "<one sentence>" --workflow <course> [--repo DIR] [--branch B]
  * [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]` (B-98, B-174,
  * B-176): files ONE request ticket on a course that opts in, as one commit pushed straight to the
  * repository's default branch — the push triggers the sync, the board places the ticket, the next
@@ -477,7 +477,7 @@ async function fileOnRequestBranch(
  * unreachable, `--offline` — leaves today's next-free scan, and the output says so. Prints the
  * id and the course's first station.
  *
- * A refusal — no `--course`, an empty sentence, no `.baton/baton.json`, a course it does not list,
+ * A refusal — no `--workflow`, an empty sentence, no `.baton/baton.json`, a course it does not list,
  * a course not `starts_from: request` — throws, which the CLI prints as one `baton: …` line and
  * exits 2 on.
  */
@@ -501,16 +501,16 @@ export async function requestMain(
       return v;
     };
     // A sentence may start with a dash: everything after `--` is words, never flags — flags
-    // BEFORE it still apply (round 4, 3-r1-2: `--` used to swallow a later --course).
+    // BEFORE it still apply (round 4, 3-r1-2: `--` used to swallow a later --workflow).
     if (a === '--') {
       sentence.push(...argv.slice(i + 1));
       break;
     }
     if (a === '--help' || a === '-h') {
-      log('baton request "<one sentence>" --course <id> [--repo DIR] [--branch B] [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]');
-      log('  files one request ticket on a course whose course.json says starts_from: request, commits');
+      log('baton request "<one sentence>" --workflow <id> [--repo DIR] [--branch B] [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]');
+      log('  files one request ticket on a workflow whose course.json says starts_from: request, commits');
       log('  it to the default branch and pushes it: the push starts the sync, the board places the');
-      log('  ticket, the next claim starts the course. -- ends the flags: a sentence may start with -.');
+      log('  ticket, the next claim starts the workflow. -- ends the flags: a sentence may start with -.');
       log('  Where the forge refuses the push as protected (B-174), the commit lands on');
       log('  baton-request/<ID> and a PR opens from it with the caller’s forge credential');
       log('  (GITHUB_TOKEN, GITLAB_TOKEN, GITEA_TOKEN) — the adapter is the forge --forge names,');
@@ -520,7 +520,8 @@ export async function requestMain(
       log("  it is today's next-free scan and the output says so.");
       return 0;
     }
-    if (a === '--course') course = value();
+    if (a === '--course') throw new Error('--course was renamed to --workflow');
+    if (a === '--workflow') course = value();
     else if (a === '--repo') root = value();
     else if (a === '--branch') branch = value();
     else if (a === '--remote') remote = value();
@@ -531,13 +532,13 @@ export async function requestMain(
     else if (a.startsWith('-')) throw new Error(`${a}: not a flag of baton request`);
     else sentence.push(a);
   }
-  if (course == null || course === '') throw new Error('--course is required: the course the request starts (a course whose course.json says starts_from: request)');
-  if (!/^[a-z][a-z0-9-]{0,39}$/.test(course)) throw new Error(`--course ${course}: not a course id`);
+  if (course == null || course === '') throw new Error('--workflow is required: the workflow the request starts (a workflow whose course.json says starts_from: request)');
+  if (!/^[a-z][a-z0-9-]{0,39}$/.test(course)) throw new Error(`--workflow ${course}: not a workflow id`);
   if (forge != null && !NAMED_FORGES.includes(forge as (typeof NAMED_FORGES)[number])) {
     throw new Error(`--forge ${forge}: not a forge (one of ${NAMED_FORGES.join(', ')}) — git names the plain servers, which have no adapter`);
   }
   const said = sentence.join(' ').replace(/\s+/g, ' ').trim();
-  if (!said) throw new Error('the request is one sentence, in quotes: baton request "<what to do>" --course <id>');
+  if (!said) throw new Error('the request is one sentence, in quotes: baton request "<what to do>" --workflow <id>');
   if (!existsSync(root)) throw new Error(`--repo ${root}: no such directory`);
   let top: string;
   try { top = gitText(root, 'rev-parse', '--show-toplevel'); }
@@ -599,9 +600,9 @@ export async function requestMain(
     throw new Error(`git in ${resolve(root)}: ${(cause.length ? cause : lines).join('; ') || 'failed'}`);
   }
   if (filed.pr != null) {
-    log(`baton request: filed ${filed.id} (course ${filed.course}) on ${filed.onBranch} — the default branch refused the push as protected; PR ${filed.pr}; its merge starts ${filed.startLeg} at ${filed.start}`);
+    log(`baton request: filed ${filed.id} (workflow ${filed.course}) on ${filed.onBranch} — the default branch refused the push as protected; PR ${filed.pr}; its merge starts ${filed.startLeg} at ${filed.start}`);
   } else {
-    log(`baton request: filed ${filed.id} (course ${filed.course}) — the next claim starts ${filed.startLeg} at ${filed.start}`);
+    log(`baton request: filed ${filed.id} (workflow ${filed.course}) — the next claim starts ${filed.startLeg} at ${filed.start}`);
   }
   return 0;
 }

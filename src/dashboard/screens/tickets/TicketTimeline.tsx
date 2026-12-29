@@ -32,8 +32,8 @@ export function Pointers({ list }: { list: unknown }) {
 }
 
 const EVENTS: Record<string, string> = {
-  claimed: 'Claim taken', 'leg-started': 'Leg started', 'leg-finished': 'Leg finished',
-  'leg-abandoned': 'Leg ended without finishing', 'position-confirmed': 'Position confirmed',
+  claimed: 'Claim taken', 'leg-started': 'Step started', 'leg-finished': 'Step finished',
+  'leg-abandoned': 'Step ended without finishing', 'position-confirmed': 'Position confirmed',
   'git-moved': 'Position changed on sync', 're-routed': 'Route changed', blocked: 'Blocked',
   unblocked: 'Block cleared', 'decision-opened': 'Decision opened', 'decision-answered': 'Decision answered',
   inputs: 'Inputs recorded', outputs: 'Outputs recorded', discrepancy: 'Discrepancy recorded',
@@ -107,7 +107,7 @@ export function TicketTimeline({ base, attempts, repository }: { base: string; a
   const events = [
     ...[history, overrides].flatMap((stream, i) => stream.rows.map((row) => ({
       key: `${i}:${row.id}`, at: toMs(row.at), body: <HistoryEvent row={row} repository={repository} />,
-      cutoff: row.id === stream.cutoff ? `Earlier ${i === 0 ? 'course' : 'override'} events are not shown yet.` : null,
+      cutoff: row.id === stream.cutoff ? `Earlier ${i === 0 ? 'workflow' : 'override'} events are not shown yet.` : null,
     }))),
     ...(attempts ?? []).map((a) => ({
       key: `claim:${a.claim_id}`, at: toMs(a.ended_at ?? a.started_at), body: <>
@@ -121,7 +121,7 @@ export function TicketTimeline({ base, attempts, repository }: { base: string; a
   ].sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
   const loading = history.loading || overrides.loading;
   return <Section title="Timeline" hint="Newest first · recorded events only">
-    {history.error ? <ErrorNote error={history.error} what="The course history" /> : null}
+    {history.error ? <ErrorNote error={history.error} what="The workflow history" /> : null}
     {overrides.error ? <ErrorNote error={overrides.error} what="The override history" /> : null}
     {events.length ? <ol className="tp-timeline" aria-label="Ticket events">{events.map(({ key, at, body, cutoff }) => <li key={key}>
       <div className="tp-event-time">{at == null ? 'Time not recorded' : <UtcTime at={at} />}</div>
@@ -129,7 +129,7 @@ export function TicketTimeline({ base, attempts, repository }: { base: string; a
     </li>)}</ol> : !loading && !history.error && !overrides.error ? <Empty>No events recorded in the available history.</Empty> : null}
     {loading ? <Loading /> : null}
     {history.more || overrides.more ? <p className="tp-more">
-      {history.more ? <button type="button" className="btn" onClick={history.more}>Earlier course events</button> : null}
+      {history.more ? <button type="button" className="btn" onClick={history.more}>Earlier workflow events</button> : null}
       {overrides.more ? <button type="button" className="btn" onClick={overrides.more}>Earlier override events</button> : null}
     </p> : null}
   </Section>;

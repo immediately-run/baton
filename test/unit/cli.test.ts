@@ -331,7 +331,7 @@ describe('plan: one request per command', () => {
       ['owner.resolve-all', 'repo', 'resolve', 'docs', 'retry', '--yes'],
       ['runner.status-request', 'runner', 'status', '7'],
       ['runner.wind-down', 'runner', 'wind-down', '7'],
-      ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
+      ['leg.stop', 'step', 'stop', 'docs:A', '--yes'],
       ['ticket.hold', 'ticket', 'hold', 'docs:A'],
       ['ticket.unhold', 'ticket', 'unhold', 'docs:A'],
       ['ticket.expedite', 'ticket', 'expedite', 'docs:A', '--clear'],
@@ -344,11 +344,11 @@ describe('plan: one request per command', () => {
       expect(hit?.action.id).toBe(id);
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
-    expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
+    expect(plan('step', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
     expect(plan('ticket', ['hold', 'docs:A', '--stop-holder', '--yes'])).toMatchObject({
       path: '/v1/repositories/docs/tickets/A/overrides', body: { hold: true, stop_holder: true, confirm: true }, confirm: { yes: true },
     });
-    expect(() => plan('leg', ['stop', 'docs:A', '--admin'])).toThrow('not a flag');
+    expect(() => plan('step', ['stop', 'docs:A', '--admin'])).toThrow('not a flag');
     expect(() => plan('ticket', ['hold', 'docs:A', '--admin'])).toThrow('not a flag');
     expect(() => plan('repo', ['resync', 'docs', '--force'])).toThrow('not a flag');
     expect(() => plan('runner', ['status', 'NaN'])).toThrow('positive integer');
@@ -468,11 +468,11 @@ describe('plan: one request per command', () => {
     expect(plan('owner', ['grant', 'docs', '--key', PUB, '--capabilities', 'agent-venue'], key))
       .toEqual({ method: 'POST', path: '/v1/owner/docs/grants', body: { public_key: PUB, capabilities: ['agent-venue'] } });
     expect(plan('owner', ['owners', 'docs', '--remove', 'SHA256:x'], key).body).toEqual({ fingerprint: 'SHA256:x', remove: true, confirm: true });
-    expect(plan('owner', ['bar', 'docs', '--course', '*', '--tag', 'account:go_plus', '--applies', 'claim', '--starts-at', '2026-10-16T13:00:00Z', '--reason', 'go-quota', '--release-holders'], key).body)
+    expect(plan('owner', ['bar', 'docs', '--workflow', '*', '--tag', 'account:go_plus', '--applies', 'claim', '--starts-at', '2026-10-16T13:00:00Z', '--reason', 'go-quota', '--release-holders'], key).body)
       .toEqual({ course: '*', tag: 'account:go_plus', applies: 'claim', starts_at: Date.parse('2026-10-16T13:00:00Z'), release_holders: true, reason: 'go-quota' });
     expect(plan('owner', ['bar', 'lift', 'docs', '7'], key).path).toBe('/v1/owner/docs/bars/7/lift');
-    expect(plan('owner', ['settings', 'docs', '--required-bar', '*', '--course', 'roadmap-pr', '--except', 'implement,review', '--tag-prefix', 'family:',
-      '--required-bar', 'merge', '--course', 'roadmap-pr', '--tag-prefix', 'account:', '--retry-first-s', '3600', '--retry-factor', '4', '--retry-cap-s', '14400', '--max-failed', '3'], key)).toEqual({
+    expect(plan('owner', ['settings', 'docs', '--required-bar', '*', '--workflow', 'roadmap-pr', '--except', 'implement,review', '--tag-prefix', 'family:',
+      '--required-bar', 'merge', '--workflow', 'roadmap-pr', '--tag-prefix', 'account:', '--retry-first-s', '3600', '--retry-factor', '4', '--retry-cap-s', '14400', '--max-failed', '3'], key)).toEqual({
       method: 'PUT', path: '/v1/owner/docs/settings', body: {
         required_bars: [{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review'], tag_prefix: 'family:' }, { course: 'roadmap-pr', leg: 'merge', tag_prefix: 'account:' }],
         retry: { backoff: { first_s: 3600, factor: 4, cap_s: 14400 }, max_failed: 3 },
@@ -481,7 +481,7 @@ describe('plan: one request per command', () => {
       .toEqual({ required_bars: [], retry: null, unblocked_trigger: null });
     expect(plan('owner', ['settings', 'docs', '--unblocked-workflow', '.github/workflows/unblocked.yml'], key).body)
       .toEqual({ unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/unblocked.yml' } });
-    expect(() => plan('owner', ['settings', 'docs', '--no-required-bars', '--required-bar', '*', '--course', 'c', '--tag-prefix', 'p'], key)).toThrow('clears them');
+    expect(() => plan('owner', ['settings', 'docs', '--no-required-bars', '--required-bar', '*', '--workflow', 'c', '--tag-prefix', 'p'], key)).toThrow('clears them');
     // B-168: required_independence is gone with the restructure's part 4 (the course file's
     // `no_chain_from` is the one statement of it, R-BTN-106), so the flag is no longer one.
     expect(() => plan('owner', ['settings', 'docs', '--independence', 'none'], key)).toThrow('not a flag');
@@ -621,7 +621,7 @@ describe('plan: one request per command', () => {
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'retry' } });
     expect(plan('ticket', ['resolve', 'docs:R3-1', 'grant'], key))
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'grant' } });
-    expect(plan('repo', ['resolve', 'docs', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
+    expect(plan('repo', ['resolve', 'docs', '--stage', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
       .toEqual({ method: 'POST', path: '/v1/repositories/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries'], key)).toThrow("one of the decision's options is required");
@@ -649,7 +649,7 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['courier', 'add', 'docs', '--key', PUB], key)).toThrow('--asks is required');
     expect(() => plan('owner', ['courier', 'revoke', 'docs'], key)).toThrow('the key fingerprint is required');
     expect(() => plan('owner', ['courier', 'add', 'docs', '--key', PUB, '--asks', 'owner', '--severity', 'high'], key)).toThrow('not a flag');
-    expect(() => plan('owner', ['bar', 'docs', '--course', '*', '--tag', 't', '--applies', 'claim', '--starts-at', 'soon', '--reason', 'r'], key)).toThrow('not a date');
+    expect(() => plan('owner', ['bar', 'docs', '--workflow', '*', '--tag', 't', '--applies', 'claim', '--starts-at', 'soon', '--reason', 'r'], key)).toThrow('not a date');
   });
 
   it('repo add and set take §11’s whole forms; an unknown or misspelled flag is refused (round 3)', () => {
@@ -809,7 +809,7 @@ describe('send: signed with a key file, verified by Baton', () => {
       };
       const waiting = await show('A');
       expect(waiting.filter((line) => line.startsWith('waits for')))
-        .toEqual(['waits for P to be done before any leg can start']);
+        .toEqual(['waits for P to be done before any step can start']);
       expect(JSON.parse(waiting.at(-1)!)).toMatchObject({ waits_for: ['P'] });
       const scoped = await show('B');
       expect(scoped.some((line) => line.startsWith('waits for'))).toBe(false);
@@ -842,14 +842,14 @@ describe('send: signed with a key file, verified by Baton', () => {
     }
   });
 
-  it('S-BTN-74: baton leg why prints the indexed answer for the requested leg', async () => {
+  it('S-BTN-74: baton step why prints the indexed answer for the requested leg', async () => {
     const identity = join(dir, 'admin.key');
     await setAdminKeys(createApiKey(identity, 'admin'));
     expect(await new Git().add('B', { depends_at: [{ ticket: 'P', done: true, leg: 'review' }] }).add('P').post()).toMatchObject({ status: 200 });
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => hostCall(new Request(url, init)));
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
-      expect(await main(['leg', 'why', 'docs:B', 'review', '-i', identity, '--url', ORIGIN])).toBe(0);
+      expect(await main(['step', 'why', 'docs:B', 'review', '-i', identity, '--url', ORIGIN])).toBe(0);
       expect(JSON.parse(String(output.mock.calls.at(-1)?.[0]))).toMatchObject({ leg: 'review', ready: false,
         prerequisites: expect.arrayContaining([expect.objectContaining({ ref: 'docs:P@done', why: 'not-done' })]) });
     } finally {
@@ -880,7 +880,7 @@ describe('send: signed with a key file, verified by Baton', () => {
         body: hbBody('vm-a', { capabilities: ['agent-venue'], ...extra }) }, identity);
       expect(await heartbeat({ secret_hash: await sha256(secret) })).toMatchObject({ status: 200 });
       const why = async (ticket: string, ...args: string[]) => {
-        expect(await main(['leg', 'why', ticket, 'implement', '-i', identity, '--url', ORIGIN, ...args])).toBe(0);
+        expect(await main(['step', 'why', ticket, 'implement', '-i', identity, '--url', ORIGIN, ...args])).toBe(0);
         return JSON.parse(String(output.mock.calls.at(-1)?.[0]));
       };
       const claim = (ticket_id: string, request_id: string) => send(ORIGIN, { method: 'POST', path: '/v1/runner/claim', runnerSecret: secret,
@@ -1288,7 +1288,7 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
   });
 });
 
-describe('baton test-course: the command (R3-1248)', () => {
+describe('baton workflow test: the command (R3-1248)', () => {
   it('exits 0 on a sound course and 1 naming each violation, needing no Baton or key', () => {
     const root = mkdtempSync(join(tmpdir(), 'baton-cli-kit-'));
     try {
@@ -1296,7 +1296,7 @@ describe('baton test-course: the command (R3-1248)', () => {
       const dir = join(root, '.baton/courses/roadmap-pr');
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'course.json'), JSON.stringify(course));
-      const run = (...more: string[]) => spawnSync('node', [join(import.meta.dirname, '../../cli/baton.mjs'), 'test-course', root, 'roadmap-pr', ...more], { encoding: 'utf8', env: { ...process.env, BATON_URL: 'http://127.0.0.1:1' } });
+      const run = (...more: string[]) => spawnSync('node', [join(import.meta.dirname, '../../cli/baton.mjs'), 'workflow', 'test', root, 'roadmap-pr', ...more], { encoding: 'utf8', env: { ...process.env, BATON_URL: 'http://127.0.0.1:1' } });
       // no base resolves: an error naming --base, never a silent skip of the removal rule (round 1, 1-A-3)
       const nobase = run();
       expect([nobase.status, nobase.stderr]).toEqual([2, expect.stringContaining('pass --base REF')]);
@@ -1311,8 +1311,8 @@ describe('baton test-course: the command (R3-1248)', () => {
       const bad = run2();
       expect(bad.status).toBe(1);
       expect(bad.stdout).toContain('✗ legs-scripts: legs/deploy.mjs is no leg of the course');
-      const usage = spawnSync('node', [join(import.meta.dirname, '../../cli/baton.mjs'), 'test-course', root], { encoding: 'utf8' });
-      expect([usage.status, usage.stderr]).toEqual([2, expect.stringContaining('usage: baton test-course')]);
+      const usage = spawnSync('node', [join(import.meta.dirname, '../../cli/baton.mjs'), 'workflow', 'test', root], { encoding: 'utf8' });
+      expect([usage.status, usage.stderr]).toEqual([2, expect.stringContaining('usage: baton workflow test')]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -1,0 +1,56 @@
+---
+title: Upgrade the workflow CLI and dashboard together
+description: Move callers from the 0.1.17 syntax to the workflow, stage and step commands. Check the package locally and roll back the pair if a caller is incompatible.
+---
+
+The 0.1.18 source changes the operator command surface. Check the released version
+before upgrading. A source change does not publish the package or raise the minimum
+client version. See [the command table](../../spec/BATON_SPEC/11-people.md#sec-11-3).
+
+| Before | After | Where |
+|---|---|---|
+| `course show` | `workflow show` | Whole workflow or one step |
+| `course test`, `test-course` | `workflow test` | Keep `--board FILE` for a sync post with `tickets` and `stations` |
+| `leg` | `step` | `why`, `stop`, `replay`, `raise`, `status`, `output`, `done`, `suspend`, `release` |
+| `--course` | `--workflow` | `repo init`, `request`, `owner bar`, each required bar in `owner settings`, `run`, `runner start` |
+| `--course-commit`, `--follow-course-branch` | `--workflow-commit`, `--follow-workflow-branch` | Runner pins and development branch selection |
+| `--legs`, `--max-legs` | `--steps`, `--max-steps` | Runner bounds; the list also applies to `owner bar` and `scripts/cloud-runner.sh` |
+| `--leg` | `--step` | `session claim` |
+| `--station` | `--stage` | `repo resolve` |
+| `--eject stations` | `--eject stages` | `repo init` |
+
+Change command words and flag names only. For example, `baton leg why docs:T leg`
+becomes `baton step why docs:T leg`. Keep `--run`, `--run-id`, `--reached`, `--next`,
+`--except`, `--unblocked-workflow`, paths and user data intact. Keep `.baton/courses`,
+`course.json`, `BATON_COURSE_COMMIT`, API fields, action IDs and route names unchanged.
+
+## Before switching
+
+- [ ] Record the current dashboard build, installed package and runner pins. Inventory
+  shell scripts, scheduled tasks, service definitions, agent instructions, local
+  queues, CI jobs, supervised runner arguments and consumers of generated launchers.
+  Leave archived examples and their matching historical versions together.
+- [ ] Confirm a compatible package is available to every host and that every consumer
+  can update its arguments. The consumer's operator must arrange releases, any
+  required bundle refresh, updated pins and a coordinated deployment. Keep the
+  existing pair in service until then. Check the server's client floor and follow
+  [the version policy](../../spec/BATON_SPEC/11-people.md#sec-11-3) for any separate change.
+- [ ] In a clean checkout run `npm run check:operator-release` and `npm run check:package`.
+  The package check exercises local workflow files, a real board post and refusals
+  without credentials. Compare with the previous installed executable from outside
+  a Git checkout using `checkWorkflowCli(absolutePath, true)` from
+  `scripts/check-workflow-cli.mjs`. Expect the old syntax to work only there.
+- [ ] Validate changed consumers on disposable checkouts. Compare `baton workflow show`,
+  `baton workflow test` and runner help to the previous version. Check a literal
+  step ID, grouped bar exceptions and a denied operation. Use the released CLI
+  for privileged work. Keep the checkout guard enabled.
+
+## Switch and roll back
+
+- [ ] Let existing runs finish. Switch dashboard, CLI pins, launchers and arguments
+  together. Check the Workflows link, stage and step names, the local vocabulary
+  and runner startup before resuming the queue. Old syntax exits 2 with a replacement.
+- [ ] If any caller fails, pause new starts, preserve active runs and restore the
+  recorded package, dashboard build, pins and original arguments together. Recheck
+  the old read commands and runner startup. No ticket, stage, schema or queue data
+  needs rewriting. Check history before retrying any operation with side effects.

@@ -41,7 +41,7 @@
 //                B-254 R-BTN-197 — raiseable, never below the code's)
 //   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for-s 1h] [--detail FILE|JSON]
 //   baton blocked -i KEY TICKET                           baton blocked -i KEY --repository R --on KIND:REF [--transitive]
-//   baton leg why -i KEY TICKET [LEG] [--runner-state FILE]
+//   baton step why -i KEY TICKET [STEP] [--runner-state FILE]
 //                — why a ticket cannot move, or what waits on a ticket, a capability or a
 //                decision (R-BTN-75); `--on decision:*` is every decision waiting on a person
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
@@ -69,10 +69,10 @@
 //   baton owner -i KEY policy apply REPO PRESET --base N [--dry-run] — preview policy effects without writing
 //   baton owner -i KEY policy floor add|remove REPO GUARANTEE --base N
 //   baton owner -i KEY policy floor legacy-remove REPO NAME
-//   baton owner -i KEY bar REPO --course C|'*' --tag T [--legs a,b] --applies claim|claim+advance
+//   baton owner -i KEY bar REPO --workflow C|'*' --tag T [--steps a,b] --applies claim|claim+advance
 //                [--starts-at ISO] [--ends-at ISO] [--release-holders] --reason R
 //   baton owner -i KEY bar lift REPO ID
-//   baton owner -i KEY settings REPO [--required-bar LEG|'*' --course C|'*' [--except a,b] --tag-prefix P]… | --no-required-bars
+//   baton owner -i KEY settings REPO [--required-bar STEP|'*' --workflow C|'*' [--except a,b] --tag-prefix P]… | --no-required-bars
 //                             [--code-repos [<forge>:]<owner>/<name>[@<host>],… | none] [--forge-ids <repo id>,<owner id>]   (B-182, R-BTN-140)
 //                             [--pushers (login|id)[@host],… | none] [--yes]                                                         (B-573, R-BTN-139)
 //                Pusher lookups use <FORGE>_TOKEN on the public forge only. For a self-hosted forge,
@@ -91,23 +91,23 @@
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
 //   baton owner -i KEY need met REPO TICKET INDEX [--] TEXT   — acknowledge a person need (one-based)
 //                Use -- before one quoted TEXT argument to pass flag-shaped text literally.
-//   baton repo -i KEY resolve [REPO] retry|park [--station S] [--since ISO-UTC] [--dry-run|--yes]
+//   baton repo -i KEY resolve [REPO] retry|park [--stage S] [--since ISO-UTC] [--dry-run|--yes]
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
 //   baton board -i KEY REPO [--runner-state FILE]                    (B-90: the dashboard's view of one repository — its courses, head, mode, ready tickets)
-//   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every-ms MS]
+//   baton run [--home <checkout|home name>] [--repository ID] [--workflow ID] [--capabilities a,b] [--beat-every-ms MS]
 //             [--harness opencode|claude-code] [--verbose]   (R-BTN-72: the runner loop; a home
 //             name resolves to its checkout, B-121)
 //   baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE
 //                — publish a run's masked refused outputs and queue the transcript pointer (R-BTN-20)
-//   baton leg raise <type> --subject TEXT [--body <file>] [--restarts <json>] [--default <id>]
+//   baton step raise <type> --subject TEXT [--body <file>] [--restarts <json>] [--default <id>]
 //                [--severity critical|high|normal]   (R-BTN-160, R-BTN-195; B-234)
 //                 — raise a condition from the leg this runs in, on its channel: the runner
 //                   checks it and answers on the channel; `interact` asks a person into this
 //                   leg's agent session and returns at once; the subject and body never leave
 //                   the runner's log
-//   baton leg replay <repository>:<ticket> <leg> [--run <n> | --run-id <id>] [-i KEY]
+//   baton step replay <repository>:<ticket> <step> [--run <n> | --run-id <id>] [-i KEY]
 //                [--against <sha>] [--accept-moved] [--home DIR] [--env NAME]… [--report FILE]
 //                 — re-run one recorded leg run without a claim, writing nothing to Baton
 //                (R-BTN-84): the course's scripts at the recorded snapshot, the ticket's code at
@@ -128,10 +128,10 @@
 //                an order goes first through the ordinary claim and waits through outages
 //
 //   baton repo sync [--root DIR] [--url URL] [--latest BRANCH] [--facts FILE] [--sync-key FILE] [--busy-retry S]
-//   baton repo init [--course C] [--source-branch BRANCH] [--agent opencode|claude-code] [--agent-command CMD] [--override LEG]…
-//                   [--eject tickets|stations] [--pin owner/name@commit] [--force]
-//   baton repo init --check [--course C]   — compare generated leg stubs to their pinned source
-//   baton repo init --check --diff BASE HEAD [--course C] — show resolved course changes between commits
+//   baton repo init [--workflow C] [--source-branch BRANCH] [--agent opencode|claude-code] [--agent-command CMD] [--override STEP]…
+//                   [--eject tickets|stages] [--pin owner/name@commit] [--force]
+//   baton repo init --check [--workflow C]   — compare generated leg stubs to their pinned source
+//   baton repo init --check --diff BASE HEAD [--workflow C] — show resolved course changes between commits
 //   baton repo migrate-markers [--root DIR]   — the one-time fold of the retired .baton/markers.jsonl into the tickets (B-100)
 //                — a repository's own sync and scaffold (§2f R-BTN-74, R-BTN-131)
 //   baton tickets new | claim | set | done
@@ -156,7 +156,7 @@
 //                With <id>, report non-blocking filing warnings for that ticket (B-444).
 //   baton tickets --help
 //                — the commands, the tags Baton reads and their meanings, the Requires: clause (B-112)
-//   baton request "<one sentence>" --course C [--repo DIR] [--branch B] [--remote R]
+//   baton request "<one sentence>" --workflow C [--repo DIR] [--branch B] [--remote R]
 //                [--forge github|gitlab|gitea|git]
 //                — start a course from one sentence, no hand-written ticket (B-98, R-BTN-131):
 //                files ONE request ticket (the sentence as title and description, course: C,
@@ -173,7 +173,7 @@
 //                github.com; no credential prints the branch and exits non-zero, and any other
 //                refusal stays git's own words.
 //
-//   baton test-course <repository root> <course> [--base REF] [--board FILE]
+//   baton workflow test <repository root> <workflow> [--base REF] [--board FILE]
 //                — the course test kit (§2d, R-BTN-64/-65; R3-1248): the working tree's .baton/ is
 //                the proposal, REF's the course in force (default: origin/HEAD, else origin/main;
 //                none resolving is an error — `--base none` skips the removal rule on purpose),
@@ -218,7 +218,7 @@ export function parseArgs(argv, booleans = [], allowed = null, positionals = Inf
   /** @type {Record<string, string | true | undefined>} */
   const flags = {};
   const positional = [];
-  /** @type {{leg: string, course?: string, except?: string, 'tag-prefix'?: string}[]} */
+  /** @type {{leg: string, workflow?: string, except?: string, 'tag-prefix'?: string}[]} */
   const groups = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -239,7 +239,7 @@ export function parseArgs(argv, booleans = [], allowed = null, positionals = Inf
     const value = argv[++i];
     if (value === undefined || value.startsWith('--') || value === '-i') throw new Error(`${a} needs a value`);
     if (name === 'required-bar') groups.push({ leg: value });
-    else if (groups.length && ['course', 'except', 'tag-prefix'].includes(name) && flags['required-bar-mode']) groups.at(-1)[name] = value;
+    else if (groups.length && ['workflow', 'except', 'tag-prefix'].includes(name) && flags['required-bar-mode']) groups.at(-1)[name] = value;
     else flags[name] = value;
     if (name === 'required-bar') flags['required-bar-mode'] = true;
   }
@@ -394,15 +394,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       restart: need(positional[1], 'the restart'), ...(flags.condition == null ? {} : { condition_id: numericId(flags.condition, '--condition') }),
     } };
   }
-  if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
-    const stop = role === 'leg';
+  if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'step' && cmd === 'stop')) {
+    const stop = role === 'step';
     const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'hold' ? ['stop-holder', 'yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
     const ticket = `${repository}:${local}`;
     const target = `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`;
     if (stop) return {
       method: 'POST', path: '/v1/runners/{to_runner_id}/messages', body: { kind: 'release', payload: { ticket_id: ticket, reason: 'requested' }, confirm: true },
-      stopLookup: target, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
+      stopLookup: target, confirm: ask(`stop the step on ${ticket}?`, flags.yes),
     };
     return { method: 'POST', path: `${target}/overrides`,
       body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold', ...(flags['stop-holder'] ? { stop_holder: true, confirm: true } : {}) },
@@ -446,12 +446,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     return { method: 'POST', path: `/v1/repositories/${enc(repository)}/resync`, body: { repository } };
   }
   if (role === 'repo' && cmd === 'resolve') {
-    const { flags, positional } = parseArgs(rest, ['dry-run', 'json', 'yes'], ['station', 'since'], 2);
+    const { flags, positional } = parseArgs(rest, ['dry-run', 'json', 'yes'], ['stage', 'since'], 2);
     const [repo, answer] = positional.length === 1 ? [undefined, positional[0]] : positional;
     if (answer !== 'retry' && answer !== 'park') throw new Error('the answer must be retry or park');
     const repository = repoOrHome(repo, home);
     return { method: 'POST', path: `/v1/repositories/${enc(repository)}/resolve`, body: {
-      decision: 'baton.retries', answer, ...(flags.station !== undefined ? { station: flags.station } : {}),
+      decision: 'baton.retries', answer, ...(flags.stage !== undefined ? { station: flags.stage } : {}),
       ...(flags.since !== undefined ? { since: flags.since } : {}),
       ...(flags['dry-run'] ? { dry_run: true } : { confirm: true }),
     }, ...(flags['dry-run'] ? {} : { confirm: ask(`${answer} retry decisions in ${repository}?`, flags.yes) }) };
@@ -462,7 +462,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (verb === 'accept-post') return { method: 'POST', path: `${admin}/board/accept`, body: { repository, sha: need(positional[1], 'the held post SHA') } };
     return { method: 'POST', path: `${admin}/cutover`, body: { repository, confirm: true }, confirm: ask(`cut over ${repository}?`, flags.yes) };
   }
-  if (role === 'leg' && cmd === 'why') {
+  if (role === 'step' && cmd === 'why') {
     const { flags, positional } = parseArgs(rest, [], ['runner-state'], 2);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket, <repository>:<id>'), home);
     const query = new URLSearchParams({ ...(positional[1] && { leg: positional[1] }), ...(flags['runner-state'] && { runner: 'me' }) });
@@ -769,18 +769,21 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repo)}/bars/${encodeURIComponent(barId)}/lift`, body: {} };
     }
     if (cmd === 'bar') {
-      const { flags, positional } = parseArgs(rest, ['release-holders'], ['course', 'tag', 'legs', 'applies', 'starts-at', 'ends-at', 'reason'], 1);
+      const { flags, positional } = parseArgs(rest, ['release-holders'], ['workflow', 'tag', 'steps', 'applies', 'starts-at', 'ends-at', 'reason'], 1);
       return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/bars`, body: {
-        course: need(flags.course, '--course'), tag: need(flags.tag, '--tag'), ...(flags.legs ? { legs: list(flags.legs) } : {}),
+        course: need(flags.workflow, '--workflow'), tag: need(flags.tag, '--tag'), ...(flags.steps ? { legs: list(flags.steps) } : {}),
         applies: need(flags.applies, '--applies'), ...(flags['starts-at'] ? { starts_at: time(flags['starts-at'], '--starts-at') } : {}),
         ...(flags['ends-at'] ? { ends_at: time(flags['ends-at'], '--ends-at') } : {}), ...(flags['release-holders'] ? { release_holders: true } : {}),
         reason: need(flags.reason, '--reason'),
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'workflow', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
       const repository = repoOrHome(positional[0], home);
       const body = {};
+      for (const name of ['workflow', 'except', 'tag-prefix']) {
+        if (flags[name] !== undefined) throw new Error(`--${name} must follow --required-bar`);
+      }
       if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
       if (flags['api-keys'] || flags['no-api-keys']) body.api_keys = !!flags['api-keys'];
       if (flags['no-required-bars']) {
@@ -788,7 +791,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         body.required_bars = [];
       }
       if (groups.length) {
-        body.required_bars = groups.map((g) => ({ course: need(g.course, '--course (after --required-bar)'), leg: g.leg, ...(g.except ? { except: list(g.except) } : {}), tag_prefix: need(g['tag-prefix'], '--tag-prefix (after --required-bar)') }));
+        body.required_bars = groups.map((g) => ({ course: need(g.workflow, '--workflow (after --required-bar)'), leg: g.leg, ...(g.except ? { except: list(g.except) } : {}), tag_prefix: need(g['tag-prefix'], '--tag-prefix (after --required-bar)') }));
       }
       // `--retry default` returns to Baton's default policy (R-BTN-23).
       const retryOptions = ['retry-first-s', 'retry-factor', 'retry-cap-s', 'max-failed'].some((key) => flags[key] !== undefined);
@@ -1250,10 +1253,10 @@ export function defaultBase(root) {
   return null;
 }
 
-/** `baton test-course` (R3-1248): exit 0 when the kit finds nothing, 1 naming each violation. */
+/** `baton workflow test` (R3-1248): exit 0 when the kit finds nothing, 1 naming each violation. */
 async function testCourse(argv) {
   const { flags, positional } = parseArgs(argv, [], ['base', 'board'], 2);
-  if (positional.length !== 2) throw new Error('usage: baton test-course <repository root> <course> [--base REF] [--board FILE]');
+  if (positional.length !== 2) throw new Error('usage: baton workflow test <repository root> <workflow> [--base REF] [--board FILE]');
   const root = resolve(positional[0]);
   // A base that does not resolve fails the run, never skips a rule unseen (round 1, 1-A-3).
   const base = flags.base === 'none' ? null : flags.base ?? defaultBase(root);
@@ -1262,15 +1265,15 @@ async function testCourse(argv) {
   const kit = await bundleLocal('src/local/testCourse.ts', 'test-course.mjs');
   const { input, violations } = await kit.checkCheckout(root, positional[1], { base, board: flags.board ?? null });
   const said = [
-    `course ${positional[1]} in ${root}`,
-    base ? `against ${base}${input.base ? '' : ' (no such course there: a new course)'}` : 'with --base none (the removal rule is not checked)',
+    `workflow ${positional[1]} in ${root}`,
+    base ? `against ${base}${input.base ? '' : ' (no such workflow there: a new workflow)'}` : 'with --base none (the removal rule is not checked)',
     input.live ? `${input.live.length} live ticket(s) replayed` : 'no --board (live tickets not replayed)',
-    input.legScripts ? `${input.legScripts.length} leg script(s)` : 'no legs/',
+    input.legScripts ? `${input.legScripts.length} step script(s)` : 'no legs/',
   ];
-  process.stdout.write(`baton test-course: ${said.join('; ')}\n`);
+  process.stdout.write(`baton workflow test: ${said.join('; ')}\n`);
   // R-BTN-111 (B-234, B-52): the signature — the course's input (its start station's entry), its
   // output (each end station's) and the conditions its legs may raise, each course its legs'
-  // spawns name printed beside it; `baton course test` prints it.
+  // spawns name printed beside it; `baton workflow test` prints it.
   for (const line of kit.signatureLines(input)) process.stdout.write(`${line}\n`);
   for (const warning of kit.protocolWarnings(input)) process.stdout.write(`warning: protocol unchecked: ${warning}\n`);
   for (const v of violations) process.stdout.write(`✗ ${v.rule}: ${v.message}\n`);
@@ -1514,12 +1517,12 @@ export const HELP_TOPICS = {
   vocabulary: 'show TERM',
   admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import | claim',
   session: 'claim | status | release',
-  request: 'TEXT --course COURSE',
+  request: 'TEXT --workflow WORKFLOW',
   owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
   ticket: 'history TICKET | show TICKET | hold | unhold | expedite | resolve',
   tickets: 'new | claim | set | done | check | next',
-  leg: 'raise | replay | why | stop | status | output | done | suspend | release',
-  course: 'show COURSE [LEG] | test ROOT COURSE',
+  step: 'raise | replay | why | stop | status | output | done | suspend | release',
+  workflow: 'show WORKFLOW [STEP] | test ROOT WORKFLOW [--board FILE] [--base REF]',
   runner: 'status ID | wind-down ID | start | register | concurrency | upgrade | supervise',
   decision: 'list | answer',
   repo: 'sync | init | migrate-markers | resync | resolve',
@@ -1529,7 +1532,6 @@ export const HELP_TOPICS = {
   board: 'REPO',
   blocked: 'TICKET | --repository REPO --on KIND:REF',
   run: '[--home HOME]',
-  'test-course': 'ROOT COURSE [--board FILE] [--base REF]',
 };
 
 async function helpMain(argv) {
@@ -1618,6 +1620,23 @@ export async function main(argv) {
   const delimiter = argv.indexOf('--', start);
   const helpArgs = argv.slice(start, delimiter === -1 ? undefined : delimiter).filter((x, i, args) => !isConnectionArg(x, i, args));
   const [first, second, third] = helpArgs;
+  // R-BTN-127: diagnose retired grammar before selecting a key or resolving
+  // a home. A step still invokes leg.*; stage and workflow serialize as
+  // station and course. Never translate operands, connection values or paths.
+  const topic = first === 'help' ? second : first;
+  if (topic === 'leg') throw new Error('baton leg was renamed to baton step');
+  if (topic === 'course') throw new Error('baton course was renamed to baton workflow');
+  if (topic === 'test-course') throw new Error('baton test-course was renamed to baton workflow test');
+  // These API parsers prohibit --flags as values. Parsers allowing flag-like
+  // operands (run, request and repo init) diagnose at their own flag boundary.
+  const operation = helpArgs.filter(a => a !== '--dev').slice(0, 2).join(' ');
+  if (['owner bar', 'owner settings', 'repo resolve', 'session claim'].includes(operation)) {
+    const retired = new Map([['--course', '--workflow'], ['--station', '--stage'], ['--leg', '--step'], ['--legs', '--steps']]);
+    for (const arg of helpArgs) {
+      const replacement = retired.get(arg);
+      if (replacement) throw new Error(`${arg} was renamed to ${replacement}`);
+    }
+  }
   const wantsSoakHelp = () => {
     for (let i = 2; i < helpArgs.length; i++) {
       if (helpArgs[i] === '--help') return true;
@@ -1628,11 +1647,11 @@ export async function main(argv) {
   if ((first === 'help' && second === 'report' && third === 'soak') ||
       (first === 'report' && second === 'soak' && wantsSoakHelp())) {
     process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-s SECONDS] [--json]
-Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
+Measure interventions, claim order, workflow deviations and capacity for one repository (defaults to the home in force).
   --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
   --to T                  Exclusive ISO 8601 time with offset (default: server time)
   --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)
-  --max-stale-s SECONDS    Maximum time without a course arrival (default: 86400)
+  --max-stale-s SECONDS    Maximum time without a workflow arrival (default: 86400)
   --json                  Print the report as versioned JSON
 Example: baton report soak docs --max-idle-share 10 --json
 `);
@@ -1645,7 +1664,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   // Keyed help cannot know a key's role before reading it. Apply the release guard to any
   // explicit identity, rather than inspecting an owner or administrator secret first.
   const writeVerbs = {
-    ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'],
+    ticket: ['hold', 'unhold', 'expedite'], step: ['stop'], runner: ['status', 'wind-down'],
     repo: ['resync', 'resolve'], scope: ['resolve'],
   };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
@@ -1664,13 +1683,12 @@ Example: baton report soak docs --max-idle-share 10 --json
     }
   }
   if (argv[0] === 'help') return helpMain(argv.slice(1));
-  if (argv[0] === 'test-course') return testCourse(argv.slice(1));
   if (argv[0] === 'secrets' && argv[1] === 'list') return listSecrets(argv.slice(2), parseArgs);
-  if (argv[0] === 'course' && argv[1] === 'show' && !argv.slice(2).some((a) => a.startsWith('-'))) {
+  if (argv[0] === 'workflow' && argv[1] === 'show' && !argv.slice(2).some((a) => a.startsWith('-'))) {
     const { showCourseMain } = (await import('../scripts/baton-cli.mjs')).default;
     return showCourseMain(argv.slice(2));
   }
-  if (argv[0] === 'course' && argv[1] === 'test') return testCourse(argv.slice(2));
+  if (argv[0] === 'workflow' && argv[1] === 'test') return testCourse(argv.slice(2));
   if (argv[0] === 'key') {
     if (argv[1] !== 'create' || !argv[2]) throw new Error('baton key create FILE [--comment TEXT]');
     const { flags } = parseArgs(argv.slice(3), [], ['comment'], 0);
@@ -1731,7 +1749,7 @@ Example: baton report soak docs --max-idle-share 10 --json
         } else if (args[i] === '--') { paths.push(...args.slice(i + 1)); break; }
         else throw new Error(`${args[i]}: not a flag of \`baton owner sign\` (-m TEXT, --repo DIR, -- <paths>)`);
       }
-      if (!paths.length) throw new Error('baton owner sign names no path: commit paths explicitly (`-- .baton/baton.json`), the way a leg does — never the whole tree');
+      if (!paths.length) throw new Error('baton owner sign names no path: commit paths explicitly (`-- .baton/baton.json`), the way a step does — never the whole tree');
       const out = git(repo, ['-c', 'gpg.format=ssh', '-c', `user.signingkey=${realpathSync(keyFile)}`, 'commit', '-S', '--no-verify', '-m', message, '--', ...paths]);
       process.stdout.write(out);
       process.stderr.write(`baton: signed with ${keyFile} — a commit \`require_signed_control\` counts (B-127)\n`);
@@ -1809,13 +1827,13 @@ Example: baton report soak docs --max-idle-share 10 --json
     const { queueCommand } = (await import('../scripts/baton-run.mjs')).default;
     return queueCommand(argv.slice(1));
   }
-  if (argv[0] === 'leg' && argv[1] === 'replay') {
+  if (argv[0] === 'step' && argv[1] === 'replay') {
     // §9.8 R-BTN-84: re-run one recorded leg run without a claim — the replay half of the
     // runner-side bundle, read with the owner's or administrator's key the flags name.
     const { replayMain } = (await import('../scripts/baton-run.mjs')).default;
     return replayMain(argv.slice(2));
   }
-  if (argv[0] === 'leg' && ['raise', 'status', 'output', 'done', 'suspend', 'release'].includes(argv[1])) {
+  if (argv[0] === 'step' && ['raise', 'status', 'output', 'done', 'suspend', 'release'].includes(argv[1])) {
     // R-BTN-106, R-BTN-160, R-BTN-195 (B-234, B-47): a leg's moves and raises on its channel —
     // the runner checks each and answers it, and reports what passes.
     const { legMain } = (await import('../scripts/baton-leg.mjs')).default;
@@ -1948,7 +1966,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     process.stdout.write(`last written by ${lw ? `${lw.pusher}${lw.commit ? ` at ${String(lw.commit).slice(0, 8)}` : ''}${lw.at ? ` (${new Date(lw.at).toISOString()})` : ''}` : 'no one Baton could name'}`
       + `${label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
-    if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
+    if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any step can start\n`);
     for (const need of json.outside_needs ?? []) {
       process.stdout.write(`need ${need.index}: ${need.kind}:${need.text} (${need.met ? 'met' : 'unmet'}${need.posted_by ? `; posted by ${need.posted_by.leg}` : ''})\n`);
     }

@@ -5,8 +5,8 @@ import { rankedCourse } from '../fixtures/ranked-course';
 
 const ranksOf = (map: ReturnType<typeof courseMapLayout>) => map.stations.map(({ id, rank }) => [id, rank]);
 
-describe('S-BTN-458: ranked course map', () => {
-  it('draws a one-column course with the design coordinates and terminal flags', () => {
+describe('S-BTN-458: ranked workflow map', () => {
+  it('draws a one-column workflow with the design coordinates and terminal flags', () => {
     const map = courseMapLayout({ start: 'sprig', end: ['pome'], stations: { pome: {}, sprig: {}, bud: {} }, legs: {
       germinate: { from: 'sprig', to: 'bud' }, ripen: { from: ['bud'], to: ['pome'] },
     } });
@@ -23,7 +23,7 @@ describe('S-BTN-458: ranked course map', () => {
     expect([map.width, map.height]).toEqual([740, 370]);
   });
 
-  it('makes one chip per fork or join and orders tied stations by file order', () => {
+  it('makes one chip per fork or join and orders tied stages by file order', () => {
     const map = courseMapLayout({ stations: { sprig: {}, petal: {}, bud: {}, pome: {} }, legs: {
       branch: { from: 'sprig', to: ['bud', 'petal'] }, graft: { from: ['petal', 'bud'], to: 'pome' },
     } });
@@ -77,7 +77,7 @@ describe('S-BTN-458: ranked course map', () => {
     expect(map.unplaced).toEqual(['assess']);
   });
 
-  it('breaks a cycle at the DFS back edge and appends unreachable stations in file order', () => {
+  it('breaks a cycle at the DFS back edge and appends unreachable stages in file order', () => {
     const map = courseMapLayout({ start: 'sprig', stations: { spore: {}, sprig: {}, bud: {}, moss: {} }, legs: {
       grow: { from: 'sprig', to: 'bud' }, prune: { from: 'bud', to: 'sprig' }, creep: { from: 'moss', to: 'spore' },
     } });
@@ -87,7 +87,7 @@ describe('S-BTN-458: ranked course map', () => {
     ]);
   });
 
-  it('routes a long edge down the side rather than through an intermediate station', () => {
+  it('routes a long edge down the side rather than through an intermediate stage', () => {
     const map = courseMapLayout({ start: 'sprig', legs: {
       grow: { from: 'sprig', to: 'bud' }, mature: { from: 'bud', to: 'cone' },
       ripen: { from: 'cone', to: 'pome' }, leap: { from: 'sprig', to: 'pome' },
@@ -97,7 +97,7 @@ describe('S-BTN-458: ranked course map', () => {
     expect(edge.path).toMatch(/ 370 432$/);
   });
 
-  it('reserves readable tags at the outermost station and expands only crowded rank gaps', () => {
+  it('reserves readable tags at the outermost stage and expands only crowded rank gaps', () => {
     const map = courseMapLayout(rankedCourse);
     expect(map.tags.find(({ station }) => station === 'dahlia')?.width).toBe(190);
     const rows = [...new Set(map.stations.map(({ y }) => y))];
@@ -105,7 +105,7 @@ describe('S-BTN-458: ranked course map', () => {
   });
 
   it('keeps usable fields from malformed files and ignores unknown drawing hints', () => {
-    const file = { start: 17, end: [null, 'toadstool'], stations: ['not a station map'], legs: {
+    const file = { start: 17, end: [null, 'toadstool'], stations: ['not a stage map'], legs: {
       sprout: { from: [false, 'mycelium', 'mycelium'], to: 'toadstool', drawn_as: [] },
       sniff: { from: 'toadstool', to: 'toadstool', drawn_as: 'unknown hint' },
       decay: { from: { orphan: true }, to: [null, 'moss'] }, invalid: null,
@@ -120,7 +120,7 @@ describe('S-BTN-458: ranked course map', () => {
     expect(courseMapLayout(null)).toMatchObject({ stations: [], chips: [], edges: [], tags: [], unplaced: [] });
   });
 
-  it('packs the renamed home course without overlaps and anchors every arrow', () => {
+  it('packs the renamed home workflow without overlaps and anchors every arrow', () => {
     const map = courseMapLayout(rankedCourse);
     const nodeBox = ({ x, y }: { x: number; y: number }, { width, height }: typeof CHIP_BOX) => ({
       x: x - width / 2, y: y - height / 2, width, height,

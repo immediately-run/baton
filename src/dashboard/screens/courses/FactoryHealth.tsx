@@ -22,11 +22,11 @@ function Active({ course, repository }: Props) {
   const total = course.legs.reduce((n, l) => n + l.state.running, 0);
   return <Section title="Active runs" count={total} hint={total > runs.length ? `Showing ${runs.length} in the run list` : 'Median of finished runs in the selected window'}>
     <div className="factory-runs">
-      <Table label="Active leg executions" rows={runs} rowKey={r => String(r.claim)}
-        empty={total ? 'Run details unavailable in this window.' : 'No leg is running.'}
+      <Table label="Active step executions" rows={runs} rowKey={r => String(r.claim)}
+        empty={total ? 'Run details unavailable in this window.' : 'No step is running.'}
         columns={[
           { head: 'Ticket', rowHeader: true, cell: r => <TicketLink id={r.ticket_id} repository={repository} /> },
-          { head: 'Leg', cell: r => <><Text mono value={r.leg} />{r.stalled && <strong className="tone-warn"> · Stalled</strong>}</> },
+          { head: 'Step', cell: r => <><Text mono value={r.leg} />{r.stalled && <strong className="tone-warn"> · Stalled</strong>}</> },
           { head: 'Runner', cell: r => <RunnerLink repository={repository} runner={{ runner_id: r.runner, hostname: r.hostname ?? undefined, session_name: r.session_name ?? undefined }} /> },
           { head: 'Elapsed', cell: r => span(now - r.started_at) },
           { head: 'Median', cell: r => r.median != null ? `${seconds(r.median)} (n=${r.n})` : '—' },
@@ -48,13 +48,13 @@ function Outcome({ batch, repository }: { batch: Intervention; repository: strin
   return <div className="factory-result">
     <strong>{count(tickets.length, batch.answer === 'retry' ? 'retry' : 'park decision', batch.answer === 'retry' ? 'retries' : 'park decisions')}</strong> · <RelTime at={batch.at} />
     <p>{[...states].map(([label, n]) => `${n} ${label}`).join(' / ')}</p>
-    <p>{tickets.filter(t => t.claimed).length} claimed · {tickets.filter(t => t.started).length} started a leg · {tickets.filter(t => t.moved).length} changed station
+    <p>{tickets.filter(t => t.claimed).length} claimed · {tickets.filter(t => t.started).length} started a step · {tickets.filter(t => t.moved).length} changed stage
       {' · '}{tickets.filter(t => t.held_again).length} held again · {tickets.filter(t => t.reconciled).length} sent for reconciliation</p>
-    <p className="mut">{comparison ? `Leg finishes on these tickets · ${span(comparison.duration)} before and after · ${comparison.before} → ${comparison.after}. Cause unknown.` : 'Waiting for a full minute to compare finishes.'}</p>
+    <p className="mut">{comparison ? `Step finishes on these tickets · ${span(comparison.duration)} before and after · ${comparison.before} → ${comparison.after}. Cause unknown.` : 'Waiting for a full minute to compare finishes.'}</p>
     <details><summary>Ticket outcomes</summary>
       <ul>{tickets.map(t => <li key={t.ticket_id}><TicketLink id={t.ticket_id} repository={repository} />
         {' · '}<Text value={t.state} /> {t.leg && <Text mono value={t.leg} />}
-        {t.claimed && ' · claimed'}{t.started && ' · started'}{t.moved && ' · changed station'}
+        {t.claimed && ' · claimed'}{t.started && ' · started'}{t.moved && ' · changed stage'}
         {t.held_again && ' · held again'}{t.reconciled && ' · reconciliation queued'}</li>)}</ul>
     </details>
   </div>;
@@ -69,7 +69,7 @@ function Attention({ metrics, repository }: { metrics: CourseMetrics; repository
       <Link to={pathOf('repository/conditions/{condition}', { repository, condition: String(d.id) })}>
         <Text mono value={d.ticket_id} /> · <Text value={kindOf({ type: d.type, disposition: 'suspend' }).name ?? d.type} />
       </Link> · <Text value={d.severity} />
-    </li>)}</ul> : <p>No open suspending conditions on course tickets.</p>}
+    </li>)}</ul> : <p>No open suspending conditions on workflow tickets.</p>}
     {metrics.decision_count > metrics.decisions.length && <p>Showing the {metrics.decisions.length} highest priority conditions.</p>}
     {metrics.question_count > 0 && <>
       <h3>Waiting for a person · {metrics.question_count}</h3>
@@ -107,13 +107,13 @@ export function FactoryHealth({ course, repository }: Props) {
   const held = legs.reduce((n, l) => n + (l.state.held ?? 0), 0);
   const deadlock = !!course.deadlocks?.length;
   const stalled = metrics?.stalled ?? pressure?.queue.recovery?.stalled;
-  const issue = deadlock ? 'Deadlock detected' : paused.length ? 'Station pressure' : pressure ? 'Queue over limit'
+  const issue = deadlock ? 'Deadlock detected' : paused.length ? 'Stage pressure' : pressure ? 'Queue over limit'
     : closed ? 'Intake paused' : stalled ? 'Stalled claims' : unavailable ? 'Ready work waiting'
-      : metrics?.decision_count || metrics?.question_count || held ? 'Work needs attention' : course.refused ? 'Course file refused' : null;
+      : metrics?.decision_count || metrics?.question_count || held ? 'Work needs attention' : course.refused ? 'Workflow file refused' : null;
   function nextStep() {
     if (deadlock) return 'Inspect the deadlock and its prerequisites.';
     if (stalled) return 'Check stalled claims and runner activity before retrying.';
-    if (paused.length) return 'Check which work can leave the paused stations.';
+    if (paused.length) return 'Check which work can leave the paused stages.';
     if (pressure && (pressure.state.held ?? 0) > pressure.queue.max_queue!) return 'Review holds. Held tickets alone exceed the queue limit.';
     if (runnerPaused) return 'Check why compatible runner sessions are paused.';
     if (saturated) return 'Check when compatible sessions will free up before lifting more holds.';
@@ -133,16 +133,16 @@ export function FactoryHealth({ course, repository }: Props) {
         <span>{course.intake == null ? 'Intake unknown' : closed ? 'Intake paused' : 'Intake open'}</span>
       </div>
       {closed && !entries && <p>Automatic offers for new work are paused. Existing and expedited work can continue.</p>}
-      {entries && !paused.length && pressure && <p>Station watermarks govern admissions. This queue limit is a warning.</p>}
+      {entries && !paused.length && pressure && <p>Stage watermarks govern admissions. This queue limit is a warning.</p>}
       {paused.length > 0 && <p>{paused.map(s => <span key={s.station}><Text mono value={s.station} /> · {s.occupancy} admitted · resume at {s.low_watermark}. </span>)}
-        Station limits govern new admissions. Queue limits only warn.</p>}
+        Stage limits govern new admissions. Queue limits only warn.</p>}
       <div className="factory-numbers">
         {lead && <div><strong>{lead.queue.depth}</strong><Text value={lead.leg} /> queued
           <small>{lead.state.ready} ready · {lead.state.held ?? 0} held</small></div>}
-        <div><strong>{running}</strong>running<small>{active.map(l => `${l.state.running} ${l.leg}`).join(' · ') || 'No active legs'}</small></div>
+        <div><strong>{running}</strong>running<small>{active.map(l => `${l.state.running} ${l.leg}`).join(' · ') || 'No active steps'}</small></div>
         {stations.filter(s => s.end).slice(0, 2).map(s =>
           <div key={s.station}><strong>{s.arrived_today}</strong><Text value={s.station} /><small>Arrivals · last 24 h</small></div>)}
-        <div><strong>{held}</strong>held<small>{metrics ? count(metrics.decision_count, 'suspending condition') : 'Across the course'}</small></div>
+        <div><strong>{held}</strong>held<small>{metrics ? count(metrics.decision_count, 'suspending condition') : 'Across the workflow'}</small></div>
       </div>
       {pressure && <p><strong>{pressure.queue.depth - pressure.queue.max_queue!} fewer needed</strong> to reach the limit of {pressure.queue.max_queue}
         {warnings.length > 1 && <> · {warnings.length - 1} other queues over limit</>}.
@@ -151,7 +151,7 @@ export function FactoryHealth({ course, repository }: Props) {
       {flow && <p>{trend(flow)}{stalled != null && <> · {stalled} stalled claims detected</>}</p>}
       {group && <p>For {group.tickets.length} of {lead?.state.ready} ready on <Text mono value={group.leg} />{sampled && ' (partial fleet)'} · {breakdown(group)}</p>}
       {metrics?.interventions[0] && <p>Latest {metrics.interventions[0].answer} · {count(metrics.interventions[0].tickets.length, 'ticket')}
-        {' · '}{metrics.interventions[0].tickets.filter(t => t.started).length} started a leg since
+        {' · '}{metrics.interventions[0].tickets.filter(t => t.started).length} started a step since
         {' · '}{metrics.interventions[0].tickets.filter(t => t.held_again).length} held again{metrics.truncated && ' (partial history)'}</p>}
       {action && <p><strong>Next step</strong> · {action}</p>}
       {featured?.queue.recovery && <Advice leg={featured.leg} recovery={featured.queue.recovery} />}

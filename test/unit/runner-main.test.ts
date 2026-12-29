@@ -503,7 +503,7 @@ describe('S-BTN-453 private CLI runner state', () => {
     const transport = vi.fn(async (_req: Request) => Response.json({ runner_id: 1, incarnation: 1, lease_timeout_s: 900, claims: [], messages: [] }));
     const parent = process.env.BATON_PARENT;
     delete process.env.BATON_PARENT;
-    const run = (origin: string) => runMain(['--home', binding.home, '--instance', 'worker', '--follow-course-branch',
+    const run = (origin: string) => runMain(['--home', binding.home, '--instance', 'worker', '--follow-workflow-branch',
       '--hostname', binding.hostname, '--url', origin, '--until', '2000-01-01T00:00:00Z'], { credentials: { BATON_KEY_FILE: key }, env: { XDG_STATE_HOME: dir },
       log: () => {}, transport });
     try {
@@ -787,7 +787,7 @@ describe('parseRunArgs', () => {
     expect(() => parseRunArgs(['--nope'], {})).toThrow('not a flag of baton run');
     expect(() => parseRunArgs(['--harness', 'vim'], {})).toThrow('opencode or claude-code');
     expect(() => parseRunArgs(['--home'], {})).toThrow('needs a value');
-    expect(parseRunArgs(['--course', 'bug-report'], {}).course).toBe('bug-report');
+    expect(parseRunArgs(['--workflow', 'bug-report'], {}).course).toBe('bug-report');
     // B-83: --test-harness permits the bare-echo stub, and says so on the heartbeat.
     expect(parseRunArgs(['--test-harness'], {}).testHarness).toBe(true);
     // B-86: --capabilities narrows; no flag is no declaration (`null`), never `agent-venue` alone.
@@ -882,9 +882,9 @@ describe('the agent_command a runner runs (B-83)', () => {
       // What-to-build 2: the flag narrows, never enables; absent it the grant speaks.
       expect(said).toContain('narrows what the grant allows; it never enables what the grant does not');
       expect(said).toContain('Absent, the runner declares what the grant allows');
-      // B-103: --course narrows the courses served; absent it, every course the home declares.
-      expect(said).toContain('narrows the courses served to this one, of those the home declares');
-      expect(said).toContain('Absent, the runner serves and declares every course the home declares');
+      // B-103: --workflow narrows the workflows served; absent it, every course the home declares.
+      expect(said).toContain('narrows the workflows served to this one, of those the home declares');
+      expect(said).toContain('Absent, the runner serves and declares every workflow the home declares');
       lines.length = 0;
       expect(await runMain(['-h'], { log: (l) => lines.push(l) })).toBe(0);
       expect(lines.join('\n')).toBe(said);
@@ -903,8 +903,8 @@ describe('the agent_command a runner runs (B-83)', () => {
     expect(src).toContain("a.capabilities?.join(',') ?? 'grant (--capabilities to narrow)'");
     expect(src).not.toContain("a.capabilities ?? ['agent-venue']");
     // B-103: the banner's course field names every served course (`create-pr@1, create-spec@2`),
-    // in the singular only when `--course` (or a one-course home) left one.
-    expect(src).toContain("course${courses.length === 1 ? '' : 's'} ${courses.map((c) => `${c.course}@${c.version}`).join(', ')}");
+    // in the singular only when `--workflow` (or a one-course home) left one.
+    expect(src).toContain("workflow${courses.length === 1 ? '' : 's'} ${courses.map((c) => `${c.course}@${c.version}`).join(', ')}");
   });
 
   it('the briefing carries the one-shot contract: nothing resumes the agent, so it never exits with work pending (B-181)', () => {
@@ -1164,15 +1164,15 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify(json));
     return dir;
   };
-  it('servedCourses: without --course, every course the home declares; --course narrows to that one', () => {
+  it('servedCourses: without --workflow, every course the home declares; --workflow narrows to that one', () => {
     // B-103 (the owner's correction, 2026-10-22): a runner serves any course its capabilities
-    // serve — several from one checkout, one leg at a time. The several-without-`--course`
+    // serve — several from one checkout, one leg at a time. The several-without-`--workflow`
     // refusal is gone; before this test it was `runnerCourse`'s error.
     const dir = declaring({ courses: [{ id: 'create-pr', version: 1 }, { id: 'bug-report', version: 2 }] });
     try {
       expect(servedCourses(dir)).toEqual([{ course: 'create-pr', version: 1 }, { course: 'bug-report', version: 2 }]);
       expect(servedCourses(dir, 'bug-report')).toEqual([{ course: 'bug-report', version: 2 }]);
-      expect(() => servedCourses(dir, 'decision')).toThrow('--course decision: the home checkout declares create-pr, bug-report');
+      expect(() => servedCourses(dir, 'decision')).toThrow('--workflow decision: the home checkout declares create-pr, bug-report');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1219,7 +1219,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     for (const [n] of saved) delete process.env[n];
     process.env.BATON_TOKEN = 'tok-vm-a'; // a credential, so the run gets as far as its beats
     try {
-      const running = runMain(['--home', dir, '--follow-course-branch', '--test-harness', '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
+      const running = runMain(['--home', dir, '--follow-workflow-branch', '--test-harness', '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
         log: (l) => lines.push(l),
         fetch: () => {}, // the home's snapshot is never needed: no ticket is claimable
         env, // B-170: the host configuration this run reads, pinned by the test
@@ -1254,7 +1254,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     const { seen } = await probe(dir, ['--lease-timeout-s', '11400']);
     expect(seen.heartbeats[0].lease_timeout_s).toBe(11400);
   });
-  it('runMain without --course declares every declared course in the heartbeat, and the banner names them (B-103)', async () => {
+  it('runMain without --workflow declares every declared course in the heartbeat, and the banner names them (B-103)', async () => {
     const dir = declaring({ skills_version: 3, courses: [{ id: 'create-pr', version: 1 }, { id: 'create-spec', version: 2 }], agent_command: 'true' });
     const { lines, seen } = await probe(dir);
     // Rule 9, per course: the heartbeat carries both, at their declared versions.
@@ -1263,14 +1263,14 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
       { repository: 'docs', course: 'create-pr', version: 1 },
       { repository: 'docs', course: 'create-spec', version: 2 }]);
     // The banner names them, so a log says what the runner serves.
-    expect(lines.join('\n')).toContain('courses create-pr@1, create-spec@2');
+    expect(lines.join('\n')).toContain('workflows create-pr@1, create-spec@2');
   }, 30_000);
-  it('runMain --course narrows the declaration to that course alone (B-103)', async () => {
+  it('runMain --workflow narrows the declaration to that course alone (B-103)', async () => {
     const dir = declaring({ skills_version: 3, courses: [{ id: 'create-pr', version: 1 }, { id: 'create-spec', version: 2 }], agent_command: 'true' });
-    const { lines, seen } = await probe(dir, ['--course', 'create-spec']);
+    const { lines, seen } = await probe(dir, ['--workflow', 'create-spec']);
     expect(seen.heartbeats[0].courses).toEqual([{ repository: 'docs', course: 'create-spec', version: 2 }]);
     // One course reads as one, in the banner's singular field as before.
-    expect(lines.join('\n')).toContain('course create-spec@2, host');
+    expect(lines.join('\n')).toContain('workflow create-spec@2, host');
   }, 30_000);
   it("the immediate stop ends the loop through the safe point with the signal's code — SIGINT 130, SIGHUP 129 — and the line it leaves names the stop (B-109)", async () => {
     for (const signal of ['SIGINT', 'SIGHUP'] as const) {
@@ -2946,7 +2946,7 @@ describe('S-BTN-435 role preflight', () => {
   });
 
   it("S-BTN-474: says that a leg runs the checkout's agent, not the harness the operator named", async () => {
-    const note = (runs: string) => `a leg runs ${runs}, from the checkout's agent_command, not --harness claude-code`;
+    const note = (runs: string) => `a step runs ${runs}, from the checkout's agent_command, not --harness claude-code`;
     const named = { args: ['--harness', 'claude-code'], agentCommand: 'opencode run --auto prompt' };
     const missing = await preflight('llm-call', { claude: 'echo ready' }, named);
     expect(missing.row('runner config')).toEqual({ check: 'runner config', status: 'pass', detail: note('opencode') });

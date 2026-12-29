@@ -1,9 +1,9 @@
 // S-BTN-26's runner half (BATON_SPEC §15, §6.13 R-BTN-72, §6.2; B-103): one runner, one checkout
-// declaring two courses, serves either. Must hold: with no `--course` the runner declares both
+// declaring two courses, serves either. Must hold: with no `--workflow` the runner declares both
 // courses in its heartbeat (`courses: [{repository, course, version}, …]`, rule 9 per course);
 // it is offered and CLAIMS a leg of either course — two consecutive claims, one per course, the
 // second after the first's ticket has moved on; each claim's course is the answer's `course_id`,
-// loaded from that claim's snapshot (so each course's own leg script runs); and `--course <id>`
+// loaded from that claim's snapshot (so each course's own leg script runs); and `--workflow <id>`
 // narrows the declaration to that one course alone. Node only: it runs git and spawns the legs'
 // child processes (the S-BTN-41 pattern), so it sits in `NODE_ONLY` beside S-BTN-41; the
 // registry half of the scenario stays on both hosts in S-BTN-26.two-repositories.test.ts.
@@ -125,7 +125,7 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
     home.leg('chore', 'do', `return { suspend: true, reached: 'done-once' };`);
     home.commit();
     await home.post(TWO, STATIONS);
-    // The declaration the home makes, and what the runner serves without `--course`: both, in
+    // The declaration the home makes, and what the runner serves without `--workflow`: both, in
     // the home's order, at their named versions.
     expect(declareCourses(home.dir)).toEqual([{ course: 'roadmap-pr', version: 3 }, { course: 'chore', version: 3 }]);
     const served = servedCourses(home.dir);
@@ -195,7 +195,7 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
     expect(await rows(`SELECT COUNT(*) AS n FROM claim_legs`)).toEqual([{ n: 0 }]);
   }, 60_000);
 
-  it('--course narrows the declaration and the claims to that one course', async () => {
+  it('--workflow narrows the declaration and the claims to that one course', async () => {
     home.leg('roadmap-pr', 'implement', `return { suspend: true, reached: 'pr-open' };`);
     home.leg('chore', 'do', `return { suspend: true, reached: 'done-once' };`);
     home.commit();
@@ -224,7 +224,7 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
     home.leg('chore', 'do', `return { suspend: true, reached: 'done-once' };`);
     home.commit();
     await home.post(TWO, STATIONS);
-    // A --course chore runner; the server answers a roadmap-pr claim (a server bug, or an
+    // A --workflow chore runner; the server answers a roadmap-pr claim (a server bug, or an
     // instance that predates the narrowing). Rule 9 should never offer it — this pins that the
     // runner refuses it on its own too, so the two agree rather than one being the only guard.
     const runner = makeRunner(servedCourses(home.dir, 'chore'));

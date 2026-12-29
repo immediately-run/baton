@@ -50,7 +50,7 @@ const B150 = [
 // tickets/B-52.mdx's Spec line as filed: a code span with a `/` in the middle of the run.
 const B52 = [
   '---', 'title: "B-52"', 'description: "D."', '---', '',
-  "**Spec:** `spec/BATON_SPEC.md` §5.1 R-BTN-134 (`schemas/<name>@<n>.json` in the course directory); §5.5 R-BTN-108 (the static refinement check `baton course test` runs), R-BTN-109's last bullet (every `entry` schema posted; every arriving leg's contract can meet it), R-BTN-111 (a course's signature, `spawns` with `lifetime`); §5.7 (the test kit); §14 (`GET …/stats`); §15 S-BTN-65's kit half, S-BTN-80's signatures; `spec/BATON_SPEC_HISTORY.md`, \"Migrations the implementation still carries\": Legacy schema forms (R-BTN-108).",
+  "**Spec:** `spec/BATON_SPEC.md` §5.1 R-BTN-134 (`schemas/<name>@<n>.json` in the course directory); §5.5 R-BTN-108 (the static refinement check `baton workflow test` runs), R-BTN-109's last bullet (every `entry` schema posted; every arriving leg's contract can meet it), R-BTN-111 (a course's signature, `spawns` with `lifetime`); §5.7 (the test kit); §14 (`GET …/stats`); §15 S-BTN-65's kit half, S-BTN-80's signatures; `spec/BATON_SPEC_HISTORY.md`, \"Migrations the implementation still carries\": Legacy schema forms (R-BTN-108).",
   '',
 ].join('\n');
 

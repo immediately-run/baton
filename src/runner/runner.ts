@@ -76,7 +76,7 @@ export interface RunnerOptions {
    *  the executor — what `builtin`, which runs `agent_command` as written, provides. */
   inferenceNeeds?: (courses: RunnerOptions['courses']) => string[];
   /** The courses this runner serves and declares (B-103, rule 9): every course its home checkout
-   *  declares, or the one `--course` narrowed it to. The claim it takes names the ticket's course
+   *  declares, or the one `--workflow` narrowed it to. The claim it takes names the ticket's course
    *  (`course_id`), which `runClaim` loads from the claim's snapshot — so one runner, one checkout,
    *  serves several courses, one leg at a time (rule 3). */
   courses: { course: string; version: number }[];

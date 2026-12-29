@@ -19,7 +19,7 @@ export function routes(file: unknown) {
     const from = (link?.from.length ? link.from : l.from).join(', ');
     const to = (link?.to.length ? link.to : l.to).join(', ');
     const returns = [...new Set(back.map(t => t.station))].join(', ');
-    const role = other ? 'Other leg' : check ? 'Check leg ↻' : !link ? 'Rework leg ↩' : returns ? 'Forward leg, also rework ↩' : 'Forward leg';
+    const role = other ? 'Other step' : check ? 'Check step ↻' : !link ? 'Rework step ↩' : returns ? 'Forward step, also rework ↩' : 'Forward step';
     const stays = check && l.from.length === 1 && l.to.length === 1 && l.from[0] === l.to[0];
     const summary = stays ? `${from} → stays` : `${from} → ${to}${link && returns ? ` (↩ from ${returns})` : ''}`;
     const sentence = stays ? `Runs at ${from}; the ticket stays where it is.` :
@@ -53,10 +53,10 @@ export function CourseFocus({ course, focus, choose }: {
   const id = station?.station ?? '';
   const checks = nearby.filter(l => route(l).check && l.from.includes(id));
   const groups = [
-    { title: 'Forward legs', legs: course.legs.filter(l => route(l).link) },
+    { title: 'Forward steps', legs: course.legs.filter(l => route(l).link) },
     { title: 'Checks', legs: course.legs.filter(l => route(l).check) },
     { title: 'Rework', legs: course.legs.filter(l => !route(l).link && route(l).back.length) },
-    { title: 'Other legs', legs: course.legs.filter(l => route(l).other) },
+    { title: 'Other steps', legs: course.legs.filter(l => route(l).other) },
   ];
   return <aside className="course-focus" aria-label="Map details">
     {focus.picked && <button className="btn" type="button" onClick={() => choose(null)}>Show all</button>}
@@ -72,7 +72,7 @@ export function CourseFocus({ course, focus, choose }: {
         ['p50 wait · run', `${seconds(leg.window?.wait_p50_s)} · ${seconds(leg.window?.run_p50_s)}`],
       ]} />
     </> : station ? <>
-      <h3>Station{station.end && ' · end of course'} · <Text mono value={id} /></h3>
+      <h3>Stage{station.end && ' · end of workflow'} · <Text mono value={id} /></h3>
       <p>{station.resting} tickets {station.end ? 'finished' : 'resting'} here.</p>
       <KeyValues rows={[
         ['Waiting for', nearby.filter(l => l.from.includes(id)).map(l => <div key={l.leg}><Text mono value={l.leg} />: {local(l, id)}</div>)],
@@ -82,7 +82,7 @@ export function CourseFocus({ course, focus, choose }: {
         ['Sent back by', names(nearby.filter(l => route(l).back.some(t => t.kind === 'rework' && t.target === id)))],
       ]} />
     </> : <>
-      <p>Pick a leg or a station, here or on the map, to follow it through the course. Everything else fades.</p>
+      <p>Pick a step or a stage, here or on the map, to follow it through the workflow. Everything else fades.</p>
       {groups.filter(g => g.legs.length).map(g => <div key={g.title}>
         <h3>{g.title}</h3>
         {g.legs.map(l => {

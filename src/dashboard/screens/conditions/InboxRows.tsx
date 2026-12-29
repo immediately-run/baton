@@ -20,7 +20,7 @@ function QuestionRow({ question, repository, entry }: { question: Question; repo
           <TicketLink id={question.ticket_id} title={question.title} repository={repository} />
         </div>
         <div className="needs-detail">
-          <span>leg <Text mono value={question.leg} /></span>
+          <span>step <Text mono value={question.leg} /></span>
           {question.asks ? <span>asks <Text mono value={question.asks} /></span> : null}
           <Severity value={question.severity} />
           <span>queued <RelTime at={entry.since} /></span>
@@ -57,7 +57,7 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
           {condition.detail?.runner ? <span>Runner <Text mono value={condition.detail.runner} /></span>
             : condition.detail?.runners ? <span><Text value={condition.detail.runners} /> runners</span>
               : condition.ticket_id ? <TicketLink id={condition.ticket_id} repository={repository} /> : condition.runner_id == null ? 'Repository notice' : null}
-          {condition.leg ? <span>leg <Text mono value={condition.leg} /></span> : null}
+          {condition.leg ? <span>step <Text mono value={condition.leg} /></span> : null}
           {condition.runner_id != null ? <span>Runner <Text value={condition.runner_id} /></span> : null}
         </div>
         <div className="needs-detail">
@@ -77,8 +77,8 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
             <Text mono value={condition.type} />
             {personNeed ? <span>Need <Text value={condition.detail?.index} />: <Text value={condition.detail?.text} />. Acknowledge it with <code>baton owner need met</code>.</span> : null}
             {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
-            {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
-              {condition.detail.leg ? <> · leg <Text mono value={condition.detail.leg} /></> : null}
+            {condition.detail?.course ? <span>Workflow <Text mono value={condition.detail.course} />
+              {condition.detail.leg ? <> · step <Text mono value={condition.detail.leg} /></> : null}
               {condition.detail.version != null ? <> · refused version <Text value={condition.detail.version} /></> : null}
               {condition.detail.depth != null ? <> · <Text value={condition.detail.depth} /> queued, limit <Text value={condition.detail.max_queue} /></> : null}
             </span> : null}

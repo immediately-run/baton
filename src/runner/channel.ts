@@ -2,7 +2,7 @@
 // leg session speaks to its runner. Under `builtin` it is a Unix socket in the runner's state
 // directory, mode 0600, one per leg run, its address handed to the session as BATON_SOCKET —
 // the interface names an address, not a transport, so an executor may carry it however it
-// likes. JSON lines, wrapped by the CLI (`baton leg raise`, R-BTN-160; `baton leg done`).
+// likes. JSON lines, wrapped by the CLI (`baton step raise`, R-BTN-160; `baton step done`).
 //
 // The handler checks requests before an accepted ending resolves `posted`. There is no raw
 // advance or end: the runner owns the claim and decides what to report to Baton.

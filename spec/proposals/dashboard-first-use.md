@@ -20,12 +20,12 @@ action IDs, route segments, storage, environment variables, configuration keys, 
 codes, JSON, tab-separated output and machine protocols keep their present meanings and
 spellings. Preserve user data verbatim, including an actual workflow or step named `leg`.
 
+Workflow, stage, step and step run are now specified in
+[§11.3](../BATON_SPEC/11-people.md#sec-11-3). See the
+[consumer checklist](../../docs/runbooks/workflow-cli.mdx) for the cutover. The remaining proposals are:
+
 | Public term | CLI input in the affected grammar positions | Implementation and meaning |
 |---|---|---|
-| Workflow | `workflow show`, `workflow test`, `--workflow`, `--workflow-commit`, `--follow-workflow-branch` | `course`, `course.json`, `course_id`, `--course` and related flags. A versioned process. |
-| Stage | `--stage`, `--eject stages` | `station`, `--station`, `--eject stations`. Where a ticket stands between steps. |
-| Step | `step log`, `step replay`, `step stop`, the remaining `leg` verbs, `--step`, `--steps`, `--max-steps` | `leg`, `next_leg`, `--leg`, `--legs`, `--max-legs`. A transition, including a check that returns to the same stage. |
-| Step run | `step runs` where supported; `--run` and `--run-id` retain their meanings | One execution of a step. Keep retries, run number and attempt budget distinct. |
 | Assignment | `admin assignment confirm`, `release`, `reclaim`, `fence-clear`; `--max-assignments` | `claim`, `claim_id`, `admin claim …`, `reap`, `--max-claims`. One lease can span several steps. |
 | Assigned runner / assigned person | `ticket hold ID --stop-assigned-runner`, `--release-assigned-runners` for runner-specific options | A `holder` can be a runner or a person's session. `--stop-holder` and `--release-holders` address runner work. A person has no runner to stop. |
 | High priority | `ticket high-priority ID` and `--clear` | `ticket expedite`, `expedite`. Change the override; an inherited priority may remain. |

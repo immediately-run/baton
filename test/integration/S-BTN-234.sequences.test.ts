@@ -300,7 +300,7 @@ afterEach(() => {
 describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)', () => {
   it.runIf(HOST === 'local')('the coordinator prints the sequence\'s whole ticket id alone (B-512); a filing landed alone on baton-ticket/<id> boards only when the branch merges', async () => {
     if (repo === null) return;
-    expect(await initMain(['--course', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
+    expect(await initMain(['--workflow', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
     const settings = JSON.parse(execFileSync('cat', [join(repo.dir, '.baton', 'baton.json')], { encoding: 'utf8' })) as Record<string, unknown>;
     settings.repos = { ops: repo.bare };
     writeFileSync(join(repo.dir, '.baton', 'baton.json'), `${JSON.stringify(settings, null, 2)}\n`);
@@ -340,7 +340,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
 
   it.runIf(HOST === 'local')('baton tickets next takes its number from the real core, with the floor this checkout sees', async () => {
     if (repo === null) return;
-    expect(await initMain(['--course', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
+    expect(await initMain(['--workflow', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
     const settings = JSON.parse(execFileSync('cat', [join(repo.dir, '.baton', 'baton.json')], { encoding: 'utf8' })) as Record<string, unknown>;
     settings.repos = { ops: repo.bare };
     writeFileSync(join(repo.dir, '.baton', 'baton.json'), `${JSON.stringify(settings, null, 2)}\n`);
@@ -375,7 +375,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
 
   it.runIf(HOST === 'local')('two concurrent coordinator runs against one Baton take two distinct numbers', async () => {
     if (repo === null) return;
-    expect(await initMain(['--course', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
+    expect(await initMain(['--workflow', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
     const settings = JSON.parse(execFileSync('cat', [join(repo.dir, '.baton', 'baton.json')], { encoding: 'utf8' })) as Record<string, unknown>;
     settings.repos = { ops: repo.bare };
     writeFileSync(join(repo.dir, '.baton', 'baton.json'), `${JSON.stringify(settings, null, 2)}\n`);

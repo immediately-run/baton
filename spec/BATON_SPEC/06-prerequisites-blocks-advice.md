@@ -11,7 +11,7 @@ Not built, each a design its rule below still states:
 
 - R-BTN-75: the `retry` kind and the `found` and `provisional` columns of
   `ticket_blocks`. A backoff is a stored `retry_after`, which rule 10 reads.
-- R-BTN-126: the `ticket` blocked end, `LegError`'s prerequisite option and `baton leg release
+- R-BTN-126: the `ticket` blocked end, `LegError`'s prerequisite option and `baton step release
   --blocked`. A `released:blocked` end names a `capability` and nothing else.
 - §6.6: rule 13, the `trusted` rule and the `wip-bound` flag.
 
@@ -49,7 +49,7 @@ Not built, each a design its rule below still states:
     with `"allow_empty": true`. Entries select tickets of the same arena (R-BTN-86); a
     posted `depends_at` entry may name another arena's ticket by its qualified id (§3.1),
     resolved against that arena's board under §3.1's visibility and consent rule. Baton
-    evaluates entries from the stations and paths it stores. `baton course test` checks that each
+    evaluates entries from the stations and paths it stores. `baton workflow test` checks that each
     named station exists in the selectable course.
   - **The ticket source decides which dependencies are open** and posts only those; Baton keeps
     no second dependency store. The default markdown source translates `depends_on: [<id>]` to
@@ -103,13 +103,13 @@ Not built, each a design its rule below still states:
     `course-changed`, and `policy` for an unmet required bar (R-BTN-67).
   - **Why a leg cannot start.** `GET
     /v1/repositories/{repository}/tickets/{ticket}/prerequisites[?leg=<leg>][&runner=me]`
-    (default the queued leg) and `baton leg why <ticket> [<leg>]` return `{leg, ready,
+    (default the queued leg) and `baton step why <ticket> [<step>]` return `{leg, ready,
     prerequisites: [{kind, ref, met, why, since?, until?, url?, found?}]}`, every prerequisite
     met or not, with `why` as the table gives it and what R-BTN-75 lists as `other`. It reads the
     blocks index, never the board. A runner key granted on the arena, its owners and a
     dashboard session may ask; the dashboard's **Ready** (§11) shows it for a ticket no runner is
     eligible for.
-    `baton leg why --runner-state FILE` uses the session secret from that runner's private
+    `baton step why --runner-state FILE` uses the session secret from that runner's private
     state file and asks as `runner=me`; without the option the command keeps the fleet view.
 
 ### 6.2 Blocks
@@ -198,7 +198,7 @@ Not built, each a design its rule below still states:
     no arrival, completion evidence or spawned tickets, does not set an `end_observation` wait;
     another runner may take the leg on the same snapshot.
   - **How a leg says so.** A script throws `LegError(type, message, {prerequisite, instance?,
-    commit?})`; a session sends `baton leg release --blocked --kind <kind> --ref <ref>
+    commit?})`; a session sends `baton step release --blocked --kind <kind> --ref <ref>
     [--instance <i>] [--commit <sha>]` on the local channel (R-BTN-106). An error naming a
     prerequisite is a request for a blocked end, never retried in the claim, and the runner never
     waits in the claim for a prerequisite to return.
@@ -210,7 +210,7 @@ Not built, each a design its rule below still states:
     the request. A name the runner's executor `provides` has no runner check; only an end the
     executor itself makes blocks on it (R-BTN-107). A `ticket` request needs no check: a
     snapshot confirms it.
-  - **Drawn as an edge.** Every course view (**Courses**, a ticket's path, `baton leg why`)
+  - **Drawn as an edge.** Every course view (**Courses**, a ticket's path, `baton step why`)
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
     station, in colour and a text label (§11). In the course graph, a check tag is another
@@ -683,6 +683,6 @@ Which model a leg uses, through which key, and how it reacts to a reading is cou
     the claim's end deletes them. A reap releases its seats at the reap unless the fence is
     pending, in which case the seats are released at `fence-cleared` (R-BTN-19).
   - **Seats are no blocks.** A leg rule 11 would refuse is not recommended (§6.6) nor listed in
-    `launch-candidates` (R-BTN-99), and `baton leg why` answers `full` for it. Seats write no
+    `launch-candidates` (R-BTN-99), and `baton step why` answers `full` for it. Seats write no
     block row and send no `unblocked`: an idle runner finds the leg at its next claim attempt
     (R-BTN-72).

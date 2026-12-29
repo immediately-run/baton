@@ -92,7 +92,7 @@ function replacedHarness(options: ReturnType<typeof parseRunArgs>, home: string)
   const named = namedAgentCommand(home);
   const runs = knownAgent(named);
   if (!named || runs === knownAgent(options.harness.agentCommand)) return undefined;
-  return `a leg runs ${runs ?? 'a custom command'}, from the checkout's agent_command, not --harness ${options.harness.name}`;
+  return `a step runs ${runs ?? 'a custom command'}, from the checkout's agent_command, not --harness ${options.harness.name}`;
 }
 
 function promptProbeArgs(configured: string) {

@@ -95,7 +95,7 @@ export async function resolveCourseAt(root: string, at: string, c: CourseEntry, 
   }
   const path = `${coursePath(c.id)}/course.json`;
   const file = files.find((f) => f.path === 'course.json' && f.regular);
-  if (!file) throw new Error(`${path} is missing at ${at} — run \`baton repo init --course ${c.id}\` and commit it`);
+  if (!file) throw new Error(`${path} is missing at ${at} — run \`baton repo init --workflow ${c.id}\` and commit it`);
   if (files.some((f) => f.path === 'entry.json')) warn(`baton: ${coursePath(c.id)}/entry.json is unused; move its settings into course.json`);
   const raw = JSON.parse(file.read().toString('utf8'));
   rejectRetiredCourseFields(raw, path);

@@ -47,7 +47,7 @@ function RepositoryCard({ row }: { row: RepoRow }) {
       <dl className="kv repo-kv">
         <div className="kv-row"><dt>head</dt><dd>{row.head ? <><Text mono value={shortSha(row.head.sha)} />{row.head.received_at != null ? <> · <RelTime at={row.head.received_at} /></> : null}</> : <span className="mut">no board received yet</span>}</dd></div>
         <div className="kv-row"><dt>runners</dt><dd><CountText n={row.runners_alive} /> alive of <CountText n={row.runners_total} /></dd></div>
-        <div className="kv-row"><dt>courses</dt><dd>{courses.length ? courses.map((id, i) => <span key={id}>{i ? ', ' : ''}<Text mono value={id} /></span>) : <span className="mut">none</span>}</dd></div>
+        <div className="kv-row"><dt>workflows</dt><dd>{courses.length ? courses.map((id, i) => <span key={id}>{i ? ', ' : ''}<Text mono value={id} /></span>) : <span className="mut">none</span>}</dd></div>
       </dl>
     </Card>
   );

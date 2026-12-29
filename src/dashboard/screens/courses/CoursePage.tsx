@@ -35,11 +35,11 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
   const f = fileLeg(file, leg.leg);
   const runs = leg.runs ?? [];
   return (
-    <div className="course-panel" role="region" aria-label="The chosen leg">
-      <h3>Leg <Text mono value={leg.leg} /></h3>
+    <div className="course-panel" role="region" aria-label="The chosen step">
+      <h3>Step <Text mono value={leg.leg} /></h3>
       <KeyValues rows={[
         ['from → to', <><Text value={leg.from.join(', ')} /> → <Text value={leg.to.join(', ')} /></>],
-        ['kind', f.kind != null ? <Text mono value={f.kind} /> : <span className="mut">a runner’s leg</span>],
+        ['kind', f.kind != null ? <Text mono value={f.kind} /> : <span className="mut">a runner’s step</span>],
         ['requires', f.requires.length ? <ul className="chips">{f.requires.map((r) => <li key={r} className="chip"><Text value={r} /></li>)}</ul> : <span className="mut">nothing</span>],
         ['max runs', f.maxRuns ?? <span className="mut">no bound</span>],
         ['timeout', f.timeoutS != null ? seconds(f.timeoutS) : <span className="mut">none</span>],
@@ -49,10 +49,10 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
       ]} />
       <h4>Blocked tickets</h4>
       <Table
-        label="Blocked tickets of the leg, by kind and when found"
+        label="Blocked tickets of the step, by kind and when found"
         rows={leg.state.blocked}
         rowKey={(b) => `${b.kind}:${b.found}`}
-        empty="No ticket is blocked on this leg."
+        empty="No ticket is blocked on this step."
         columns={[
           { head: 'Block', rowHeader: true, cell: (b) => <>▲ <Text mono value={b.kind} /></> },
           { head: 'Found', cell: (b) => (b.found === 'during' ? 'during a run' : 'before a start') },
@@ -62,10 +62,10 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
       />
       <h4>Runs in the window</h4>
       <Table
-        label="The leg’s runs in the window"
+        label="The step’s runs in the window"
         rows={runs}
         rowKey={(r) => `${r.claim}:${r.run_id ?? r.started_at}`}
-        empty="No run of this leg in the window."
+        empty="No run of this step in the window."
         columns={[
           { head: 'Run', rowHeader: true, cell: (r) => <><Text mono value={r.run} /> · <Text mono value={r.run_id} /></> },
           { head: 'Ticket', cell: (r) => <TicketLink repository={repository} id={r.ticket_id} /> },
@@ -89,8 +89,8 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
 function StationPanel({ repository, station, tickets, more }: { repository: string; station: CourseStation; tickets: readonly CourseTicket[]; more: boolean }) {
   const here = tickets.filter((t) => t.station === station.station && t.claim_legs.length === 0);
   return (
-    <div className="course-panel" role="region" aria-label="The chosen station">
-      <h3>Station <Text mono value={station.station} /></h3>
+    <div className="course-panel" role="region" aria-label="The chosen stage">
+      <h3>Stage <Text mono value={station.station} /></h3>
       <p className="course-line">{station.resting} resting · {station.claimed} under a claim{station.end ? <> · {station.arrived_today} arrived in 24 h</> : null}</p>
       {station.high_watermark != null && <p className="course-line">
         {station.occupancy} admitted · pause at {station.high_watermark} · resume at {station.low_watermark}
@@ -140,10 +140,10 @@ function Body({ repository, course, first, since }: { repository: string; course
       <RefusedNotice course={first} />
       <p className="course-line">Activity window {windowWords(first.window.until - first.window.since)}</p>
       <details className="course-detail" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
-      <summary>Course map and configuration</summary>
+      <summary>Workflow map and configuration</summary>
       <dl className="course-tiles">
         <div><dt>Runners</dt><dd>{first.runners.declaring} declaring · {first.runners.alive} alive</dd></div>
-        <div><dt>On the course</dt><dd>{first.counts.tickets}</dd></div>
+        <div><dt>On the workflow</dt><dd>{first.counts.tickets}</dd></div>
         {first.stations.filter(s => s.end).slice(0, 2).map(s =>
           <div key={s.station}><dt><Text mono value={s.station} /> · 24 h</dt><dd>{s.arrived_today}</dd></div>)}
       </dl>
@@ -151,24 +151,24 @@ function Body({ repository, course, first, since }: { repository: string; course
         {first.entries?.filter(e => !e.paused.length).map(e =>
           <p key={e.leg}>Entry <Text mono value={e.leg} />: {e.pending} pending · open</p>)}
         <div className="course-explorer">
-          <CourseGraph file={file} stations={first.stations} legs={first.legs} picked={picked} onPick={setPicked} faded={focus.faded} label={`Course ${course}: its stations and legs`} />
+          <CourseGraph file={file} stations={first.stations} legs={first.legs} picked={picked} onPick={setPicked} faded={focus.faded} label={`Workflow ${course}: its stages and steps`} />
           <CourseFocus course={first} focus={focus} choose={setPicked} />
         </div>
-      </>) : <p className="empty">No file of this course was ever accepted.</p>}
+      </>) : <p className="empty">No file of this workflow was ever accepted.</p>}
       {leg ? <LegPanel repository={repository} file={file} leg={leg} /> : station ? <StationPanel repository={repository} station={station} tickets={tickets} more={!!next} /> : null}
       {first.runs_truncated ? <p className="mut">The window holds more runs than are listed: the newest are shown.</p> : null}
 
-      <Section title="Legs">
+      <Section title="Steps">
         <LegTable file={file} legs={first.legs} onPick={(id) => setPicked({ kind: 'leg', id })} />
       </Section>
       <div className="course-stats">
-      <Section title="Stations">
+      <Section title="Stages">
         <Table
-          label="The course’s stations"
+          label="The workflow’s stages"
           rows={first.stations}
           rowKey={(s) => s.station}
           columns={[
-            { head: 'Station', rowHeader: true, cell: (s) => <button type="button" className="btn btn-quiet" onClick={() => setPicked({ kind: 'station', id: s.station })}><Text mono value={s.station} /></button> },
+            { head: 'Stage', rowHeader: true, cell: (s) => <button type="button" className="btn btn-quiet" onClick={() => setPicked({ kind: 'station', id: s.station })}><Text mono value={s.station} /></button> },
             { head: 'Kind', cell: (s) => (s.start ? 'entry' : s.end ? 'end' : <span className="mut">—</span>) },
             { head: 'Resting', align: 'right', cell: (s) => s.resting },
             { head: 'Under a claim', align: 'right', cell: (s) => s.claimed },
@@ -182,21 +182,21 @@ function Body({ repository, course, first, since }: { repository: string; course
       </details>
       <details className="course-detail">
       <summary>Ticket history and paths · {first.counts.tickets}</summary>
-      <Section title="Tickets on the course" count={first.counts.tickets} hint="by station, then Baton’s order">
+      <Section title="Tickets on the workflow" count={first.counts.tickets} hint="by stage, then Baton’s order">
         <Table
-          label="The tickets on the course"
+          label="The tickets on the workflow"
           rows={tickets}
           rowKey={(t) => t.ticket_id}
-          empty="No ticket is on this course."
+          empty="No ticket is on this workflow."
           columns={[
             { head: 'Ticket', rowHeader: true, cell: (t) => <><TicketLink repository={repository} id={t.ticket_id} /> <Text value={t.title} /></> },
-            { head: 'Station', cell: (t) => <Text mono value={t.station} /> },
+            { head: 'Stage', cell: (t) => <Text mono value={t.station} /> },
             { head: 'Path', cell: (t) => (t.path.length ? t.path.map((p, i) => <span key={i} className="path-step">{i ? ' ' : ''}<Text mono value={p.leg} /> → <Text mono value={p.reached} /></span>) : <span className="mut">none yet</span>) },
-            { head: 'Claim’s legs', cell: (t) => (t.claim_legs.length ? t.claim_legs.map((l, i) => <span key={i}>{i ? ', ' : ''}<Text mono value={l.leg} /> (<Text value={l.outcome} />)</span>) : <span className="mut">—</span>) },
+            { head: 'Claim’s steps', cell: (t) => (t.claim_legs.length ? t.claim_legs.map((l, i) => <span key={i}>{i ? ', ' : ''}<Text mono value={l.leg} /> (<Text value={l.outcome} />)</span>) : <span className="mut">—</span>) },
             { head: 'Waits for', cell: (t) => (t.waits_for ? <><Text mono value={t.waits_for.leg} />: <Text value={t.waits_for.on} /></> : t.backing_off_until != null ? <>backoff, <RelTime at={t.backing_off_until} /></> : <span className="mut">—</span>) },
             { head: 'Hand-off', cell: (t) => (t.handoff != null ? <Text mono value={t.handoff} /> : <span className="mut">—</span>) },
             { head: 'Blocks', cell: (t) => (t.blocks.length ? t.blocks.map((b, i) => <span key={i}>{i ? ', ' : ''}▲ <Text mono value={b.kind} /> <Text value={b.ref} /></span>) : <span className="mut">—</span>) },
-            { head: 'Queued leg', cell: (t) => (t.next_leg != null ? <><Text mono value={t.next_leg} /> <span className="mut">(<Text value={t.source} />)</span></> : <span className="mut">—</span>) },
+            { head: 'Queued step', cell: (t) => (t.next_leg != null ? <><Text mono value={t.next_leg} /> <span className="mut">(<Text value={t.source} />)</span></> : <span className="mut">—</span>) },
             { head: 'Parent', cell: (t) => (t.parent != null ? <TicketLink repository={repository} id={t.parent} /> : <span className="mut">—</span>) },
             { head: 'Children', cell: (t) => (t.children.length ? <TicketList repository={repository} ids={t.children} /> : <span className="mut">—</span>) },
           ]}
@@ -219,14 +219,14 @@ function Body({ repository, course, first, since }: { repository: string; course
 
       <div className="course-stats">
       <Section title="Stats" hint={<>the last {windowWords(first.window.until - first.window.since)}</>}>
-        <h3 className="course-h3">Legs: waited and ran</h3>
+        <h3 className="course-h3">Steps: waited and ran</h3>
         <Table
-          label="Each leg’s wait and run times in the window"
+          label="Each step’s wait and run times in the window"
           rows={Object.entries(stats?.legs ?? {})}
           rowKey={([id]) => id}
-          empty="No leg ran or is queued in the window."
+          empty="No step ran or is queued in the window."
           columns={[
-            { head: 'Leg', rowHeader: true, cell: ([id]) => <Text mono value={id} /> },
+            { head: 'Step', rowHeader: true, cell: ([id]) => <Text mono value={id} /> },
             { head: 'Started', align: 'right', cell: ([, l]) => l.started },
             { head: 'Finished', align: 'right', cell: ([, l]) => l.finished },
             { head: 'Given up', align: 'right', cell: ([, l]) => l.abandoned },
@@ -249,12 +249,12 @@ function Body({ repository, course, first, since }: { repository: string; course
         />
         <h3 className="course-h3">Suspensions</h3>
         <Table
-          label="Suspensions in the window, by station"
+          label="Suspensions in the window, by stage"
           rows={first.stats.suspensions}
           rowKey={(e, i) => `${e.station}:${e.detail ?? ''}:${i}`}
           empty="No claim was suspended in the window."
           columns={[
-            { head: 'Station', rowHeader: true, cell: (e) => <Text mono value={e.station} /> },
+            { head: 'Stage', rowHeader: true, cell: (e) => <Text mono value={e.station} /> },
             { head: 'Waiting on', cell: (e) => <Text value={e.detail} /> },
             { head: 'Claims', align: 'right', cell: (e) => e.claims },
           ]}
@@ -279,12 +279,12 @@ export function CoursePage({ params }: ScreenProps) {
   const list = pathOf('repository/courses', { repository });
   const here = pathOrNull('repository/courses/{course}', { repository, course }) ?? list;
   return (
-    <ReadGate read={read} entity="course" id={course} back={{ to: list, label: 'Courses' }}>
+    <ReadGate read={read} entity="workflow" id={course} back={{ to: list, label: 'Workflows' }}>
       {(data) => (
         <>
           <PageHeader
-            title={<>Course <Text mono value={data.course.id} /></>}
-            sub={<>{data.course.version != null ? <>version <Text mono value={data.course.version} /></> : 'no version in force'} · <Link to={list}>all courses</Link></>}
+            title={<>Workflow <Text mono value={data.course.id} /></>}
+            sub={<>{data.course.version != null ? <>version <Text mono value={data.course.version} /></> : 'no version in force'} · <Link to={list}>all workflows</Link></>}
           >
             <WindowPicker path={here} since={since} />
           </PageHeader>

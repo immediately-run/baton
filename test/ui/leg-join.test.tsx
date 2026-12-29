@@ -40,7 +40,7 @@ function stubOpen(blocked = false) {
 
 const minted = (): Route => ({ ok: true, url: LINK, join: JWS, mode: 'steer', expires_at: NOW + 600_000 });
 
-describe('B-459 the join in the leg page’s fragment', () => {
+describe('B-459 the join in the step page’s fragment', () => {
   it('puts the join in the fragment, after anything the link carried there', () => {
     expect(withJoin(LINK, JWS)).toBe(`${LINK}#spotter-join=${JWS}`);
     expect(withJoin(`${LINK}#tab=log`, JWS)).toBe(`${LINK}#tab=log&spotter-join=${JWS}`);
@@ -52,11 +52,11 @@ describe('B-459 the join in the leg page’s fragment', () => {
     expect(joinedHref(LINK, null, CTX)).toBe(LINK);
   });
 
-  it('mints on a click and opens the leg page with the join, the tab opened first with no opener', async () => {
+  it('mints on a click and opens the step page with the join, the tab opened first with no opener', async () => {
     const { open, tabs } = stubOpen();
     const { calls } = mockFetch({ 'POST /v1/ui/claims/7/join': minted() });
     renderWithShell(<ExtLink kind="session" href={LINK} showHost join={7} />, { repos, actions, now: NOW });
-    const link = screen.getByRole('link', { name: /Open leg page/ });
+    const link = screen.getByRole('link', { name: /Open step page/ });
     expect(link.getAttribute('href')).toBe(LINK); // what a person copies or middle-clicks: the plain link
     expect(fireEvent.click(link)).toBe(false); // the click is the page's
     expect(open.mock.calls).toEqual([['about:blank', '_blank']]);
@@ -67,9 +67,9 @@ describe('B-459 the join in the leg page’s fragment', () => {
 
   it('opens the plain link when the mint is refused or the tab is blocked', async () => {
     const { open, tabs } = stubOpen();
-    mockFetch({ 'POST /v1/ui/claims/7/join': refuse('unavailable', 'leg joins are not configured', 503) });
+    mockFetch({ 'POST /v1/ui/claims/7/join': refuse('unavailable', 'step joins are not configured', 503) });
     renderWithShell(<ExtLink kind="session" href={LINK} join={7} />, { repos, actions, now: NOW });
-    fireEvent.click(screen.getByRole('link', { name: 'Open leg page' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Open step page' }));
     await waitFor(() => expect(tabs[0].location.replace).toHaveBeenCalledWith(LINK));
     expect(open).toHaveBeenCalledOnce();
     cleanup();
@@ -77,12 +77,12 @@ describe('B-459 the join in the leg page’s fragment', () => {
     const blocked = stubOpen(true);
     const { calls } = mockFetch({ 'POST /v1/ui/claims/7/join': minted() });
     renderWithShell(<ExtLink kind="session" href={LINK} join={7} />, { repos, actions, now: NOW });
-    fireEvent.click(screen.getByRole('link', { name: 'Open leg page' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Open step page' }));
     expect(blocked.open.mock.calls).toEqual([['about:blank', '_blank'], [LINK, '_blank', 'noopener,noreferrer']]);
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
-  it('mints nothing for a leg with no target, a modified click or a link off the rule', () => {
+  it('mints nothing for a step with no target, a modified click or a link off the rule', () => {
     const { open } = stubOpen();
     const { calls } = mockFetch({ 'POST /v1/ui/claims/7/join': minted() });
     renderWithShell(<>
@@ -100,7 +100,7 @@ describe('B-459 the join in the leg page’s fragment', () => {
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
-  it('mints from a runner’s card for its claim when the read says the leg has a target', async () => {
+  it('mints from a runner’s card for its claim when the read says the step has a target', async () => {
     const { tabs } = stubOpen();
     const claim = (session_join: boolean) => ({
       claim_id: 7, ticket_id: 'docs:T-1', station: 'st-one', leg: 'leg-one', run_id: 'r_01', claimed_at: NOW - 60_000, lease_ends_at: NOW + 600_000, deadline_at: null,
@@ -114,12 +114,12 @@ describe('B-459 the join in the leg page’s fragment', () => {
     } as unknown as RunnerRow);
     const { calls } = mockFetch({ 'POST /v1/ui/claims/7/join': minted() });
     renderWithShell(<RunnerCard repository="docs" row={row(true)} now={NOW} />, { repos, actions, now: NOW });
-    fireEvent.click(within(document.body).getByRole('link', { name: /Open leg page/ }));
+    fireEvent.click(within(document.body).getByRole('link', { name: /Open step page/ }));
     await waitFor(() => expect(tabs[0]?.location.replace).toHaveBeenCalledWith(`${LINK}#spotter-join=${JWS}`));
     cleanup();
 
     renderWithShell(<RunnerCard repository="docs" row={row(false)} now={NOW} />, { repos, actions, now: NOW });
-    expect(fireEvent.click(screen.getByRole('link', { name: /Open leg page/ }))).toBe(true);
+    expect(fireEvent.click(screen.getByRole('link', { name: /Open step page/ }))).toBe(true);
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 });

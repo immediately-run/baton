@@ -38,7 +38,7 @@ itself. Report the line and stop; do not work around it.
 
 The defaults are one leg, `run-tests`, which starts no agent and needs no model; an idle limit of
 300 seconds; and an end time four hours ahead. Change them only when the user asks, with
-`--legs a,b`, `--exit-when-idle-s <seconds>` and `--until <instant with a time zone>`. Any leg
+`--steps a,b`, `--exit-when-idle-s <seconds>` and `--until <instant with a time zone>`. Any leg
 other than `run-tests` may start an agent, so the preflight then checks everything the key is
 granted. It tests a model only for `llm-call`, or for a name that `runner.json` has a check for. An
 `unchecked` row does not stop the script and is not a pass: tell the user about each one before you

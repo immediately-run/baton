@@ -36,13 +36,13 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
       <KeyValues rows={[
         ['State', <StateMark state={t.state} />],
         ...(states.length > 1 ? [['Also', <Chips names={states.slice(1)} empty="none" />] as const] : []),
-        ...(!finished && !t.position && states.includes('suspended') ? [['Station', 'Unplaced'] as const] : []),
-        ...(t.position ? [['Station', <Text mono value={t.position.station} />] as const] : []),
-        ['Next leg', finished ? 'None — ticket finished' : next ? <Text mono value={next} /> : 'No leg is queued'],
+        ...(!finished && !t.position && states.includes('suspended') ? [['Stage', 'Unplaced'] as const] : []),
+        ...(t.position ? [['Stage', <Text mono value={t.position.station} />] as const] : []),
+        ['Next step', finished ? 'None — ticket finished' : next ? <Text mono value={next} /> : 'No step is queued'],
         ...(t.overrides?.expedite ? [['Priority override', 'Expedited'] as const] : []),
         ...(claim && !finished ? [
           ['Runner', <RunnerLink runner={claim} repository={repository} />],
-          ['Running leg', <><Text mono value={claim.leg ?? 'Not recorded'} />{typeof start === 'number' && Number.isFinite(start) ? <> · {span(Math.max(0, now - start))} elapsed</> : null}{claim.alive === false ? ' · runner silent' : null}</>],
+          ['Running step', <><Text mono value={claim.leg ?? 'Not recorded'} />{typeof start === 'number' && Number.isFinite(start) ? <> · {span(Math.max(0, now - start))} elapsed</> : null}{claim.alive === false ? ' · runner silent' : null}</>],
           ['Session', claim.session_url ? <><ExtLink href={claim.session_url} kind="session" showHost join={claim.session_join === true ? claim.claim_id : null} />{!safeHref(claim.session_url, links, 'session') ? ' — reported link unavailable here' : null}</> : 'No session reported'],
         ] as const : []),
       ]} />
@@ -60,7 +60,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
             {b.binds === 'advice' ? 'Advisory: ' : null}
             {b.kind === 'capability' ? reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'blocked', detail: { kind: b.kind, ref: b.ref, leg: b.leg } }, repository)
               : <><Text value={b.kind} />: {b.kind === 'ticket' ? <TicketLink id={b.ref} repository={repository} /> : <Text mono value={b.ref} />}</>}
-            {b.leg ? <> · for <Text mono value={b.leg} /></> : ' · every leg'} · since <UtcTime at={b.since} />{b.until != null ? <> · until <UtcTime at={b.until} /></> : null}{b.why ? <> · <Text value={b.why} /></> : null}
+            {b.leg ? <> · for <Text mono value={b.leg} /></> : ' · every step'} · since <UtcTime at={b.since} />{b.until != null ? <> · until <UtcTime at={b.until} /></> : null}{b.why ? <> · <Text value={b.why} /></> : null}
           </li>)}</ul> : <p>{reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'blocked', detail: t.state === 'blocked' ? t.detail : {} }, repository)}</p>}
         </> : null}
         {other.map(({ kind, detail }, i) => {
@@ -70,7 +70,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
           if (kind === 'bars') return <p key={i}>Available runners are barred by tag <Text mono value={d?.tag} />.</p>;
           return <details key={i}><summary>Other reported reason: <Text value={kind} /></summary><JsonText value={detail} /></details>;
         })}
-        {t.waits_for?.length ? <p>Posted dependencies (must finish before any leg starts): {t.waits_for.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</p> : null}
+        {t.waits_for?.length ? <p>Posted dependencies (must finish before any step starts): {t.waits_for.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</p> : null}
       </div> : why ? <p>{why}</p> : null}
       <OpenItems t={t} repository={repository} />
     </Section>
@@ -104,17 +104,17 @@ export function TicketMetadata({ ticket: t, repository }: { ticket: TicketShow; 
   const label = provenanceLabel(lw);
   const c = t.claim;
   return <Section title="Ticket metadata and CLI">
-    <details><summary>Source, course path and CLI guidance</summary>
+    <details><summary>Source, workflow path and CLI guidance</summary>
       <KeyValues rows={[
-        ['Course', <Text mono value={t.course ?? t.course_id ?? '—'} />],
+        ['Workflow', <Text mono value={t.course ?? t.course_id ?? '—'} />],
         ['Tags', <Chips names={t.tags ?? []} empty="none" />],
         ['Requires', <Chips names={t.requires ?? []} unmet={t.requires_unmet} empty="none" />],
         ...(t.parent ? [['Parent', <TicketLink id={t.parent} repository={repository} />] as const] : []),
         ['Source', t.web_url ? <ExtLink href={t.web_url} showHost><Text mono value={t.path ?? t.web_url} /></ExtLink> : <Text mono value={t.path ?? 'No forge page'} />],
         ...(lw ? [['Last written by', <><Text value={lw.pusher ?? '—'} />{lw.commit ? <> at <Text mono value={shortSha(lw.commit)} /></> : null}{lw.at != null ? <> · <RelTime at={lw.at} /></> : null}{label ? <> <span className="chip">{label}</span> <span className="mut">{PROVENANCE_LIMIT}</span></> : null}</> ] as const] : []),
-        ...(t.position?.next_source ? [['Next leg named by', <Text value={t.position.next_source} />] as const] : []),
-        ...(t.implied_station && t.implied_station !== t.position?.station ? [['Station suggested by sync', <Text value={t.implied_station} />] as const] : []),
-        ...(t.station?.path?.length ? [['Course path', <ol className="tp-path">{t.station.path.map((s, i) => <li key={i}><Text mono value={s.leg} /> → <Text mono value={s.reached} /></li>)}</ol>] as const] : []),
+        ...(t.position?.next_source ? [['Next step named by', <Text value={t.position.next_source} />] as const] : []),
+        ...(t.implied_station && t.implied_station !== t.position?.station ? [['Stage suggested by sync', <Text value={t.implied_station} />] as const] : []),
+        ...(t.station?.path?.length ? [['Workflow path', <ol className="tp-path">{t.station.path.map((s, i) => <li key={i}><Text mono value={s.leg} /> → <Text mono value={s.reached} /></li>)}</ol>] as const] : []),
         ...(t.station?.handoff_url ? [['Hand-off', <ExtLink href={t.station.handoff_url} showHost />] as const] : []),
       ]} />
       {definitionOf('ticket')?.syntax.map(usage => (

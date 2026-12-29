@@ -135,7 +135,7 @@ export function TicketsScreen({ params }: ScreenProps) {
     (t.id === 'closed-today' && query.state === t.id && !query.q ? n(pages.first.data?.matched) : tabCount(counts.current, t.states)) ?? undefined }));
   return (
     <>
-      <PageHeader title="Tickets" sub="The default order is expedite, then fewer legs to an end (to_end) before rank, then oldest ready time, then ticket id." />
+      <PageHeader title="Tickets" sub="The default order is expedite, then fewer steps to an end (to_end) before rank, then oldest ready time, then ticket id." />
       <div className="tk-bar">
         <Tabs label="Ticket states" tabs={tabs} value={TICKET_TABS.some((t) => t.id === query.state) ? query.state : ''} onChange={(id) => query.set({ state: id })} />
         <div className="tk-filters">

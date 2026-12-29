@@ -170,7 +170,7 @@ describe('the frame (B-206 item 1)', () => {
     expect(within(nav).getByLabelText('3 online with a grant on this repository')).toBeDefined();
     expect(text(/^Inbox/)).toBe('Inbox2');
     expect(text(/^Sync ?6/)).toBe('Sync6');
-    for (const label of ['Courses', 'Access', 'Policy', 'Rules', 'Attestations']) {
+    for (const label of ['Workflows', 'Access', 'Policy', 'Rules', 'Attestations']) {
       expect(within(nav).getByRole('link', { name: label })).toBeDefined();
     }
     for (const label of ['Goals', 'Grants', 'Owners', 'Members', 'Tokens', 'MCP keys', 'Sync keys', 'Settings', 'Bars', 'Consents', 'Check-runners']) {

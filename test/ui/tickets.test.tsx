@@ -308,7 +308,7 @@ describe('the Board (B-209 item 1)', () => {
     }
   });
 
-  it('S-BTN-289: the Board and intake refusal lead to the affected course', async () => {
+  it('S-BTN-289: the Board and intake refusal lead to the affected workflow', async () => {
     serveBoard({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', intake: 'closed',
         queues: [{ leg: 'test', depth: 28, max_queue: 15 }] }] },
@@ -354,13 +354,13 @@ describe('the Board (B-209 item 1)', () => {
     expect(screen.getByText(': 1.25 s')).toBeDefined();
   });
 
-  it('Running draws the holder, the leg, the lease bar with now marked, stalled and the condition it waits on', async () => {
+  it('Running draws the holder, the step, the lease bar with now marked, stalled and the condition it waits on', async () => {
     serveBoard();
     renderApp('/repositories/docs/board');
     const table = await screen.findByRole('table', { name: 'Running tickets' });
     const [stalled, quiet] = [...table.querySelectorAll('tbody tr')] as HTMLElement[];
     expect(within(stalled).getByRole('link', { name: /host-one/ }).getAttribute('href')).toBe('/repositories/docs/runners/1');
-    expect(stalled.querySelector('[data-label="Leg"]')!.textContent).toBe('leg-b');
+    expect(stalled.querySelector('[data-label="Step"]')!.textContent).toBe('leg-b');
     expect(stalled.querySelector('[data-label="Running for"]')!.textContent).toMatch(/^(1 h|60 min)$/);
     const lease = stalled.querySelector('.lease') as HTMLElement;
     expect(lease.getAttribute('aria-label')).toMatch(/^lease: (1 h|60 min) left$/);
@@ -372,7 +372,7 @@ describe('the Board (B-209 item 1)', () => {
     expect(quiet.querySelector('[data-label="Notes"]')!.textContent).toBe('—');
   });
 
-  it('S-BTN-310: links only to the running row’s leg page, through the session link rule', async () => {
+  it('S-BTN-310: links only to the running row’s step page, through the session link rule', async () => {
     const href = 'https://claude.ai/leg/synthetic-token';
     serveBoard({ [`${LIST}?state=running`]: { tickets: [
       { ...running[0], detail: { ...running[0].detail, session_url: href, session_link: true } },
@@ -381,11 +381,11 @@ describe('the Board (B-209 item 1)', () => {
     renderApp('/repositories/docs/board');
     const table = await screen.findByRole('table', { name: 'Running tickets' });
     const [withLink, withoutLink] = [...table.querySelectorAll('tbody tr')] as HTMLElement[];
-    const link = within(withLink).getByRole('link', { name: /Open leg page.*claude\.ai/ });
+    const link = within(withLink).getByRole('link', { name: /Open step page.*claude\.ai/ });
     expect(link.getAttribute('href')).toBe(href);
     expect(link.getAttribute('rel')).toContain('noreferrer');
-    expect(within(withoutLink).getByText('No leg page reported')).toBeDefined();
-    expect(within(withoutLink).queryByRole('link', { name: /Open leg page/ })).toBeNull();
+    expect(within(withoutLink).getByText('No step page reported')).toBeDefined();
+    expect(within(withoutLink).queryByRole('link', { name: /Open step page/ })).toBeNull();
   });
 
   it('leaves ready pagination to Tickets, draws granted capabilities as chips, and says when nothing runs', async () => {

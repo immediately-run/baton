@@ -134,7 +134,7 @@ Two things in `create-pr` run without an agent (2026-10-24):
   findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it) while the review
   rounds stay at 3: the gate is deterministic and cheap, and spending retries there harms
   nothing the way a wasted review round does. A repository whose suite runs longer than the
-  gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
+  gate's bound raises it in its own copy of the leg script (`baton repo init --workflow create-pr
   --override run-tests`).
 - **The spent rounds are the owner's.** Each review that Baton recorded with a verdict since
   `review`'s count last restarted ([R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3)) spends
@@ -144,7 +144,7 @@ Two things in `create-pr` run without an agent (2026-10-24):
   the replacement. Their completion time cannot move the replacement back to `reviewed` or
   let it bypass its gate. When current verdict timestamps tie, the later recorded run takes precedence.
   The review cap is set only by `legs.review.max_runs` in the course's `course.json`.
-  If a home still has `review-defaults.json`, `baton repo init --check --course create-pr`
+  If a home still has `review-defaults.json`, `baton repo init --check --workflow create-pr`
   reports whether it can be deleted or whether its value must first move to the course in
   force. A sourced home updates the source graph, not a local copy.
   At the course's limit, the leg that would start another round names
@@ -462,11 +462,11 @@ opts in by carrying `starts_from: request` in its course file; `create-spec`, `b
 `spec-to-tickets` do, and an ordinary course keeps its hand-filed tickets.
 
 ```
-npx baton request "Decide the export format, so two implementations agree" --course create-spec
+npx baton request "Decide the export format, so two implementations agree" --workflow create-spec
 # baton request: filed B-41 (course create-spec) — the next claim starts converse at requested
 ```
 
-`baton request "<one sentence>" --course <course> [--repo DIR] [--tier T] [--branch B]` files ONE
+`baton request "<one sentence>" --workflow <workflow> [--repo DIR] [--branch B]` files ONE
 ticket and pushes it:
 
 - `<items>/<ID>.mdx` — `items` from `.baton/baton.json` (default `tickets`), `ID` the next number
@@ -497,26 +497,26 @@ own words and opens nothing.
 
 ```
 npx baton repo init                       # create-pr, the settings (agent_command among them) and the sync workflow
-npx baton repo init --course bug-report   # a second course beside the first
+npx baton repo init --workflow bug-report   # a second course beside the first
 npx baton tickets check                   # check the tickets as the sync reads them; exit 1 naming every finding (B-111)
-npx baton request "<one sentence>" --course create-spec   # start a course whose product is a spec or a ticket (B-98)
+npx baton request "<one sentence>" --workflow create-spec   # start a course whose product is a spec or a ticket (B-98)
 ```
 
-Each `init --course` writes `.baton/courses/<course>/`: the course file, one stub per leg, and
+Each `init --workflow` writes `.baton/courses/<course>/`: the course file, one stub per leg, and
 one Markdown file of instructions per leg. It also adds the course to `.baton/baton.json`. A
 ticket picks its course with `course:` in its frontmatter, and the arena's `default_course`
 covers the rest.
 
 A runner serves every course its config repository checkout declares — any course its capabilities
 can serve — since the claim answer names the ticket's `course_id` and the runner loads that course
-from the claim's snapshot. One checkout on two courses is one runner on two courses; `--course`
+from the claim's snapshot. One checkout on two courses is one runner on two courses; `--workflow`
 narrows it to one, for a machine that should serve only part of what the checkout declares. Its only
 limit is one leg at a time (at least for now): a runner's legs work in its checkout's working tree,
 so a second runner on the same checkout is still refused:
 
 ```
 npx baton run                    --home ~/src/repo   # every course .baton/baton.json declares
-npx baton run --course create-pr --home ~/src/repo   # narrowed to create-pr
+npx baton run --workflow create-pr --home ~/src/repo   # narrowed to create-pr
 ```
 
 ## The agent that runs the legs
@@ -656,7 +656,7 @@ newer CLI moves the workflow and pinned standard sources without overwriting ins
 overrides.
 
 During development a source may name a branch instead of a commit:
-`baton repo init --course create-pr --source-branch main` writes
+`baton repo init --workflow create-pr --source-branch main` writes
 `github/immediately-run/baton/main/standard-create-pr`, and a hand-written entry may name a branch
 of any repository. Each sync uses the committed selection to resolve the branch anew and loads
 `.baton/courses/<course>/` at that exact commit; the Sync read shows the branch and commit used.
@@ -666,7 +666,7 @@ Baton can accept the new registry.
 
 There is no trust model for a branch source: no default-branch ancestry is checked, and the
 course runs whatever anyone who can push to that branch puts there. So every reader says so —
-`init`, `baton course show`, each sync and each claim:
+`init`, `baton workflow show`, each sync and each claim:
 
 ```
 baton: warning: course create-pr follows branch main of immediately-run/baton (resolved to 1a2b3c4d5e): unpinned, no trust check — for development only; pin a commit for production
@@ -688,7 +688,7 @@ non-regular file. Run it with the CLI built from the recorded source commit
 upgrading the course with `baton repo init` moves the pin. In a checkout that commits standard
 course sources (`.baton/courses/standard-<id>/`, as Baton's own repository does), it also compares
 each source tree with what the checkout builds, reporting changed, missing and extra files. It does
-not rewrite or execute anything. Add `--course <id>` to check one course rather than all of them.
+not rewrite or execute anything. Add `--workflow <id>` to check one course rather than all of them.
 Any finding, or a pin it cannot check, exits nonzero.
 
 ## Overriding a leg
@@ -697,7 +697,7 @@ When your arena does a leg differently in code, not just in prose, replace that 
 and keep everything else:
 
 ```
-npx baton repo init --course create-pr --override review
+npx baton repo init --workflow create-pr --override review
 ```
 
 This writes `.baton/courses/create-pr/legs/review.run.mjs`, yours from then on:
@@ -756,7 +756,7 @@ or buffers it holds the agent's stdin open, the hang B-84 closed — and its std
 stub reads the answer from, so it must pass the agent's stdout through byte for byte and keep
 stderr off it. A wrapper that loses or mangles the last line fails the leg: it owns that failure.
 
-To change how a course places tickets, `npx baton repo init --course <course> --eject stations`
+To change how a course places tickets, `npx baton repo init --workflow <course> --eject stages`
 copies its station function into `.baton/courses/<course>/sync.mjs`, where you can edit it. The
 course is then yours, not the source's: remove its `source` from `.baton/baton.json` first.
 
@@ -775,11 +775,11 @@ which its tickets run on:
 
 ```
 npx baton repo init                       # create-pr
-npx baton repo init --course build-app
+npx baton repo init --workflow build-app
 ```
 
 A request is one ticket, `course: build-app`, saying what to build, often in a sentence —
-`baton request "Build an online version of Blokus" --course build-app` files one, or you write it
+`baton request "Build an online version of Blokus" --workflow build-app` files one, or you write it
 by hand. Each
 of the first four legs drafts one document in `product/<ticket id>/` and stops for the owner:
 
@@ -813,11 +813,11 @@ the owner (2026-10-24) — and so are its two conversations, which Baton neither
 inside a claim for.
 
 ```
-npx baton repo init --course create-spec
+npx baton repo init --workflow create-spec
 ```
 
 A request is one ticket, `course: create-spec`. It starts at `requested` with `converse` queued:
-`baton request "<the specification>" --course create-spec` files it ([above](#starting-a-course-from-one-sentence)),
+`baton request "<the specification>" --workflow create-spec` files it ([above](#starting-a-course-from-one-sentence)),
 or you write the ticket by hand. The owner opens an interactive agent session in a checkout, following that leg's instructions, and
 the two design one new specification file — under `spec/` by convention, wherever the repository
 keeps them — and open its PR on the course's branch pattern. The leg's own `close` appends its

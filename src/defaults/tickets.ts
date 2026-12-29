@@ -174,7 +174,7 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   const lines: string[] = [];
   if (takeover) {
     const at = baton!;
-    lines.push(`${id}: Baton holds it${at.ready ? ` at ${at.ready.station}, ${at.ready.leg} ready` : at.station ? ` at ${at.station}` : ' past its course\'s start'} — you are taking it over, not starting it`);
+    lines.push(`${id}: Baton holds it${at.ready ? ` at ${at.ready.station}, ${at.ready.leg} ready` : at.station ? ` at ${at.station}` : ' past its workflow\'s start'} — you are taking it over, not starting it`);
     const had = prsOf(text);
     for (const p of [...new Set([...had, ...(at.resume?.prs ?? [])])]) lines.push(`  PR: ${p}${had.includes(p) ? '' : ` — Baton's record holds it and the file does not: dibber set ${id} --pr ${p}`}`);
     for (const b of at.resume?.branches ?? []) lines.push(`  branch: ${b} — continue on it, never \`checkout -b\` a new one`);
@@ -182,7 +182,7 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   }
   if (coordinated) {
     if (!baton?.ready) return no(`${id} is not ready in Baton's record`);
-    return { claimable: true, lines: [...lines, `${id}: ready in Baton; take the leg through a Baton runner`] };
+    return { claimable: true, lines: [...lines, `${id}: ready in Baton; take the step through a Baton runner`] };
   }
   lines.push(`${id}: claimable${baton == null ? ' on git\'s word alone (--offline: Baton\'s position is unknown, not refuted)' : ''} — claim it with: dibber claim ${id}`);
   return { claimable: true, lines };
@@ -310,7 +310,7 @@ export { batonTarget } from './sequences';
 
 /** The course's `start` station (B-129): the ticket's `course:`, else the repository's
  *  `default_course`, else `create-pr` — from the checkout's own `.baton/courses/<course>/course.json`, else, with no such
- *  file (a sourced course, a repository with no course code), the standard course's file in
+ *  file (a sourced workflow, a repository with no course code), the standard course's file in
  *  `courses.ts`. Null only for a course that is neither, whose takeover is then undetermined. */
 export function courseStart(root: string, id: string): string | null {
   try {
@@ -536,10 +536,10 @@ export function ticketsHelp(): string[] {
     'are refused, each naming its dibber command.',
     '',
     'check --claimable asks Baton first (B-129): it reads the ticket from Baton with the key -i',
-    'names (or BATON_KEY_FILE) — the board for the station and ready leg, the history for the path,',
+    'names (or BATON_KEY_FILE) — the board for the stage and ready step, the history for the path,',
     'the branch-holder query for the branch — and judges the ticket at the freshly fetched default',
-    'head. A ticket past its course\'s start that git says available is a takeover: it prints the',
-    'station, the ready leg, every PR Baton\'s record holds and each branch to continue on. Baton',
+    'head. A ticket past its workflow\'s start that git says available is a takeover: it prints the',
+    'stage, the ready step, every PR Baton\'s record holds and each branch to continue on. Baton',
     'overrides only a false available: in-progress or in-review in git (the git lock) and a parked',
     'or closed status are not claimable, nor are undone dependencies, another live claim, or a',
     'ticket citing a rule amended since it answered for it until a rules re-read note names the ids',

@@ -87,10 +87,10 @@ export async function answerWord(cx: ReadCtx, { principal, req }: ReadCall, repo
     // No session writes an attestation: an administrator's key is never an owner key
     // (R-BTN-57), and the owner's session — and its path onto the route — is B-76's.
     return principal.role === 'administrator'
-      ? no('an administrator’s session answers no person leg: an administrator’s key is never an owner key (R-BTN-57)')
+      ? no('an administrator’s session answers no person step: an administrator’s key is never an owner key (R-BTN-57)')
       : no('an owner session’s answer is not built (B-76)');
   }
-  if (principal.role === 'runner') return no('a runner cannot answer a person leg (R-BTN-116)');
+  if (principal.role === 'runner') return no('a runner cannot answer a person step (R-BTN-116)');
   const breakGlass = principal.role === 'owner' && req.headers.has('X-Baton-Signed')
     && !req.headers.has('X-Baton-Api-Key') && (await cx.core.humanBreakGlass()).has(principal.cred);
   const { writer, why } = cx.core.admin.decisionAuthority(repository, principal.cred, { administrator: principal.role === 'admin', breakGlass });

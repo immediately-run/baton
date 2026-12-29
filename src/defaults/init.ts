@@ -102,7 +102,7 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
   }
   if (!trees.length && !sourced.length) {
     if (failed) return 1;
-    log(`baton: nothing to check: no .baton/courses/standard-${named ?? '<id>'}/ source tree and no sourced course${named ? ` named ${named}` : ''} in .baton/baton.json`);
+    log(`baton: nothing to check: no .baton/courses/standard-${named ?? '<id>'}/ source tree and no sourced workflow${named ? ` named ${named}` : ''} in .baton/baton.json`);
     return 1;
   }
   requireCleanStubInputs();
@@ -154,16 +154,16 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
     }
   }
   if (!failed) {
-    if (trees.length) log(`baton: ${trees.length} standard course source tree${trees.length === 1 ? ' matches' : 's match'} this checkout's build`);
-    if (sourced.length) log(`baton: ${sourced.length} sourced course${sourced.length === 1 ? ' holds' : 's hold'} no home copies (${overrides} override${overrides === 1 ? '' : 's'}, yours, not compared)`);
+    if (trees.length) log(`baton: ${trees.length} standard workflow source tree${trees.length === 1 ? ' matches' : 's match'} this checkout's build`);
+    if (sourced.length) log(`baton: ${sourced.length} sourced workflow${sourced.length === 1 ? ' holds' : 's hold'} no home copies (${overrides} override${overrides === 1 ? '' : 's'}, yours, not compared)`);
   }
   return failed ? 1 : 0;
 }
 
-/** `baton repo init [--course <standard course>] [--agent opencode|claude-code]
- * [--agent-command <cmd>] [--override <leg>]… [--eject tickets|stations] [--pin owner/name@commit]
- * [--force]` (R-BTN-74, R-BTN-131). Run again with another `--course`, it adds that course beside the first:
- * its files, and its entry in `.baton/baton.json`'s `courses`. With no `--course` it takes the
+/** `baton repo init [--workflow <standard course>] [--agent opencode|claude-code]
+ * [--agent-command <cmd>] [--override <step>]… [--eject tickets|stages] [--pin owner/name@commit]
+ * [--force]` (R-BTN-74, R-BTN-131). Run again with another `--workflow`, it adds that course beside the first:
+ * its files, and its entry in `.baton/baton.json`'s `courses`. With no `--workflow` it takes the
  * repository's `default_course`, else `create-pr`; a repository still on `pr`, the name
  * `create-pr` replaced, keeps its files and gets the new pin only.
  *
@@ -205,7 +205,8 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       if (v === undefined) throw new Error(`${a} needs a value`);
       return v;
     };
-    if (a === '--course') named = value();
+    if (a === '--course') throw new Error('--course was renamed to --workflow');
+    if (a === '--workflow') named = value();
     else if (a === '--source-branch') sourceBranch = value();
     else if (a === '--pin') pin = value();
     else if (a === '--force') force = true;
@@ -224,14 +225,16 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     } else if (a === '--agent-command') agentCommand = value();
     else if (a === '--eject') {
       const v = value();
-      if (v !== 'tickets' && v !== 'stations') throw new Error('--eject: tickets or stations');
-      eject = v;
+      if (v === 'stations') throw new Error('--eject stations was renamed to --eject stages');
+      if (v !== 'tickets' && v !== 'stages') throw new Error('--eject: tickets or stages');
+      // Stages are still placed by the stations function in the course directory.
+      eject = v === 'stages' ? 'stations' : v;
     } else throw new Error(`${a}: not a flag of baton repo init`);
   }
   const root = io.root ?? process.env.BATON_HOME ?? process.cwd();
   if (diff) {
     if (!check || prune || ownCourse || sourceBranch !== null || force || pin !== null || eject || overrides.length || instructions.length || agentNamed || agentCommand !== null) {
-      throw new Error('usage: baton repo init --check --diff BASE HEAD [--course ID]');
+      throw new Error('usage: baton repo init --check --diff BASE HEAD [--workflow ID]');
     }
     const result = await resolvedCourseDiff(root, courseDiffCommit(root, diff[0]), courseDiffCommit(root, diff[1]), { named, localSource: builtInSource });
     if (result) log(result);
@@ -240,11 +243,11 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   const settingsPath = join(root, '.baton', 'baton.json');
   const existing = existsSync(settingsPath) ? (JSON.parse(readFileSync(settingsPath, 'utf8')) as BatonJson) : null;
   if (prune) {
-    if (!existing || argv.some((a) => a !== '--prune' && a !== '--course' && a !== named)) throw new Error('usage: baton repo init --prune [--course <id>] (on an existing home)');
+    if (!existing || argv.some((a) => a !== '--prune' && a !== '--workflow' && a !== named)) throw new Error('usage: baton repo init --prune [--workflow <id>] (on an existing home)');
     return pruneCourses(root, (existing.courses ?? []).filter((c) => !named || c.id === named), log);
   }
   if (check) {
-    if (force || pin || eject || overrides.length || agentNamed || agentCommand != null) throw new Error('--check is read-only and takes only --course');
+    if (force || pin || eject || overrides.length || agentNamed || agentCommand != null) throw new Error('--check is read-only and takes only --workflow');
     return checkStubs(root, existing, named, log);
   }
   const course = named ?? existing?.default_course ?? DEFAULT_COURSE;
@@ -258,9 +261,9 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     return 0;
   }
   if (eject === 'stations') {
-    if (!standard) throw new Error(`--eject stations: ${course} is not a standard course, so there is no default to copy`);
+    if (!standard) throw new Error(`--eject stages: ${course} is not a standard course, so there is no default to copy`);
     if (existing?.courses?.some((c) => c.id === course && c.source)) {
-      throw new Error(`--eject stations: course ${course} names a source, whose station function places its tickets — remove its \`source\` from .baton/baton.json to own the course`);
+      throw new Error(`--eject stages: workflow ${course} names a source, whose station function places its tickets — remove its \`source\` from .baton/baton.json to own the course`);
     }
     const to = join(root, '.baton', 'courses', course, 'sync.mjs');
     if (existsSync(to) && !force) throw new Error(`${relative(root, to)} already exists — it may hold your edits; --force overwrites it`);
@@ -281,7 +284,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   const self = own ?? pinned;
   if (sourceBranch !== null) {
     if (!isSourceBranch(sourceBranch)) throw new Error('--source-branch: expected a valid branch name, not a commit');
-    if (!named || !self || ownCourse || prune || eject) throw new Error('--source-branch requires a sourced --course and cannot be combined with --own, --prune or --eject');
+    if (!named || !self || ownCourse || prune || eject) throw new Error('--source-branch requires a sourced --workflow and cannot be combined with --own, --prune or --eject');
   }
   const sourceOf = (id: string): string | null => (self ? printSource({ provider: DEFAULT_FORGE, namespace: self.namespace, repository: self.repository, ref: self.sha, course: `standard-${id}` }) : null);
   const kept: string[] = [];
@@ -372,8 +375,8 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     return existsSync(file) ? splitCourseFile(JSON.parse(readFileSync(file, 'utf8'))).graph : null;
   };
   if (named == null && standard && standard.id !== course) {
-    if (overrides.length || instructions.length) throw new Error(`course ${course} is now ${standard.id} — \`baton repo init --course ${standard.id}\` scaffolds it first`);
-    // A repository still on `pr` may list sourced courses beside it: the pin and their sources
+    if (overrides.length || instructions.length) throw new Error(`workflow ${course} is now ${standard.id} — \`baton repo init --workflow ${standard.id}\` scaffolds it first`);
+    // A repository still on `pr` may list sourced workflows beside it: the pin and their sources
     // move together here too, as on every init.
     const courses = existing?.courses ?? [];
     refusePin(courses);
@@ -385,13 +388,13 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       log(`baton: ${movedHere.join(', ')} now from ${self!.sha.slice(0, 10)}`);
     }
     writeWorkflow();
-    log(`baton: the workflow's pin moved; course ${course} is now ${standard.id} — its files are kept, and \`baton repo init --course ${standard.id}\` scaffolds the new one`);
+    log(`baton: the sync workflow's pin moved; workflow ${course} is now ${standard.id} — its files are kept, and \`baton repo init --workflow ${standard.id}\` scaffolds the new one`);
     return 0;
   }
   const b = scaffoldable(course);
   requireCleanStubInputs();
   for (const leg of [...overrides, ...instructions]) {
-    if (!runnerLegs(b).includes(leg)) throw new Error(`${overrides.includes(leg) ? '--override' : '--instructions'} ${leg}: ${b.id} has no such leg — its legs are ${runnerLegs(b).join(', ')}`);
+    if (!runnerLegs(b).includes(leg)) throw new Error(`${overrides.includes(leg) ? '--override' : '--instructions'} ${leg}: ${b.id} has no such step — its steps are ${runnerLegs(b).join(', ')}`);
   }
   const pinSource = sourceOf(b.id);
   const selected = pinSource && sourceBranch !== null ? printSource({ ...parseSource(pinSource), ref: sourceBranch }) : pinSource;
@@ -469,7 +472,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       await put(`${coursePath(b.id)}/legs/${leg}.mjs`, async (abs) => writeFileSync(abs, await stubBytes(b, leg)), true);
     }
     await put(`.baton/courses/${b.id}/legs/${leg}${OVERRIDE_SUFFIX}`, (abs) => writeFileSync(abs, overrideSource(b, leg)));
-    log(`baton: .baton/courses/${b.id}/legs/${leg}${OVERRIDE_SUFFIX} — this repository's run of ${leg}; edit it, and the leg script runs it in place of its own`);
+    log(`baton: .baton/courses/${b.id}/legs/${leg}${OVERRIDE_SUFFIX} — this repository's run of ${leg}; edit it, and the step script runs it in place of its own`);
   }
   writeWorkflow();
   await put('tickets/README.md', (abs) => writeFileSync(abs, '# Tickets\n\nOne `*.md` file per ticket; `baton repo init` wrote this directory.\n'));
@@ -498,7 +501,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   // has one once it is.
   await put(`.baton/${WRAPPER_EXAMPLE}`, (abs) => writeFileSync(abs, wrapperExample()));
   if (kept.length) log(`baton: kept ${kept.join(', ')} (already there; --force rewrites Baton's files, never your instructions or overrides)`);
-  log(`baton: .baton/ scaffolded (course ${b.id}: ${b.summary}) — commit it, add tickets/*.md, and the workflow does the rest`);
+  log(`baton: .baton/ scaffolded (workflow ${b.id}: ${b.summary}) — commit it, add tickets/*.md, and the workflow does the rest`);
   return 0;
 }
 
@@ -545,7 +548,7 @@ async function pruneCourses(root: string, courses: CourseEntry[], log: (line: st
 
 export async function showCourseMain(argv: string[], root = process.env.BATON_HOME ?? process.cwd(), log = console.log): Promise<number> {
   const [id, leg] = argv;
-  if (!id || argv.length > 2) throw new Error('usage: baton course show <course> [<leg>]');
+  if (!id || argv.length > 2) throw new Error('usage: baton workflow show <workflow> [<step>]');
   const at = gitText(root, 'rev-parse', 'HEAD');
   const settings = JSON.parse(gitRaw(root, 'show', `${at}:.baton/baton.json`)) as BatonJson;
   const entry = settings.courses?.find((c) => c.id === id);
@@ -557,7 +560,7 @@ export async function showCourseMain(argv: string[], root = process.env.BATON_HO
     if (src?.standard) {
       if (!leg) show('course.json', src.file);
       const legs = runnerLegs(src.standard);
-      if (leg && !legs.includes(leg)) throw new Error(`${id}: no runnable leg ${leg}`);
+      if (leg && !legs.includes(leg)) throw new Error(`${id}: no runnable step ${leg}`);
       for (const name of legs.filter((name) => !leg || name === leg)) {
         const file = join(scratch, `${name}.mjs`);
         await writeStub(src.standard, name, file);
@@ -566,7 +569,7 @@ export async function showCourseMain(argv: string[], root = process.env.BATON_HO
       }
     } else {
       const wanted = (src?.files ?? courseFiles(root, at, id)).filter((f) => f.regular && (!leg || f.path.startsWith(`legs/${leg}.`)));
-      if (!wanted.length) throw new Error(`${id}: no files${leg ? ` for leg ${leg}` : ''}`);
+      if (!wanted.length) throw new Error(`${id}: no files${leg ? ` for step ${leg}` : ''}`);
       for (const f of wanted) show(f.path, f.read().toString('utf8'));
     }
     if (src) for (const f of courseFiles(root, at, id)) {

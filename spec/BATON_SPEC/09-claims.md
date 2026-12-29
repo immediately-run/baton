@@ -484,7 +484,7 @@ history row. R-BTN-122 governs a repeated host-side end.
   ticket, including one the resume record names — a resume record naming any other branch is
   ignored; before opening a change it reuses an open one from that branch. The activities that
   push or open a change record the branch and change in their detail's `resume`.
-- **R-BTN-84 (any leg run can be replayed).** `status: built B-42` `baton leg replay <ticket> <leg> [--run <n>]
+- **R-BTN-84 (any leg run can be replayed).** `status: built B-42` `baton step replay <ticket> <step> [--run <n>]
   [--against <sha>]` re-runs one recorded run on a runner, without a claim and writing nothing to
   Baton.
   - It reads the run from the ticket's history (snapshot sha, contract version) and its inputs

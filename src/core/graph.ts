@@ -59,7 +59,7 @@ export interface Leg {
   /** R-BTN-116: a person leg's expiry — unanswered this long, it reaches `reached`; null with none. */
   expires: { afterS: number; reached: string } | null;
   /** R-BTN-82/R-BTN-84: false when the leg has side effects outside git and its forge, so
-   *  `baton leg replay` refuses it. True unless the course file marks `"replay_safe": false`. */
+   *  `baton step replay` refuses it. True unless the course file marks `"replay_safe": false`. */
   replaySafe: boolean;
   /** R-BTN-167: how long one run may take (the spec's `deadline_s`), null with none. */
   maxDuration: number | null;
@@ -286,7 +286,7 @@ export interface EntryRequirement {
 /**
  * R-BTN-111 (B-52): a course's signature — its **input**, the `start` station's `entry`, and
  * its **output**, each `end` station's — the two contracts another course composes against.
- * `baton course test` prints it and the repository's stats carry it per course. A view of the
+ * `baton workflow test` prints it and the repository's stats carry it per course. A view of the
  * file like `legNeedsOf`, defensive over an unvalidated one: the kit prints it before the file
  * is judged, and the stats read it after. The conditions its legs may raise (R-BTN-160) are
  * `signatureConditions`' half of it (B-234).

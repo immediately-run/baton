@@ -69,8 +69,8 @@ const LINE = {
   },
 };
 
-describe('the course layout (B-212 item 1)', () => {
-  it('places a four-station course in four ranks and keeps the local tag', () => {
+describe('the workflow layout (B-212 item 1)', () => {
+  it('places a four-station workflow in four ranks and keeps the local tag', () => {
     const l = courseLayout(LINE);
     expect(l.stations.map((s) => [s.id, s.rank])).toEqual([['s-one', 0], ['s-two', 1], ['s-three', 2], ['s-four', 3]]);
     expect(l.tags[0]).toMatchObject({ leg: 'l-back', station: 's-three' });
@@ -89,7 +89,7 @@ describe('the course layout (B-212 item 1)', () => {
     expect(new Set(l.chips.map(c => c.leg))).toEqual(new Set(['x', 'y', 'far', 'twin']));
   });
 
-  it('reads anything as a course file without throwing', () => {
+  it('reads anything as a workflow file without throwing', () => {
     for (const junk of [null, 7, 'x', [], {}, { stations: 3, legs: 'no' }, { legs: { a: null, b: { from: 4, to: [{}, 'z'] } } }]) {
       const l = courseLayout(junk);
       expect(l.width).toBeGreaterThan(0);

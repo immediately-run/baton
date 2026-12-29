@@ -29,7 +29,7 @@ function Children({ read, repository }: { read: Read<ChildrenAnswer>; repository
           empty="This ticket has no children."
           columns={[
             { head: 'Ticket', cell: (c) => <TicketLink id={c.ticket_id} repository={repository} />, rowHeader: true },
-            { head: 'Station', cell: (c) => (c.closed ? <span className="mut">closed as <Text mono value={c.closed.as} /> <RelTime at={c.closed.closed_at} /></span> : c.station ? <Text mono value={c.station} /> : dash) },
+            { head: 'Stage', cell: (c) => (c.closed ? <span className="mut">closed as <Text mono value={c.closed.as} /> <RelTime at={c.closed.closed_at} /></span> : c.station ? <Text mono value={c.station} /> : dash) },
             { head: 'Blocked', cell: (c) => (c.blocked ? <StatusMark tone="warn" label="blocked" /> : <span className="mut">no</span>) },
           ]}
         />
@@ -62,18 +62,18 @@ function Runs({ base, legs, repository }: { base: string; legs: string[]; reposi
   const failed = reads.find((r) => r.error && r.data === undefined);
   const waiting = reads.some((r) => r.data === undefined && !r.error);
   return (
-    <Section title="Leg runs" count={waiting ? undefined : rows.length} hint="Each run of each leg on the path">
-      {legs.length === 0 ? <Empty>No leg has run and none is queued.</Empty> : (
+    <Section title="Step runs" count={waiting ? undefined : rows.length} hint="Each run of each step on the path">
+      {legs.length === 0 ? <Empty>No step has run and none is queued.</Empty> : (
         <>
-          {failed?.error ? <ErrorNote error={failed.error} what="A leg’s runs" /> : null}
+          {failed?.error ? <ErrorNote error={failed.error} what="A step’s runs" /> : null}
           {waiting && rows.length === 0 ? <Loading /> : (
             <Table
-              label="Leg runs"
+              label="Step runs"
               rows={rows}
               rowKey={(r, i) => `${r._leg} ${r.run} ${i}`}
-              empty="No run of these legs is recorded."
+              empty="No run of these steps is recorded."
               columns={[
-                { head: 'Leg', cell: (r) => <><Text mono value={r._leg} /> <span className="mut">run <Text value={r.run} /></span></>, rowHeader: true },
+                { head: 'Step', cell: (r) => <><Text mono value={r._leg} /> <span className="mut">run <Text value={r.run} /></span></>, rowHeader: true },
                 { head: 'Runner', cell: (r) => (typeof r.runner === 'number' ? <RunnerLink runner={{ runner_id: r.runner, hostname: `runner ${r.runner}` }} repository={repository} /> : dash) },
                 { head: 'Started', cell: (r) => <RelTime at={r.started_at} /> },
                 { head: 'Ended', cell: (r) => (r.ended_at != null ? <RelTime at={r.ended_at} /> : <span className="mut">running</span>) },

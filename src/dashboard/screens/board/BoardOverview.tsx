@@ -53,8 +53,8 @@ export function OfferIssues({ repository, conditions, ready }: { repository: str
   return <div id="offer-issues" tabIndex={-1}><Section title={closed.size || ready.some(r => r.failed_rule === 'intake') ? 'New offers paused' : 'Queue warnings'} tone="warn">
     <Band tone="warn">
       <p>{closed.size || ready.some(r => r.failed_rule === 'intake')
-        ? 'Check the recovery plan before claiming new work. A station pause also defers expedited and direct claims.'
-        : 'Queues are over their limits. Check intake on each course before taking action.'}</p>
+        ? 'Check the recovery plan before claiming new work. A stage pause also defers expedited and direct claims.'
+        : 'Queues are over their limits. Check intake on each workflow before taking action.'}</p>
       <ul className="bd-links">
         {[...causes].map(([key, { course, leg, depth, limit, id }]) => {
           const to = integer(id) && id > 0 ? pathOrNull('repository/conditions/{condition}', { repository, condition: String(id) }) : null;
@@ -66,7 +66,7 @@ export function OfferIssues({ repository, conditions, ready }: { repository: str
         {[...fallback].map((course) => {
           const to = course && pathOrNull('repository/courses/{course}', { repository, course });
           return <li key={JSON.stringify(course)}>
-            <Text mono value={course ?? 'Course not reported'} />: The course has paused new offers (intake). Queue-limit details unavailable.
+            <Text mono value={course ?? 'Workflow not reported'} />: The workflow has paused new offers (intake). Queue-limit details unavailable.
             {to && <> <Link to={to}>Review recovery plan</Link></>}
           </li>;
         })}

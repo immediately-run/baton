@@ -1,5 +1,5 @@
 import { verifiedArtifactBase } from '../../src/runner/contracts';
-// runner-replay.test.ts — `baton leg replay`'s pure half (BATON_SPEC §9.8 R-BTN-84; B-190): the
+// runner-replay.test.ts — `baton step replay`'s pure half (BATON_SPEC §9.8 R-BTN-84; B-190): the
 // flags (unknown ones refused, never dropped), which run the flags name (by number, by id, the
 // newest), R-BTN-144's replay environment (the allowlist — nothing of the runner's own keeps),
 // the version check's comparison (a moved version or read digest is a mismatch; a pinned source
@@ -67,12 +67,12 @@ describe('parseReplayArgs: the flags, unknown ones refused', () => {
     expect(() => parseReplayArgs([...base, '--wibble'], ENV)).toThrow(/not a flag/);
     expect(() => parseReplayArgs(['T-1', 'implement', '-i', ...key], ENV)).toThrow(/<repository>:<id>/);
     expect(() => parseReplayArgs(['docs:T-1', 'implement'], ENV)).toThrow(/-i KEY/);
-    expect(() => parseReplayArgs(['docs:T-1', 'Implement', '-i', ...key], ENV)).toThrow(/leg id/);
+    expect(() => parseReplayArgs(['docs:T-1', 'Implement', '-i', ...key], ENV)).toThrow(/step id/);
   });
   it('--help answers the usage before any credential or network work', async () => {
     const lines: string[] = [];
     expect(await replayMain(['--help'], { log: (l) => lines.push(l), env: ENV })).toBe(0);
-    expect(lines[0]).toMatch(/^baton leg replay <repository>:<ticket> <leg>/);
+    expect(lines[0]).toMatch(/^baton step replay <repository>:<ticket> <step>/);
   });
 });
 

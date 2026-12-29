@@ -89,18 +89,18 @@ afterEach(() => {
 });
 
 describe('CourseGraph (B-212 item 2)', () => {
-  it('marks the blocked leg as an edge, never a station, and the over-queue leg with its intake', () => {
+  it('marks the blocked step as an edge, never a stage, and the over-queue step with its intake', () => {
     const c = course();
     expect(c.legs.map((l) => legMark(l))).toEqual(['ready', 'blocked', 'backing-off', 'running']);
     const picks: Picked[] = [];
-    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} onPick={(p) => picks.push(p)} label="the course" />);
+    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} onPick={(p) => picks.push(p)} label="the workflow" />);
     const nodes = [...document.querySelectorAll('.cg-node')];
     expect(nodes.map((n) => n.getAttribute('data-station'))).toEqual(STATIONS);
     expect(nodes.map((n) => n.querySelector('.cg-count')!.textContent)).toEqual(['235', '2', '0', '0']);
-    expect(nodes[3].getAttribute('aria-label')).toContain('end of course');
+    expect(nodes[3].getAttribute('aria-label')).toContain('end of workflow');
     expect(document.querySelector('.cg-node.cg-blocked')).toBeNull();
     expect(document.querySelector('svg[aria-hidden="true"] .cg-edge.cg-blocked')?.getAttribute('stroke-dasharray')).toBe('6 5');
-    const blocked = screen.getByRole('button', { name: `Leg ${LEGS[1]}: 3 blocked, 1 running, 1 ready` });
+    const blocked = screen.getByRole('button', { name: `Step ${LEGS[1]}: 3 blocked, 1 running, 1 ready` });
     expect(blocked.classList.contains('cg-blocked')).toBe(true);
     expect(blocked.textContent).toContain('▲ 3  ● 1  ○ 1');
     expect(document.querySelector('.cg-queue')?.textContent).toBe('intake closed');
@@ -155,13 +155,13 @@ describe('CourseGraph (B-212 item 2)', () => {
     first.state = { ...first.state, held: 4, ready: 0,
       at: { [STATIONS[0]]: { held: 4, ready: 0, blocked: 0, backing_off: 0, waiting: 0 } } };
     renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} label="map" />);
-    expect(screen.getByRole('button', { name: `Leg ${LEGS[0]}: 4 held; queue 4 of 2 · over limit` }).textContent).toContain('‖ 4');
+    expect(screen.getByRole('button', { name: `Step ${LEGS[0]}: 4 held; queue 4 of 2 · over limit` }).textContent).toContain('‖ 4');
     expect(document.querySelector('.cg-node')!.textContent).toContain('4/2');
     expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByText('‖ held')).toHaveLength(1);
     expect(screen.queryByText('intake closed')).toBeNull();
   });
 
-  it('S-BTN-457: running checks and rework are visible only at the station with the running claim', () => {
+  it('S-BTN-457: running checks and rework are visible only at the stage with the running claim', () => {
     const c = course();
     const file = { ...FILE, legs: { ...FILE.legs,
       audit: { from: STATIONS.slice(0, 2), to: STATIONS.slice(0, 2), drawn_as: 'check' } } };
@@ -189,7 +189,7 @@ describe('CourseGraph (B-212 item 2)', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 
-  it('S-BTN-457: uses course order to break saturation ties and ignores unbounded queues', () => {
+  it('S-BTN-457: uses workflow order to break saturation ties and ignores unbounded queues', () => {
     const c = course();
     const a = c.legs[0];
     const b = leg(1, 0, 2, { queue: { depth: 8, max_queue: 4, over: true, intake: 'closed' } });
@@ -205,20 +205,20 @@ describe('CourseGraph (B-212 item 2)', () => {
   });
 
   it('draws hostile names as text, and reads a file of any shape', () => {
-    const file = { start: HOSTILE, stations: { [HOSTILE]: { label: HOSTILE }, b: {} }, legs: { [`leg ${HOSTILE}`]: { from: HOSTILE, to: 'b', label: HOSTILE } } };
+    const file = { start: HOSTILE, stations: { [HOSTILE]: { label: HOSTILE }, b: {} }, legs: { [`step ${HOSTILE}`]: { from: HOSTILE, to: 'b', label: HOSTILE } } };
     renderWithShell(<CourseGraph file={file} stations={[]} legs={[]} label={HOSTILE} />);
     expect(document.querySelector('img')).toBeNull();
     expect(document.querySelector('.cg-node')!.getAttribute('aria-label')).toContain(HOSTILE);
-    expect(document.querySelector('.cg-node')!.getAttribute('title')).toContain(`${HOSTILE} — Station`);
-    expect(document.querySelector('.cg-chip')!.getAttribute('title')).toContain(`${HOSTILE} — Leg`);
+    expect(document.querySelector('.cg-node')!.getAttribute('title')).toContain(`${HOSTILE} — Stage`);
+    expect(document.querySelector('.cg-chip')!.getAttribute('title')).toContain(`${HOSTILE} — Step`);
     expect(fileLeg({ legs: { a: { requires: 'x', outputs: 7, max_runs: 'many' } } }, 'a')).toEqual({ kind: null, requires: [], maxRuns: null, maxQueue: null, timeoutS: null, outputs: [] });
     expect(fileLeg(FILE, LEGS[0])).toEqual({ kind: null, requires: ['cap-make'], maxRuns: 3, maxQueue: 2, timeoutS: 5400, outputs: ['out-result'] });
     expect(fileLeg(null, 'a').requires).toEqual([]);
   });
 });
 
-describe('the Courses list (B-212 item 3)', () => {
-  it('S-BTN-457: elides long progress lines and separates a station pause from multiple queue warnings', async () => {
+describe('the Workflows list (B-212 item 3)', () => {
+  it('S-BTN-457: elides long progress lines and separates a stage pause from multiple queue warnings', async () => {
     const c = course({ summary: true, intake: 'open' });
     c.course.file = { ...FILE, stations: { ...FILE.stations, extra: {}, another: {} } };
     Object.assign(c.stations[1], { paused: true });
@@ -228,25 +228,25 @@ describe('the Courses list (B-212 item 3)', () => {
       '/v1/repositories/docs/courses/course-a?summary=1&since=7d': c,
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
-    const card = await screen.findByRole('link', { name: /6 stations/ });
-    expect(card.textContent).toContain(`${STATIONS[0]} → … → ${STATIONS[3]} · 6 stations · 4 legs`);
-    expect(card.textContent).toContain(`Station pause: ${STATIONS[1]}`);
+    const card = await screen.findByRole('link', { name: /6 stages/ });
+    expect(card.textContent).toContain(`${STATIONS[0]} → … → ${STATIONS[3]} · 6 stages · 4 steps`);
+    expect(card.textContent).toContain(`Stage pause: ${STATIONS[1]}`);
     expect(card.textContent).toContain('1 more over limit');
     expect(card.textContent).not.toContain('Intake closed');
   });
 
-  it('S-BTN-457: makes each course a single link with progress, pressure and refusal', async () => {
+  it('S-BTN-457: makes each workflow a single link with progress, pressure and refusal', async () => {
     const { calls } = mockFetch({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
       '/v1/repositories/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
       '/v1/repositories/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
-    await screen.findByRole('heading', { name: 'Courses' });
+    await screen.findByRole('heading', { name: 'Workflows' });
     await screen.findByText(/stays in force/);
     const cards = [...document.querySelectorAll('.course-card')] as HTMLElement[];
     expect(cards.length).toBe(2);
-    expect(within(screen.getByRole('list', { name: 'Courses' })).getAllByRole('link')).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Workflows' })).getAllByRole('link')).toHaveLength(2);
     expect(screen.getByRole('link', { name: /course-a v7/ }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
     expect(cards[0].querySelector('.course-line')!.textContent).toBe(STATIONS.join(' → '));
     expect(cards[0].textContent).toContain(`239 tickets on it · 18 ${STATIONS[3]} / 24 h`);
@@ -258,20 +258,20 @@ describe('the Courses list (B-212 item 3)', () => {
     expect(document.querySelector('img')).toBeNull();
     expect(cards[0].querySelector('.cg-map')).toBeNull();
     // A course whose only file was refused.
-    expect(cards[1].textContent).toContain('No file of this course was ever accepted.');
+    expect(cards[1].textContent).toContain('No file of this workflow was ever accepted.');
     expect(cards[1].textContent).toContain('No version is in force.');
     // The summary read only: no full course read, no ticket page.
     expect(calls.map((c) => c.path).sort()).toEqual(['/v1/repositories/docs/courses', '/v1/repositories/docs/courses/course-a?summary=1&since=7d', '/v1/repositories/docs/courses/course-b?summary=1&since=7d']);
   });
 
-  it('says so when the repository has no course', async () => {
+  it('says so when the repository has no workflow', async () => {
     mockFetch({ '/v1/repositories/docs/courses': { courses: [] } });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos });
-    expect(await screen.findByText(/This repository has no course/)).toBeDefined();
+    expect(await screen.findByText(/This repository has no workflow/)).toBeDefined();
   });
 });
 
-describe('the course page (B-223)', () => {
+describe('the workflow page (B-223)', () => {
   it('S-BTN-289: promotes the next current check when the largest excess has expired advice', () => {
     const c = course();
     for (const i of [0, 1]) {
@@ -287,7 +287,7 @@ describe('the course page (B-223)', () => {
     expect(screen.getAllByText('Check 1')).toHaveLength(1);
   });
 
-  it('S-BTN-459: distinguishes a station pause without a queue warning from a warning with open intake', () => {
+  it('S-BTN-459: distinguishes a stage pause without a queue warning from a warning with open intake', () => {
     const c = course({ entries: [{ leg: LEGS[0], pending: 2, paused: [STATIONS[1]] }] });
     const warning = c.legs[0].queue;
     c.legs[0].queue = { ...warning, depth: 1, over: false };
@@ -307,7 +307,7 @@ describe('the course page (B-223)', () => {
     expect(screen.queryByText(/direct claim or expedite/)).toBeNull();
   });
 
-  it('S-BTN-289: each queue has its own target; stale data removes the plan and an open course needs none', () => {
+  it('S-BTN-289: each queue has its own target; stale data removes the plan and an open workflow needs none', () => {
     const c = course();
     c.legs[1].queue = { depth: 28, max_queue: 15, over: true, intake: 'closed',
       recovery: { notice: null, held: 28, groups: [{ reason: 'owner', count: 28, oldest: NOW }], stalled: 0 } };
@@ -329,7 +329,7 @@ describe('the course page (B-223)', () => {
     expect(screen.queryByText(/offers paused/)).toBeNull();
   });
 
-  it('S-BTN-289: confirms only the selected open decision, separately from the previous leg and model suggestion', async () => {
+  it('S-BTN-289: confirms only the selected open decision, separately from the previous step and model suggestion', async () => {
     const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
     const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
     const recovery = answer.legs[0].queue.recovery!;
@@ -437,23 +437,23 @@ describe('the course page (B-223)', () => {
     expect(summary.textContent).toContain('No reliable reopening estimate');
     expect(summary.textContent).toContain('1 compatible at capacity · 1 missing protocol');
     expect(summary.textContent).toContain('Check when compatible sessions will free up');
-    expect(screen.getByText('Course map and configuration').parentElement?.hasAttribute('open')).toBe(false);
+    expect(screen.getByText('Workflow map and configuration').parentElement?.hasAttribute('open')).toBe(false);
     fireEvent.click(screen.getByText('Inspect capacity and affected tickets'));
     fireEvent.click(within(summary).getByText(/2 tickets · 1 compatible/));
     expect(within(summary).getByText('runner:check')).toBeDefined();
-    expect(screen.getByRole('region', { name: 'Queue throughput' }).textContent).toContain('0 changed station');
+    expect(screen.getByRole('region', { name: 'Queue throughput' }).textContent).toContain('0 changed stage');
     fireEvent.click(screen.getByText(/Hourly figures/));
     const hourly = screen.getByRole('table', { name: 'Queue changes by hour' });
     expect(within(hourly).getAllByRole('columnheader').map(h => h.textContent))
-      .toEqual(['Hour', 'Entered', 'Left queue', 'Leg finished', 'Changed station', 'Returns', 'Depth']);
+      .toEqual(['Hour', 'Entered', 'Left queue', 'Step finished', 'Changed stage', 'Returns', 'Depth']);
     expect(within(hourly).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['—', '—', '1', '0', '—', '4']);
-    expect(screen.getByText(/Top next legs/).textContent).toContain('1 to ' + LEGS[2]);
+    expect(screen.getByText(/Top next steps/).textContent).toContain('1 to ' + LEGS[2]);
     const attention = screen.getByRole('region', { name: 'Operator attention' });
     expect(attention.textContent).toContain('Waiting for a person · 1');
     expect(attention.textContent).toContain('1 claimed · 0 started');
     fireEvent.click(within(attention).getByText('Ticket outcomes'));
     expect(within(attention).getByText('docs:T-1').closest('a')?.getAttribute('href')).toBe('/repositories/docs/tickets/T-1');
-    expect(screen.getByRole('table', { name: 'Active leg executions' }).textContent).toContain('(n=4)');
+    expect(screen.getByRole('table', { name: 'Active step executions' }).textContent).toContain('(n=4)');
   });
 
   it('S-BTN-289: distinguishes paused sessions from claims that can finish', async () => {
@@ -481,10 +481,10 @@ describe('the course page (B-223)', () => {
     goTo('/repositories/docs/courses/course-a');
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     const summary = await screen.findByRole('region', { name: 'Factory health' });
-    expect(summary.textContent).toContain('Station limits govern new admissions');
+    expect(summary.textContent).toContain('Stage limits govern new admissions');
     expect(summary.textContent).not.toContain('reopening estimate');
     fireEvent.click(await screen.findByText('Recovery controls and supporting evidence'));
-    fireEvent.click(screen.getByText('Course map and configuration'));
+    fireEvent.click(screen.getByText('Workflow map and configuration'));
     const warning = await screen.findByText(/owner action needed/);
     expect(within(warning).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/T-7');
     expect(screen.getByText(/4 pending · paused by/).textContent).toContain(`paused by ${STATIONS[1]}`);
@@ -511,20 +511,20 @@ describe('the course page (B-223)', () => {
     expect(document.querySelector('[data-faded="true"]')).toBeNull();
   });
 
-  it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {
+  it('opens an edge’s panel of runs and a stage’s panel of resting tickets, and loads the tickets by cursor', async () => {
     const { calls } = mockFetch({
       [base]: course({ tickets: PAGE1, next_cursor: 'cur-2' }),
       [`${base}?cursor=cur-2`]: course({ tickets: PAGE2 }),
     });
     goTo('/repositories/docs/courses/course-a');
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
-    await screen.findByRole('heading', { level: 1, name: 'Course course-a' });
-    fireEvent.click(screen.getByText('Course map and configuration'));
+    await screen.findByRole('heading', { level: 1, name: 'Workflow course-a' });
+    fireEvent.click(screen.getByText('Workflow map and configuration'));
     fireEvent.click(screen.getByText(/Ticket history and paths/));
     fireEvent.click(screen.getByText(/Statistics, overrides/));
     expect(document.querySelector('.cg-map')).not.toBeNull();
-    const rows = within(screen.getByRole('table', { name: 'The course’s legs' })).getAllByRole('row');
-    expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
+    const rows = within(screen.getByRole('table', { name: 'The workflow’s steps' })).getAllByRole('row');
+    expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Step', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
     expect([...rows[1].children].map((c) => c.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ intake closed', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
     expect([...rows[2].children].map((c) => c.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
     expect(rows[2].children[9].textContent).toBe('1 d');
@@ -532,38 +532,38 @@ describe('the course page (B-223)', () => {
     // The blocked edge: its panel.
     const edge = document.querySelector(`.cg-chip[data-leg="${LEGS[1]}"]`)!;
     fireEvent.click(edge);
-    const panel = screen.getByRole('region', { name: 'The chosen leg' });
+    const panel = screen.getByRole('region', { name: 'The chosen step' });
     expect(edge.getAttribute('aria-pressed')).toBe('true');
     expect(new URLSearchParams(location.search).get('focus')).toBe(`leg:${LEGS[1]}`);
     expect(document.querySelectorAll('.cg-node[data-faded="true"]')).toHaveLength(2);
-    expect(screen.getByRole('complementary', { name: 'Map details' }).textContent).toContain('Forward leg');
+    expect(screen.getByRole('complementary', { name: 'Map details' }).textContent).toContain('Forward step');
     expect(panel.textContent).toContain('kindperson');
-    const blocked = within(panel).getByRole('table', { name: 'Blocked tickets of the leg, by kind and when found' });
+    const blocked = within(panel).getByRole('table', { name: 'Blocked tickets of the step, by kind and when found' });
     expect(within(blocked).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['▲ capabilityduring a run2docs:T-7, docs:T-8', '▲ ticketbefore a start1docs:T-9']);
-    const runs = within(panel).getByRole('table', { name: 'The leg’s runs in the window' });
+    const runs = within(panel).getByRole('table', { name: 'The step’s runs in the window' });
     const run = within(runs).getAllByRole('row')[1];
     expect(run.textContent).toContain('2 · r_0002');
     // The runner links its page; the log directory is text beside the CLI line (R-BTN-128).
     expect(within(run).getByRole('link', { name: 'host-a / s-4' }).getAttribute('href')).toBe('/repositories/docs/runners/4');
     expect(run.textContent).toContain('/var/log/baton/r_0002');
     expect(run.textContent).toContain('/var/log/baton/r_0002');
-    expect(run.textContent).not.toContain('baton leg log');
+    expect(run.textContent).not.toContain('baton step log');
     expect(run.textContent).toContain('example-org/sessions:a/b.jsonl');
     // An unlisted session host is drawn as a neutral label, not an address or a link.
     expect(run.textContent).not.toContain('https://evil.example/s/9');
-    expect(within(run).queryByRole('link', { name: /Open leg page/ })).toBeNull();
+    expect(within(run).queryByRole('link', { name: /Open step page/ })).toBeNull();
     expect(document.querySelector('a[href^="https://evil"]')).toBeNull();
 
     // A station: its resting tickets, linking their pages (the claimed one is not resting).
     fireEvent.click(document.querySelector(`.cg-node[data-station="${STATIONS[0]}"]`)!);
-    const station = screen.getByRole('region', { name: 'The chosen station' });
+    const station = screen.getByRole('region', { name: 'The chosen stage' });
     expect(within(station).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['docs:T-1', '/repositories/docs/tickets/T-1'], ['docs:T-2', '/repositories/docs/tickets/T-2']]);
     expect(station.textContent).toContain('Showing 2 of 235');
     fireEvent.click(document.querySelector(`.cg-node[data-station="${STATIONS[1]}"]`)!);
-    expect(screen.getByRole('region', { name: 'The chosen station' }).textContent).toContain('Its resting tickets are on a page not loaded yet.');
+    expect(screen.getByRole('region', { name: 'The chosen stage' }).textContent).toContain('Its resting tickets are on a page not loaded yet.');
 
     // The tickets table, then a second page by cursor.
-    const table = screen.getByRole('table', { name: 'The tickets on the course' });
+    const table = screen.getByRole('table', { name: 'The tickets on the workflow' });
     expect(within(table).getAllByRole('row').length).toBe(1 + 3);
     expect(within(table).getAllByRole('row')[3].textContent).toContain(`${LEGS[0]} → ${STATIONS[1]}`);
     expect(within(table).getAllByRole('row')[3].textContent).toContain(`${LEGS[1]} (running)`);
@@ -580,19 +580,19 @@ describe('the course page (B-223)', () => {
     expect(within(last).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/repositories/docs/tickets/T-8', '/repositories/docs/tickets/T-1', '/repositories/docs/tickets/T-9']);
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     // The station panel now holds the second page's resting ticket too.
-    expect(screen.getByRole('region', { name: 'The chosen station' }).textContent).toContain('docs:T-8');
+    expect(screen.getByRole('region', { name: 'The chosen stage' }).textContent).toContain('docs:T-8');
 
     // Off-graph rows and the stats tables, as the read gives them.
     expect(screen.getByRole('heading', { name: 'Off-graph transitions' }).closest('section')!.textContent).toContain('docs:T-5');
-    const waits = screen.getByRole('table', { name: 'Each leg’s wait and run times in the window' });
+    const waits = screen.getByRole('table', { name: 'Each step’s wait and run times in the window' });
     expect(within(waits).getAllByRole('row')[1].textContent).toBe(`${LEGS[0]}10821.5 h (max 2.5 h, n 10)12 min (max 13 min, n 8)3 (oldest 2 h)`);
     const ends = screen.getByRole('table', { name: 'Claims ended in the window, by reason and detail' });
     expect(within(ends).getAllByRole('row')[1].textContent).toBe(`released:cannot-finish:spec${HOSTILE}2`);
-    expect(screen.getByRole('table', { name: 'Suspensions in the window, by station' }).textContent).toContain(`${STATIONS[2]}ci1`);
+    expect(screen.getByRole('table', { name: 'Suspensions in the window, by stage' }).textContent).toContain(`${STATIONS[2]}ci1`);
     expect(document.body.textContent).toContain('Advice overridden: 1 — docs:T-3');
   });
 
-  it('?since= round-trips, and an unknown course is “No such course”', async () => {
+  it('?since= round-trips, and an unknown workflow is “No such workflow”', async () => {
     const { calls } = mockFetch({
       [`${base}?since=3d`]: course({ tickets: [], window: { since: NOW - 3 * 24 * H, until: NOW } }),
       [`${base}?since=7d`]: course({ tickets: [] }),
@@ -609,12 +609,12 @@ describe('the course page (B-223)', () => {
     expect(calls.map((c) => c.path)).toEqual([`${base}?since=3d`, `${base}?since=7d`]);
     first.unmount();
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'nope' })} />, { repos });
-    expect(await screen.findByRole('heading', { name: 'No such course' })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'No such workflow' })).toBeDefined();
   });
 });
 
 describe('course-agnostic (B-212 item 4, B-223 item 3)', () => {
-  it('no station, leg or course name of a course is a word of the screens’ source', () => {
+  it('no stage, step or workflow name of a workflow is a word of the screens’ source', () => {
     const root = resolve(import.meta.dirname, '../../src/dashboard');
     const files = ['courseMapLayout', 'courseParts', 'timeline'].map((f) => join(root, 'lib', `${f}.ts`)).concat(
       ['courses', 'runners'].flatMap((d) => readdirSync(join(root, 'screens', d)).map((f) => join(root, 'screens', d, f))));

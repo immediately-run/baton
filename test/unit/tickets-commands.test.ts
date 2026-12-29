@@ -340,7 +340,7 @@ describe('baton repo init and baton tickets check: the generated page (B-112)', 
     const said: string[] = [];
     const pin = git(ROOT, 'remote', 'get-url', 'origin');
     expect(pin).toContain('github');
-    await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
+    await initMain(['--workflow', 'create-pr'], { root: dir, log: (l) => said.push(l) });
     expect(said).toContain(`baton: tickets/${PAGE_NAME} — how tickets work in this repository, generated`);
     const want = readFileSync(page, 'utf8');
     expect(want).toContain('# How tickets work');
@@ -358,7 +358,7 @@ describe('baton repo init and baton tickets check: the generated page (B-112)', 
     // --quiet keeps stdout for the exit code.
     expect(run(dir, 'check', '--repo', dir, '--quiet')).toMatchObject({ code: 1, out: '' });
     // init --force writes it again, and the check passes.
-    await initMain(['--course', 'create-pr', '--force'], { root: dir, log: () => {} });
+    await initMain(['--workflow', 'create-pr', '--force'], { root: dir, log: () => {} });
     expect(readFileSync(page, 'utf8')).toBe(want);
     expect(run(dir, 'check', '--repo', dir).code).toBe(0);
     expect(existsSync(join(dir, 'tickets', 'README.md'))).toBe(true);
@@ -379,7 +379,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const dir = initRepo();
     const { initMain } = await CLI_MODULE();
     const said: string[] = [];
-    await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
+    await initMain(['--workflow', 'create-pr'], { root: dir, log: (l) => said.push(l) });
     const version = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
     expect(config(dir)).toEqual({
       store: 'roadmap',
@@ -392,7 +392,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     // A second init changes nothing and says nothing of it.
     const again: string[] = [];
-    await initMain(['--course', 'create-pr'], { root: dir, log: (l) => again.push(l) });
+    await initMain(['--workflow', 'create-pr'], { root: dir, log: (l) => again.push(l) });
     expect(again.filter((l) => l.includes('.dibber'))).toEqual([]);
     expect(said.filter((l) => l.includes('pins dibber'))).toEqual([]);
   }, 60_000);
@@ -401,7 +401,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const dir = initRepo({ dibber: '0.5.0' });
     const { initMain } = await CLI_MODULE();
     const said: string[] = [];
-    await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
+    await initMain(['--workflow', 'create-pr'], { root: dir, log: (l) => said.push(l) });
     expect(said).toContain("baton: .baton/baton.json pins dibber 0.5.0, which refuses the whole id Baton's coordinator prints — pin 0.6.0 or later (or drop the setting for this release's 0.7.1), or dibber new fails");
   }, 60_000);
 
@@ -411,17 +411,17 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     writeFileSync(join(dir, '.dibber', 'config.json'), JSON.stringify({ store: 'tickets', ids: 'numeric', mine: true }));
     const { initMain } = await CLI_MODULE();
     const said: string[] = [];
-    await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
+    await initMain(['--workflow', 'create-pr'], { root: dir, log: (l) => said.push(l) });
     expect(config(dir)).toMatchObject({ store: 'tickets', ids: 'numeric', mine: true, prefix: 'FLDH', coordinator: { next: expect.arrayContaining(['ticket-<prefix>', '--coordinator']) } });
     expect(said).toContain('baton: .dibber/config.json — added prefix, coordinator: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     expect(said).toContain('baton: .dibber/config.json kept — its store is "tickets", .baton/baton.json says "roadmap"');
     // A coordinator of the repository's own is kept as written.
     writeFileSync(join(dir, '.dibber', 'config.json'), JSON.stringify({ store: 'roadmap', prefix: 'FLDH', coordinator: { next: ['node', 'cli/baton.mjs', 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] } }));
-    await initMain(['--course', 'create-pr'], { root: dir, log: () => {} });
+    await initMain(['--workflow', 'create-pr'], { root: dir, log: () => {} });
     expect((config(dir).coordinator as { next: string[] }).next[0]).toBe('node');
     // A file that is not a settings object is refused, never overwritten.
     writeFileSync(join(dir, '.dibber', 'config.json'), '[1]');
-    await expect(initMain(['--course', 'create-pr'], { root: dir, log: () => {} })).rejects.toThrow('.dibber/config.json: not a JSON object');
+    await expect(initMain(['--workflow', 'create-pr'], { root: dir, log: () => {} })).rejects.toThrow('.dibber/config.json: not a JSON object');
     expect(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8')).toBe('[1]');
   }, 60_000);
 });

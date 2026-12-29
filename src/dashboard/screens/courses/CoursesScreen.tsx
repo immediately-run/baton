@@ -40,11 +40,11 @@ function Progress({ course: c }: { course: CourseAnswer }) {
   const first = over[0];
   return <>
     <p className="course-line">{line.length > 5 && end
-      ? <><Text value={line[0]} /> → … → <Text value={end} /> · {line.length} stations · {c.legs.length} legs</>
+      ? <><Text value={line[0]} /> → … → <Text value={end} /> · {line.length} stages · {c.legs.length} steps</>
       : <Text value={line.join(' → ')} />}</p>
     <p>{c.counts.tickets} tickets on it{ends.map(s => <span key={s.station}> · {s.arrived_today} <Text mono value={s.station} /> / 24 h</span>)}</p>
     {c.intake === 'closed' && <strong className="tone-warn">Intake closed{!first && !paused.length && ' · cause unavailable'}</strong>}
-    {paused.length > 0 && <span className="tone-warn">Station pause: <Text value={paused.map(s => s.station).join(', ')} /></span>}
+    {paused.length > 0 && <span className="tone-warn">Stage pause: <Text value={paused.map(s => s.station).join(', ')} /></span>}
     {first && <span className="tone-warn">Queue warning: <Text mono value={first.leg} /> · {first.queue.depth} queued, limit {first.queue.max_queue}
       {over.length > 1 && <> · {over.length - 1} more over limit</>}</span>}
     {!!c.deadlocks?.length && <span className="tone-warn">{c.deadlocks.length} closed wait group(s)</span>}
@@ -57,7 +57,7 @@ function CourseCard({ repository, id, read }: { repository: string; id: string; 
   const body = <>
     <strong><Text mono value={id} /> {c?.course.version != null && <span className="mut">v{c.course.version}</span>}</strong>
     {c ? <>
-      {c.course.file != null ? <Progress course={c} /> : <p>No file of this course was ever accepted.</p>}
+      {c.course.file != null ? <Progress course={c} /> : <p>No file of this workflow was ever accepted.</p>}
       <RefusedNotice course={c} />
     </> : read.error ? <ErrorNote error={read.error} /> : <Loading />}
   </>;
@@ -72,15 +72,15 @@ export function CoursesScreen({ params }: ScreenProps) {
   const summaries = useReads(ids.map((id) => `${base}/${encodeURIComponent(id)}?summary=1&since=${LIST_WINDOW}`)) as Read<CourseAnswer>[];
   return (
     <>
-      <PageHeader title="Courses" sub="Check which queues are slowing new work and what will reopen them." />
+      <PageHeader title="Workflows" sub="Check which queues are slowing new work and what will reopen them." />
       <ReadGate read={list} entity="repository" id={repository}>
         {() => (ids.length === 0
-          ? <Empty>This repository has no course. Its sync posts them from <CliLine>.baton/</CliLine>.</Empty>
-          : <ul className="course-cards" aria-label="Courses">{ids.map((id, i) => ({ id, read: summaries[i] }))
+          ? <Empty>This repository has no workflow. Its sync posts them from <CliLine>.baton/</CliLine>.</Empty>
+          : <ul className="course-cards" aria-label="Workflows">{ids.map((id, i) => ({ id, read: summaries[i] }))
             .sort((a, b) => Number(b.read.data?.intake === 'closed') - Number(a.read.data?.intake === 'closed'))
             .map(({ id, read }) => <CourseCard key={id} repository={repository} id={id} read={read} />)}</ul>)}
       </ReadGate>
-      <p className="mut course-foot">Open a course for its recovery plan, map and leg statistics.</p>
+      <p className="mut course-foot">Open a workflow for its recovery plan, map and step statistics.</p>
     </>
   );
 }

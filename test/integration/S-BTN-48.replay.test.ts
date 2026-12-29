@@ -1,6 +1,6 @@
 // S-BTN-48 contracts and replay, the replay half (BATON_SPEC §9.8 R-BTN-84, §8.4 R-BTN-143/
 // R-BTN-144, §5.5 R-BTN-82; B-190), Node only: a real repository, a real runner claim, and
-// `baton leg replay` re-running the recorded run without a claim. The runner reports each run's
+// `baton step replay` re-running the recorded run without a claim. The runner reports each run's
 // inputs at its start — the ticket's version and the digest of what its source's `read`
 // returned, stored in `leg_run_inputs` beside the head the holder reported — and replay: runs
 // the recorded run writing nothing to Baton, in R-BTN-144's replay environment (no

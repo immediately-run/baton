@@ -477,7 +477,7 @@ describe('the standard courses (R-BTN-131)', () => {
 
   it('pr names create-pr for a repository scaffolded before, and is no longer scaffolded', () => {
     expect(builtIn('pr')?.id).toBe('create-pr');
-    expect(() => scaffoldable('pr')).toThrow('--course pr: renamed create-pr');
+    expect(() => scaffoldable('pr')).toThrow('--workflow pr: renamed create-pr');
     expect(() => scaffoldable('epic')).toThrow('the CLI scaffolds create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec, spec-to-tickets');
     expect(builtIn('epic')).toBeUndefined();
   });

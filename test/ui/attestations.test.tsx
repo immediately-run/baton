@@ -26,7 +26,7 @@ const row = (id: number, over: Partial<Attestation> = {}): Attestation => ({
   domain: null, at: NOW - 60_000, lapses_at: null, revoked_at: null, ...over,
 });
 const list = (attestations: Attestation[], over: Partial<AttestationList> = {}): AttestationList => ({
-  attestations, writable_types: [], writable_why: 'an administrator’s session answers no person leg', types: ['std:decision@1'], not_built: { store: 'B-146', session_write: 'B-76' }, ...over,
+  attestations, writable_types: [], writable_why: 'an administrator’s session answers no person step', types: ['std:decision@1'], not_built: { store: 'B-146', session_write: 'B-76' }, ...over,
 });
 const draw = (answer: AttestationList | ((c: Call) => AttestationList), actions: Action[] = actionsFor('administrator') as Action[]) => {
   const fetched = mockFetch({ [PATH]: typeof answer === 'function' ? (c: Call) => ({ body: answer(c) }) : answer });
@@ -79,7 +79,7 @@ describe('the Attestations screen (B-213)', () => {
     draw(list([row(1)]), [entry]);
     await screen.findByRole('heading', { name: 'Add attestation' });
     expect(screen.queryByRole('button', { name: /Add attestation/ })).toBeNull();
-    expect(screen.getByText(/This page writes no attestation/).textContent).toContain('an administrator’s session answers no person leg');
+    expect(screen.getByText(/This page writes no attestation/).textContent).toContain('an administrator’s session answers no person step');
     cleanup();
     draw(list([row(1)], { writable_types: ['std:decision@1'], writable_why: null }), [entry]);
     const button = await screen.findByRole('button', { name: /Add attestation/ });

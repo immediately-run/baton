@@ -3,7 +3,7 @@
 // takes the session claim, checks out the ticket's branch, installs the `pre-push` fence and
 // starts the holder; `status` reads the claims this checkout holds; `release` ends one. The
 // holder (`hold`, started detached by `claim`) renews the lease and serves the leg's channel —
-// `baton leg done | suspend | release | raise | output | status` with BATON_SOCKET set — checking
+// `baton step done | suspend | release | raise | output | status` with BATON_SOCKET set — checking
 // each move as a runner does before it forwards it (R-BTN-72, R-BTN-108). The fence (`fence`,
 // the hook's command) asks `branch-holder` with the person's key and refuses a push to a ticket
 // branch the person no longer holds. The holder is no runner; the leg's own commands never see
@@ -64,14 +64,14 @@ interface ClaimState {
 }
 
 const USAGE = [
-  'usage: baton session claim <repository>:<ticket> [-i KEY] [--leg LEG] [--lease SECONDS] [--url URL] [--home NAME]',
+  'usage: baton session claim <repository>:<ticket> [-i KEY] [--step STEP] [--lease SECONDS] [--url URL] [--home NAME]',
   '       baton session status',
   '       baton session release [<claim id> | <repository>:<ticket>]',
   '',
-  'A session claim (R-BTN-372) holds a ticket\'s leg for you, in this checkout, with your own key: an',
+  'A session claim (R-BTN-372) holds a ticket\'s step for you, in this checkout, with your own key: an',
   'owner\'s key of the ticket\'s arena. `claim` checks out the ticket\'s branch, installs a pre-push',
-  'fence and starts a small process that renews the lease and serves the leg\'s channel; work the',
-  'leg, then end it with `baton leg done --reached <station> --next <leg>` (BATON_SOCKET as printed).',
+  'fence and starts a small process that renews the lease and serves the step\'s channel; work the',
+  'step, then end it with `baton step done --reached <stage> --next <step>` (BATON_SOCKET as printed).',
 ].join('\n');
 
 export async function sessionMain(argv: string[], over: Partial<SessionIo> = {}): Promise<number> {
@@ -92,7 +92,7 @@ export async function sessionMain(argv: string[], over: Partial<SessionIo> = {})
 // ── the commands ────────────────────────────────────────────────────────────────────────────
 
 async function claim(io: SessionIo, argv: string[]): Promise<number> {
-  const f = parseFlags(argv, ['-i', '--identity', '--leg', '--lease', '--url', '--home'], ['--no-hold']);
+  const f = parseFlags(argv, ['-i', '--identity', '--step', '--lease', '--url', '--home'], ['--no-hold']);
   const ticket = f.positional[0];
   if (f.positional.length !== 1 || !ticket) throw new Error(USAGE);
   if (!ticket.includes(':')) throw new Error(`${ticket}: name the ticket with its repository, <repository>:<id> (R-BTN-372)`);
@@ -105,7 +105,7 @@ async function claim(io: SessionIo, argv: string[]): Promise<number> {
 
   const answer = await call(io, url, key, 'POST', '/v1/session/claims', {
     request_id: `session-${randomBytes(8).toString('hex')}`, ticket_id: ticket,
-    ...(f.values['--leg'] ? { leg: f.values['--leg'] } : {}), ...(lease !== undefined ? { lease_timeout_s: lease } : {}),
+    ...(f.values['--step'] ? { leg: f.values['--step'] } : {}), ...(lease !== undefined ? { lease_timeout_s: lease } : {}),
   });
   if (!answer.ok) { io.err(refusal('the claim', answer.json)); return 1; }
   const a = answer.json as ClaimAnswer;
@@ -228,7 +228,7 @@ export async function fence(io: SessionIo, argv: string[], input: string): Promi
 
 /**
  * `baton session hold --state FILE`: renews the claim's lease (R-BTN-372) and serves the leg's
- * channel until the claim ends — by a move, a delivered release, the leg's deadline or a lapse.
+ * channel until the claim ends — by a move, a delivered release, the step's deadline or a lapse.
  * A move is checked as the runner checks it (`decide`, the outputs, the station's entry) against
  * the course the claim's snapshot holds, then forwarded as the claim's advance or end.
  */
@@ -486,14 +486,14 @@ function printBrief(io: SessionIo, st: ClaimState, a: ClaimAnswer, brief: ClaimA
   io.out([
     `${st.ticket_id} — ${brief.title ?? ''}`.trim(),
     `claim ${st.claim_id}: ${st.leg} from ${st.station}, on ${st.branch}`,
-    `lease ${st.lease_timeout_s}s, renewed by the holder; ends ${when(st.lease_ends_at)} if it stops${st.deadline_at ? ` · the leg's deadline ${when(st.deadline_at)}` : ''}`,
+    `lease ${st.lease_timeout_s}s, renewed by the holder; ends ${when(st.lease_ends_at)} if it stops${st.deadline_at ? ` · the step's deadline ${when(st.deadline_at)}` : ''}`,
     brief.path ? `ticket: ${brief.path}` : '',
     brief.handoff_url ? `hand-off: ${brief.handoff_url}` : '',
     brief.outputs.length ? `outputs: ${brief.outputs.map((o) => `${o.name}${o.schema ? ` (${o.schema})` : ''}`).join(', ')}` : '',
     a.lapsed_head ? `the claim before yours lapsed at ${a.lapsed_head}; the branch continues from there` : '',
     `instructions: ${instructions}${text == null ? ' (none at the snapshot)' : ''}`,
     `export BATON_SOCKET=${st.socket}`,
-    'end the leg with `baton leg done --reached <station> --next <leg>` (or suspend, release); `baton session release` gives it back',
+    'end the step with `baton step done --reached <stage> --next <step>` (or suspend, release); `baton session release` gives it back',
   ].filter(Boolean).join('\n'));
   if (text != null) io.out(`\n${text}`);
 }

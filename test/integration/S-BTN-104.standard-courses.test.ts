@@ -1,5 +1,5 @@
 // S-BTN-104 the standard courses (BATON_SPEC §15 S-BTN-104, R-BTN-131; B-28): a fresh repository
-// runs `baton repo init`, then `--course bug-report` and `--course decision`, with three tickets —
+// runs `baton repo init`, then `--workflow bug-report` and `--workflow decision`, with three tickets —
 // one on each — and syncs with no course code of its own. The bug report's legs commit their
 // closing state into their own tickets (B-100); the decision's owner answers in the ticket's
 // `answer:`. Must hold: each ticket starts at its course's start with its start leg queued; the
@@ -93,8 +93,8 @@ const nextOf = (id: string) => rows('SELECT leg, state, waiting_on FROM ticket_n
 describe('S-BTN-104 the standard courses', () => {
   it('create-pr, bug-report and decision side by side: each from its start; the bug report by its markers; the decision on its answer', async () => {
     expect(await init(repo.dir)).toBe(0);
-    expect(await init(repo.dir, '--course', 'bug-report')).toBe(0);
-    expect(await init(repo.dir, '--course', 'decision')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'bug-report')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'decision')).toBe(0);
     repo.write('tickets/t1.md', '---\nid: T-1\ntitle: Build it\n---\n');
     repo.write('tickets/b1.md', '---\nid: B-1\ntitle: The save button does nothing\ncourse: bug-report\n---\n\n## trace\n\nWhat the trace found.\n\n## origin\n\nWhere it began.\n\n## dedupe\n\nThe dedupe verdict.\n\n## fold\n\nThe fold.\n\n## prevent\n\nThe prevention weighed.\n');
     repo.write('tickets/d1.md', '---\nid: D-1\ntitle: Which prevention?\ncourse: decision\n---\n\n## prepare\n\nThe packet.\n');
@@ -144,7 +144,7 @@ describe('S-BTN-104 the standard courses', () => {
   }, 120_000);
 
   it('a repository on the marker courses alone syncs with no forge facts and no token', async () => {
-    expect(await init(repo.dir, '--course', 'draft-ticket')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'draft-ticket')).toBe(0);
     const settings = JSON.parse(readFileSync(join(repo.dir, '.baton', 'baton.json'), 'utf8'));
     expect(settings.courses.map((c: { id: string }) => c.id)).toEqual(['draft-ticket']);
     repo.write('tickets/r1.md', '---\nid: R-1\ntitle: File the export ticket\ncourse: draft-ticket\n---\n');

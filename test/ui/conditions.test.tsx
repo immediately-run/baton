@@ -34,7 +34,7 @@ const condition = (id: number, over: Partial<Condition> = {}): Condition => ({
 const question = (over: Partial<Question> = {}): Question => ({
   ticket_id: 'docs:P', leg: 'leg-p', asks: 'owner', title: 'P — a fixture', question_id: 'q-1', url: null, severity: 'high',
   options: [{ id: 'ship', reached: 'station-a', action: 'moves the ticket to ‘station-a’' }, { id: 'hold', reached: 'station-b' }],
-  answerable: false, why: 'an administrator’s session answers no person leg', human_only: false, ...over,
+  answerable: false, why: 'an administrator’s session answers no person step', human_only: false, ...over,
 });
 const needs = (over: Partial<NeedsYou> = {}): NeedsYou => ({
   repository: 'docs', conditions: [], questions: [], held_posts: 0, server_time: NOW, ...over,
@@ -179,14 +179,14 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('a person leg’s options are text with the CLI line and the read’s reason, never buttons', async () => {
+  it('a person step’s options are text with the CLI line and the read’s reason, never buttons', async () => {
     const { calls } = renderList(needs({ questions: [question(), question({ ticket_id: 'docs:Q', answerable: true, why: null, human_only: true })] }));
     await screen.findByRole('heading', { name: 'Needs you' });
     const [denied, mine] = rowsOf();
     expect(within(denied).queryByRole('button')).toBeNull();
     expect([...denied.querySelectorAll('.cli')].map((c) => c.textContent)).toEqual(['baton decision answer -i KEY docs:P ship', 'baton decision answer -i KEY docs:P hold']);
     expect(denied.querySelector('.needs-options')!.textContent).toContain('moves the ticket to ‘station-a’');
-    expect(denied.querySelector('.needs-why')!.textContent).toBe('This page cannot answer it — an administrator’s session answers no person leg. KEY is an owner key of this repository, or a human-only key.');
+    expect(denied.querySelector('.needs-why')!.textContent).toBe('This page cannot answer it — an administrator’s session answers no person step. KEY is an owner key of this repository, or a human-only key.');
     // Even where the read says the caller may answer, the page posts nothing: the line is the caller's to run.
     expect(within(mine).queryByRole('button')).toBeNull();
     expect(mine.querySelector('.needs-why')!.textContent).toBe('Your key may answer: run the line where the key is.');
@@ -201,10 +201,10 @@ describe('the Conditions list (B-219 item 1)', () => {
     ] }));
     await screen.findByRole('heading', { name: 'Needs you' });
     const [ok, bad, asked] = rowsOf();
-    const link = within(ok).getByRole('link', { name: /Open leg page/ });
-    expect([link.getAttribute('href'), link.getAttribute('rel'), link.textContent]).toEqual(['https://claude.ai/s/r_1', 'noopener noreferrer', 'Open leg page (claude.ai)']);
-    expect(within(bad).queryByRole('link', { name: /Open leg page/ })).toBeNull();
-    expect(bad.querySelector('.unlinked')!.textContent).toBe('Open leg page');
+    const link = within(ok).getByRole('link', { name: /Open step page/ });
+    expect([link.getAttribute('href'), link.getAttribute('rel'), link.textContent]).toEqual(['https://claude.ai/s/r_1', 'noopener noreferrer', 'Open step page (claude.ai)']);
+    expect(within(bad).queryByRole('link', { name: /Open step page/ })).toBeNull();
+    expect(bad.querySelector('.unlinked')!.textContent).toBe('Open step page');
     // A condition's own url on a host outside the repository's web_base is text too.
     expect(asked.querySelector('.unlinked')!.textContent).toBe('where it is asked');
     expect(asked.querySelector('a.ext')).toBeNull();
@@ -379,7 +379,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     const section = await screen.findByRole('region', { name: 'Needs you' });
     const summaries = [...section.querySelectorAll('.inbox-group > summary')];
     expect(summaries.map((s) => s.firstElementChild?.textContent)).toEqual([
-      'Contract refused', 'Retries exhausted', 'Question', 'future.kind', 'Queued legs waiting 15 minutes or more',
+      'Contract refused', 'Retries exhausted', 'Question', 'future.kind', 'Queued steps waiting 15 minutes or more',
     ]);
     expect(summaries[1].textContent).toContain('3 entriesAvailable in this sessionnormal');
     expect(summaries[1].textContent).toContain('Largest wait: 61 on docs:A');
@@ -472,7 +472,7 @@ describe('the Resolve page (B-219 item 2)', () => {
     return { ...fetched, ...view };
   };
 
-  it('S-BTN-289: a queue notice explains automatic reopening and leads to the course without dead-end restart text', async () => {
+  it('S-BTN-289: a queue notice explains automatic reopening and leads to the workflow without dead-end restart text', async () => {
     renderOne(() => shown({ type: 'baton.queue-over', disposition: 'notify', ticket: null, ticket_id: null,
       restarts: null, detail: { course: 'course-a', leg: 'test', depth: 28, max_queue: 15 } }));
     const link = await screen.findByRole('link', { name: 'Review recovery plan' });
@@ -502,7 +502,7 @@ describe('the Resolve page (B-219 item 2)', () => {
     const { store } = renderOne(() => shown(closed ? { outcome: 'closed', closed_at: NOW, closed_how: 'resolved', unblocks: [] } : {}));
     expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('▲Waiting on a personhigh');
     expect(document.querySelector('.page-sub')!.textContent).toBe('Condition 4 on docs:A — A — a fixture');
-    expect(document.querySelector('.kv')!.textContent).toContain('stands atstation-a · next leg leg-b');
+    expect(document.querySelector('.kv')!.textContent).toContain('stands atstation-a · next step leg-b');
     expect(document.querySelector('.resolve-restarts')!.textContent).toBe('retry (default) — run it againpark — hold it');
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByText('This session cannot resolve the condition.')).toBeDefined();
@@ -520,7 +520,7 @@ describe('the Resolve page (B-219 item 2)', () => {
 
   it('an interaction request shows its session link and takes no restart; a hostile value is text', async () => {
     renderOne(() => shown({ type: 'interact', disposition: 'notify', restarts: null, default: null, url: 'https://claude.ai/s/r_1', leg: HOSTILE, ticket: { ticket_id: 'docs:A', title: HOSTILE, station: HOSTILE } }));
-    const link = await screen.findByRole('link', { name: /Open leg page/ });
+    const link = await screen.findByRole('link', { name: /Open step page/ });
     expect(link.getAttribute('href')).toBe('https://claude.ai/s/r_1');
     expect(screen.getByText(/takes no restart/)).toBeDefined();
     expect(document.querySelector('img')).toBeNull();

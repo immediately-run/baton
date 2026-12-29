@@ -36,7 +36,7 @@ Designs for this section that are not built are on the proposal page
     is for development, and a protected arena (R-BTN-188) accepts one too: the warning is the
     safeguard, not a refusal, because course development is iterative everywhere and a forced pin
     per change invites workarounds that leave Baton out. A runner opts into this mode under
-    R-BTN-72. Every reader of one — `baton repo init`, `baton course show`, the sync
+    R-BTN-72. Every reader of one — `baton repo init`, `baton workflow show`, the sync
     and a runner's claim — prints `baton: warning: course <id> follows branch <branch> of
     <owner>/<name> (resolved to <sha10>): unpinned, no trust check — for development only; pin a
     commit for production` (`init`, which reads no commit, omits the commit), and the sync
@@ -65,7 +65,7 @@ Designs for this section that are not built are on the proposal page
     worktree of that commit, never in `ctx.checkout`.
   - **`baton repo init`** (R-BTN-127) writes a standard course's `courses[]` entry with the source
     at the CLI's own commit, and the sync workflow, which pins the CLI by version.
-    `--course <id> --source-branch <branch>` instead follows that branch without changing the
+    `--workflow <id> --source-branch <branch>` instead follows that branch without changing the
     workflow pin. Re-run with
     a newer CLI it moves the pin and each pinned source together, never a branch source, and rewrites none of a sourced
     course's files in the config repository: the newer course arrives through its source. It
@@ -75,8 +75,8 @@ Designs for this section that are not built are on the proposal page
     sourced standard course's directory in the config repository that is not a leg override —
     against the pinned source, with the CLI at that pin — and each committed
     `.baton/courses/standard-<id>/` source tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
-    it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
-  - **`baton repo init --check --diff BASE HEAD [--course ID]`** reads only committed Git
+    it cannot check. With no `--workflow` it takes `default_course`, else `create-pr`.
+  - **`baton repo init --check --diff BASE HEAD [--workflow ID]`** reads only committed Git
     snapshots, resolving listed courses as the sync does without running their code. It compares all
     listed courses unless one is named, using one observed head per unpinned branch per comparison.
     It prints changes to the course version and minimum runner version, start and end, and each
@@ -619,7 +619,7 @@ Designs for this section that are not built are on the proposal page
     versions it `accepts` (default: the producer's current) and `required` (default true).
   - **Protocol needs.** `requires.capabilities` includes the protocol capabilities (R-BTN-133)
     computed from the leg's stamp and from the standard schemas its inputs and outputs name,
-    including through their base chains. The standard renderer writes the needs; `baton course
+    including through their base chains. The standard renderer writes the needs; `baton workflow
     test` names each leg and missing capability. An unstamped script or an override that receives
     the entire context is reported as unchecked, not refused for lack of a stamp.
   - **Outputs** are envelopes (R-BTN-108). A pointer `uri` is `git:<owner>/<name>@<commit>:<path>`,
@@ -668,7 +668,7 @@ Designs for this section that are not built are on the proposal page
     only its own courses' schemas, never a `std:` id. `$ref` and `x-baton-base` resolve among
     the same arena's schemas and `std:`.
   - **Refinement.** A schema may name one base, `"x-baton-base": "<id>@<version>"`. A value is
-    valid when valid against its schema **and** every schema up its base chain. `baton course
+    valid when valid against its schema **and** every schema up its base chain. `baton workflow
     test` checks statically that each schema refines its base: the same or narrower `type`;
     every base `required` still required; shared properties refining recursively; a new property
     only where the base's `additionalProperties` allows; `enum` a subset, `const` equal, bounds
@@ -686,7 +686,7 @@ Designs for this section that are not built are on the proposal page
     states (R-BTN-149). Outside the grammar is a schema error. The same engine reads capability
     `values` (R-BTN-121).
   - **One validator**, `src/shared/schema.mjs`, with no dependency, is imported by the server,
-    the CLI and runner, the sync and `baton course test`.
+    the CLI and runner, the sync and `baton workflow test`.
 - **R-BTN-109 (station entry requirements).** `status: built B-53` A station may name what any leg arriving at it
   must have produced: `"entry": [{"output": <name>, "schema": "<id>@<version>"}, …]`.
   - **Baton checks presence and identity** at an `advance` or `end` whose `reached` is the
@@ -734,7 +734,7 @@ Designs for this section that are not built are on the proposal page
   a new version.
 - **R-BTN-111 (a course's signature).** `status: built` A course's **input** is its `start` station's `entry`;
   its **output** is each end station's; its signature also lists the conditions its legs may
-  raise (R-BTN-160). `baton course test` prints it, and the arena's stats carry it per
+  raise (R-BTN-160). `baton workflow test` prints it, and the arena's stats carry it per
   course.
   - **`spawns`.** A leg that files children declares `"spawns": {"course": <id> | [<id>…] |
     "*", "provides": [<output>…]}`: the course its children run, several, or `"*"` for any
@@ -904,7 +904,7 @@ Designs for this section that are not built are on the proposal page
     until the owner adopts it (R-BTN-39). A leg added later changes no queued leg. A selection
     want open when the new file is accepted is withdrawn, and a new one made under the new
     course; a verdict answering the withdrawn want is refused `not-open`.
-- **The test kit.** `baton course test <repository root> <course>` (R-BTN-127), run by a config
+- **The test kit.** `baton workflow test <repository root> <workflow>` (R-BTN-127), run by a config
   repository's CI on a PR that changes `.baton/` (R-BTN-133), starts a local Baton, posts the
   PR's board with the proposed `.baton/` and needs no production access. It fails when:
   - the file fails R-BTN-69's validation, or a field's own rule;
@@ -933,7 +933,7 @@ Designs for this section that are not built are on the proposal page
 - **R-BTN-131 (the standard courses).** `status: partly B-28 B-356 B-464 B-521` A standard course is one the baton repository ships
   with the CLI, under `src/defaults/`: `create-pr` (the default), `review-pr`, `bug-report`,
   `draft-ticket`, `decision`, `build-app`, `create-spec` and `spec-to-tickets`. An arena
-  scaffolds one with `baton repo init --course <id>` and needs no course code of its own.
+  scaffolds one with `baton repo init --workflow <id>` and needs no course code of its own.
   "Standard" names where they live, not a privilege: core imports nothing from them
   (R-BTN-50), and the CLI reads them as any course. They assume no particular deployment and
   run under every preset.
@@ -945,7 +945,7 @@ Designs for this section that are not built are on the proposal page
     own `select.mjs` (R-BTN-205), choosing over the inline outputs its legs return and the
     facts the sync attests; the others use the default selector.
   - **Request courses.** A course whose file carries `starts_from: request` is entered by
-    `baton request "<one sentence>" --course <course>` (R-BTN-127); no other course is.
+    `baton request "<one sentence>" --workflow <workflow>` (R-BTN-127); no other course is.
     The command files one ticket (R-BTN-74's source): the id from R-BTN-199's allocator, the
     sentence as `title` and `description`, `status: available` and `tags: [request]`. It pushes
     it as one commit to the default branch, from a throwaway worktree, retrying on a moved
@@ -1039,7 +1039,7 @@ Designs for this section that are not built are on the proposal page
     of its own `run`, keeping its own `close`. Its position must be an edge. An override keeps
     the leg's contract `version`.
   - **A runner serves every course its arena declares**, each at its version (rule 9 per
-    course); `--course <id>` narrows that to one, and a course the arena does not declare is
+    course); `--workflow <id>` narrows that to one, and a course the arena does not declare is
     refused at startup. So is an arena held by another live runner. The claim answer's
     `course_id` names the ticket's course, which the runner loads as R-BTN-72 specifies.
     A claim runs one leg at a time.

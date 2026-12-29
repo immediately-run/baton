@@ -239,7 +239,7 @@ export function checkRaise(type: string, declared: Map<string, ConditionDeclarat
 }
 
 /**
- * R-BTN-111's condition half, for the signature `baton course test` prints: the types a course's
+ * R-BTN-111's condition half, for the signature `baton workflow test` prints: the types a course's
  * legs may raise — the course's own declarations, and the standard ones (less `baton`, core's
  * alone) except where a leg narrows them. A narrowing leg lists its own.
  */

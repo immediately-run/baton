@@ -33,8 +33,8 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
     ['severity', <Text value={c.severity} />],
     ...(queue ? [] : [
       ['ticket', <TicketLink id={c.ticket_id} repository={repository} />],
-      ['stands at', c.ticket?.station ? <><Text mono value={c.ticket.station} />{c.ticket.next_leg ? <> · next leg <Text mono value={c.ticket.next_leg} /></> : null}</> : <span className="mut">—</span>],
-      ['raised by leg', <Text mono value={c.leg} />],
+      ['stands at', c.ticket?.station ? <><Text mono value={c.ticket.station} />{c.ticket.next_leg ? <> · next step <Text mono value={c.ticket.next_leg} /></> : null}</> : <span className="mut">—</span>],
+      ['raised by step', <Text mono value={c.leg} />],
     ] as [ReactNode, ReactNode][]),
     ['raised', <><RelTime at={c.raised_at} /> · <UtcTime at={c.raised_at} /></>],
     ['outcome', <Text mono value={c.outcome} />],
@@ -57,12 +57,12 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
       )}
       {interact && open ? (
         <Band tone="warn">
-          <p>A leg asks a person into its session. {c.url ? <ExtLink href={c.url} kind="session" showHost /> : <span className="mut">Baton holds no link for it.</span>}</p>
+          <p>A step asks a person into its session. {c.url ? <ExtLink href={c.url} kind="session" showHost /> : <span className="mut">Baton holds no link for it.</span>}</p>
         </Band>
       ) : null}
       {queue && <Band tone={open ? 'warn' : undefined}>
         <p><Text mono value={c.detail?.leg} /> · recorded depth <Text value={c.detail?.depth} /> · limit <Text value={c.detail?.max_queue} /></p>
-        <p>This notice clears automatically when the queue returns to its limit. Check the course for station watermarks that control intake separately.</p>
+        <p>This notice clears automatically when the queue returns to its limit. Check the workflow for stage watermarks that control intake separately.</p>
         {course && <Link to={course}>Review recovery plan</Link>}
       </Band>}
       <Section title="The condition">

@@ -63,7 +63,7 @@ export function hostOf(href: string): string {
 export function ExtLink({ href, kind, children, showHost, join }: { href: unknown; kind?: LinkKind; children?: ReactNode; showHost?: boolean; join?: number | null }) {
   const ctx = useLinkContext();
   const safe = safeHref(href, ctx, kind);
-  const label = children ?? (kind === 'session' ? 'Open leg page' : textOf(href));
+  const label = children ?? (kind === 'session' ? 'Open step page' : textOf(href));
   if (safe === null) return <span className="unlinked">{label}</span>;
   const joins = kind === 'session' && typeof join === 'number';
   return (

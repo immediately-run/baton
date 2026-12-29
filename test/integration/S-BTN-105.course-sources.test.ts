@@ -256,7 +256,7 @@ export async function run(ctx, standard) {
     const remote = join(dir, '.git', 'fixture-origin');
     const agent = join(dir, 'decision-agent.sh');
     writeFileSync(agent, '#!/bin/sh\ncat "$BATON_INSTRUCTIONS" > instruction.log\n', { mode: 0o755 });
-    await initMain(['--course', 'decision', '--agent-command', agent], { root: dir, log: () => {} });
+    await initMain(['--workflow', 'decision', '--agent-command', agent], { root: dir, log: () => {} });
     const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     settings.default_course = 'decision';
     settings.courses = settings.courses.filter((c: { id: string }) => c.id === 'decision');

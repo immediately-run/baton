@@ -114,7 +114,7 @@ git --git-dir="$WORK/home.git" config receive.denyNonFastForwards true
 git --git-dir="$WORK/home.git" config receive.denyDeletes true
 git clone -q "$WORK/home.git" "$WORK/home" || die "clone failed"
 cd "$WORK/home" || die "clone failed"
-run "$BATON repo init --course create-pr --agent-command true" || die "could not scaffold the scratch home"
+run "$BATON repo init --workflow create-pr --agent-command true" || die "could not scaffold the scratch home"
 rm -rf .github   # a plain home runs no Actions
 node -e 'const f=".baton/baton.json",j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.baton_url=process.argv[1];j.ticket_prefix="DR";require("fs").writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$ORIGIN"
 for n in 1 2 3; do
@@ -253,7 +253,7 @@ expect_worker_refusal 403 forbidden W1 beat drill-compromised
 run "$BATON blocked -i '$WORK/keys/drill_owner' home:DR-1"
 
 note "runbook 2 — stop the fleet's hands: the bar, the release, nothing new claimed"
-run "$BATON owner -i '$WORK/keys/drill_owner' bar home --course '*' --tag fleet:drill --applies claim+advance --release-holders --reason compromise-drill"
+run "$BATON owner -i '$WORK/keys/drill_owner' bar home --workflow '*' --tag fleet:drill --applies claim+advance --release-holders --reason compromise-drill"
 echo "waiting for the alarm's release (a minute) and the fleet runner's next beat…"
 RELEASE_ID=''
 for _ in $(seq 1 30); do

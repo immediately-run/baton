@@ -121,7 +121,7 @@ describe('the governance screens (B-200)', () => {
     await screen.findByRole('table', { name: 'Owner bars' });
     const bars = tableText(container, 'Owner bars');
     expect(bars.map((b) => [b[0], b[1], b[2], b[3], b[4], b[5]])).toEqual([
-      ['4', '▲in force', 'every course', 'family:x', 'every leg', 'claim'],
+      ['4', '▲in force', 'every workflow', 'family:x', 'every step', 'claim'],
       ['7', '○scheduled', 'course-a', 'family:y', 'leg-aleg-b', 'claim+advance'],
     ]);
     expect([bars[0][7], bars[0][9], bars[1][8], bars[1][10]]).toEqual(['until lifted', HOSTILE, '● yes', 'mcp: key-9']);

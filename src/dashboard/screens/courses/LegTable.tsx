@@ -13,12 +13,12 @@ export function LegTable({ file, legs, onPick }: { file: unknown; legs: readonly
   return (
     <div className="legs-table">
     <Table
-      label="The course’s legs"
+      label="The workflow’s steps"
       rows={legs}
       rowKey={(l) => l.leg}
-      empty="The course file names no leg."
+      empty="The workflow file names no step."
       columns={[
-        { head: 'Leg', rowHeader: true, cell: (l) => (onPick ? <button type="button" className="btn btn-quiet" onClick={() => onPick(l.leg)}><Text mono value={l.leg} /></button> : <Text mono value={l.leg} />) },
+        { head: 'Step', rowHeader: true, cell: (l) => (onPick ? <button type="button" className="btn btn-quiet" onClick={() => onPick(l.leg)}><Text mono value={l.leg} /></button> : <Text mono value={l.leg} />) },
         { head: 'From → to', cell: (l) => <Text value={route(l).summary} /> },
         { head: 'State', cell: (l) => {
           const mark = legMark(l);

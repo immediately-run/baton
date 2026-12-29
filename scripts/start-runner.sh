@@ -97,8 +97,8 @@ fi
 
 # ---- preflight -------------------------------------------------------------
 # §6.13: a leg session never claims. Run this from your own terminal, not from inside a
-# baton leg (an agent shell carries BATON_PARENT) — the runner would refuse itself anyway.
-[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton leg session (BATON_PARENT is set): a leg never claims — run the script from your own terminal"
+# baton step (an agent shell carries BATON_PARENT) — the runner would refuse itself anyway.
+[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton step session (BATON_PARENT is set): a leg never claims — run the script from your own terminal"
 
 # Doctor verifies the credential; the banner prints only its source.
 CRED="BATON_KEY_FILE / BATON_KEY / BATON_TOKEN"

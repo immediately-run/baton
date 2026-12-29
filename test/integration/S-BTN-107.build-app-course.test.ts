@@ -1,5 +1,5 @@
 // S-BTN-107 the build-app course (BATON_SPEC §15 S-BTN-107, R-BTN-131; B-40): a fresh repository
-// runs `baton repo init`, then `--course build-app`, with one request. Must hold: the request starts at
+// runs `baton repo init`, then `--workflow build-app`, with one request. Must hold: the request starts at
 // `requested` with `define` queued; each drafting leg's successor waits on the owner until the
 // ticket's `answer:` names the document it builds on, and an earlier name holds it; `file`'s
 // children (tickets naming the request as `parent`) make `verify` wait on `children` until every
@@ -89,7 +89,7 @@ describe('S-BTN-107 the build-app course', () => {
   it('drafts wait on the owner stage by stage; the filed children hold verify; a failed verification waits on its fix', async () => {
     // create-pr first, as a repository adopting build-app does: the children run on it.
     expect(await init(repo.dir)).toBe(0);
-    expect(await init(repo.dir, '--course', 'build-app')).toBe(0);
+    expect(await init(repo.dir, '--workflow', 'build-app')).toBe(0);
     keepLegacyTicketClosure(repo.dir);
     repo.write('tickets/app-1.md', request());
     repo.commit();

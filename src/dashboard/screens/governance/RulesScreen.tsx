@@ -28,11 +28,11 @@ export function RulesScreen({ params, repository }: ScreenProps) {
 /** Each owner setting's one line, in Baton's own words. A setting the read carries and this
  *  table does not is still drawn, with no line. */
 const SETTING_MEANING: Record<string, string> = {
-  retry: 'How a failed leg is retried: the waits between attempts and the failures after which the ticket stops. Baton’s default when unset.',
+  retry: 'How a failed step is retried: the waits between attempts and the failures after which the ticket stops. Baton’s default when unset.',
   transcript_repos: 'The repositories a transcript pointer under one of this repository’s claims may name.',
   unblocked_trigger: 'What Baton dispatches when a blocked ticket of this repository becomes unblocked.',
   remind_after_s: 'Seconds a sent notice waits for its decision before it is queued again.',
-  scope_policy: 'What happens when a leg reports work outside its ticket’s scope: report it, or hold the ticket.',
+  scope_policy: 'What happens when a step reports work outside its ticket’s scope: report it, or hold the ticket.',
   runner_pushers: 'The forge identities this repository’s runners push as.',
   pushers: 'Forge authors whose words count — a verdict, an approval — beside those the forge reports can push.',
   require_signed_control: 'Whether control inputs count only at commits an owner signed.',
@@ -130,9 +130,9 @@ function Bars({ data }: { data: GrantsAnswer }) {
             { head: 'Id', rowHeader: true, cell: (b) => <Text mono value={b.id} /> },
             { head: 'State', cell: (b) => (now !== null && typeof b.starts_at === 'number' && b.starts_at > now
               ? <StatusMark tone="mut" label="scheduled" /> : <StatusMark tone="warn" label="in force" />) },
-            { head: 'Course', cell: (b) => (b.course === '*' ? <span className="mut">every course</span> : <Text mono value={b.course} />) },
+            { head: 'Workflow', cell: (b) => (b.course === '*' ? <span className="mut">every workflow</span> : <Text mono value={b.course} />) },
             { head: 'Tag', cell: (b) => <Text mono value={b.tag} /> },
-            { head: 'Legs', cell: (b) => <Chips values={b.legs} none="every leg" /> },
+            { head: 'Steps', cell: (b) => <Chips values={b.legs} none="every step" /> },
             { head: 'Applies at', cell: (b) => <Text mono value={b.applies} /> },
             { head: 'Starts', cell: (b) => <UtcTime at={b.starts_at} /> },
             { head: 'Ends', cell: (b) => (b.ends_at == null ? <span className="mut">until lifted</span> : <UtcTime at={b.ends_at} />) },
@@ -142,16 +142,16 @@ function Bars({ data }: { data: GrantsAnswer }) {
           ]}
         />
       </Section>
-      <Section title="Required bars" count={required.length} hint="A leg they cover must bar a tag with the prefix.">
+      <Section title="Required bars" count={required.length} hint="A step they cover must bar a tag with the prefix.">
         <Table<RequiredBarRow>
           label="Required bars"
           rows={required}
           rowKey={(_, i) => i}
-          empty="No bar is required of this repository’s legs."
+          empty="No bar is required of this repository’s steps."
           columns={[
-            { head: 'Course', rowHeader: true, cell: (b) => <Text mono value={b.course} /> },
-            { head: 'Leg', cell: (b) => <Text mono value={b.leg} /> },
-            { head: 'Except legs', cell: (b) => <Chips values={b.except} none="none" /> },
+            { head: 'Workflow', rowHeader: true, cell: (b) => <Text mono value={b.course} /> },
+            { head: 'Step', cell: (b) => <Text mono value={b.leg} /> },
+            { head: 'Except steps', cell: (b) => <Chips values={b.except} none="none" /> },
             { head: 'Tag prefix', cell: (b) => <Text mono value={b.tag_prefix} /> },
           ]}
         />

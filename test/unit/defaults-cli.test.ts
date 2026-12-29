@@ -1073,7 +1073,7 @@ describe('baton repo init, through the built CLI', () => {
       writeFileSync(join(dir, path), before);
       writeFileSync(join(dir, retired), legacy);
       const log: string[] = [];
-      expect(await initMain(['--check', '--course', 'create-pr'], { root: dir, log: (line) => log.push(line) })).toBe(1);
+      expect(await initMain(['--check', '--workflow', 'create-pr'], { root: dir, log: (line) => log.push(line) })).toBe(1);
       expect(log).toHaveLength(1);
       const expected = state === 'explicit' ? 'it can be deleted'
         : state === 'missing' ? `copy rounds into legs.review.max_runs in ${path} before deleting it`
@@ -1115,7 +1115,7 @@ describe('baton repo init, through the built CLI', () => {
         const source = `github/fixture/course/${commitAll(upstream)}/create-pr`;
         writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({ agent_command: agent, courses: [{ id: 'create-pr', source }] }));
         const log: string[] = [];
-        expect(await initMain(['--check', '--course', 'create-pr'], { root: home, log: (line) => log.push(line) })).toBe(1);
+        expect(await initMain(['--check', '--workflow', 'create-pr'], { root: home, log: (line) => log.push(line) })).toBe(1);
         const expected = limit === 8 ? 'it can be deleted'
           : limit === undefined ? `move rounds into legs.review.max_runs in course.json in ${source}`
             : `repair legs.review.max_runs in course.json in ${source} to an integer of at least 1 and update the source if pinned before deleting it`;
@@ -1157,10 +1157,10 @@ describe('baton repo init, through the built CLI', () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-stubs-'));
     try {
       baton(dir, 'repo', 'init', '--override', 'implement');
-      baton(dir, 'repo', 'init', '--course', 'decision');
+      baton(dir, 'repo', 'init', '--workflow', 'decision');
       const legs = join(dir, '.baton/courses/create-pr/legs');
       writeFileSync(join(legs, 'implement.run.mjs'), 'throw new Error("check must not load overrides");\n');
-      expect(baton(dir, 'repo', 'init', '--check')).toContain('2 sourced courses hold no home copies (1 override, yours, not compared)');
+      expect(baton(dir, 'repo', 'init', '--check')).toContain('2 sourced workflows hold no home copies (1 override, yours, not compared)');
       const changed = 'throw new Error("check must not load stubs");\n';
       writeFileSync(join(legs, 'implement.mjs'), changed);
       await writeStub(builtIn('create-pr')!, 'run-tests', join(legs, 'run-tests.mjs'));
@@ -1178,7 +1178,7 @@ describe('baton repo init, through the built CLI', () => {
       expect(readFileSync(join(legs, 'implement.mjs'), 'utf8')).toBe(changed);
       expect(readFileSync(workflow)).toEqual(workflowBefore);
       expect(readFileSync(settings)).toEqual(settingsBefore);
-      expect(baton(dir, 'repo', 'init', '--check', '--course', 'decision')).toContain('1 sourced course holds no home copies');
+      expect(baton(dir, 'repo', 'init', '--check', '--workflow', 'decision')).toContain('1 sourced workflow holds no home copies');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1198,7 +1198,7 @@ describe('baton repo init, through the built CLI', () => {
       rmSync(join(dir, '.baton/courses/standard-nonesuch'), { recursive: true });
       log.length = 0;
       expect(await check()).toBe(0);
-      expect(log).toEqual([`baton: ${count} standard course source trees match this checkout's build`]);
+      expect(log).toEqual([`baton: ${count} standard workflow source trees match this checkout's build`]);
 
       writeFileSync(join(tree, 'course.json'), '{}\n');
       rmSync(join(tree, 'sync.mjs'));
@@ -1244,10 +1244,10 @@ describe('baton repo init, through the built CLI', () => {
       try {
         symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
         await writeStandardSources(tree);
-        const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
+        const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--workflow', 'create-pr'], {
           cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
         });
-        expect(out).toContain("1 standard course source tree matches this checkout's build");
+        expect(out).toContain("1 standard workflow source tree matches this checkout's build");
       } finally {
         rmSync(join(tree, 'node_modules'), { force: true });
         execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', tree]);
@@ -1284,14 +1284,14 @@ describe('baton repo init, through the built CLI', () => {
       const run = (...args: string[]) => spawnSync('node', [join(checkout, 'cli/baton.mjs'), 'repo', 'init', ...args], {
         cwd: home, encoding: 'utf8', env: { ...process.env, BATON_HOME: home },
       });
-      expect(run('--course', 'decision').status).toBe(0);
-      expect(run('--check').stdout).toContain('1 sourced course holds no home copies');
+      expect(run('--workflow', 'decision').status).toBe(0);
+      expect(run('--check').stdout).toContain('1 sourced workflow holds no home copies');
       const settings = join(home, '.baton/baton.json');
       const before = readFileSync(settings, 'utf8');
       const runtime = join(checkout, 'src/defaults/stub-runtime.ts');
       writeFileSync(runtime, readFileSync(runtime, 'utf8').replaceAll('BATON_INSTRUCTIONS', 'EXAMPLE_INSTRUCTIONS'));
       const refuses = () => {
-        for (const args of [['--course', 'decision', '--force', '--pin', PIN], ['--check']]) {
+        for (const args of [['--workflow', 'decision', '--force', '--pin', PIN], ['--check']]) {
           const result = run(...args);
           expect(result.stderr).toContain('CLI checkout has modified build inputs');
           expect(result.status).toBe(2); // CLI usage/error exit, not a reported drift finding.
@@ -1313,7 +1313,7 @@ describe('baton repo init, through the built CLI', () => {
   it('reports nested names and links in a sourced home even when their target bytes match (S-BTN-105)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-paths-'));
     try {
-      baton(dir, 'repo', 'init', '--course', 'decision');
+      baton(dir, 'repo', 'init', '--workflow', 'decision');
       const source = sourceOf('decision');
       const legs = join(dir, '.baton/courses/decision/legs');
       const nested = join(legs, 'z/nested');
@@ -3500,12 +3500,12 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     expect([...text.matchAll(/^import .* from ["']([^"']+)["']/gm)].every((m) => m[1].startsWith('node:'))).toBe(true);
   }, 120_000);
 
-  it('--eject stations writes a standalone function returning {stations, markers, course_data}, the default’s answer — for a course that names no source', async () => {
+  it('--eject stages writes a standalone function returning {stations, markers, course_data}, the default’s answer — for a course that names no source', async () => {
     const settingsFile = join(root, '.baton', 'baton.json');
-    // A sourced course is placed by its source's function: ejecting it is refused (B-33).
+    // A sourced workflow is placed by its source's function: ejecting it is refused (B-33).
     const settings = JSON.parse(readFileSync(settingsFile, 'utf8'));
     writeFileSync(settingsFile, JSON.stringify({ ...settings, courses: settings.courses.map(({ source: _source, ...c }: { source?: string }) => c) }, null, 2));
-    baton(root, 'repo', 'init', '--eject', 'stations');
+    baton(root, 'repo', 'init', '--eject', 'stages');
     const tickets = ticketsMarkdown([{ path: 'a.md', text: '---\nid: A-1\n---\n' }]).tickets;
     const facts: PrFact[] = [{ number: 1, head: 'claude/A-1-x', state: 'open', pushedAt: 1, checks: [], reviews: [] }];
     const ctx = { tickets, facts, closed: new Set<string>(), done: new Set<string>(), branchPatterns: ['claude/{ticket}-*'] };
@@ -4401,17 +4401,17 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   });
 });
 
-// B-28 (R-BTN-131): the standard courses beside create-pr — each scaffolded by `init --course`,
+// B-28 (R-BTN-131): the standard courses beside create-pr — each scaffolded by `init --workflow`,
 // joining the first in baton.json; the leg stubs hand the agent the leg's instructions read at the
 // snapshot; the marker courses' stubs return their positions; `pr` is no longer scaffolded, and a
 // repository still on it keeps its files when init only moves the pin.
-describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
+describe('baton repo init --workflow, the standard courses (R-BTN-131)', () => {
   let root: string;
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'baton-courses-'));
     gitInit(root);
     baton(root, 'repo', 'init', '--own', '--pin', PIN);
-    for (const c of ['bug-report', 'decision', 'review-pr', 'draft-ticket', 'spec-to-tickets', 'create-spec']) baton(root, 'repo', 'init', '--own', '--course', c, '--pin', PIN);
+    for (const c of ['bug-report', 'decision', 'review-pr', 'draft-ticket', 'spec-to-tickets', 'create-spec']) baton(root, 'repo', 'init', '--own', '--workflow', c, '--pin', PIN);
     commitAll(root);
   }, 240_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -4489,13 +4489,13 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
 
   it('the course test kit passes on each scaffolded course: its file, its stubs, one generic run to its end', () => {
     for (const c of ['create-pr', 'review-pr', 'create-spec', 'bug-report', 'draft-ticket', 'decision', 'spec-to-tickets']) {
-      expect(baton(root, 'test-course', root, c, '--base', 'none'), c).toContain('✓ no violations');
+      expect(baton(root, 'workflow', 'test', root, c, '--base', 'none'), c).toContain('✓ no violations');
     }
   }, 240_000);
 
-  it('--course pr is refused, naming create-pr; an unknown course names the choices', () => {
-    expect(() => baton(root, 'repo', 'init', '--course', 'pr', '--pin', PIN)).toThrow(/renamed create-pr/);
-    expect(() => baton(root, 'repo', 'init', '--course', 'chore', '--pin', PIN)).toThrow(/scaffolds create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec, spec-to-tickets/);
+  it('--workflow pr is refused, naming create-pr; an unknown course names the choices', () => {
+    expect(() => baton(root, 'repo', 'init', '--workflow', 'pr', '--pin', PIN)).toThrow(/renamed create-pr/);
+    expect(() => baton(root, 'repo', 'init', '--workflow', 'chore', '--pin', PIN)).toThrow(/scaffolds create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec, spec-to-tickets/);
   });
 
   it('S-BTN-73: forcing an existing own create-pr upgrades its graph, seeds the arena\'s inference type and preserves explicit ones', () => {
@@ -4512,7 +4512,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
 
       const incompatible = JSON.stringify({ ...settings, capability_types: { inference: { description: 'kept', values: '^local$' } } });
       writeFileSync(settingsFile, incompatible);
-      const init = () => baton(legacy, 'repo', 'init', '--course', 'create-pr', '--own', '--force');
+      const init = () => baton(legacy, 'repo', 'init', '--workflow', 'create-pr', '--own', '--force');
       expect(init).toThrow(/update capability_types in .baton\/baton.json/);
       expect(readFileSync(settingsFile, 'utf8')).toBe(incompatible);
       expect(readFileSync(graph, 'utf8')).toBe(legacyGraph);
@@ -4560,7 +4560,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       writeFileSync(settingsFile, settings);
 
       // Declaring {inference} alone would leave gpu-jobs' `gpu` undeclared: every later sync refused.
-      const init = () => baton(home, 'repo', 'init', '--course', 'create-pr');
+      const init = () => baton(home, 'repo', 'init', '--workflow', 'create-pr');
       expect(init).toThrow(/course gpu-jobs would then be refused at sync \(capability_types\.gpu: "gpu" differs from the arena declaration/);
       expect(readFileSync(settingsFile, 'utf8')).toBe(settings);
       expect(existsSync(join(home, '.baton', 'courses', 'create-pr'))).toBe(false);
@@ -4576,7 +4576,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
     }
   }, 120_000);
 
-  it('a repository still on pr: init with no --course moves the pin and keeps every file', () => {
+  it('a repository still on pr: init with no --workflow moves the pin and keeps every file', () => {
     const legacy = mkdtempSync(join(tmpdir(), 'baton-legacy-'));
     try {
       gitInit(legacy);
@@ -4585,7 +4585,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       writeFileSync(join(legacy, '.baton', 'baton.json'), JSON.stringify(settings));
       writeFileSync(join(legacy, '.baton', 'courses', 'pr', 'course.json'), '{"kept":true}');
       const out = baton(legacy, 'repo', 'init', '--pin', OTHER_PIN);
-      expect(out).toMatch(/course pr is now create-pr — its files are kept/);
+      expect(out).toMatch(/workflow pr is now create-pr — its files are kept/);
       expect(JSON.parse(readFileSync(join(legacy, '.baton', 'baton.json'), 'utf8'))).toEqual(settings);
       expect(readFileSync(join(legacy, '.baton', 'courses', 'pr', 'course.json'), 'utf8')).toBe('{"kept":true}');
       expect(readFileSync(join(legacy, '.github', 'workflows', 'baton-sync.yml'), 'utf8')).toContain('ref: abababababababababababababababababababab');
@@ -4596,12 +4596,12 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
   }, 60_000);
 });
 
-describe('a repository still on pr beside a sourced course (B-33)', () => {
-  it('init with no --course refuses a --pin its sources do not name, and otherwise moves their sources with the pin', () => {
+describe('a repository still on pr beside a sourced workflow (B-33)', () => {
+  it('init with no --workflow refuses a --pin its sources do not name, and otherwise moves their sources with the pin', () => {
     const legacy = mkdtempSync(join(tmpdir(), 'baton-legacy-'));
     try {
       gitInit(legacy);
-      baton(legacy, 'repo', 'init', '--course', 'create-pr');
+      baton(legacy, 'repo', 'init', '--workflow', 'create-pr');
       const settingsFile = join(legacy, '.baton', 'baton.json');
       const { capability_types, ...settings } = JSON.parse(readFileSync(settingsFile, 'utf8'));
       const old = `github/${SELF.slug}/${'3'.repeat(40)}/create-pr`;
@@ -4643,7 +4643,7 @@ describe('course sources and leg overrides (B-33)', () => {
     const seeded = readFileSync(join(legs(), 'review.run.mjs'), 'utf8');
     expect(seeded).toContain('export async function run(ctx, standard) {\n  return standard(ctx);\n}');
     expect(seeded).toContain('where `answer` is the verdict: approve or changes');
-    expect(() => baton(root, 'repo', 'init', '--pin', PIN, '--override', 'deploy')).toThrow(/--override deploy: create-pr has no such leg — its legs are implement, run-tests, review, review-resolution, fix, adjudicate, merge/);
+    expect(() => baton(root, 'repo', 'init', '--pin', PIN, '--override', 'deploy')).toThrow(/--override deploy: create-pr has no such step — its steps are implement, run-tests, review, review-resolution, fix, adjudicate, merge/);
     expect(existsSync(join(legs(), 'deploy.run.mjs'))).toBe(false);
   });
 
@@ -4656,7 +4656,7 @@ describe('course sources and leg overrides (B-33)', () => {
       writeFileSync(stub, `${before[0]}\n// edited\n`);
       writeFileSync(md, `${before[1]}\n<!-- ours -->\n`);
       writeFileSync(override, `${before[2]}\n// ours\n`);
-      baton(root, 'repo', 'init', '--pin', PIN, '--course', 'create-pr', '--own', '--force', '--override', 'review');
+      baton(root, 'repo', 'init', '--pin', PIN, '--workflow', 'create-pr', '--own', '--force', '--override', 'review');
       expect(readFileSync(stub, 'utf8')).not.toContain('// edited');
       expect(readFileSync(md, 'utf8')).toContain('<!-- ours -->');
       expect(readFileSync(override, 'utf8')).toContain('// ours');
@@ -4666,7 +4666,7 @@ describe('course sources and leg overrides (B-33)', () => {
   }, 120_000);
 
   it('init moves a course’s source to this CLI’s commit and leaves the course’s files alone: the upgrade arrives through the source (B-139)', () => {
-    // The owner's ruling on #333 (2026-11-26), "hands off": a sourced course comes from its
+    // The owner's ruling on #333 (2026-11-26), "hands off": a sourced workflow comes from its
     // pinned source, so init rewrites none of its local files — not the course file, not a leg
     // script, not an instruction. Moving the pin is the carry-over.
     const settingsFile = join(root, '.baton', 'baton.json');
@@ -4698,7 +4698,7 @@ describe('course sources and leg overrides (B-33)', () => {
       // Through the source: the course in force is the source's graph and leg script, with the
       // home's instructions and run override laid over the source's as overrides.
       commitAll(root);
-      const shown = baton(root, 'course', 'show', 'create-pr');
+      const shown = baton(root, 'workflow', 'show', 'create-pr');
       const parts = shown.split(/^--- (.+) ---\n/m);
       const blocks = new Map(parts.slice(1).flatMap((part, k, all) => (k % 2 ? [] : [[part, all[k + 1].trimEnd()] as const])));
       const block = (name: string) => blocks.get(name);
@@ -4719,7 +4719,7 @@ describe('course sources and leg overrides (B-33)', () => {
       const fresh = mkdtempSync(join(tmpdir(), 'baton-create-pr-v2-'));
       try {
         gitInit(fresh);
-        baton(fresh, 'repo', 'init', '--course', 'create-pr');
+        baton(fresh, 'repo', 'init', '--workflow', 'create-pr');
         const defaults = JSON.parse(readFileSync(join(fresh, '.baton', 'baton.json'), 'utf8'));
         delete moved.courses[0].version;
         moved.agent_command += ` ${defaults.agent_command.slice(defaults.agent_command.indexOf(' "You are a Baton leg agent.'))}`;
@@ -4807,7 +4807,7 @@ export async function close() { throw new Error('override close must not run'); 
     // A refused init reports no change it did not make.
     let said = '';
     try {
-      baton(root, 'repo', 'init', '--course', 'bug-report', '--pin', OTHER_PIN);
+      baton(root, 'repo', 'init', '--workflow', 'bug-report', '--pin', OTHER_PIN);
     } catch (e) {
       said = String((e as { stdout?: unknown }).stdout);
     }
@@ -4850,7 +4850,7 @@ export async function close() { throw new Error('override close must not run'); 
     const settingsFile = join(root, '.baton', 'baton.json');
     const before = readFileSync(settingsFile, 'utf8');
     try {
-      baton(root, 'repo', 'init', '--pin', PIN, '--course', 'bug-report');
+      baton(root, 'repo', 'init', '--pin', PIN, '--workflow', 'bug-report');
       const two = JSON.parse(readFileSync(settingsFile, 'utf8'));
       const old = (c: string) => `github/${SELF.slug}/${'2'.repeat(40)}/${c}`;
       // A third entry whose source names another course than its id: the sync refuses it; init leaves it.
@@ -4859,7 +4859,7 @@ export async function close() { throw new Error('override close must not run'); 
       const trace = join(root, '.baton', 'courses', 'bug-report', 'legs', 'trace.mjs');
       mkdirSync(join(root, '.baton', 'courses', 'bug-report', 'legs'), { recursive: true });
       writeFileSync(trace, '// an older release\n');
-      expect(baton(root, 'repo', 'init', '--pin', PIN, '--course', 'create-pr')).toContain(`create-pr, bug-report now from ${SELF.sha.slice(0, 10)}`);
+      expect(baton(root, 'repo', 'init', '--pin', PIN, '--workflow', 'create-pr')).toContain(`create-pr, bug-report now from ${SELF.sha.slice(0, 10)}`);
       expect(JSON.parse(readFileSync(settingsFile, 'utf8')).courses.map((c: { source: string }) => c.source)).toEqual([sourceOf('create-pr'), sourceOf('bug-report'), old('create-pr')]);
       expect(readFileSync(trace, 'utf8')).toBe('// an older release\n');
     } finally {
@@ -4885,7 +4885,7 @@ export async function close() { throw new Error('override close must not run'); 
   }, 120_000);
 
   it('the course test kit passes a course with an override, and fails one that exports no run or overrides no leg', () => {
-    expect(baton(root, 'test-course', root, 'create-pr', '--base', 'none')).toContain('✓ no violations');
+    expect(baton(root, 'workflow', 'test', root, 'create-pr', '--base', 'none')).toContain('✓ no violations');
     const extra = join(legs(), 'deploy.run.mjs');
     const override = join(legs(), 'review.run.mjs');
     const before = readFileSync(override, 'utf8');
@@ -4894,7 +4894,7 @@ export async function close() { throw new Error('override close must not run'); 
       writeFileSync(extra, 'export async function run(ctx, standard) { return standard(ctx); }\n');
       let out = '';
       try {
-        baton(root, 'test-course', root, 'create-pr', '--base', 'none');
+        baton(root, 'workflow', 'test', root, 'create-pr', '--base', 'none');
       } catch (e) {
         out = String((e as { stdout?: unknown }).stdout);
       }
@@ -4915,7 +4915,7 @@ export async function close() { throw new Error('override close must not run'); 
       writeFileSync(script, 'export async function run() { return { reached: "pr-open", next: "review" }; }\nexport async function handoff() { return null; }\nexport const close = () => "";\n');
       let out = '';
       try {
-        baton(root, 'test-course', root, 'create-pr', '--base', 'none');
+        baton(root, 'workflow', 'test', root, 'create-pr', '--base', 'none');
       } catch (e) {
         out = String((e as { stdout?: unknown }).stdout);
       }

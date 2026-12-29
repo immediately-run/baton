@@ -66,7 +66,7 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(summary.closest('details')?.open).toBe(true);
     expect(screen.getByText(definitionOf('runner_id')!.meaning)).toBeDefined();
     expect(screen.getByText('baton vocabulary show Runner')).toBeDefined();
-    expect(screen.getByText('baton vocabulary show "Leg run"')).toBeDefined();
+    expect(screen.getByText('baton vocabulary show "Step run"')).toBeDefined();
     expect(document.body.textContent).toContain(HOSTILE);
     expect(document.querySelector('img[src="x"]')).toBeNull();
     expect(document.querySelectorAll('.term-definition')).toHaveLength(2);
@@ -93,13 +93,13 @@ describe('the Runners list (B-211 item 1)', () => {
     const working = within(cards[0]);
     expect(working.getByRole('link', { name: 'host-a / working-one' }).getAttribute('href')).toBe('/repositories/docs/runners/3');
     expect(working.getByRole('link', { name: 'docs:T-1' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-1');
-    expect(cards[0].querySelector('.claim-line')!.textContent).toBe('docs:T-1 · leg leg-one · running for 30 min');
+    expect(cards[0].querySelector('.claim-line')!.textContent).toBe('docs:T-1 · step leg-one · running for 30 min');
     // The lease bar: three quarters of the lease gone, ten minutes left.
     const lease = working.getByRole('img', { name: 'lease ends in 10 min' });
     expect((lease.querySelector('.lease-fill') as HTMLElement).style.width).toBe('75%');
     expect(cards[0].textContent).toContain('2 of 3');
     expect(cards[0].textContent).toContain('/var/log/baton/r_01');
-    expect(cards[0].textContent).not.toContain('baton leg log');
+    expect(cards[0].textContent).not.toContain('baton step log');
     // Granted capabilities are marked; a declared one that is not granted is not.
     expect([...cards[0].querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['cap-one ✓ granted', 'cap-two']);
     // The report is text under its card: the hostile string never becomes an element.
@@ -109,8 +109,8 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(cards[0].textContent).toContain('executor: not recorded (B-184)');
 
     // An unlisted session link is text, never a link.
-    expect(within(cards[1]).queryByRole('link', { name: /Open leg page/ })).toBeNull();
-    expect(cards[1].textContent).toContain('Open leg page');
+    expect(within(cards[1]).queryByRole('link', { name: /Open step page/ })).toBeNull();
+    expect(cards[1].textContent).toContain('Open step page');
     expect(cards[2].textContent).toContain('working on another repository');
     expect(cards[2].textContent).toContain('no grant binds it');
     expect(cards[2].querySelector('.claim-block')).toBeNull();
@@ -162,8 +162,8 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(details.open).toBe(true);
     expect(within(card).getByRole('list', { name: 'Granted but not declared' }).textContent).toContain(HOSTILE);
     expect(card.querySelector('img')).toBeNull();
-    expect(within(card).getByRole('link', { name: /Open leg page/ }).getAttribute('rel')).toContain('noreferrer');
-    expect(screen.getByText('Leg page is not accessible to this session')).toBeDefined();
+    expect(within(card).getByRole('link', { name: /Open step page/ }).getAttribute('rel')).toContain('noreferrer');
+    expect(screen.getByText('Step page is not accessible to this session')).toBeDefined();
 
     const update = async (over: Partial<RunnerRow>) => {
       fleet = { ...fleet, runners: fleet.runners.map((r) => r.runner_id === 6 ? { ...r, ...over } : r) };
@@ -171,7 +171,7 @@ describe('the Runners list (B-211 item 1)', () => {
     };
     await update({ claim: null, claims: [] });
     expect(within(card).getByText(/idle since/)).toBeDefined();
-    expect(within(card).queryByRole('link', { name: /Open leg page/ })).toBeNull();
+    expect(within(card).queryByRole('link', { name: /Open step page/ })).toBeNull();
     expect(within(card).queryByRole('button', { name: 'Stop…' })).toBeNull();
     expect(document.activeElement).toBe(disclosure);
     expect(details.open).toBe(true);
@@ -313,7 +313,7 @@ describe('one runner’s page (B-211 item 2)', () => {
       expect([g.tagName.toLowerCase(), g.getAttribute('role'), g.getAttribute('tabindex')]).toEqual(['g', 'button', '0']);
       expect(g.getAttribute('aria-label')!.length).toBeGreaterThan(10);
     }
-    expect(bars[1].getAttribute('aria-label')).toBe('claim on docs:T-1, leg leg-one: running, from 2026-11-20 11:30 UTC, still running');
+    expect(bars[1].getAttribute('aria-label')).toBe('claim on docs:T-1, step leg-one: running, from 2026-11-20 11:30 UTC, still running');
     // The bar's label is its end as a word: a text child.
     expect(bars[0].querySelector('text')!.textContent).toBe('○ T-9 released');
     expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('claim, reaped');
@@ -336,18 +336,18 @@ describe('one runner’s page (B-211 item 2)', () => {
     expect(panel.textContent).toContain(HOSTILE);
     expect(segs[0].getAttribute('aria-pressed')).toBe('true');
     // The claim's session link passed `session_hosts`: a link, its host shown.
-    const link = within(panel).getByRole('link', { name: /Open leg page/ });
-    expect([link.getAttribute('href'), link.textContent]).toEqual(['https://claude.ai/code/session_1', 'Open leg page (claude.ai)']);
+    const link = within(panel).getByRole('link', { name: /Open step page/ });
+    expect([link.getAttribute('href'), link.textContent]).toEqual(['https://claude.ai/code/session_1', 'Open step page (claude.ai)']);
     expect(panel.textContent).toContain('digest, environment and instance are not recorded (B-184)');
     // The other claim's link is on no list: text.
     fireEvent.click(bars[1]);
     const second = screen.getByRole('region', { name: 'The chosen segment' });
-    expect(within(second).queryByRole('link', { name: /Open leg page/ })).toBeNull();
-    expect(second.textContent).toContain('Open leg page');
+    expect(within(second).queryByRole('link', { name: /Open step page/ })).toBeNull();
+    expect(second.textContent).toContain('Open step page');
     expect(second.textContent).toContain('/var/log/baton/r_01');
-    expect(second.textContent).not.toContain('baton leg log');
+    expect(second.textContent).not.toContain('baton step log');
 
-    const attempts = screen.getByRole('table', { name: 'Earlier attempts on the live ticket’s leg' });
+    const attempts = screen.getByRole('table', { name: 'Earlier attempts on the live ticket’s step' });
     expect(within(attempts).getAllByRole('row')[1].textContent).toContain(`released:requested${HOSTILE}`);
   });
 

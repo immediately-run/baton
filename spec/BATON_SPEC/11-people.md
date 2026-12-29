@@ -337,13 +337,13 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     one matching several exits 2, listing the qualified matches. `<leg>` defaults to the
     running leg, else the queued leg, else the most recent; `--run <n>` defaults to the latest.
   - **Inside a leg.** The channel verbs act on the leg whose socket `BATON_SOCKET` names and
-    take no ticket; outside a leg they exit 2, "not inside a leg".
+    take no ticket; outside a leg they exit 2, "not inside a step".
   - **Help.** The shipped help commands are listed in the table. Generic help is proposed:
     `baton help [<noun> [<verb>]]`, `--help` on a noun or a
     command, and an unknown verb print that level: a noun's verbs with their summaries, or one
     command's arguments, flags, summary and example. An unknown word suggests the nearest name.
     Every command that reads a route takes `--json` and prints the route's JSON as is; the
-    operator writes in the table also take `--json`. The specified but unbuilt `leg log
+    operator writes in the table also take `--json`. The specified but unbuilt `step log
     --json` prints frames as JSON lines.
   - **Public vocabulary.** `vocabulary show` explains a displayed singular, plural,
     quoted phrase or implementation name case-insensitively. It prints the meaning,
@@ -357,6 +357,18 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     A public rename ships together with its parser, examples, help, UI and tests.
     Keep machine fields, user data and implementation names intact. Use a short comment
     to map non-obvious public terms to internal names at each boundary.
+  - **Workflow, stage and step.** The dashboard and CLI call a `course` a workflow,
+    a `station` a stage, a `leg` a step and one execution a step run. A step can
+    return to its starting stage. `--run` selects a run number; `--run-id` selects
+    an opaque ID. Neither is an attempt budget. Use the [current inputs](#public-terms-and-their-current-inputs)
+    below. The old nouns `course`, `leg` and `test-course` and the replaced flags
+    in the [migration checklist](../../docs/runbooks/workflow-cli.mdx) exit 2 with
+    their successor before a key file is read, a request sent or a checkout changed.
+    Parse only grammar positions. Preserve paths, input after `--`, step names,
+    signed data, `--unblocked-workflow` and every `--required-bar` group's own
+    `--except` list. Keep the existing action IDs, permissions and release guard.
+    `workflow test --board` replays a board post with a `tickets` array and a
+    `stations` object. An Overview response without that shape is an input error.
 
   | Command | What it does | Rule |
   |---|---|---|
@@ -365,24 +377,24 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `tickets help` (also `tickets --help`, `tickets -h`) | local: ticket command usage | R-BTN-127 |
   | `secret set <name> --purpose <purpose> [--repo <repository>]`, `secret list`, `secret rm <name>` | seal locally and upload; list metadata only; delete | R-BTN-208 (not built, B-488) |
   | `notify prefs [set …]`, `notify verify <channel> <code> --repo <arena>`, `notify test <channel> --repo <arena>` | read or set your routing and quiet hours; confirm a code or request a test in one named arena | R-BTN-207 (not built, B-488) |
-  | `leg why <ticket> [<leg>]` | a leg's prerequisites | R-BTN-120 |
-  | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | specified; CLI not built: `leg.runs`, then reads the log directory | R-BTN-128 |
-  | `leg runs <ticket> [<leg>]` | specified; CLI not built: a leg's runs | R-BTN-128 |
-  | `leg replay <ticket> <leg> [--run <n>] [--against <sha>]` | `leg.runs`, then replays locally | R-BTN-84 |
-  | `leg stop <ticket> [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
-  | `leg request <ticket> [<leg>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
+  | `step why <ticket> [<step>]` | a leg's prerequisites | R-BTN-120 |
+  | `step log <ticket> [<step>] [--run <n>] [-f] [--transcripts] [--json]` | specified; CLI not built: `leg.runs`, then reads the log directory | R-BTN-128 |
+  | `step runs <ticket> [<step>]` | specified; CLI not built: a leg's runs | R-BTN-128 |
+  | `step replay <ticket> <step> [--run <n> \| --run-id <id>] [--against <sha>]` | `leg.runs`, then replays locally | R-BTN-84 |
+  | `step stop <ticket> [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
+  | `step request <ticket> [<step>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
   | `session work [<repository>] [--blocked]` | `operator-work.list`: the operator legs the caller could take now (not built: B-330) | R-BTN-373 |
-  | `session claim <ticket> [--leg <leg>] [--lease <seconds>]`, `session status`, `session release [<claim> \| <ticket>]` | `session.claim`: a session claim held from the checkout, its state, and its release; an owner's key until B-338 adds a member's | R-BTN-372 |
-  | `leg status`, `output`, `done`, `suspend`, `release`, `yield`, `raise` | the local channel, inside a leg; `leg events` and `leg ticket` are proposed ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
+  | `session claim <ticket> [--step <step>] [--lease <seconds>]`, `session status`, `session release [<claim> \| <ticket>]` | `session.claim`: a session claim held from the checkout, its state, and its release; an owner's key until B-338 adds a member's | R-BTN-372 |
+  | `step status`, `output`, `done`, `suspend`, `release`, `raise` | the local channel, inside a leg; `step yield`, `step events` and `step ticket` are unbuilt ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
   | `blocked [<ticket>] [--repository <id> --on <kind>:<ref> [--transitive]]` | a ticket's or the arena's blocks (`repo.blocked`) | R-BTN-75 |
   | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
   | `ticket history <ticket> [--stream overrides]` | a ticket's history or its override events, following renumberings | R-BTN-81 |
   | `ticket why <ticket> [--replay]` | the latest selection verdict and why | R-BTN-205 |
   | `ticket hold <ticket> [--stop-holder [--yes]]`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` | the overrides | R-BTN-12, R-BTN-186 |
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
-  | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
+  | `ticket adopt <ticket> [--at <stage>] [--next <step>] [--ran <step>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |
-  | `tickets next <kind>`, `tickets status --coordinator`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, read coordinated status, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131, R-BTN-376 |
+  | `tickets next <kind>`, `tickets status --coordinator`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --workflow <workflow>` | the default git ticket source: allocate ids, read coordinated status, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131, R-BTN-376 |
   | `tickets order [<repository>]` | ticket order for one arena | R-BTN-45, R-BTN-61 |
   | `tickets order --ready --runner-state <file>` | ready offers across the runner's arenas; uses the runner's private state file | R-BTN-45, R-BTN-61 |
   | `queue` | local: the runner host's work queue | R-BTN-202 |
@@ -398,7 +410,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo migrate-markers` | local: migrates legacy protocol markers | R-BTN-100 |
   | `repo sync [--if-wanted] [--defaults-only]` | runs a sync | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
-  | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show <course> [<leg>]` | local: tests or shows a course | R-BTN-69 |
+  | `workflow test <root> <workflow> [--base <ref>] [--board <file>]`, `workflow show <workflow> [<step>]` | local: tests or shows a course | R-BTN-69 |
   | `runner start [--delivers git,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
   | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency | R-BTN-375 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
@@ -416,10 +428,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner sign [--message <text>] [--repo <dir>] -- <paths>`, `owner verify-config [<repository>] [--checkout <dir>]` | signs local control changes or verifies the checkout using the owner's signing-keys read | R-BTN-66 |
   | `owner courier add <repository> --key <pub> --asks <labels>`, `owner courier revoke <repository> <fingerprint>` | registers or revokes a personal courier; retiring, removed by B-563 | B-563 |
   | `owner member add <repository> <pub> --answers <label,…>`, `owner member answers <repository> <fingerprint> <label,…>`, `owner member remove <repository> <fingerprint>` | adds, changes or removes a member (proposed: B-338) | R-BTN-204 |
-  | `owner bar <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
+  | `owner bar <repository> --workflow <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <workflow>` | the owner's bars | R-BTN-67, R-BTN-142 |
   | `owner settings <repository>` | sets the owner settings; `owner grants` reads them | R-BTN-66, R-BTN-140 |
   | `owner resolve <repository> <ticket> <decision> <option>` | answers a legacy sync-posted decision | R-BTN-116 |
-  | `repo resolve [<repository>] retry\|park [--station S] [--since T] [--dry-run\|--yes]` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |
+  | `repo resolve [<repository>] retry\|park [--stage S] [--since T] [--dry-run\|--yes]` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |
   | `owner need met <repository> <ticket> <index> [--] <text>` | acknowledges a person need (`owner.need-met`) | R-BTN-120 |
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner policy floor add <repository> <name> --guarantees <list> [--remove-by <class>]`, `owner policy floor remove <repository> <name>` | adds or removes a policy floor | R-BTN-189 |
@@ -563,26 +575,26 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
 
 | Public term | Implementation | CLI input or display source |
 |---|---|---|
-| Course | `course, course_id, course.json` | `course show COURSE`; `course show COURSE LEG`; `course test ROOT COURSE --board FILE`; `test-course ROOT COURSE --board FILE`; `repo init --course COURSE`; `request TEXT --course COURSE`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N`; `run --course-commit SHA`; `run --follow-course-branch`; `runner start --course-commit SHA`; `runner start --follow-course-branch` |
-| Station | `station` | `repo resolve REPO retry --station STATION --dry-run`; `repo init --eject stations`; `leg done --reached STATION --next LEG`; `leg suspend --reached STATION --next LEG` |
-| Leg | `leg, next_leg, claim.leg` | `leg why TICKET LEG`; `leg stop TICKET`; `leg replay TICKET LEG --run N`; `leg replay TICKET LEG --run-id ID`; `leg raise TYPE --subject TEXT`; `leg status`; `leg output NAME --value JSON`; `leg done --reached STATION`; `leg suspend --reached STATION`; `leg done --reached STATION --next LEG`; `leg suspend --reached STATION --next LEG`; `course show COURSE LEG`; `repo init --override LEG`; `repo init --instructions LEG`; `leg release --reason REASON`; `session claim TICKET --leg LEG --lease SECONDS`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX`; `run --course COURSE --legs LEGS --max-legs N`; `runner start --course COURSE --legs LEGS --max-legs N` |
-| Leg run | `run_id, leg.runs` | `leg replay TICKET LEG --run N`; `leg replay TICKET LEG --run-id ID` |
+| Workflow | `course, courses, course_id, course.json` | `workflow show WORKFLOW`; `workflow show WORKFLOW STEP`; `workflow test ROOT WORKFLOW --board FILE`; `repo init --workflow WORKFLOW`; `request TEXT --workflow WORKFLOW`; `owner bar REPO --workflow WORKFLOW --tag TAG --applies claim+advance --reason TEXT --steps STEPS --release-holders`; `owner settings REPO --required-bar STEP --workflow WORKFLOW --tag-prefix PREFIX`; `owner settings REPO --required-bar '*' --workflow WORKFLOW --except STEPS --tag-prefix PREFIX`; `run --workflow WORKFLOW --steps STEPS --max-steps N`; `runner start --workflow WORKFLOW --steps STEPS --max-steps N`; `run --workflow-commit SHA`; `run --follow-workflow-branch`; `runner start --workflow-commit SHA`; `runner start --follow-workflow-branch` |
+| Stage | `station, stations` | `repo resolve REPO retry --stage STAGE --dry-run`; `repo init --eject stages`; `step done --reached STAGE --next STEP`; `step suspend --reached STAGE --next STEP` |
+| Step | `leg, legs, next_leg, claim.leg` | `step why TICKET STEP`; `step stop TICKET`; `step replay TICKET STEP --run N`; `step replay TICKET STEP --run-id ID`; `step raise TYPE --subject TEXT`; `step status`; `step output NAME --value JSON`; `step done --reached STAGE`; `step suspend --reached STAGE`; `step done --reached STAGE --next STEP`; `step suspend --reached STAGE --next STEP`; `workflow show WORKFLOW STEP`; `repo init --override STEP`; `repo init --instructions STEP`; `step release --reason REASON`; `session claim TICKET --step STEP --lease SECONDS`; `owner bar REPO --workflow WORKFLOW --tag TAG --applies claim+advance --reason TEXT --steps STEPS --release-holders`; `owner settings REPO --required-bar STEP --workflow WORKFLOW --tag-prefix PREFIX`; `owner settings REPO --required-bar '*' --workflow WORKFLOW --except STEPS --tag-prefix PREFIX`; `run --workflow WORKFLOW --steps STEPS --max-steps N`; `runner start --workflow WORKFLOW --steps STEPS --max-steps N` |
+| Step run | `run_id, leg run, leg runs, leg.runs` | `step replay TICKET STEP --run N`; `step replay TICKET STEP --run-id ID` |
 | Claim | `claim, claim_id` | `admin claim confirm ID`; `admin claim release ID`; `admin claim reap ID`; `admin claim fence-clear ID`; `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
-| Holder | `holder` | `ticket hold TICKET --stop-holder`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders` |
-| Session claim | `session.claim` | `session claim TICKET --leg LEG --lease SECONDS`; `session release ID` |
+| Holder | `holder` | `ticket hold TICKET --stop-holder`; `owner bar REPO --workflow WORKFLOW --tag TAG --applies claim+advance --reason TEXT --steps STEPS --release-holders` |
+| Session claim | `session.claim` | `session claim TICKET --step STEP --lease SECONDS`; `session release ID` |
 | Expedite | `expedite, expedited` | `ticket expedite TICKET`; `ticket expedite TICKET --clear` |
 | Status | `runner.status-request, status_request, status request` | `runner status ID` |
 | Wind down | `runner.wind-down, wind-down` | `runner wind-down ID` |
 | Board / Overview | `repo.board` | `board REPO` |
-| Board post | `tickets and stations` | `course test ROOT COURSE --board FILE`; `test-course ROOT COURSE --board FILE` |
+| Board post | `tickets and stations` | `workflow test ROOT WORKFLOW --board FILE` |
 | Needs you / Inbox | `repo.needs-you` | The dashboard combines these entries; decision list has a different scope. |
 | Repository | `root` | The landing page lists arenas visible in the current session; admin repos is a separate registry read. |
 | Queue health | `repo.queue-health` | The dashboard shows wait times and refusal observations for the arena. |
-| Condition | `condition, condition_id` | `ticket resolve TICKET RESTART --condition ID`; `leg raise TYPE --subject TEXT` |
+| Condition | `condition, condition_id` | `ticket resolve TICKET RESTART --condition ID`; `step raise TYPE --subject TEXT` |
 | Restart | `restart, resolution option, resolution options` | `ticket resolve TICKET RESTART --condition ID` |
-| Lease | `lease, lease_ends_at, assignment expiry` | `session claim TICKET --leg LEG --lease SECONDS` |
+| Lease | `lease, lease_ends_at, assignment expiry` | `session claim TICKET --step STEP --lease SECONDS` |
 | Priority | `rank, inherited` | Computed from ticket and dependency data. |
-| Minimum legs to an end | `to_end, minimum steps to an end` | Computed from the course graph. |
+| Minimum steps to an end | `to_end, minimum steps to an end` | Computed from the workflow graph. |
 | Ticket | `ticket, ticket_id` | `ticket show TICKET`; `ticket history TICKET` |
 | Runner | `runner, runner_id` | `runner status ID`; `runner wind-down ID` |
 | Sync | `sync` | `repo sync` |
@@ -604,8 +616,8 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
 | Policy | `policy` | `owner policy show REPO` |
 | Floor | `floor` | `owner policy floor add REPO GUARANTEE --base N`; `owner policy floor remove REPO GUARANTEE --base N`; `owner policy floor legacy-remove REPO NAME` |
 | Guarantee | `guarantee` | `owner policy floor add REPO GUARANTEE --base N`; `owner policy floor remove REPO GUARANTEE --base N` |
-| Bar | `bar, owner bar, owner bars` | `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders`; `owner bar lift REPO ID` |
-| Required bar | `required_bars` | `owner settings REPO --required-bar LEG --course COURSE --tag-prefix PREFIX` |
+| Bar | `bar, owner bar, owner bars` | `owner bar REPO --workflow WORKFLOW --tag TAG --applies claim+advance --reason TEXT --steps STEPS --release-holders`; `owner bar lift REPO ID` |
+| Required bar | `required_bars` | `owner settings REPO --required-bar STEP --workflow WORKFLOW --tag-prefix PREFIX`; `owner settings REPO --required-bar '*' --workflow WORKFLOW --except STEPS --tag-prefix PREFIX` |
 | Consent | `dependency consent` | The Rules page reports the recorded decision. |
 | Pusher | `pusher` | `owner settings REPO --pushers ID` |
 | Attestation | `attestation` | The dashboard shows the recorded statement. |

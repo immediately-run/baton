@@ -119,7 +119,7 @@ export function AttestationsScreen({ params }: ScreenProps) {
                 <Pager pager={pager} next={data.next_cursor} />
                 {held.length > 0 ? (
                   <p className="mut">
-                    Baton holds {held.map((t, i) => <span key={textOf(t)}>{i ? ', ' : ''}<Text mono value={t} /></span>)} here: each applied answer to a person’s leg.
+                    Baton holds {held.map((t, i) => <span key={textOf(t)}>{i ? ', ' : ''}<Text mono value={t} /></span>)} here: each applied answer to a person’s step.
                   </p>
                 ) : null}
                 {data.not_built?.store ? <NotBuiltNote what="The store of every other attestation type, with lapses and revocation" ticket={data.not_built.store} /> : null}

@@ -33,7 +33,7 @@ const tickLabel = (at: number, step: number): string => {
 };
 
 export function claimName(c: WindowClaim): string {
-  return `claim on ${textOf(c.ticket_id)}${c.leg != null ? `, leg ${textOf(c.leg)}` : ''}: ${textOf(c.end)}, from ${utc(c.started_at)}${c.ended_at != null ? ` to ${utc(c.ended_at)}` : ', still running'}`;
+  return `claim on ${textOf(c.ticket_id)}${c.leg != null ? `, step ${textOf(c.leg)}` : ''}: ${textOf(c.end)}, from ${utc(c.started_at)}${c.ended_at != null ? ` to ${utc(c.ended_at)}` : ', still running'}`;
 }
 export function activityName(a: WindowActivity, c: WindowClaim): string {
   return `activity ${textOf(a.kind)}${a.label != null ? ` ${textOf(a.label)}` : ''} on ${textOf(c.ticket_id)}: ${a.outcome != null ? textOf(a.outcome) : 'open'}, from ${utc(a.started_at)}`;
@@ -55,7 +55,7 @@ function Panel({ repository, picked, notBuilt }: { repository: string; picked: P
     ]
     : [
       ['ticket', ticket],
-      ['leg', claim.leg != null ? <Text mono value={claim.leg} /> : <span className="mut">none started</span>],
+      ['step', claim.leg != null ? <Text mono value={claim.leg} /> : <span className="mut">none started</span>],
       ['end', <><Text value={claim.end} />{claim.end_reason != null ? <> (<Text mono value={claim.end_reason} />)</> : null}</>],
       ['started', <UtcTime at={claim.started_at} />],
       ['ended', claim.ended_at != null ? <UtcTime at={claim.ended_at} /> : <span className="mut">still running</span>],
@@ -143,7 +143,7 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
             rowKey={(r) => `${r.claim.claim_id}:${r.activity?.id ?? ''}`}
             columns={[
               { head: 'What', cell: (r) => (r.activity ? <span className="tl-nested">activity <Text mono value={r.activity.kind} /></span> : <strong>claim</strong>) },
-              { head: 'Ticket · leg / label', rowHeader: true, cell: (r) => (r.activity
+              { head: 'Ticket · step / label', rowHeader: true, cell: (r) => (r.activity
                 ? (r.activity.label != null ? <Text value={r.activity.label} /> : <span className="mut">—</span>)
                 : <><Text mono value={r.claim.ticket_id} />{r.claim.leg != null ? <> · <Text mono value={r.claim.leg} /></> : null}</>) },
               { head: 'Started', cell: (r) => <UtcTime at={r.activity ? r.activity.started_at : r.claim.started_at} /> },

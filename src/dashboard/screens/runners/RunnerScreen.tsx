@@ -54,12 +54,12 @@ export function RunnerScreen({ params }: ScreenProps) {
             <Section title="Timeline" hint={<>the last {windowWords(data.window.until - data.window.since)} · claims as bars, activities nested</>}>
               <Timeline repository={repository} window={data.window} notBuilt={data.not_built} />
             </Section>
-            <Section title="Earlier attempts" count={data.attempts.length} hint="on its live ticket’s leg">
+            <Section title="Earlier attempts" count={data.attempts.length} hint="on its live ticket’s step">
               <Table
-                label="Earlier attempts on the live ticket’s leg"
+                label="Earlier attempts on the live ticket’s step"
                 rows={data.attempts}
                 rowKey={(a) => `${a.claim_id}:${a.run}`}
-                empty={row.claim ? 'This is the first run of the leg on its ticket.' : 'It holds no claim here.'}
+                empty={row.claim ? 'This is the first run of the step on its ticket.' : 'It holds no claim here.'}
                 columns={[
                   { head: 'Run', rowHeader: true, cell: (a) => <Text mono value={a.run} /> },
                   { head: 'Run id', cell: (a) => <Text mono value={a.run_id} /> },

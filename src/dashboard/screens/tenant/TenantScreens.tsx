@@ -67,7 +67,7 @@ export function RegistryScreen(_props: ScreenProps) {
                     { head: 'Weight', cell: (r) => <Text value={r.weight} /> },
                     { head: 'Head', cell: (r) => (r.head?.sha ? <><Text mono value={shortSha(r.head.sha)} /> · <RelTime at={r.head.received_at} /></> : <span className="mut nw">no board yet</span>) },
                     { head: 'Mode', cell: (r) => <Text mono value={modeOf(r.mode)} /> },
-                    { head: 'Courses', cell: (r) => <Chips values={listOf<{ id: string }>(r.courses).map((c) => c.id)} /> },
+                    { head: 'Workflows', cell: (r) => <Chips values={listOf<{ id: string }>(r.courses).map((c) => c.id)} /> },
                     { head: 'Sync keys', cell: (r) => <SyncKeys keys={listOf<{ fingerprint: string; role?: string }>(r.sync_keys)} /> },
                     { head: 'CI identity', cell: (r) => (r.ci_identity == null ? <span className="mut">none</span> : <Text mono value={(r.ci_identity as { kind?: unknown }).kind ?? r.ci_identity} />) },
                   ]}
@@ -202,7 +202,7 @@ export function ResourcesScreen(_props: ScreenProps) {
   const instances = pathOrNull('tenant/instances');
   return (
     <>
-      <PageHeader title="Resources" sub="The outside things a leg may need — an account, a service — and the keys of the probes that report on them." />
+      <PageHeader title="Resources" sub="The outside things a step may need — an account, a service — and the keys of the probes that report on them." />
       <TenantGate read={read}>
         {(data) => {
           const resources = listOf<Resource>(data.resources);
@@ -274,7 +274,7 @@ export function CapacitiesScreen(_props: ScreenProps) {
   const read = useRead<CapacitiesAnswer>('/v1/admin/capacities');
   return (
     <>
-      <PageHeader title="Capacities" sub="A capability with a capacity has that many seats across every repository; a claim holds one while its leg runs." />
+      <PageHeader title="Capacities" sub="A capability with a capacity has that many seats across every repository; a claim holds one while its step runs." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<Capacity>(data.capacities);
@@ -400,7 +400,7 @@ export function StateScreen(_props: ScreenProps) {
                 <Band tone="warn"><p><strong>Frozen</strong> <UtcTime at={data.frozen_at} />: new claims and owner writes are refused until it is unfrozen or sealed.</p></Band>
               ) : null}
               <Section title="Needs an administrator" count={needs} tone={needs ? 'warn' : 'mut'}>
-                {needs === 0 ? <p className="empty">Nothing: the runner key list seeded, no figure is over 80% of its envelope, and every live runner declares a course and a current client.</p> : (
+                {needs === 0 ? <p className="empty">Nothing: the runner key list seeded, no figure is over 80% of its envelope, and every live runner declares a workflow and a current client.</p> : (
                   <>
                     {keys ? (
                       <Band tone="warn">
@@ -421,7 +421,7 @@ export function StateScreen(_props: ScreenProps) {
                     ))}
                     {noCourse.map((w, i) => (
                       <Band tone="warn" key={`course-${i}`}>
-                        <p><strong>Runner <Text mono value={w.hostname} /> / <Text mono value={w.session_name} /></strong> declares no course: restart it from a pulled checkout.</p>
+                        <p><strong>Runner <Text mono value={w.hostname} /> / <Text mono value={w.session_name} /></strong> declares no workflow: restart it from a pulled checkout.</p>
                       </Band>
                     ))}
                   </>

@@ -363,12 +363,12 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     and instructions from a fixed commit, with home instructions and run overrides from the
     fixed home commit. Pinned mode refuses historical generated local launchers that would read
     course files from the ticket snapshot. For the CLI's own repository the default pin is the
-    CLI commit. The operator may set `--course-commit` (or `BATON_COURSE_COMMIT`) to another
+    CLI commit. The operator may set `--workflow-commit` (or `BATON_COURSE_COMMIT`) to another
     full commit in the home repository. Other arenas use that setting for their own courses
     or use the source declarations in the home's startup commit (R-BTN-134). Pinned mode
     requires each served source to name a commit, so the version declaration and the loaded
     course do not resolve a moving source independently. The start log names the course
-    commits beside the CLI commit. `--follow-course-branch` follows the home snapshots for
+    commits beside the CLI commit. `--follow-workflow-branch` follows the home snapshots for
     development and permits branch sources, warning at every claim that reads an unpinned course.
     These choices do not bypass owner-signed control or
     change the claim's ticket snapshot (R-BTN-34).
@@ -376,16 +376,16 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
   - **The leg's channel.** The runner serves one channel per leg and authenticates a call by the
     channel it arrived on; the leg's session finds its address in `BATON_SOCKET`. The interface
     names an address, not a transport: the transport is the executor's (R-BTN-107). It carries
-    JSON lines, wrapped by the CLI's `baton leg` verbs, which act on that leg only and exit 2
-    "not inside a leg" elsewhere. `status` returns the leg, station, declared capabilities,
+    JSON lines, wrapped by the CLI's `baton step` verbs, which act on that leg only and exit 2
+    "not inside a step" elsewhere. `status` returns the leg, station, declared capabilities,
     deadline and whether it can refresh. `output <name> --uri <uri> [--digest <digest>]` or
     `output <name> --value <json>` stages or replaces the named output using its declared schema.
-    `done --reached <station>`, `suspend --reached <station>` and
+    `done --reached <stage>`, `suspend --reached <stage>` and
     `release --reason <reason>` report one ending; a valid ending consumes the channel's result
     slot. `raise` reports a condition (R-BTN-160). Raw `advance` and `end` are not channel verbs.
     A script may return its result directly instead. Further verbs are in
     [the proposal page](../proposals/checks-and-executors.md).
-  - **A bounded run.** `baton runner start --legs <leg,…> [--max-legs <n>] [--until <instant>]`
+  - **A bounded run.** `baton runner start --steps <leg,…> [--max-steps <n>] [--until <instant>]`
     claims and chains into only the named legs. `legs` on an unnamed claim narrows its normal
     selection to the listed queued leg names atomically (one to fifty names). A runner starts at
     most `n` legs per claim (default 8), and none at or after `until`. A verdict whose `run` is
@@ -658,7 +658,7 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     when a link exists (`false` when absent). An `interact` condition uses `url` for the same
     field and also discloses it in its delivery (R-BTN-163).
   - The link never goes into events, ticket history, logs, error messages or the admin state
-    export. The dashboard labels it **Open leg page**, validates it by its link rule, and opens
+    export. The dashboard labels it **Open step page**, validates it by its link rule, and opens
     it with `rel="noreferrer"` and the referrer policy of R-BTN-16.
   - **A run reports its Spotter target.** A heartbeat may carry, beside the links,
     `session_joins: [{claim_id, mux, aud}]`: the target of a leg served by Spotter, the leg's ACP
@@ -724,7 +724,7 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
   - **The request's page.** `leg.request` answers the request's id and the address of its page
     at once. Its read gives the request's state and its claim's, and to the requester's dashboard
     session the claim's `session_link` and `session_join` as R-BTN-113 discloses them to that
-    session, so Open leg page appears there once the run has reported its link or
+    session, so Open step page appears there once the run has reported its link or
     target.
 - **R-BTN-201 (a launcher starts sessions; Baton reserves nothing for them).** `status: partly B-332` A **launcher** is
   a process outside Baton, run by the deployment, that starts runner sessions when there is work
@@ -795,7 +795,7 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
 ### 8.4 Where and how a leg runs
 
 - **R-BTN-143 (a runner runs only code the default branch holds).** `status: partly B-46 B-57` Before reading any file at
-  the recorded `snapshot_sha`, `baton leg replay` checks `git merge-base --is-ancestor <snapshot_sha>
+  the recorded `snapshot_sha`, `baton step replay` checks `git merge-base --is-ancestor <snapshot_sha>
   refs/baton/<repository>/default`, its own ref of the **registered** default branch Baton
   names, not a branch selected by the checkout. On failure it makes one bounded fetch
   into that ref and checks again. A second failure refuses replay. `--against <sha>` may select
@@ -934,12 +934,12 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     There is no separate signal ladder for `requested`, `owner-stop` or `floor`.
   - If Baton has already ended the claim, the lost-claim path stops the leg without a hand-off
     (R-BTN-6). Otherwise the runner settles the release (§9.4).
-  - The owner or administrator requests Stop with `baton leg stop` (R-BTN-127) or from the dashboard.
+  - The owner or administrator requests Stop with `baton step stop` (R-BTN-127) or from the dashboard.
     Stop alone neither sets a hold nor withdraws the ticket.
 
 ### 8.5 A running leg's output
 
 - **R-BTN-128 (a leg run's output).** `status: built B-22 B-23` A leg's output is masked (R-BTN-144) before it leaves the
   runner, and goes to the runner's own log. `claim_legs.leg_log_dir` is null on every run:
-  writing a run's output to an owners' log location, and `baton leg log`, which reads it there,
+  writing a run's output to an owners' log location, and `baton step log`, which reads it there,
   are not built ([proposal](../proposals/checks-and-executors.md)).

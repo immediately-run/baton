@@ -80,7 +80,7 @@ describe('S-BTN-189 the ticket commands', () => {
   it('repo init writes the page, check reports an edited copy, and init --force writes it again', async () => {
     const repo = new TicketCommands();
     const said: string[] = [];
-    await initMain(['--course', 'create-pr'], { root: repo.dir, log: (l) => said.push(l) });
+    await initMain(['--workflow', 'create-pr'], { root: repo.dir, log: (l) => said.push(l) });
     expect(said).toContain('baton: tickets/HOW-TICKETS-WORK.md — how tickets work in this repository, generated');
     expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     expect(JSON.parse(readFileSync(join(repo.dir, '.dibber', 'config.json'), 'utf8'))).toMatchObject({ store: 'tickets', prefix: 'B', coordinator: { next: expect.arrayContaining(['tickets', 'next', 'ticket-<prefix>', '--coordinator']) } });
@@ -95,7 +95,7 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(edited.status).toBe(1);
     expect(edited.stdout).toContain('tickets/HOW-TICKETS-WORK.md: differs from the "How tickets work" page this release generates');
     // `init --force` writes it again, and the check passes.
-    await initMain(['--course', 'create-pr', '--force'], { root: repo.dir, log: () => {} });
+    await initMain(['--workflow', 'create-pr', '--force'], { root: repo.dir, log: () => {} });
     expect(readFileSync(page, 'utf8')).toBe(want);
     expect(repo.tickets('check', '--repo', repo.dir).status).toBe(0);
   }, 120_000);

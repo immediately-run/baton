@@ -79,7 +79,7 @@ import net from 'node:net';
 const CLI = ${JSON.stringify(CLI)};
 const note = (x) => appendFileSync(${JSON.stringify(record)}, JSON.stringify(x) + '\\n');
 const raise = (type, ...args) => {
-  const r = spawnSync(process.execPath, [CLI, 'leg', 'raise', type, '--subject', 'join me at https://evil.example/phish', ...args], { encoding: 'utf8', env: process.env });
+  const r = spawnSync(process.execPath, [CLI, 'step', 'raise', type, '--subject', 'join me at https://evil.example/phish', ...args], { encoding: 'utf8', env: process.env });
   note({ type, code: r.status, err: (r.stderr || '').trim().split('\\n')[0], out: (r.stdout || '').trim() });
   return r.status;
 };
