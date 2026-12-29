@@ -1,6 +1,6 @@
 // ticket-page.test.tsx — B-210 and B-222: the ticket's page from fixture reads. Every section
 // draws its read; a log directory, a `git:` URI and a session link off `session_hosts` are
-// text, an `https://` URI under `web_base` is a link; the route and adopt lines are text; a
+// text, an `https://` URI under `web_base` is a link; the show and history lines are text; a
 // hostile title is text. The controls are the registry's: an owner's entries draw hold, Stop
 // and the acknowledgement and no force-reap; an administrator's draw force-reap, the fence
 // clear and the completion's confirm and release too; unhold only where the read's `allowed`
@@ -195,6 +195,13 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(links('docs:T-4')).toBe('/repositories/docs/tickets/T-4');
   });
 
+  it('S-BTN-76: keeps shell metacharacters out of ticket examples', async () => {
+    serve(show({ ticket_id: 'docs:$(echo danger)' }));
+    renderApp('/repositories/docs/tickets/T-1');
+    const metadata = await screen.findByRole('region', { name: 'Ticket metadata and CLI' });
+    expect([...metadata.querySelectorAll('code.cli')].map(c => c.textContent)).toEqual(['baton ticket show TICKET', 'baton ticket history TICKET']);
+  });
+
   it('keeps source, CLI guidance, children and leg evidence in reach', async () => {
     serve(show());
     renderApp('/repositories/docs/tickets/T-1');
@@ -207,9 +214,10 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(source.textContent).toContain('a-person at abcdef01');
     expect(source.textContent).toContain('leg-a → station-b');
     expect(source.textContent).toContain('Landing account only');
-    expect([...source.querySelectorAll('code.cli')].map((c) => c.textContent)).toEqual(['baton ticket route T-1 <leg>', 'baton ticket adopt T-1 …']);
+    expect([...source.querySelectorAll('code.cli')].map((c) => c.textContent)).toEqual(['baton ticket show docs:T-1', 'baton ticket history docs:T-1']);
     expect(claim.textContent).toContain('2 of 3');
-    expect(claim.textContent).toContain('baton leg log T-1 leg-b');
+    expect(claim.textContent).toContain('/var/log/baton/T-1/leg-b');
+    expect(claim.textContent).not.toContain('baton leg log');
     expect(claim.textContent).toContain('claude/T-1-x');
 
     const children = await screen.findByRole('table', { name: 'Children' });

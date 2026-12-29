@@ -187,6 +187,7 @@ import { git } from '../src/defaults/git.mjs';
 import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
 import { consentAsk } from '../src/shared/dependencyConsent.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
+import { definitionOf } from '../src/shared/publicVocabulary.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -1509,21 +1510,26 @@ async function homesContext(flag, explicitUrl = null) {
 }
 
 // Local fallback for the current CLI. The generated command tree is B-157's.
-const HELP_TOPICS = {
-  admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import',
+export const HELP_TOPICS = {
+  vocabulary: 'show TERM',
+  admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import | claim',
+  session: 'claim | status | release',
+  request: 'TEXT --course COURSE',
   owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
-  ticket: 'history TICKET | show TICKET',
+  ticket: 'history TICKET | show TICKET | hold | unhold | expedite | resolve',
   tickets: 'new | claim | set | done | check | next',
-  leg: 'raise | replay | log',
+  leg: 'raise | replay | why | stop | status | output | done | suspend | release',
+  course: 'show COURSE [LEG] | test ROOT COURSE',
+  runner: 'status ID | wind-down ID | start | register | concurrency | upgrade | supervise',
   decision: 'list | answer',
-  repo: 'sync | init | migrate-markers',
+  repo: 'sync | init | migrate-markers | resync | resolve',
   home: 'list | use | add | remove | show',
   queue: 'add | list | remove',
   key: 'create FILE',
-  board: 'REPOSITORY',
+  board: 'REPO',
   blocked: 'TICKET | --repository REPO --on KIND:REF',
   run: '[--home HOME]',
-  'test-course': '[--help]',
+  'test-course': 'ROOT COURSE [--board FILE] [--base REF]',
 };
 
 async function helpMain(argv) {
@@ -1571,6 +1577,18 @@ function connectionArgs(argv) {
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  // Public terms map to implementation names for local explanation only. Neither
+  // aliases nor permission checks belong here; keyed help still reads /v1/actions.
+  if (argv[0] === 'vocabulary') {
+    if (argv.length !== 3 || argv[1] !== 'show') throw new Error(`usage: baton vocabulary ${HELP_TOPICS.vocabulary}`);
+    const row = definitionOf(argv[2]);
+    if (!row) throw new Error('unknown vocabulary term; use a displayed term or its implementation name');
+    const lines = [`${row.term}: ${row.meaning}`, `Implementation: ${row.core.join(', ')}`];
+    if (row.displayOnly) lines.push(row.displayOnly);
+    else lines.push('Syntax (permissions still apply):', ...row.syntax.map(s => `  baton ${s}`));
+    process.stdout.write(`${lines.join('\n')}\n`);
+    return 0;
+  }
   if (argv[0] === 'doctor') {
     const { doctorMain } = (await import('../scripts/baton-run.mjs')).default;
     return doctorMain(argv.slice(1));
