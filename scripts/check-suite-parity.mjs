@@ -31,6 +31,8 @@ function run(entry, fixture) {
       appendFileSync('steps', 'course\\n');`);
     write('scripts/check-operator-release.mjs', `import { appendFileSync } from 'node:fs';
       appendFileSync('steps', 'release\\n');`);
+    write('scripts/prepare-test-history.mjs', `import { appendFileSync } from 'node:fs';
+      appendFileSync('steps', 'history\\n');`);
     write('vitest.config.mjs', `export default {
       test: { cache: false, reporters: ['junit'], outputFile: process.env.BATON_TEST_REPORT }
     };`);
@@ -54,8 +56,8 @@ function run(entry, fixture) {
     parser.write(readFileSync(report, 'utf8')).close();
     const steps = readFileSync(join(cwd, 'steps'), 'utf8').trim().split('\n');
     assert.deepEqual(steps, entry === 'test:no-quint'
-      ? ['build', 'course', 'release', 'lint']
-      : result.status === 0 ? ['build', 'static'] : ['build']);
+      ? ['build', 'course', 'release', 'lint', 'history']
+      : result.status === 0 ? ['build', 'history', 'static'] : ['build', 'history']);
     const complete = cases.length === 2 && cases[0] === 'first' && cases[1] === 'second';
     return { status: result.status, cases, passed: result.status === 0 && complete };
   } finally {

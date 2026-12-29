@@ -33,7 +33,7 @@
     "test": "baton_test() { npm run test:suite:v1 -- \"$@\" && npm run check:static; }; baton_test",
     "pretest": "npm run build:ui",
     "check:static": "node scripts/check-course-diff.mjs && npm run lint && npm run check:spec && npm run check:wiki && npm run check:dibber && node scripts/check-ticket-moves.mjs && node scripts/link-spec-refs.mjs --check",
-    "test:suite:v1": "vitest run",
+    "test:suite:v1": "node scripts/prepare-test-history.mjs && vitest run",
     "test:baton": "npm run test:suite:v1 --",
     "pretest:baton": "npm run build:ui",
     "test:load": "npm run build:ui && BATON_LOAD_TEST=1 vitest run test/load/ --project local",

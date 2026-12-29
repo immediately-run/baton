@@ -122,7 +122,10 @@ earlier local commit as S-BTN-452 and warns about new runner needs without conta
   Existing workflows call `npm run test:no-quint`, which checks the course diff, operator
   release and lint before Vitest. All three commands build the UI once, then use
   `test:suite:v1` for the shared Vitest invocation. That internal step assumes the UI is
-  built. Keep file and project arguments for local diagnosis and the gate's individual
+  built. Before discovery it checks for the two historical commits used by S-BTN-110
+  and S-BTN-430. Actions fetches missing pins from `origin`. Use a full clone locally,
+  or run the printed fetch command before testing in a shallow clone. Missing history
+  fails the suite. Keep file and project arguments for local diagnosis and the gate's individual
   reruns, e.g. `npm test -- --project local scripts/check-static.test.mjs`.
   A full run takes no filters. The wrappers preserve `BATON_TEST_REPORT` for JUnit and
   the factory's failure diagnostics. Sharing this step grants no authority to skip CI;

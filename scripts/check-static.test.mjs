@@ -6,7 +6,7 @@ const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.me
 describe('B-515: shared static checks', () => {
   it('runs the same unfiltered suite after the UI build in the factory, CI and Vitest-only entry points', () => {
     const suite = 'npm run test:suite:v1 --';
-    expect(scripts['test:suite:v1']).toBe('vitest run');
+    expect(scripts['test:suite:v1']).toBe('node scripts/prepare-test-history.mjs && vitest run');
     for (const entry of ['test', 'test:no-quint', 'test:baton']) {
       expect(scripts[`pre${entry}`]).toBe('npm run build:ui');
     }
