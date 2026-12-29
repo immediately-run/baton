@@ -231,6 +231,9 @@ Enterprise hosts.
   applies after the merge. A ticket is offered only for its queued leg (R-BTN-83), named in
   `legs`, a list of one.
 
+- **R-BTN-380 (sharing a runner key's time across arenas).** `status: specified B-741 B-742 B-743 B-744 B-745`
+  Not built: [weighted selection across cooperating runners](../proposals/arena-fairness.md).
+
 ### 3.2 Who may post a board
 
 - **R-BTN-93 (sync keys and the one verifier).** `status: built` An arena's sync authenticates with a sync
