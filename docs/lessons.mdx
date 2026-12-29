@@ -1323,3 +1323,13 @@ metallic slept again. The last maintenance sleep lasted 901 seconds and
 claim 5212 lost its lease at 11:32:23 UTC (event 198024). The local launcher
 now uses `caffeinate -i -w` with the runner's PID. The assertion ends when
 that process exits and leaves the machine's power settings alone.
+
+## 2026-12-29 — Maintenance sleep outlasted a lease on AC power
+
+**Check the kind of sleep as well as the length.** On [the second B-724 attempt](https://github.com/immediately-run/baton/pull/1111#issuecomment-8186827271),
+the power log showed `PreventUserIdleSystemSleep` outstanding through two
+maintenance sleeps of 614 and 901 seconds. Baton recorded `released:lease-lost`
+for claim 5226 at 12:22 UTC. We stopped the interrupted suite, continued the
+pushed draft under claim 5237, and verified the launcher requested
+`PreventSystemSleep` on AC power for that process too. A power assertion is
+no guarantee against interruption. The pushed commit remains the recovery point.
