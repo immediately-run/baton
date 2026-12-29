@@ -1776,20 +1776,22 @@ esac
         catch (error) { process.stdout.write(error.message); }
       `], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
       const diagnostic = readFailure();
-      expect(diagnostic).toMatch(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; last stderr:\n {2}harness-line-11\n[\s\S]*harness-line-30; last stdout:\n/);
+      expect(diagnostic).toMatch(/the merge agent exited 0, but A-1 has a PR still open — not merged: #9 \(claude\/A-1-kit\)[^\n]*; last stderr:\n {2}harness-line-11\n[\s\S]*harness-line-30; last stdout:\n/);
       expect(failureDetail(diagnostic, [])?.split(' | ')).toEqual([
-        expect.stringContaining('A-1’s PR #9 (claude/A-1-kit) is still open'), address,
+        expect.stringContaining('A-1 has a PR still open — not merged: #9 (claude/A-1-kit)'), address,
       ]);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
 
       // Both raw parts exceed the limit. Each fake secret starts before its cut and ends after it.
       const findingSecret = 'FINDING_SENSITIVE_VALUE';
       const answerSecret = 'ANSWER_SENSITIVE_VALUE';
-      open(`claude/A-1-${'f'.repeat(37)}${findingSecret}${'f'.repeat(210)}`);
+      const findingPrefix = 'the merge agent exited 0, but A-1 has a PR still open — not merged: #9 (';
+      const branchStart = 'claude/A-1-'.padEnd(90 - findingPrefix.length, 'f');
+      open(`${branchStart}${findingSecret}${'f'.repeat(150)}`);
       writeFileSync(agent, `#!/bin/sh\necho 'answer:${'a'.repeat(83)}${answerSecret}${'a'.repeat(210)}'\n`);
       // The runner is deliberately not given the literals: the stub must redact before cutting.
       const detail = failureDetail(readFailure({ FINDING_SECRET: findingSecret, ANSWER_SECRET: answerSecret }), []);
-      const finding = `the merge agent exited 0, but A-1’s PR #9 (claude/A-1-${'f'.repeat(37)}***`;
+      const finding = `${findingPrefix}${branchStart}***`;
       const answer = `answer:${'a'.repeat(83)}***`;
       expect(detail).toBe(`${finding.padEnd(98, 'f')}… | ${answer.padEnd(97, 'a')}…`);
       expect(detail?.length).toBeLessThanOrEqual(200);
@@ -3142,7 +3144,7 @@ setTimeout(() => clearInterval(timer), 5000);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: noAnswer }));
       const none = { sha: commitAll(root) };
       await expect((await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none }))
-        .rejects.toThrow(/the review agent printed no verdict .*the verdict is coming/);
+        .rejects.toThrow(/the review agent printed no verdict [^\n]*\| the verdict is coming$/);
     } finally {
       restore();
       writeFileSync(settingsFile, before);
@@ -4459,6 +4461,35 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
     expect(JSON.parse(readFileSync(join(root, '.baton', 'courses', 'bug-report', 'course.json'), 'utf8')).start).toBe('reported');
   });
 
+  it('S-BTN-231: an invalid answer with a JSON-escapable secret is masked in the diagnostic and detail', () => {
+    const agent = join(root, 'invalid-answer.sh');
+    const settingsFile = join(root, '.baton', 'baton.json');
+    const before = readFileSync(settingsFile, 'utf8');
+    const review = join(root, '.baton', 'courses', 'review-pr', 'legs', 'review.mjs');
+    const secret = 'fixture"quoted\\secret';
+    try {
+      writeFileSync(agent, '#!/bin/sh\nprintf "invalid answer: %s\\n" "$FIXTURE_SECRET"\n', { mode: 0o755 });
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: agent }));
+      const ctx = { ticket: { id: 'R-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
+      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { run } = await import(${JSON.stringify(pathToFileURL(review).href)});
+        try { await run(${JSON.stringify(ctx)}); }
+        catch (error) {
+          if (error.type !== 'error.contract-output') throw error;
+          process.stdout.write(error.message);
+        }
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH, FIXTURE_SECRET: secret } });
+      expect(failureDetail(diagnostic, [])).toBe('the review agent printed no verdict (approve or changes) as its last line | invalid answer: ***');
+      expect(diagnostic).toContain('last stdout:\n  invalid answer: ***');
+      expect(diagnostic).not.toContain(secret);
+      expect(diagnostic).not.toContain(JSON.stringify(secret).slice(1, -1));
+    } finally {
+      writeFileSync(settingsFile, before);
+      rmSync(agent, { force: true });
+      commitAll(root);
+    }
+  });
+
   it('a stub hands its agent the instructions read at the snapshot, the course, the leg and the ticket file; an outcome leg checks the last line', async () => {
     const agent = join(root, 'agent.sh');
     writeFileSync(agent, '#!/bin/sh\nhead -n 1 "$BATON_INSTRUCTIONS" > "$(dirname "$0")/agent.seen"\necho "$BATON_COURSE $BATON_LEG $BATON_TICKET_FILE" >> "$(dirname "$0")/agent.seen"\necho "$OUTCOME"\n');
@@ -4479,7 +4510,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       process.env.OUTCOME = 'new-cause';
       expect(await stub.run({ ticket: { id: 'B-1' }, checkout: root, snapshot })).toEqual({ reached: 'new-cause', next: 'file' });
       process.env.OUTCOME = 'maybe';
-      await expect(stub.run({ ticket: { id: 'B-1' }, checkout: root, snapshot })).rejects.toThrow('the dedupe agent printed no outcome (new-cause or duplicate) as its last line — its last line was "maybe"');
+      await expect(stub.run({ ticket: { id: 'B-1' }, checkout: root, snapshot })).rejects.toThrow('the dedupe agent printed no outcome (new-cause or duplicate) as its last line | maybe');
       // A PR course's commenting leg may name the PR after its answer (B-29); anything else after it is refused.
       const review = await load(join(root, '.baton', 'courses', 'review-pr', 'legs', 'review.mjs'));
       process.env.OUTCOME = 'approve https://github.com/o/site/pull/7';
@@ -4503,7 +4534,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       expect(await review.run({ ticket: { id: 'R-1' }, checkout: root, snapshot })).toEqual({ suspend: true, reached: 'changes-requested', next: 'review', verdict: 'changes', pr: 'https://github.com/o/site/pull/7' });
       // A value word mid-line only is not an answer: a stray mention never stands for a verdict.
       process.env.OUTCOME = 'My verdict: approve';
-      await expect(review.run({ ticket: { id: 'R-1' }, checkout: root, snapshot })).rejects.toThrow('the review agent printed no verdict (approve or changes) as its last line — its last line was "My verdict: approve"');
+      await expect(review.run({ ticket: { id: 'R-1' }, checkout: root, snapshot })).rejects.toThrow('the review agent printed no verdict (approve or changes) as its last line | My verdict: approve');
       // A leg with no answer names its PR by a last line that is a URL alone; any other last line names none.
       const conclude = await load(join(root, '.baton', 'courses', 'review-pr', 'legs', 'conclude.mjs'));
       process.env.OUTCOME = 'https://github.com/o/site/pull/7';

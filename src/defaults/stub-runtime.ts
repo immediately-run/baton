@@ -717,6 +717,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const maskEnv = legMaskEnv(process.env);
     const secrets = maskEnv === null ? null : secretValues(process.env, maskEnv);
     const maskedOutput = (s: string) => {
+      // Fail closed on unknown masking names even for the detail's finding: it can quote forge or agent text.
       if (secrets === null) return s.trim() === '' ? '' : '(withheld: invalid masking metadata)';
       const masker = createLegMasker(secrets);
       // Trailing blank frames do not appear in the tail. End on the last content line so a

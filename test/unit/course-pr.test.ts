@@ -934,7 +934,7 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
 
   it('the agent exited 0 but the PR is still open: the leg fails naming it, never reports merged (B-259)', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [pr(357)], merged: [] } }))).rejects.toThrow(
-      'the merge agent exited 0, but B-259’s PR #357 (claude/B-259-export) is still open — not merged; the leg reports merged only when every PR of the ticket is');
+      'the merge agent exited 0, but B-259 has a PR still open — not merged: #357 (claude/B-259-export); the leg reports merged only when every PR of the ticket is');
     // One repository merged and another still open is not merged either (B-29).
     await expect(verifyPrsMerged(ask({ repositories: ['immediately-run/site'] }), forge({ '': { open: [], merged: [pr(357)] }, 'immediately-run/site': { open: [pr(9)], merged: [] } }))).rejects.toThrow(/PR immediately-run\/site#9 \(claude\/B-259-export\) is still open/);
   });

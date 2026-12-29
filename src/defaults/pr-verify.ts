@@ -513,7 +513,7 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
   }
   const open = found.flatMap((f) => (f.open ?? []).map((p) => name(f, p)));
   if (open.length > 0) {
-    throw new LegError('error.blocked', `the merge agent exited 0, but ${id}’s PR ${open.join(', ')} is still open — not merged; the leg reports merged only when every PR of the ticket is`);
+    throw new LegError('error.blocked', `the merge agent exited 0, but ${id} has ${open.length === 1 ? 'a PR' : 'PRs'} still open — not merged: ${open.join(', ')}; the leg reports merged only when every PR of the ticket is`);
   }
   const claimed = found.filter((f) => f.merged?.length);
   if (claimed.length === 0) {

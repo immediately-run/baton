@@ -56,16 +56,16 @@ describe('findAnswer — the last line that opens with a value word, prose aroun
   });
 });
 
-describe('requireAnswer — a missing, misspelled or malformed verdict fails the leg, naming what it read (B-85)', () => {
+describe('requireAnswer — a missing, misspelled or malformed verdict fails the leg (B-85)', () => {
   it('returns the answer it found, prose or not', () => {
     expect(requireAnswer('Reviewing.\napprove\nDone.', VERDICT, 'review')).toEqual({ answer: 'approve', pr: null, line: 'approve' });
   });
 
-  it('names the leg, the ask and the values wanted, and the last line it read', () => {
+  it('names the leg, the ask and the values wanted without quoting the last line', () => {
     expect(() => requireAnswer('I read the diff.\nIt looks fine to me.', VERDICT, 'review')).toThrow(
-      'the review agent printed no verdict (approve or changes) as its last line — its last line was "It looks fine to me."',
+      /^the review agent printed no verdict \(approve or changes\) as its last line$/,
     );
-    expect(() => requireAnswer('prose\naproove', VERDICT, 'review')).toThrow('— its last line was "aproove"');
+    expect(() => requireAnswer('prose\naproove', VERDICT, 'review')).toThrow(/^the review agent printed no verdict \(approve or changes\) as its last line$/);
     expect(() => requireAnswer('', VERDICT, 'review')).toThrow('the review agent printed no verdict (approve or changes) as its last line — its output was empty');
   });
 
