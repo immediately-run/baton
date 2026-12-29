@@ -546,7 +546,8 @@ describe('the course page (B-223)', () => {
     // The runner links its page; the log directory is text beside the CLI line (R-BTN-128).
     expect(within(run).getByRole('link', { name: 'host-a / s-4' }).getAttribute('href')).toBe('/repositories/docs/runners/4');
     expect(run.textContent).toContain('/var/log/baton/r_0002');
-    expect(run.textContent).toContain(`baton leg log docs:T-7 ${LEGS[1]}`);
+    expect(run.textContent).toContain('/var/log/baton/r_0002');
+    expect(run.textContent).not.toContain('baton leg log');
     expect(run.textContent).toContain('example-org/sessions:a/b.jsonl');
     // An unlisted session host is drawn as a neutral label, not an address or a link.
     expect(run.textContent).not.toContain('https://evil.example/s/9');

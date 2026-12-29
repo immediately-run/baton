@@ -10,7 +10,7 @@ import { span } from '../../lib/format';
 import { ExtLink } from '../../lib/links';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
-import { Card, CliLine, RelTime, StatusMark, UtcTime, type Tone } from '../../lib/ui';
+import { Card, RelTime, StatusMark, UtcTime, type Tone } from '../../lib/ui';
 import { localOf, type RunnerClaim, type RunnerRow } from './types';
 
 /** §11.4: alive with a claim and no activity for this long is silent. */
@@ -70,7 +70,6 @@ function ClaimBlock({ repository, claim, now, compact, live }: { repository: str
       {claim.deadline_at != null ? <div className="kv-row"><dt>deadline</dt><dd><RelTime at={claim.deadline_at} /></dd></div> : null}
       <div className="kv-row"><dt>log</dt><dd>
         {claim.log_dir != null ? <Text mono value={claim.log_dir} /> : <span className="mut">no log directory recorded</span>}
-        {claim.leg != null ? <> · <CliLine>baton leg log <Text value={claim.ticket_id} /> <Text value={claim.leg} /></CliLine></> : null}
       </dd></div>
     </dl>
   );
