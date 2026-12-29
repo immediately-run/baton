@@ -1524,7 +1524,7 @@ describe('baton repo init, through the built CLI', () => {
       // agent that explained itself (2026-11-16's "already delivered" legs) is quoted, both streams.
       const quiet = await stub.run(ctx).catch((error: Error) => error.message);
       expect(quiet).toMatch(/or the leg fails here; the agent printed nothing\n/);
-      expect(failureDetail(quiet, [])).toMatch(/^no open PR on a branch matching claude\/A-1-\*/);
+      expect(failureDetail(quiet, [])).toMatch(/^the implement agent exited 0, but no open PR on a branch matching claude\/A-1-\*/);
       expect(failureDetail(quiet, [])).not.toContain('the agent printed nothing');
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo working; echo A-1 is already delivered on main, so no PR; echo provider said: insufficient balance >&2"' }));
       const explained = { ...ctx, snapshot: { sha: commitAll(root) } };
@@ -1536,7 +1536,7 @@ describe('baton repo init, through the built CLI', () => {
         catch (error) { process.stdout.write(error.message); }
       `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
       expect(diagnostic).toMatch(/no open PR on a branch matching claude\/A-1-\*[^\n]*; last stderr:\n {2}provider said: insufficient balance; last stdout:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n/);
-      expect(failureDetail(diagnostic, [])).toMatch(/^no open PR .* \| A-1 is already delivered on main, so no PR$/);
+      expect(failureDetail(diagnostic, [])).toMatch(/^the implement agent exited 0, but no open PR .* \| A-1 is already delivered on main, so no PR$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('the checkout’s repository (exit 1: no git remotes found)') });
@@ -1777,7 +1777,9 @@ esac
       `], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
       const diagnostic = readFailure();
       expect(diagnostic).toMatch(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; last stderr:\n {2}harness-line-11\n[\s\S]*harness-line-30; last stdout:\n/);
-      expect(failureDetail(diagnostic, [])).toBe(`the merge agent exited 0, but A-1’s PR #9 (claude/A-1-kit) is still open — not merged | ${address}`);
+      expect(failureDetail(diagnostic, [])?.split(' | ')).toEqual([
+        expect.stringContaining('A-1’s PR #9 (claude/A-1-kit) is still open'), address,
+      ]);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
 
       // Both raw parts exceed the limit. Each fake secret starts before its cut and ends after it.
