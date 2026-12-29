@@ -29,6 +29,8 @@ const ADMIN = { principal: 'administrator', scope: 'instance' };
 const OWNER_INSTANCE = { principal: 'owner', scope: 'instance' };
 /** @type {Caller} */
 const RUNNER_INSTANCE = { principal: 'runner', scope: 'instance' };
+/** @type {Caller} */
+const SYNC = { principal: 'sync', scope: 'repository' };
 /** The repository reads' principals (§14): a key granted on the repository, an owner of it, an
  *  administrator — and a session (B-192). Later reads of the same reach reuse this. */
 /** @type {Caller[]} */
@@ -122,11 +124,74 @@ const CUTOVER_INVENTORY = object({ collect_at: INT, frozen_at: NULLABLE_INT, ret
     } } },
   } } },
 }, ['collect_at', 'frozen_at', 'retired_at', 'credentials']);
+const SYNC_HEAD = {
+  sha: NULLABLE_TEXT,
+  unconfirmed: /** @type {InputProperty} */ ({ type: 'array', items: object({
+    claim_id: INT, ticket_id: STR, end_reason: NULLABLE_TEXT, ended_at_sha: NULLABLE_TEXT,
+  }, ['claim_id', 'ticket_id', 'end_reason', 'ended_at_sha']) }),
+};
+const SYNC_DEPENDENCY = {
+  ticket: STR, repository: STR, local: STR, done: BOOL, withdrawn: BOOL, closed: BOOL, station: NULLABLE_TEXT, url: NULLABLE_TEXT,
+};
 
 // ── the table ────────────────────────────────────────────────────────────────────────────
 
 /** @type {Action[]} */
 export const ACTIONS = [
+  {
+    id: 'sync.head', summary: 'Read the accepted head and unconfirmed completions for the sync arena.',
+    effect: 'read', http: { method: 'GET', path: '/v1/sync/head' }, callers: [SYNC], delegated: false,
+    input: object({ repository: STR }), output: object(SYNC_HEAD, ['sha', 'unconfirmed']),
+  },
+  {
+    id: 'sync.doctor', summary: 'Read the arena bound to the sync credential.',
+    effect: 'read', http: { method: 'GET', path: '/v1/sync/doctor' }, callers: [SYNC], delegated: false,
+    input: object({ repository: STR }), output: object({ repository: STR }, ['repository']),
+  },
+  {
+    id: 'sync.wanted', summary: 'Read whether the arena has an outstanding sync request.',
+    effect: 'read', http: { method: 'GET', path: '/v1/sync/wanted' }, callers: [SYNC], delegated: false,
+    input: object({ repository: STR }), output: object({ wanted: BOOL, since: INT, head_sha: NULLABLE_TEXT }, ['wanted', 'head_sha']),
+  },
+  {
+    id: 'sync.want', summary: 'Record a request to sync the credential\'s arena.',
+    effect: 'write', http: { method: 'POST', path: '/v1/sync/want' }, callers: [SYNC], delegated: false,
+    input: NONE, output: OK,
+  },
+  {
+    id: 'sync.dependencies', summary: 'Resolve dependency ids as seen from the sync arena.',
+    effect: 'read', http: { method: 'POST', path: '/v1/sync/dependencies' }, callers: [SYNC], delegated: false,
+    input: object({ ids: STRINGS }, ['ids']), output: object({ dependencies: { type: 'array', items: object(SYNC_DEPENDENCY, Object.keys(SYNC_DEPENDENCY)) } }, ['dependencies']),
+  },
+  {
+    id: 'sync.observation', summary: 'Reserve or release an observation of the sync arena.',
+    effect: 'write', http: { method: 'POST', path: '/v1/sync/observation' }, callers: [SYNC], delegated: false,
+    input: object({ release: INT, failure: { type: 'string', const: 'read-failed' }, outside_work: BOOL }),
+    // A release returns only `released`; a reservation returns `observation` and its board context.
+    output: object({ released: INT, observation: INT, sha: NULLABLE_TEXT,
+      unconfirmed: { type: 'array', items: object({ ticket: STR, claim: INT, evidence: STR }, ['ticket', 'claim', 'evidence']) },
+      answers: { type: 'array', items: object({ ticket: STR, decision: STR, answer: STR, answered_at: INT }, ['ticket', 'decision', 'answer', 'answered_at']) },
+      legs: ROWS, station_questions: ROWS,
+      home: object({ forge: STR, path: STR, webBase: NULLABLE_TEXT, forge_repo_id: NULLABLE_TEXT }, ['forge', 'path', 'webBase', 'forge_repo_id']),
+      roster_source: { type: 'string', enum: ['repo-writers', 'org-members'] },
+      bars: ROWS, code_repos: ROWS, pushers: ROWS, versions: { type: 'object', additionalProperties: STR },
+      required_features: STRINGS, leg_releases: STRINGS, signing_keys: ROWS, require_signed_control: BOOL,
+      outside_work: BOOL, observed_at: INT, head_accepted_at: NULLABLE_INT, positions: RECORD, runner_pushers: JSON_VALUE,
+      verdict_refs: RECORD, claim_prs: RECORD, claim_shas: RECORD, merge_refs: RECORD,
+    }),
+  },
+  {
+    id: 'sync.board', summary: 'Post the board for a reserved observation, or stage its attestations.',
+    effect: 'write', http: { method: 'POST', path: '/v1/sync/board' }, callers: [SYNC], delegated: false,
+    input: object({ observation: INT, sha: STR, parent_sha: NULLABLE_TEXT, read_sha: NULLABLE_TEXT, force: BOOL,
+      source: { type: ['object', 'null'] }, sync_features: STRINGS, state: RECORD, ready: STRINGS,
+      tickets: ROWS, met_leg_releases: STRINGS, closed: ROWS, stations: RECORD,
+      confirmations: { type: 'array', items: JSON_VALUE }, course_data: RECORD, registry: ROWS,
+      capability_types: RECORD, course_sources: RECORD, transcript_repos: STRINGS, attestations: ROWS,
+      roster_attestation: RECORD, control: RECORD, attestation_part: INT, attestation_parts: INT, legs_landed: RECORD,
+    }, ['observation']),
+    output: object({ ...OK.properties, staged: INT, unchanged: BOOL, tickets_upserted: INT, tickets_deleted: INT }, ['ok']),
+  },
   {
     id: 'session.claim', summary: 'Take a session claim on a ticket in an arena the owner key holds.',
     effect: 'write', http: { method: 'POST', path: '/v1/session/claims' }, callers: [OWNER], delegated: false,

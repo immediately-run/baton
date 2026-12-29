@@ -6,9 +6,11 @@
 // `unauthenticated`; a runner key cannot become a sync key. Runs on both hosts.
 import { runnerAuth } from '../lib/runnerAuth';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { HOST, ORIGIN, payload, rows, setClock, SSH_KEYS, withCore } from '../helpers';
+import { HOST, ORIGIN, payload, putRunnerGrant, rows, setClock, SSH_KEYS, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { config, call as hostCall } from '#host';
+import { matchAction } from '../../src/core/actions';
+import { validate } from '../../src/shared/schema.mjs';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const PLAIN = { id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@git.example/plain.git', default_branch: 'main' };
@@ -36,6 +38,42 @@ async function observe(): Promise<number> {
 }
 
 describe(`S-BTN-55 the sync key (${HOST})`, () => {
+  it('S-BTN-100: the registered sync handlers use the credential arena and return their declared shapes', async () => {
+    const call = async (id: string, route: string, body?: unknown, query = '') => {
+      const action = matchAction(body === undefined ? 'GET' : 'POST', route)?.action;
+      expect(action?.id).toBe(id);
+      expect(action?.callers).toEqual([{ principal: 'sync', scope: 'repository' }]);
+      expect(action?.delegated).toBe(false);
+      expect(action?.output).toBeDefined();
+      const res = await hostCall(await signed(sync, route + query, body));
+      const answer = await res.json();
+      expect(res.status, JSON.stringify(answer)).toBe(200);
+      expect(validate(answer, id, () => action?.output ?? null)).toEqual([]);
+      return answer as Record<string, unknown>;
+    };
+    expect(await call('sync.doctor', '/v1/sync/doctor', undefined, '?repository=docs')).toMatchObject({ repository: 'plain' });
+    expect(await call('sync.head', '/v1/sync/head')).toEqual({ sha: null, unconfirmed: [] });
+    await call('sync.want', '/v1/sync/want', {});
+    expect(await call('sync.wanted', '/v1/sync/wanted')).toMatchObject({ wanted: true, head_sha: null });
+    expect(await call('sync.dependencies', '/v1/sync/dependencies', { ids: [] })).toEqual({ dependencies: [] });
+    const { observation } = await call('sync.observation', '/v1/sync/observation', { outside_work: true });
+    expect(typeof observation).toBe('number');
+    expect(await call('sync.observation', '/v1/sync/observation', { release: observation })).toEqual({ released: observation });
+    await call('sync.board', '/v1/sync/board', payload('b'.repeat(40), null, { items: [], ready: [] }, { observation: await observe() }));
+    expect(await call('sync.head', '/v1/sync/head')).toMatchObject({ sha: 'b'.repeat(40) });
+  });
+
+  it('S-BTN-100: a machine sync is refused on an arena outside its grant', async () => {
+    const key = SSH_KEYS['vm-ed'];
+    await putRunnerGrant({ credential_id: key.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'fixture', granted_at: T0 });
+    const granted = await hostCall(await signed(key, '/v1/sync/doctor?repository=docs'));
+    expect(granted.status).toBe(200);
+    expect(await granted.json()).toMatchObject({ repository: 'docs' });
+    const refused = await hostCall(await signed(key, '/v1/sync/doctor?repository=plain'));
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'forbidden', message: 'the key is not granted on plain (R-BTN-58)' });
+  });
+
   it('a post signed by the repository’s sync key is accepted, for that repository alone', async () => {
     const observation = await observe();
     const res = await hostCall(await signed(sync, '/v1/sync/board', payload('a'.repeat(40), null, { items: [], ready: [] }, { observation })));

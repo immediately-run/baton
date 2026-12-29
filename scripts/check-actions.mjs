@@ -63,10 +63,11 @@ export function checkDispatch(table, readIds, writes, guarded = new Set()) {
 
 export function checkDispatchSources(table, readIds, sources) {
   const guarded = new Set(sources.flatMap((source) => [...legacyRoutes(source)]));
-  // The owner, administrator and session claim handlers are migrated; a literal route must not take over a
-  // registered action or introduce an action the registry cannot describe.
+  // A literal route must not take over a registered action or introduce an action on a
+  // migrated surface. The plain-git roster service has a separate credential verifier.
   const errors = [...guarded].flatMap((route) => {
-    const surface = / \/v1\/(owner|admin|session)\//.exec(route)?.[1];
+    if (route === 'POST /v1/sync/roster') return [];
+    const surface = / \/v1\/(owner|admin|session|sync)\//.exec(route)?.[1];
     return surface ? [`${route}: ${surface} route must dispatch through the registry`] : [];
   });
   return [...errors, ...checkDispatch(table, readIds, sources.flatMap(writeDispatches), guarded)];

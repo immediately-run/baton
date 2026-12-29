@@ -86,6 +86,7 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
     ['index.ts', ['admin.repo.purge']],
     ['admin.ts', writeDispatches(sources['admin.ts']).map(({ id }) => id)],
     ['session.ts', writeDispatches(sources['session.ts']).map(({ id }) => id)],
+    ['sync.ts', writeDispatches(sources['sync.ts']).map(({ id }) => id)],
     ['owner.ts', writeDispatches(sources['owner.ts']).filter(({ prefixes }) => prefixes.includes('/v1/owner/'))
       .map(({ id }) => id).filter((id) => id !== 'ticket.resolve')],
   ]) {
@@ -108,9 +109,13 @@ test('S-BTN-100: a literal dispatch on a migrated surface cannot bypass the regi
   const session = `function sessionRoute() {
     if (req.method === 'POST' && url.pathname === '/v1/session/surprise') return run();
   }`;
-  assert.deepEqual(checkDispatchSources([], [], [source, admin, session]), [
+  const sync = `function syncRoute() {
+    if (req.method === 'GET' && url.pathname === '/v1/sync/surprise') return run();
+  }`;
+  assert.deepEqual(checkDispatchSources([], [], [source, admin, session, sync]), [
     'POST /v1/owner/{}/surprise: owner route must dispatch through the registry',
     'GET /v1/admin/surprise: admin route must dispatch through the registry',
     'POST /v1/session/surprise: session route must dispatch through the registry',
+    'GET /v1/sync/surprise: sync route must dispatch through the registry',
   ]);
 });

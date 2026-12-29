@@ -85,6 +85,7 @@ const WRITE_ROUTERS = new Map([
   ['dispatchRoute', []],
   ['adminRoute', ['/v1/admin/']], ['ownerRoute', ['/v1/owner/']],
   ['sessionRoute', ['/v1/session/']],
+  ['syncRoute', ['/v1/sync/']],
   ['dashboardSessionRoute', ['/v1/ui/']], ['dashboardWriteRoute', ['/v1/ui/']], ['operatorRoute', []],
 ]);
 const WRITE_SUBJECTS = new Map([['operatorRoute', 'action.id']]);

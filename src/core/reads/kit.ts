@@ -4,7 +4,7 @@
 import { hasGrant } from '../grants';
 import type { SessionLinkView } from '../links';
 import { BatonError } from '../http';
-import { callerFor, type Action, type ActionPrincipal, type Caller, type SessionRole } from '../actions';
+import { callerFor, keyCaller, type Action, type ActionPrincipal, type Caller, type SessionRole } from '../actions';
 import { checkCursor, configuredCursorKey, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
 import { liveness } from '../stateVersion';
 import { runnerKeyAllowed } from '../runnerKeyPolicy';
@@ -90,12 +90,33 @@ type SessionClaimTarget = {
   sessionClaim: number;
   access: RepositoryAccess;
 };
+/** R-BTN-93: a verified sync credential is either bound to one arena or a signed machine
+ *  key whose grant must be checked on the arena it named. Neither is a dashboard reader. */
+export type SyncPrincipal = { kind: 'sync'; binding: { repository: string } | { runner: string } };
+type SyncTarget = { repository: string; store: Store };
 
 /** R-BTN-129: resolve reach for a concrete repository even if the caller has instance scope.
  *  The legacy operator target is for compatibility handlers still resolving their own targets. */
 export function authorize(principal: ReadPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget): Caller;
 export function authorize(principal: ActionPrincipal, action: Action, target: 'instance' | 'legacy-operator'): Caller;
-export function authorize(principal: ActionPrincipal | ReadPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget | 'instance' | 'legacy-operator'): Caller {
+export function authorize(principal: SyncPrincipal, action: Action, target: SyncTarget): Caller;
+export function authorize(principal: ActionPrincipal | ReadPrincipal | SyncPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget | SyncTarget | 'instance' | 'legacy-operator'): Caller {
+  if (principal.kind === 'sync') {
+    const caller = keyCaller(action, 'sync');
+    if (caller?.scope !== 'repository' || typeof target !== 'object' || !('store' in target)) {
+      throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
+    }
+    const { repository, store } = target;
+    if ('runner' in principal.binding) {
+      if (!hasGrant(store, principal.binding.runner, repository)) {
+        throw new BatonError('forbidden', `the key is not granted on ${repository} (R-BTN-58)`);
+      }
+    } else if (principal.binding.repository !== repository) throw notYours();
+    return caller;
+  }
+  if (typeof target === 'object' && 'store' in target) {
+    throw new BatonError('forbidden', `${action.id} requires a sync principal`);
+  }
   const caller = callerFor(action, principal, target !== 'instance');
   if (!caller) throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
   if (typeof target === 'object' && 'sessionClaim' in target) {
