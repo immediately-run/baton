@@ -148,7 +148,7 @@ it('separates a ready leg from an offer when another claim uses the only seat', 
   const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
   expect(prediction.projected).toMatchObject({ ready: true, offer: 'unavailable', barriers: expect.arrayContaining(['capacity-full']) });
   expect(await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)))).toEqual({ ok: true });
-  expect(await claimItem('vm-a', runner.secret, { ticket_id: previewId })).toMatchObject({ code: 'capacity-full' });
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: previewId })).toMatchObject({ json: { code: 'capacity-full' } });
 });
 
 it('answers an exhausted retry without lifting an independent owner hold', async () => {
