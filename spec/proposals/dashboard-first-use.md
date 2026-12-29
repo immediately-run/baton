@@ -69,23 +69,9 @@ resolution option in the context of its condition. A lookup for `retry` alone ca
 tell a reader which effect applies. Use the same definition control for optional help
 by touch, keyboard and pointer.
 
-**Parity gate.** Maintain one reviewed table of public concepts in shared source. Give each
-an implementation reference, display term, one-sentence meaning and the applicable
-command/flag/value positions or an explicit display-only reason. Reference the existing
-command metadata; keep one dispatcher and one authorization path. Generate or check the
-mapping in the spec and core vocabulary against this table. Put a short mapping comment
-at each non-obvious presentation or parsing boundary, for example “Public step = leg;
-next_leg is queued, claim.leg is running”. No requirement to rename locals or rewrite
-historical documents. Update current examples, comments describing the user contract and
-the owning specification text in the implementing change.
-
-For **every** new UI term with a corresponding input, a test must exercise that spelling
-through the shipped CLI parser, including applicable flag names and enumerated values.
-Help alone is insufficient. Support `baton vocabulary show <term>` for concepts without
-input positions too: accept the displayed singular, plural and multiword label (quoted,
-case-insensitive) and the implementation name; show meaning, mapping and available syntax.
-Lookup reads local metadata only; it grants no access. Normal help still respects action
-discovery. Treat a future rename as incomplete until dashboard, CLI and mapping tests agree.
+**Parity gate.** Follow [R-BTN-127](../BATON_SPEC/11-people.md#sec-11-3) and
+[S-BTN-97](../scenarios/S-BTN-97.md) for each migration. The table above describes
+future spellings; the local vocabulary lists only the current inputs.
 
 **Migration.** Follow [§11.3](../BATON_SPEC/11-people.md#sec-11-3) and the
 [CLI decision](../BATON_SPEC/91-decisions.md): one canonical spelling per operation.
