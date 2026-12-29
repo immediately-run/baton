@@ -142,6 +142,7 @@ export interface InstanceSettingsAnswer {
   link_hosts?: string[];
   session_hosts?: string[];
   recommended_client?: string;
+  recommended_dibber?: string;
 }
 
 /** `GET /v1/admin/tenant` (`admin.tenant`). */
