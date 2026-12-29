@@ -1,15 +1,18 @@
 # Private mailbox store
 
-This is the single-mailbox persistence layer, not a server. It uses Node 22.15+
-and built-in SQLite only; earlier Node 22 versions do not support the SQLite file
-URI used to open without creating a database. From a clean checkout, with no
-install or Baton instance:
+This is the single-mailbox persistence layer, not a server. It uses built-in
+SQLite only and requires Node 22.15+ on the Node 22 line, Node 23.10+ on the Node
+23 line, or Node 24+. Earlier versions do not support the SQLite file URI used
+to open without creating a database. From a clean checkout, with no install or
+Baton instance:
 
 ```sh
 node --test test/integration/S-BTN-468.mailbox-store.test.mjs
 ```
 
 The same suite runs under `npm test` and CI via `scripts/mailbox-store.test.mjs`.
+Only this suite is skipped on Node versions without SQLite file URI support,
+including Baton's Node 22.13 minimum. CI runs it on current Node 22.
 
 ## Provision and open
 

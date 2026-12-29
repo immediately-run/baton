@@ -1,0 +1,9 @@
+---
+title: B-662 mailbox store review, round 2
+description: Keep the mailbox test wrapper compatible with Baton's Node floor.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1105#pullrequestreview-6547877545)
+of `d1df3fcaf29099c81db3c4671fd0bf333fc0851f`. Verdict: **changes**.
+
+- [Blocking: the wrapper fails the gate on Node 22.13](https://github.com/immediately-run/baton/pull/1105#discussion_r5088238227). The wrapper now runs S-BTN-468 only on Node versions with SQLite file URI support, including CI's current Node 22. The store still uses `mode=rw` to refuse to create a missing database, and the standalone test command is unchanged.
