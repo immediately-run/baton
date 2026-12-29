@@ -2,6 +2,7 @@
 title: "S-BTN-468 a host opts into its own harness"
 description: "A runner host can replace the arena's agent command with Codex without running older stubs or bypassing read-only restrictions."
 section: "§5"
+order: 468
 ---
 An arena names OpenCode and a runner selects Codex. By default the stub starts OpenCode,
 even if the checkout claims to enable the override. With `--host-harness` the stub starts

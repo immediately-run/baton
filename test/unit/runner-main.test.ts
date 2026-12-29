@@ -786,7 +786,7 @@ describe('parseRunArgs', () => {
     const a = parseRunArgs(['--harness', 'claude-code', '--home', '/x', '--url', 'https://u', '--session', 's2', '--repository', 'ops', '--capabilities', 'a,b', '--beat-every-ms', '5000'], {});
     expect(a).toMatchObject({ harness: { name: 'claude-code' }, home: '/x', url: 'https://u', session: 's2', repository: 'ops', capabilities: ['a', 'b'], beatEvery: 5000 });
     expect(() => parseRunArgs(['--nope'], {})).toThrow('not a flag of baton run');
-    expect(() => parseRunArgs(['--harness', 'vim'], {})).toThrow('opencode or claude-code');
+    expect(() => parseRunArgs(['--harness', 'vim'], {})).toThrow(/--harness:.*opencode.*codex.*claude-code/);
     expect(() => parseRunArgs(['--home'], {})).toThrow('needs a value');
     expect(parseRunArgs(['--course', 'bug-report'], {}).course).toBe('bug-report');
     // B-83: --test-harness permits the bare-echo stub, and says so on the heartbeat.
