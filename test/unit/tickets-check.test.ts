@@ -48,6 +48,11 @@ function repo(files: Record<string, string>, settings: Record<string, unknown> =
   return dir;
 }
 
+function installCheckScripts(dir: string): void {
+  copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+  symlinkSync(fileURLToPath(new URL('../../scripts', import.meta.url)), join(dir, 'scripts'), 'dir');
+}
+
 /** A finding as the CLI prints it. */
 const lines = (r: { findings: { path: string; message: string }[] }) => r.findings.map((f) => `${f.path}: ${f.message}`);
 
@@ -103,7 +108,7 @@ describe('checkTickets: dependencies', () => {
       'tickets/nested/A-2.mdx': ticket('id: A-2\nstatus: available'),
     });
     copyFileSync(new URL('../../.baton/tickets.mjs', import.meta.url), join(dir, '.baton/tickets.mjs'));
-    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    installCheckScripts(dir);
     const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
     expect(dibber.stdout).toContain('2 tickets, no problems');
@@ -118,7 +123,7 @@ describe('checkTickets: dependencies', () => {
       'tickets/A-1.mdx': ticket('id: A-1\nstatus: available\ndepends_on: [A-2]'),
       'tickets/A-2.mdx': ticket('"id": A-2\nstatus: available'),
     });
-    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    installCheckScripts(dir);
     const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
     expect(dibber.stdout).toContain('2 tickets, no problems');
@@ -133,7 +138,7 @@ describe('checkTickets: dependencies', () => {
       'tickets/A-1.mdx': ticket('id: A-1\nstatus: available'),
       'tickets/archive/A-1.mdx': ticket('id: A-1\nstatus: done'),
     });
-    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    installCheckScripts(dir);
     const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     const output = dibber.stdout + dibber.stderr;
     expect(dibber.status, output).toBe(1);
@@ -158,7 +163,7 @@ describe('checkTickets: dependencies', () => {
       'tickets/arc-2/A-1.md': ticket('id: A-1\nstatus: done'),
       'tickets/arc-3/A-1.md': ticket('id: A-1\nstatus: done'),
     });
-    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    installCheckScripts(dir);
     const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     const output = dibber.stdout + dibber.stderr;
     expect(dibber.status, output).toBe(1);
@@ -175,7 +180,7 @@ describe('checkTickets: dependencies', () => {
       'tickets/A-1.md': ticket('id: A-1\nstatus: available'),
       'tickets/archive/A-1.md': ticket('id: A-1\nstatus: done\n"page": doc'),
     });
-    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    installCheckScripts(dir);
     const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
     expect(dibber.stdout).toContain('1 ticket, no problems');
@@ -195,7 +200,7 @@ describe('checkTickets: dependencies', () => {
     execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/owner/home.git']);
     mkdirSync(join(dir, '.dibber'));
     writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'roadmap', prefix: 'A' }));
-    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    installCheckScripts(dir);
     const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     const output = dibber.stdout + dibber.stderr;
     expect(dibber.status, output).toBe(1);
@@ -216,9 +221,8 @@ describe('checkTickets: dependencies', () => {
     });
     mkdirSync(join(dir, '.dibber'));
     writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'tickets', prefix: 'A' }));
-    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    installCheckScripts(dir);
     symlinkSync(fileURLToPath(new URL('../../cli', import.meta.url)), join(dir, 'cli'), 'dir');
-    symlinkSync(fileURLToPath(new URL('../../scripts', import.meta.url)), join(dir, 'scripts'), 'dir');
     expect(lines(await checkTickets(dir))).toEqual([]);
     const check = () => spawnSync('npm', ['run', 'check:tickets'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     const invalid = check();

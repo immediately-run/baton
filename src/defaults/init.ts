@@ -482,7 +482,8 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   if (dibber.changed.length) {
     mkdirSync(dirname(dibberPath), { recursive: true });
     writeFileSync(dibberPath, `${JSON.stringify(dibber.config, null, 2)}\n`);
-    log(`baton: .dibber/config.json — ${dibberExisting ? 'added' : 'written with'} ${dibber.changed.join(', ')}: Dibber writes the ticket files, Baton gives their ids (coordinator)`);
+    log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files, Baton gives their ids (coordinator)`);
+    if (dibber.changed.includes('dibber')) log(`baton: .dibber/config.json — added Dibber pin ${dibber.config.dibber}`);
   }
   for (const d of dibber.disagrees) log(`baton: .dibber/config.json kept — its ${d}`);
   // B-112: generate the page from the same settings the CLI now reads.

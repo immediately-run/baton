@@ -390,7 +390,8 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
         status: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'status', '--coordinator', '<ids>'],
       },
     });
-    expect(said).toContain('baton: .dibber/config.json — written with store, prefix, dibber, coordinator: Dibber writes the ticket files, Baton gives their ids (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their ids (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — added Dibber pin 0.7.1');
     // A second init changes nothing and says nothing of it.
     const again: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => again.push(l) });
