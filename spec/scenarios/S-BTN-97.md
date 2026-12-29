@@ -22,7 +22,6 @@ and each step move with and without `--next` independently.
 Check the files created by `repo init --override STEP` and `repo init --instructions STEP`.
 Removing either of those examples or either `ticket expedite` form fails the check.
 The planned priority request sets `expedite` to `true` by default and `false` with `--clear`.
-
 Run the preceding pinned CLI and the new package against separate local fixtures.
 Check the workflow, step and stage inputs in the vocabulary, including branch and commit
 selection, both runner entry points, bounds, channels, session claim and stage ejection.
