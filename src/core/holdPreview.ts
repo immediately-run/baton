@@ -3,7 +3,7 @@ import { lineageOf } from './attempts';
 import { lacksDependencyConsent, prerequisitePosition, type Sql } from './dependencies';
 import type { Step } from './graph';
 import type { Store } from './ports';
-import { prerequisiteAnswer } from './ticketPrerequisites';
+import { prerequisiteAnswer, prerequisiteSelection } from './ticketPrerequisites';
 import type { TicketRequirement } from './ticketRequirement';
 import { qualify, repositoryOf } from './validate';
 
@@ -38,9 +38,9 @@ export function previewPrerequisites(store: Store, ticket: string, leg: string, 
       && sql('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', target).length > 0
       && !lacksDependencyConsent(sql, target, repo));
   };
-  const edges = sql<Parameters<typeof prerequisiteAnswer>[0] & { leg: string; selector: string; why: string | null }>(
+  const edges = sql<Parameters<typeof prerequisiteAnswer>[0] & Parameters<typeof prerequisiteSelection>[0] & { leg: string; selector: string; why: string | null }>(
     "SELECT * FROM ticket_dependents WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, ref, selector", ticket, leg);
-  const witnessed = new Set<string>();
+  const explained = new Set<string>();
   let unknown = false;
   const checks = edges.flatMap(edge => {
     if (!edge.on_ticket || !allowed(edge.on_ticket)) {
@@ -49,11 +49,14 @@ export function previewPrerequisites(store: Store, ticket: string, leg: string, 
     }
     const target = prerequisitePosition(sql, edge.on_ticket);
     const predicate = JSON.parse(edge.predicate) as TicketRequirement;
-    const why = edge.why ?? prerequisiteAnswer(edge, target);
+    const { selected } = prerequisiteSelection(edge, target);
+    // The indexed answer includes group emptiness and cycle gates. A passing gate need not have selected a target.
+    const { why } = edge;
     const step = target && 'reached' in predicate ? (JSON.parse(target.path ?? '[]') as Step[]).findLast(s => predicate.reached.includes(s.reached)) : undefined;
-    const witness = why != null || !target ? null : 'at' in predicate ? target.station : 'reached' in predicate ? step ?? null : target.closed_as;
-    if (witness != null) witnessed.add(edge.on_ticket);
-    const result = !target || (why == null && witness == null) ? 'unknown' : why != null ? 'unmet' : 'met';
+    const witness = why != null || !target || !selected || prerequisiteAnswer(edge, target) != null ? null
+      : 'at' in predicate ? target.station : 'reached' in predicate ? step ?? null : target.closed_as;
+    const result = !target ? 'unknown' : why != null ? 'unmet' : !selected ? 'not-selected' : witness != null ? 'met' : 'unknown';
+    if (selected && result !== 'unknown') explained.add(edge.on_ticket);
     unknown ||= result === 'unknown';
     return [{ target: edge.on_ticket, leg: edge.leg || null, selector: edge.selector || null, predicate, result, why, witness }];
   });
@@ -61,7 +64,7 @@ export function previewPrerequisites(store: Store, ticket: string, leg: string, 
   const posted = sql<{ depends_on: string; blocked_by: string }>('SELECT depends_on, blocked_by FROM tickets WHERE id = ?', ticket)[0];
   for (const raw of JSON.parse(posted?.depends_on ?? '[]') as string[]) {
     const target = raw.includes(':') ? raw : qualify(repo, raw);
-    if (!witnessed.has(target) && !checks.some(c => c.target === target)) unknown = true;
+    if (!explained.has(target)) unknown = true;
   }
   unknown ||= (JSON.parse(posted?.blocked_by ?? '[]') as string[]).length > 0;
   return { checks, unknown };

@@ -49,9 +49,10 @@ const previewTime = Date.parse('2026-12-01T10:00:00Z');
 const retryAnswer = async (ticket = previewId) => ({ condition_id: (await rows<{ id: number }>(
   "SELECT id FROM conditions WHERE ticket_id = ? AND type = 'baton.retries' AND outcome = 'open'", ticket))[0].id, restart: 'retry' as const });
 
-async function previewExhaustion(graph = CREATE_PR_COURSE as object) {
+async function previewExhaustion(graph = CREATE_PR_COURSE as object, prepare?: (git: Git) => Promise<void>) {
   await setClock(previewTime);
   const git = await setup(graph);
+  await prepare?.(git);
   await setRepositoryRetry('docs', { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
   await seedExhaustedRetryDelay(120);
   const runner = await register('vm-a', { ...INFERS, protocol: currentProtocol, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -149,6 +150,44 @@ it('separates a ready leg from an offer when another claim uses the only seat', 
   expect(prediction.projected).toMatchObject({ ready: true, offer: 'unavailable', barriers: expect.arrayContaining(['capacity-full']) });
   expect(await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)))).toEqual({ ok: true });
   expect(await claimItem('vm-a', runner.secret, { ticket_id: previewId })).toMatchObject({ json: { code: 'capacity-full' } });
+});
+
+it.each([false, true])('uses ordinary runner admission at the fault backoff boundary (expired: %s)', async (expired) => {
+  const { git, runner } = await previewExhaustion();
+  const until = previewTime + 300_000;
+  await withCore(core => core.store.exec(`INSERT INTO runner_fault_backoff (credential_id, until_at, delay_ms)
+    SELECT credential_id, ?, ? FROM runners WHERE id = ?`, until, until - previewTime, runner.id).toArray());
+  await setClock(expired ? until : until - 1);
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  const answer = await retryAnswer();
+  const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(prediction.projected).toMatchObject({ ready: true, offer: expired ? 'available' : 'unavailable' });
+  expect(prediction.projected.barriers.includes('runner-backing-off')).toBe(!expired);
+  await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)));
+  expect((await recommended(runner.id)).includes(previewId)).toBe(expired);
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: previewId })).toMatchObject(expired
+    ? { status: 200 } : { status: 409, json: { code: 'runner-backing-off', until } });
+});
+
+it.each(['wrong course', 'withdrawn'] as const)('does not witness an excluded parent (%s)', async (mode) => {
+  const wrongCourse = mode === 'wrong course';
+  const graph = structuredClone(CREATE_PR_COURSE);
+  const selector = { select: 'parent', done: true, allow_empty: true,
+    ...(wrongCourse ? { course: 'other-course' } : { skip_withdrawn: true }) };
+  graph.legs.implement.requires = { ...graph.legs.implement.requires, tickets: [selector] } as typeof graph.legs.implement.requires;
+  const { git, runner } = await previewExhaustion(graph, async git => {
+    expect(await git.add('PARENT').post()).toMatchObject({ status: 200 });
+    git.close('PARENT', wrongCourse ? 'done' : 'withdrawn');
+    expect(await git.add('B-166', { parent: 'PARENT', ...(wrongCourse ? { depends_on: ['PARENT'] } : {}) }).post()).toMatchObject({ status: 200 });
+  });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  const answer = await retryAnswer();
+  const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(prediction.prerequisites).toEqual({ checks: [{ target: 'docs:PARENT', leg: 'implement', selector: 'parent:0',
+    predicate: selector, result: 'not-selected', why: null, witness: null }], unknown: wrongCourse });
+  expect(prediction.projected.offer).toBe(wrongCourse ? 'unknown' : 'available');
+  await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)));
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: previewId })).toMatchObject({ status: 200 });
 });
 
 it('answers an exhausted retry without lifting an independent owner hold', async () => {

@@ -8,6 +8,12 @@ type Entry = { selector: string; leg: string; on_ticket: string; predicate: Tick
 type Edge = { selector: string; ticket_id: string; on_ticket: string; leg: string; ref: string; predicate: string; target_course: string | null; skip_withdrawn: number; allow_empty: number; why: string | null; station: string | null; cycle: number };
 type Target = { station: string | null; path: string | null; course_id: string | null; closed_as: string | null };
 
+export function prerequisiteSelection(edge: Pick<Edge, 'target_course' | 'skip_withdrawn'>, target: Target | undefined) {
+  const matches = !!target && (!edge.target_course || edge.target_course === target.course_id);
+  const skipped = matches && !!edge.skip_withdrawn && target.closed_as === 'withdrawn';
+  return { skipped, selected: matches && !skipped };
+}
+
 function suffix(r: TicketRequirement): string {
   if ('at' in r) return `at:${[...new Set(r.at)].sort().join(',')}`;
   if ('reached' in r) return `reached:${[...new Set(r.reached)].sort().join(',')}`;
@@ -152,8 +158,7 @@ export class TicketPrerequisites {
         this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', other).length > 0
         && (atLeastAsVisible(this.rows, other, repo) || hasConsent(this.rows, other, repo))));
       const target = e.on_ticket && permissions.get(key) ? read(e.on_ticket) : undefined;
-      const skipped = !!(e.skip_withdrawn && target?.closed_as === 'withdrawn' && (!e.target_course || target.course_id === e.target_course));
-      return { e, target, skipped, selected: !!target && !skipped && (!e.target_course || e.target_course === target.course_id) };
+      return { e, target, ...prerequisiteSelection(e, target) };
     });
     const group = (e: Edge) => `${e.ticket_id}\0${e.leg}\0${e.selector}`;
     const remaining = new Set(selection.filter(({ e, skipped }) => e.on_ticket && !skipped).map(({ e }) => group(e)));

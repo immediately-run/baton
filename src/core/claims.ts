@@ -3660,6 +3660,7 @@ export class Claims {
     const gates = this.c.blocks.previewGateBlocks(id, repo, item.course, leg);
     const graph = this.stations.graph(repo, item.course);
     const attestations = leg ? legAttestationBlocks(this.c.store, graph, id, leg, now, this.c.policies.current(repo)?.policy.attestations ?? {}) : [];
+    // The ordinary lift records hold: 0 before pending work. Retry replay in that work cannot see charges before the lift.
     const projection = { state: ready, hold: lift ? 0 : override?.hold ?? 0, retry_after: lift ? null : override?.retry_after ?? null,
       blocks: gates, attestationBlocks: attestations };
     const prerequisites = leg ? previewPrerequisites(this.c.store, id, leg, scope.read) : null;
@@ -3689,6 +3690,10 @@ export class Claims {
       const w = this.runner(runner.id);
       if (w.grants && !w.grants[repo]) continue;
       considered = true;
+      if (this.c.runnerFaults.until(runner.id) != null) {
+        barriers.add('runner-backing-off');
+        continue;
+      }
       const exclusion = this.offerExclusion(w, projectedItem, leg, projection);
       if (exclusion) barriers.add(exclusion.code);
       else fits = true;

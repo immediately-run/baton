@@ -9,7 +9,10 @@ A hold-answer preview and a subsequent ordinary retry agree on placement: compet
 and sync facts share a reference, a writer loses admission, another fact expires at equality,
 and the first applied fact changes which later arrivals can leave the station. Unweighed evidence
 displaces the continuation only while reconciliation has runs left. Repeating the preview writes
-nothing. An independent owner hold remains. A ready leg with a full seat has no offer; a hidden target provides no visible witness.
+nothing. An independent owner hold remains. A ready leg with a full seat has no offer; a sole
+runner backing off cannot take an offer until its pause expires. A hidden target, a target from
+the wrong course and a skipped withdrawal provide no witness, even if the gate allows the
+empty selection.
 The timer is separate from the preview: its deadline is inclusive and its spent allowance does
 not renew. Renumbering and refunded attempts remain governed by the ordinary retry record.
 
