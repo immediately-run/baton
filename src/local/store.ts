@@ -57,17 +57,18 @@ export function sqliteStore(db: DatabaseSync): Store {
     },
     transaction<T>(fn: () => T, options?: { outermost?: boolean }): T {
       if (options?.outermost && depth !== 0) throw new Error('an outermost transaction is required');
-      const name = `baton_tx_${depth}`;
-      db.exec(`SAVEPOINT ${name}`);
-      depth++;
+      const name = `baton_tx_${depth++}`;
       try {
-        const out = fn();
-        db.exec(`RELEASE ${name}`);
-        return out;
-      } catch (e) {
-        db.exec(`ROLLBACK TO ${name}`);
-        db.exec(`RELEASE ${name}`);
-        throw e;
+        db.exec(`SAVEPOINT ${name}`);
+        try {
+          const out = fn();
+          db.exec(`RELEASE ${name}`);
+          return out;
+        } catch (e) {
+          db.exec(`ROLLBACK TO ${name}`);
+          db.exec(`RELEASE ${name}`);
+          throw e;
+        }
       } finally {
         depth--;
       }

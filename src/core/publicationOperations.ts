@@ -4,6 +4,8 @@ import { sha256HexSync } from './policy';
 import type { Clock, Store } from './ports';
 import { bad, checkPublicationActor, checkPublicationBinding, checkPublicationCandidate, checkPublicationId, checkPublicationScope } from './validate';
 
+export const PUBLICATION_OPERATIONS_MIGRATION = 223;
+
 type Scope = ReturnType<typeof checkPublicationScope>;
 type Key = Scope & { operation_id: string };
 type Caller = Scope & { actor: string };
