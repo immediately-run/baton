@@ -20,7 +20,7 @@ import { MAX_SIGNED_BODY } from '../../src/core/auth';
 import { syncMain } from '../../src/defaults/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
-import { seedCapabilityCapacity, seedExhaustedRetryDelay, setAdminKeys } from '../helpers';
+import { seedCapabilityCapacity, seedExhaustedRetryDelay, seedRunnerFault, setAdminKeys } from '../helpers';
 import { COOPERATIVE } from '../../src/core/policy';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
@@ -155,8 +155,7 @@ it('separates a ready leg from an offer when another claim uses the only seat', 
 it.each([false, true])('uses ordinary runner admission at the fault backoff boundary (expired: %s)', async (expired) => {
   const { git, runner } = await previewExhaustion();
   const until = previewTime + 300_000;
-  await withCore(core => core.store.exec(`INSERT INTO runner_fault_backoff (credential_id, until_at, delay_ms)
-    SELECT credential_id, ?, ? FROM runners WHERE id = ?`, until, until - previewTime, runner.id).toArray());
+  await seedRunnerFault('vm-a', 'docs', previewTime, until);
   await setClock(expired ? until : until - 1);
   expect(await git.refresh()).toMatchObject({ status: 200 });
   const answer = await retryAnswer();
