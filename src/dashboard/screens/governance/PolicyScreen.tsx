@@ -1,16 +1,172 @@
-// Policy draws the versioned policy and its log, independently of the grants read.
+// Policy draws the versioned policy and its log, independently of the grants read. It leads
+// with what the policy requires (§11.4, S-BTN-477): a floor is a required guarantee, and any
+// other guarantee is optional, so one the policy does not provide is a choice and not a failure.
+// Every status is the read's `guarantees` and `floors` (R-BTN-189); a preset's name is history
+// and decides nothing here. Implementation names stay as the exact keys beside each explanation.
 import { ReadGate } from '../../app/Refusal';
+import { Link, pathOrNull } from '../../app/router';
+import { Definition } from '../../lib/Definition';
+import { count } from '../../lib/format';
 import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
-import { Badge, ErrorNote, KeyValues, Loading, PageHeader, Section, StatusMark, Table, UtcTime } from '../../lib/ui';
+import { Badge, Band, ErrorNote, KeyValues, Loading, PageHeader, Section, StatusMark, Table, UtcTime, type Tone } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Actor, Chips, Fingerprint, HowToChange, listOf } from '../credentials/kit';
+import { Actor, Chips, Exact, Fingerprint, HowToChange, Unset, listOf } from '../credentials/kit';
 import type { PolicyAnswer, PolicyLogAnswer } from '../credentials/types';
 
 // ── /policy ──────────────────────────────────────────────────────────────────────────────
 
 type Version = NonNullable<PolicyLogAnswer['versions']>[number];
+
+/** What each of R-BTN-189's guarantees promises, in one sentence. A name the read carries and
+ *  this table does not is still drawn, by its exact name, with no promise invented for it. */
+const GUARANTEE_PROMISE: Record<string, string> = {
+  'control-paths-human': 'Files that control Baton and its runners change only when a person lands the change.',
+  'tickets-approved': 'No ticket changes, and no ticket a runner creates is filed, without a person’s approval.',
+  'independent-review': 'A change the merge leg lands has at least two independent reviews of its exact head.',
+  'human-gates': 'Only a person, never an agent session or a delegated key, changes owners, members, grants or this policy.',
+  'human-gates-hardware': 'As human-gates, and each approval carries the touch of a hardware key Baton has verified.',
+  'board-from-trusted': 'Nothing a trusted leg acts on comes from a board post’s word or from git verdicts.',
+};
+
+export type GuaranteeState = 'floor-holds' | 'floor-broken' | 'floor-unreported' | 'provided' | 'not-provided';
+
+export interface GuaranteeRow { name: string; state: GuaranteeState }
+
+/** Every guarantee the read names and every floor, each under one state. The inputs are the
+ *  read's computed `guarantees` and its `floors` list alone: no preset name, no document knob. */
+export function guaranteeRows(guarantees: unknown, floors: unknown): GuaranteeRow[] {
+  const computed = guarantees !== null && typeof guarantees === 'object' && !Array.isArray(guarantees) ? guarantees as Record<string, unknown> : {};
+  const required = listOf<unknown>(floors).filter((f): f is string => typeof f === 'string');
+  const floored = new Set(required);
+  const names = [...new Set([...Object.keys(computed), ...required])];
+  return names.map((name) => {
+    const met = computed[name];
+    if (floored.has(name)) return { name, state: met === true ? 'floor-holds' : met === false ? 'floor-broken' : 'floor-unreported' };
+    return { name, state: met === true ? 'provided' : 'not-provided' };
+  });
+}
+
+const STATE_WORDS: Record<GuaranteeState, { tone: Tone; badge: string; text: string }> = {
+  'floor-broken': { tone: 'bad', badge: 'REQUIRED — BROKEN', text: 'A required floor that the policy and facts in force do not meet.' },
+  'floor-unreported': { tone: 'warn', badge: 'REQUIRED — NOT REPORTED', text: 'A required floor whose state this read does not report.' },
+  'floor-holds': { tone: 'ok', badge: 'REQUIRED — HOLDS', text: 'A required floor: Baton refuses a policy change that would break it.' },
+  provided: { tone: 'ok', badge: 'OPTIONAL — PROVIDED', text: 'Not required here. The current policy happens to provide it; a later change may drop it.' },
+  'not-provided': { tone: 'mut', badge: 'OPTIONAL — NOT PROVIDED', text: 'Not required here, and the current policy does not provide it. Nothing is blocked.' },
+};
+const ORDER: GuaranteeState[] = ['floor-broken', 'floor-unreported', 'floor-holds', 'provided', 'not-provided'];
+
+function Requires({ rows, repository }: { rows: GuaranteeRow[]; repository: string }) {
+  const of = (state: GuaranteeState) => rows.filter((r) => r.state === state);
+  const floors = rows.filter((r) => r.state.startsWith('floor-'));
+  const broken = of('floor-broken');
+  const unreported = of('floor-unreported');
+  const optional = rows.length - floors.length;
+  const rules = pathOrNull('repository/rules', { repository });
+  return (
+    <Section title="What this policy requires" hint="Computed by Baton from the policy and facts in force now, not from a preset’s name.">
+      {broken.length > 0 ? (
+        <Band tone="bad">
+          <p><strong>{count(broken.length, 'required floor')} {broken.length === 1 ? 'is' : 'are'} broken:</strong>{' '}
+            {broken.map((r, i) => <span key={r.name}>{i ? ', ' : ''}<Text mono value={r.name} /></span>)}.</p>
+          <p>While a floor is broken, Baton refuses claims on tickets that reach this repository and releases the claims already held there. Restore the guarantee’s conditions to resume work.</p>
+        </Band>
+      ) : null}
+      <ul className="requires">
+        <li>
+          <strong>Required floors: {floors.length}.</strong>{' '}
+          {floors.length === 0 ? 'This repository requires no guarantee, so no floor can block work.'
+            : broken.length + unreported.length === 0 ? 'Each one holds.'
+              : `${broken.length} broken, ${unreported.length} not reported, ${of('floor-holds').length} holding.`}
+        </li>
+        <li>
+          <strong>Optional guarantees: {optional}.</strong>{' '}
+          {optional === 0 ? 'Every guarantee the read names is required.'
+            : `${of('provided').length} provided and ${of('not-provided').length} not provided by the current policy. An optional guarantee that is not provided is a choice of this policy, not a failure.`}
+        </li>
+      </ul>
+      <p className="mut">
+        Policy is the versioned document about authority and trust: who approves a change, what a merge needs and whose statements count.{' '}
+        {rules ? <Link to={rules}>Rules</Link> : 'Rules'} holds the operating settings beside it: retries, reminders, restrictions on runners and dependency consents.
+        A guarantee is a condition over the policy, not proof of how the deployment is run.
+      </p>
+      <Definition term="Floor" />
+      <Definition term="Guarantee" />
+    </Section>
+  );
+}
+
+function Guarantees({ rows }: { rows: GuaranteeRow[] }) {
+  const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+  return (
+    <Section title="Guarantees" count={rows.length} hint="Required floors first.">
+      {rows.length === 0 ? <p className="empty">The read names no guarantee.</p> : (
+        <ul className="guarantees">
+          {sorted.map(({ name, state }) => {
+            const words = STATE_WORDS[state];
+            return (
+              <li key={name} className={`guarantee guarantee-${state}`}>
+                <div className="guarantee-head">
+                  <StatusMark tone={words.tone} label={<Text mono value={name} />} /> <Badge tone={words.tone}>{words.badge}</Badge>
+                </div>
+                <p className="guarantee-promise">{GUARANTEE_PROMISE[name] ?? 'This page has no description of this guarantee: its exact name is shown as the read gave it.'}</p>
+                <p className="sub-line">{words.text}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/** The knobs this page explains, by their exact dotted key (R-BTN-188's table). */
+const KNOBS: readonly [key: string, label: string, meaning: string][] = [
+  ['approvers.policy', 'Who approves a policy change', 'Every change to this policy needs one of these approvers.'],
+  ['approvers.members', 'Who approves a change to people and grants', 'Adding or removing owners, members and runner grants needs one of these approvers.'],
+  ['human_key', 'Minimum for a human-only key', '“hardware” asks for a verified hardware key; “any” accepts any human-only key.'],
+  ['merge.trusted', 'Merges go through a trusted merge leg', 'When true, no workflow commits to the default branch except through the merge leg.'],
+  ['merge.reviews.count', 'Reviews a merge needs', 'Reviews of the exact head, each from its own run of a review leg.'],
+  ['merge.checks', 'Checks before a merge', '“required” or “optional”.'],
+  ['paths.control', 'Who lands a control file', '“any”, “approval” (the merge leg with a person’s approval) or “human”.'],
+  ['paths.tickets', 'Ticket changes', '“approval” means a ticket change needs a person’s approval; “any” means it does not.'],
+  ['tickets.created', 'A ticket a runner creates', '“filed” lands directly; “proposed” waits for a person.'],
+  ['repos.unlisted', 'Repositories not listed as code repositories', '“by-name” lets a ticket reach them by name; “none” does not.'],
+];
+
+function knobOf(document: unknown, key: string): unknown {
+  let at: unknown = document;
+  for (const part of key.split('.')) {
+    if (at === null || typeof at !== 'object' || Array.isArray(at) || !Object.hasOwn(at, part)) return undefined;
+    at = (at as Record<string, unknown>)[part];
+  }
+  return at;
+}
+
+function KnobValue({ value }: { value: unknown }) {
+  if (value === undefined || value === null) return <Unset why="The document holds no value for this key, and this read reports no default." />;
+  if (Array.isArray(value)) return <Chips values={value} none="none listed" />;
+  if (typeof value === 'object') return <JsonText value={value} />;
+  return <Text mono value={value} />;
+}
+
+function Permits({ document }: { document: unknown }) {
+  return (
+    <Section title="What the current policy permits" hint="The values in force, read from the document below.">
+      <Table<(typeof KNOBS)[number]>
+        label="Policy settings in force"
+        rows={KNOBS}
+        rowKey={([key]) => key}
+        columns={[
+          { head: 'Setting', rowHeader: true, width: '30%', cell: ([key, label]) => <>{label}<div className="sub-line">key <Text mono value={key} /></div></> },
+          { head: 'In force', cell: ([key]) => <KnobValue value={knobOf(document, key)} /> },
+          { head: 'What it means', cell: ([, , meaning]) => <span className="setting-meaning">{meaning}</span> },
+        ]}
+      />
+    </Section>
+  );
+}
 
 export function PolicyScreen({ params }: ScreenProps) {
   const repository = encodeURIComponent(params.repository);
@@ -18,47 +174,38 @@ export function PolicyScreen({ params }: ScreenProps) {
   const log = useRead<PolicyLogAnswer>(`/v1/owner/${repository}/policy/log`);
   return (
     <>
-      <PageHeader title="Policy" sub="The one versioned document of this repository’s rules about authority and trust — held in Baton, never in git." />
+      <PageHeader title="Policy" sub="What this repository requires before authority or trust changes, and what the current version permits. Held in Baton, never in git." />
       <ReadGate read={policy} entity="policy" id={params.repository}>
         {(p) => {
           const versions = [...listOf<Version>(log.data?.versions)].sort((a, b) => b.version - a.version);
           const current = versions.find((v) => v.version === p.version);
           const floors = listOf<string>(p.floors);
           const legacyFloors = listOf<NonNullable<PolicyAnswer['legacy_floors']>[number]>(p.legacy_floors);
-          const floored = new Set(floors);
-          const guarantees = Object.entries(p.guarantees && typeof p.guarantees === 'object' ? p.guarantees : {});
+          const rows = guaranteeRows(p.guarantees, p.floors);
           return (
             <>
-              <HowToChange ids={['policySet', 'policyApply', 'policyFloorAdd']}>
-                <p>A change names the version it builds on; one that would break a floor is refused.</p>
-              </HowToChange>
+              <Requires rows={rows} repository={params.repository} />
+              <Guarantees rows={rows} />
+              <Permits document={p.policy} />
               <Section title="In force">
                 <KeyValues rows={[
                   ['version', <Text mono value={p.version} />],
-                  ['hash', <Fingerprint value={p.hash} />],
-                  ['preset applied', current ? (current.preset == null ? <span className="mut">none — set knob by knob</span> : <Text mono value={current.preset} />) : <span className="mut">—</span>],
                   ['changed by', current ? <Actor value={current.changed_by} /> : <span className="mut">—</span>],
                   ['changed', current ? <UtcTime at={current.at} /> : <span className="mut">—</span>],
+                  ['last preset applied', current ? (current.preset == null ? <span className="mut">none — set knob by knob</span> : <Text mono value={current.preset} />) : <span className="mut">—</span>],
+                  ['hash', <Fingerprint value={p.hash} />],
                 ]} />
+                <p className="mut">A preset writes a set of values once. The policy may have changed since, so the guarantees above are computed from the document and never from the preset’s name.</p>
+                <HowToChange ids={['policySet', 'policyApply', 'policyFloorAdd']} summary="Commands that change the policy or add a floor">
+                  <p>A change names the version it builds on; one that would break a floor is refused.</p>
+                </HowToChange>
               </Section>
-              <Section title="Guarantees" count={guarantees.length} hint="Each is a condition over the policy, met or not as Baton computes it. A floor is a guarantee Baton refuses to let a change break.">
-                {guarantees.length === 0 ? <p className="empty">The read names no guarantee.</p> : (
-                  <ul className="guarantees">
-                    {guarantees.map(([name, met]) => (
-                      <li key={name}>
-                        <StatusMark tone={met ? 'ok' : 'mut'} label={<><Text mono value={name} /> — {met ? 'met' : 'not met'}</>} />
-                        {floored.has(name) ? <> <Badge tone={met ? 'ok' : 'bad'} title={`A floor: ${name}`}>FLOOR</Badge></> : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Section>
-              <Section title="Floors" count={floors.length}>
+              <Section title="Floors" count={floors.length} hint="The exact names in the policy’s floors list.">
                 <Table
                   label="Floors"
                   rows={floors}
                   rowKey={(name) => name}
-                  empty="No floor is set."
+                  empty="No floor is set: this repository requires no guarantee."
                   columns={[{ head: 'Guarantee', rowHeader: true, cell: (name) => <Text mono value={name} /> }]}
                 />
               </Section>
@@ -80,8 +227,10 @@ export function PolicyScreen({ params }: ScreenProps) {
                   <HowToChange ids={['policyFloorLegacyRemove']} />
                 </Section>
               )}
-              <Section title="The document" hint="As Baton holds it, pretty-printed.">
-                <div className="doc-box" tabIndex={0} aria-label="The policy document"><JsonText value={p.policy} /></div>
+              <Section title="The document" hint="Every exact key and value, as Baton holds it.">
+                <Exact summary="Show the policy document">
+                  <div className="doc-box" tabIndex={0} aria-label="The policy document"><JsonText value={p.policy} /></div>
+                </Exact>
               </Section>
               <Section title="Versions" count={log.data ? versions.length : undefined} hint="Newest first.">
                 {log.data === undefined ? (log.error ? <ErrorNote error={log.error} what="The policy log" /> : <Loading what="the versions" />) : (

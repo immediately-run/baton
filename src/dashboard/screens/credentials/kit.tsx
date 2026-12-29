@@ -55,20 +55,69 @@ export function YesNo({ value, yes = 'yes', no = 'no' }: { value: unknown; yes?:
 }
 
 /** The commands that change what a read-only screen shows, each as text to copy, with whose
- *  key signs them. */
-export function HowToChange({ ids, children }: { ids: readonly CommandId[]; children?: ReactNode }) {
+ *  key signs them. With `summary` the lines sit behind that disclosure (§11.4: Access,
+ *  Policy and Rules lead with effect; a `details` opens by keyboard and touch, and grants nothing). */
+export function HowToChange({ ids, summary, children }: { ids: readonly CommandId[]; summary?: string; children?: ReactNode }) {
   const roles = new Set(ids.map((id) => COMMANDS[id].role));
   const who = roles.size === 2 ? 'an owner’s or an administrator’s key, as each line says'
     : roles.has('owner') ? 'an owner’s key (-i <key>)' : 'an administrator’s key (-i <key>)';
-  return (
-    <aside className="how" aria-label="How to change this">
+  const body = (
+    <>
       <p className="how-head">Read-only here. Change it from a terminal, signed with {who}:</p>
       <ul className="how-lines">
         {ids.map((id) => <li key={id}><CliLine>{COMMANDS[id].line}</CliLine></li>)}
       </ul>
       {children}
-    </aside>
+    </>
   );
+  if (summary === undefined) return <aside className="how" aria-label="How to change this">{body}</aside>;
+  return (
+    <details className="how exact">
+      <summary>{summary}</summary>
+      {body}
+    </details>
+  );
+}
+
+/** Exact keys, raw values and fingerprints, one keyboard-operable disclosure away from the
+ *  explanation they back. Its children are text nodes like everything else (§12.3). */
+export function Exact({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  return (
+    <details className="exact">
+      <summary>{summary}</summary>
+      <div className="exact-body">{children}</div>
+    </details>
+  );
+}
+
+/** A stored value that is absent. The grants and policy reads carry no default, so the page
+ *  names none: it says the value is unset and nothing more. */
+export function Unset({ why = 'No value is stored, and this read reports no default.' }: { why?: string }) {
+  return <span className="unset"><strong>Unset</strong> <span className="mut">{why}</span></span>;
+}
+
+const UNITS: readonly [name: string, seconds: number][] = [['d', 86_400], ['h', 3600], ['min', 60], ['s', 1]];
+
+/** Whole seconds in the units a person reads (`1 d`, `1 h 30 min`), or null where the value is
+ *  not a whole, non-negative number of seconds: then the caller draws the value as it stands. */
+export function secondsInUnits(value: unknown): string | null {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return null;
+  if (value === 0) return '0 s';
+  let rest = value;
+  const parts: string[] = [];
+  for (const [name, size] of UNITS) {
+    const n = Math.floor(rest / size);
+    if (n > 0) parts.push(`${n} ${name}`);
+    rest -= n * size;
+  }
+  return parts.join(' ');
+}
+
+/** A duration stored in seconds: readable units first, the exact stored number beside it. */
+export function Seconds({ value }: { value: unknown }) {
+  const units = secondsInUnits(value);
+  if (units === null) return <Text mono value={value} />;
+  return <span className="seconds">{units} <span className="mut nw">(<Text mono value={value} /> s)</span></span>;
 }
 
 /** A kind the ticket lists and Baton does not hold yet: the plain fact, and what builds it. */

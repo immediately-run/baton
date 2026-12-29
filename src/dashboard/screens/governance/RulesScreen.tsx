@@ -1,17 +1,28 @@
-// Rules draws owner settings, bars and consents from the same grants read as Access.
+// Rules draws owner settings, bars and consents from the same grants read as Access. Each
+// setting leads with a plain name, its value in force with readable units and what it decides;
+// the exact key, the stored value and the signed commands are one disclosure away (§11.4,
+// S-BTN-477). A value the read does not carry is "Unset": the page names no default, because
+// the read reports none. Implementation names (`remind_after_s`, `required_bars`) stay as keys.
 import { ReadGate } from '../../app/Refusal';
+import { Link, pathOrNull } from '../../app/router';
+import { Definition } from '../../lib/Definition';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
-import { Band, KeyValues, PageHeader, RelTime, Section, StatusMark, Table, UtcTime } from '../../lib/ui';
+import { KeyValues, PageHeader, RelTime, Section, StatusMark, Table, UtcTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Actor, Chips, Fingerprint, HowToChange, NotBuiltBand, YesNo, listOf, useGrants } from '../credentials/kit';
+import { Actor, Chips, Exact, HowToChange, NotBuiltBand, Seconds, Unset, YesNo, listOf, secondsInUnits, useGrants } from '../credentials/kit';
 import type { BarRow, DependencyConsentRow, GrantsAnswer } from '../credentials/types';
 
 export function RulesScreen({ params, repository }: ScreenProps) {
   const read = useGrants(params.repository);
+  const policy = pathOrNull('repository/policy', { repository: params.repository });
   return (
     <>
-      <PageHeader title="Rules" sub="The settings, bars and consents this repository enforces." />
+      <PageHeader title="Rules" sub="How this repository operates: its settings in force, the restrictions on its runners and the dependencies it has consented to." />
+      <p className="page-note mut">
+        Rules are operating settings an owner changes one at a time. {policy ? <Link to={policy}>Policy</Link> : 'Policy'} is the separate versioned document
+        that decides who must approve a change and which guarantees are required.
+      </p>
       <ReadGate read={read} entity="repository" id={params.repository}>
         {(data) => (
           <>
@@ -25,18 +36,18 @@ export function RulesScreen({ params, repository }: ScreenProps) {
   );
 }
 
-/** Each owner setting's one line, in Baton's own words. A setting the read carries and this
- *  table does not is still drawn, with no line. */
-const SETTING_MEANING: Record<string, string> = {
-  retry: 'How a failed leg is retried: the waits between attempts and the failures after which the ticket stops. Baton’s default when unset.',
-  transcript_repos: 'The repositories a transcript pointer under one of this repository’s claims may name.',
-  unblocked_trigger: 'What Baton dispatches when a blocked ticket of this repository becomes unblocked.',
-  remind_after_s: 'Seconds a sent notice waits for its decision before it is queued again.',
-  scope_policy: 'What happens when a leg reports work outside its ticket’s scope: report it, or hold the ticket.',
-  runner_pushers: 'The forge identities this repository’s runners push as.',
-  pushers: 'Forge authors whose words count — a verdict, an approval — beside those the forge reports can push.',
-  require_signed_control: 'Whether control inputs count only at commits an owner signed.',
-  code_repos: 'The forge repositories this repository’s tickets’ work may change.',
+/** Each owner setting's plain name and one line on what it decides. A setting the read carries
+ *  and this table does not is still drawn, by its exact key, with no line invented for it. */
+const SETTINGS: Record<string, readonly [label: string, meaning: string]> = {
+  retry: ['Retries after a failed leg', 'The waits between attempts and the number of failed attempts after which Baton pauses the ticket.'],
+  transcript_repos: ['Transcript repositories', 'The repositories a transcript pointer under one of this repository’s claims may name.'],
+  unblocked_trigger: ['Trigger when a ticket unblocks', 'What Baton dispatches when a blocked ticket of this repository becomes unblocked.'],
+  remind_after_s: ['Reminder interval', 'How long a sent notice waits for its decision before it is queued again.'],
+  scope_policy: ['Work outside a ticket’s scope', '“report” records the finding; “hold” also pauses the ticket.'],
+  runner_pushers: ['Identities runners push as', 'The forge identities this repository’s runners push as.'],
+  pushers: ['Extra authors whose words count', 'Forge authors whose verdict or approval counts, beside those the forge reports can push.'],
+  require_signed_control: ['Signed control inputs', 'Whether control inputs count only at commits an owner signed.'],
+  code_repos: ['Code repositories', 'The forge repositories this repository’s tickets’ work may change.'],
 };
 /** The registry's own columns that ride in the read's `settings` row, drawn under The registry. */
 const REGISTRY_KEYS = new Set(['repository_id', 'forge', 'web_base', 'required_bars']);
@@ -53,36 +64,60 @@ function parsedOr(text: string): unknown {
   }
 }
 
+/** A setting as Baton holds it: a list or an object stored as JSON text is that list or object. */
+const heldOf = (value: unknown): unknown => (typeof value === 'string' && /^\s*[[{]/.test(value) ? parsedOr(value) : value);
+
+/** The retry setting in words, where it has the shape R-BTN-122 stores; null for any other shape. */
+export function retryInWords(held: unknown): string | null {
+  if (held === null || typeof held !== 'object' || Array.isArray(held)) return null;
+  const { backoff, max_failed: max } = held as { backoff?: unknown; max_failed?: unknown };
+  if (backoff === null || typeof backoff !== 'object') return null;
+  const { first_s: first, factor, cap_s: cap } = backoff as Record<string, unknown>;
+  const [firstText, capText] = [secondsInUnits(first), secondsInUnits(cap)];
+  if (firstText === null || capText === null || typeof factor !== 'number' || typeof max !== 'number') return null;
+  return `Wait ${firstText} before the first retry, multiply the wait by ${factor} each time up to ${capText}, and pause the ticket after ${max} failed attempts.`;
+}
+
 function SettingValue({ name, value }: { name: string; value: unknown }) {
-  if (value === null || value === undefined) return <span className="mut">not set</span>;
+  if (value === null || value === undefined) return <Unset />;
   if (typeof value === 'boolean' || (FLAG_SETTINGS.has(name) && (value === 0 || value === 1))) return <YesNo value={value} />;
-  // Baton stores a list or an object setting as JSON text: drawn as the list or the blob it is.
-  const held = typeof value === 'string' && /^\s*[[{]/.test(value) ? parsedOr(value) : value;
+  if (name.endsWith('_s') && typeof value === 'number') return <Seconds value={value} />;
+  const held = heldOf(value);
+  const retry = name === 'retry' ? retryInWords(held) : null;
+  if (retry !== null) return <>{retry}</>;
   if (Array.isArray(held)) {
-    if (held.length === 0) return <span className="mut">none</span>;
+    if (held.length === 0) return <span className="mut">none listed</span>;
     return held.every((v) => typeof v === 'string' || typeof v === 'number') ? <Chips values={held} /> : <JsonText value={held} />;
   }
   if (held !== null && typeof held === 'object') return <JsonText value={held} />;
   return <Text mono value={held} />;
 }
 
+/** The stored value, exactly: the text a terminal would send back. */
+function StoredValue({ value }: { value: unknown }) {
+  if (value === null || value === undefined) return <Text mono value="null" />;
+  const held = heldOf(value);
+  return held !== null && typeof held === 'object' ? <JsonText value={held} /> : <Text mono value={held} />;
+}
+
 function Settings({ settings, repository }: { settings: Record<string, unknown>; repository: ScreenProps['repository'] }) {
   const rows = Object.entries(settings).filter(([k]) => !REGISTRY_KEYS.has(k));
   return (
     <>
-      <HowToChange ids={['settingsSet']} />
-      <Section title="Owner settings" count={rows.length}>
+      <Section title="Owner settings" count={rows.length} hint="The value in force for each setting an owner controls.">
         <Table<[string, unknown]>
           label="Owner settings"
           rows={rows}
           rowKey={([k]) => k}
           empty="The read carries no owner setting."
           columns={[
-            { head: 'Setting', rowHeader: true, width: '22%', cell: ([k]) => <Text mono value={k} /> },
-            { head: 'Value', cell: ([k, v]) => <SettingValue name={k} value={v} /> },
-            { head: 'What it decides', cell: ([k]) => <span className="setting-meaning">{SETTING_MEANING[k] ?? '—'}</span> },
+            { head: 'Setting', rowHeader: true, width: '24%', cell: ([k]) => (SETTINGS[k] ? <>{SETTINGS[k][0]}<div className="sub-line">key <Text mono value={k} /></div></> : <Text mono value={k} />) },
+            { head: 'In force', cell: ([k, v]) => <SettingValue name={k} value={v} /> },
+            { head: 'What it decides', cell: ([k]) => <span className="setting-meaning">{SETTINGS[k]?.[1] ?? 'This page has no description of this setting.'}</span> },
+            { head: 'Stored value', cell: ([k, v]) => <Exact summary={<>Exact value<span className="exact-of"> of <Text value={k} /></span></>}><StoredValue value={v} /></Exact> },
           ]}
         />
+        <HowToChange ids={['settingsSet']} summary="Command that changes an owner setting" />
       </Section>
       <Section title="The registry’s" hint="An administrator’s, shown here so an owner need not ask.">
         <KeyValues rows={[
@@ -90,7 +125,7 @@ function Settings({ settings, repository }: { settings: Record<string, unknown>;
           ['forge', <Text mono value={repository?.forge ?? settings.forge} />],
           ['default branch', <Text mono value={repository?.default_branch} />],
         ]} />
-        <HowToChange ids={['registrySet']} />
+        <HowToChange ids={['registrySet']} summary="Command an administrator uses to change the registry’s values" />
       </Section>
     </>
   );
@@ -111,16 +146,19 @@ function requiredBarsOf(settings: Record<string, unknown> | null | undefined): R
   }
 }
 
+/** What each `applies` value of R-BTN-67 means. */
+const APPLIES: Record<string, string> = {
+  claim: 'when a runner takes the ticket',
+  'claim+advance': 'when a runner takes the ticket and at each later leg',
+};
+
 function Bars({ data }: { data: GrantsAnswer }) {
   const bars = listOf<BarRow>(data.bars);
   const required = requiredBarsOf(data.settings);
   const now = typeof data.server_time === 'number' ? data.server_time : null;
   return (
     <>
-      <HowToChange ids={['barAdd', 'barLift', 'requiredBarsSet', 'requiredBarsClear']}>
-        <p>Lifting a bar loosens: it is an approver’s, by key — never a session’s.</p>
-      </HowToChange>
-      <Section title="Owner bars" count={bars.length} hint="In force and scheduled.">
+      <Section title="Restrictions on runners (owner bars)" count={bars.length} hint="A bar keeps runners that carry its tag off the work it covers, in force or scheduled.">
         <Table<BarRow>
           label="Owner bars"
           rows={bars}
@@ -133,7 +171,7 @@ function Bars({ data }: { data: GrantsAnswer }) {
             { head: 'Course', cell: (b) => (b.course === '*' ? <span className="mut">every course</span> : <Text mono value={b.course} />) },
             { head: 'Tag', cell: (b) => <Text mono value={b.tag} /> },
             { head: 'Legs', cell: (b) => <Chips values={b.legs} none="every leg" /> },
-            { head: 'Applies at', cell: (b) => <Text mono value={b.applies} /> },
+            { head: 'Applies when', cell: (b) => <><Text mono value={b.applies} /><div className="sub-line">{APPLIES[String(b.applies)] ?? 'This page has no description of this value.'}</div></> },
             { head: 'Starts', cell: (b) => <UtcTime at={b.starts_at} /> },
             { head: 'Ends', cell: (b) => (b.ends_at == null ? <span className="mut">until lifted</span> : <UtcTime at={b.ends_at} />) },
             { head: 'Releases holders', cell: (b) => <YesNo value={b.release_holders} /> },
@@ -141,6 +179,7 @@ function Bars({ data }: { data: GrantsAnswer }) {
             { head: 'Set by', cell: (b) => <Actor value={b.set_by} /> },
           ]}
         />
+        <Definition term="Bar" />
       </Section>
       <Section title="Required bars" count={required.length} hint="A leg they cover must bar a tag with the prefix.">
         <Table<RequiredBarRow>
@@ -155,6 +194,9 @@ function Bars({ data }: { data: GrantsAnswer }) {
             { head: 'Tag prefix', cell: (b) => <Text mono value={b.tag_prefix} /> },
           ]}
         />
+        <HowToChange ids={['barAdd', 'barLift', 'requiredBarsSet', 'requiredBarsClear']} summary="Commands that set or lift a bar">
+          <p>Lifting a bar loosens: it is an approver’s, by key — never a session’s.</p>
+        </HowToChange>
       </Section>
     </>
   );
@@ -181,11 +223,12 @@ function Consents({ data }: { data: GrantsAnswer }) {
             { head: 'Given', cell: (c) => <RelTime at={c.granted_at} /> },
           ]}
         />
-        <Band>
+        <p className="mut">A repository listed here may make its tickets wait on this repository’s. One that is not listed has no consent recorded: a withdrawn consent is removed, not kept as a refusal.</p>
+        <Exact summary="Request that gives or withdraws a consent">
           <p>Read-only here, and no <span className="mono">baton</span> command gives or withdraws this consent yet. It is one request signed with an owner’s key:</p>
           <p><code className="cli">POST /v1/owner/&lt;repository&gt;/dependency-consents {'{"repository": "<dependent>", "confirm": true}'}</code></p>
           <p>A withdrawal sends <span className="mono">{'"withdraw": true'}</span> in place of <span className="mono">{'"confirm": true'}</span>, and removes the row: a withdrawn consent is not listed.</p>
-        </Band>
+        </Exact>
       </Section>
       <Section title="Code repositories" count={code.length} hint="The forge repositories this repository’s owners list for its tickets’ work.">
         <Table<CodeRepoRow>

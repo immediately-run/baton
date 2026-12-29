@@ -5,11 +5,14 @@
 // offered one, whatever `writable_types` says; with a fixture entry it is drawn only when the
 // read names a writable type. A `human` row shows its class; lapsed and revoked rows are
 // marked by word; a hostile subject and value are text; what is not built is said.
+// S-BTN-477 (B-732): each row says what was reported, about what, by whom and until when; a
+// known-type picker sits beside the exact filter and keeps an unfamiliar type; raw values and
+// exact fields are one disclosure away; a statement is a report, never called proof.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ACTIONS, actionsFor } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
-import { AttestationsScreen, stateOf, type Attestation, type AttestationList } from '../../src/dashboard/screens/attestations/AttestationsScreen';
+import { AttestationsScreen, KNOWN_TYPES, stateOf, typeOptions, type Attestation, type AttestationList } from '../../src/dashboard/screens/attestations/AttestationsScreen';
 import type { Action } from '../../src/dashboard/lib/types';
 import type { ScreenProps } from '../../src/dashboard/screens/contract';
 import { goTo, mockFetch, renderWithShell, repoList, repoRow, resetShell, type Call } from './helpers';
@@ -47,7 +50,7 @@ describe('the Attestations screen (B-213)', () => {
     ]));
     const table = await screen.findByRole('table', { name: 'Attestations of the repository' });
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows.map((r) => within(r).getAllByRole('cell').at(-1)!.textContent)).toEqual(['in force', 'lapsed', 'revoked']);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[3].textContent)).toEqual(['in forceno end recorded', 'lapsedlapsed 1 s ago', 'revokedrevoked 1 s ago']);
     expect(within(rows[0]).getByRole('link', { name: 'docs:A' }).getAttribute('href')).toBe('/repositories/docs/tickets/A');
     expect(rows[0].textContent).toContain('human · SHA256:human');
     expect(rows[1].textContent).toContain('abc1234');
@@ -94,6 +97,83 @@ describe('the Attestations screen (B-213)', () => {
     expect(document.querySelector('img')).toBeNull();
     expect(document.querySelector('.value-cell pre')!.textContent).toContain(HOSTILE);
     expect(document.querySelector('tbody tr')!.textContent).toContain(HOSTILE);
+    // A type and a writer class this page cannot name are said to be unfamiliar, verbatim.
+    expect(document.querySelector('tbody th')!.textContent).toContain(`Unfamiliar type`);
+    expect(document.querySelector('tbody th')!.textContent).toContain(`type ${HOSTILE}`);
+    expect(document.querySelector('tbody tr')!.textContent).toContain('an unfamiliar writer class');
+  });
+
+  it('S-BTN-477: hostile evidence is a report drawn as text: no element, no link, no claim that it is true', async () => {
+    const value = { ref: 'javascript:alert(1)', kind: HOSTILE, leg: '<a href="https://evil.example/x">open</a>', note: '{{x}} `${alert(1)}`' };
+    draw(list([row(9, { type: 'std:evidence@1', value, writer: { credential: null, class: 'sync' }, subject: { ticket: 'docs:A' } })]));
+    const table = await screen.findByRole('table', { name: 'Attestations of the repository' });
+    const cells = within(table).getAllByRole('row')[1].children;
+    expect(cells[0].textContent).toBe('EvidenceA reference to possible outside work or to a refused arrival.type std:evidence@1');
+    expect(cells[1].textContent).toBe('ticket docs:A');
+    expect(cells[2].textContent).toBe('the repository’s syncsync');
+    expect(document.querySelector('.value-cell pre')!.textContent).toBe(JSON.stringify(value, null, 2));
+    expect(document.querySelectorAll('main img, img, script, iframe').length).toBe(0);
+    expect([...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual(['/repositories/docs/tickets/A']);
+    // Provenance, not proof: the page says who reported it and never that it is verified.
+    expect(document.querySelector('.page-note')!.textContent).toMatch(/is a report, not proof.*depends on who the writer is/);
+    expect(document.body.textContent).not.toMatch(/\bverified\b|\bproven\b|\bconfirmed\b/i);
+  });
+
+  it('S-BTN-477: raw values and exact fields are kept on demand in a keyboard-operable disclosure', async () => {
+    const at = Date.parse('2026-11-20T12:00:00Z');
+    draw(list([row(7, { type: 'std:arrival@1', value: { reached: 'station-b', next: 'leg-c' }, writer: { credential: 'SHA256:run', class: 'runner' }, domain: 'trusted', at, lapses_at: at + 3_600_000 })]));
+    await screen.findByRole('table', { name: 'Attestations of the repository' });
+    const details = document.querySelector('.value-cell details') as HTMLDetailsElement;
+    const summary = details.querySelector('summary') as HTMLElement;
+    // A native disclosure: closed until asked, its summary in the tab order, named for its row.
+    expect([details.open, summary.getAttribute('tabindex'), summary.textContent]).toEqual([false, null, 'Raw value and exact fields of attestation 7']);
+    const kv = Object.fromEntries([...details.querySelectorAll('.kv-row')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]));
+    expect(kv).toEqual({
+      id: '7', type: 'std:arrival@1', subject: '{"ticket":"docs:A"}', 'writer class': 'runner', 'writer credential': 'SHA256:run', domain: 'trusted',
+      'reported at': '2026-11-20 12:00 UTC', 'lapses at': '2026-11-20 13:00 UTC', 'revoked at': 'not revoked',
+    });
+    expect(details.querySelector('pre')!.textContent).toBe(JSON.stringify({ reached: 'station-b', next: 'leg-c' }, null, 2));
+    // The command is kept too, behind its own disclosure.
+    const command = screen.getByText('Command that records a person’s answer').closest('details') as HTMLDetailsElement;
+    expect([command.open, command.querySelector('.cli')!.textContent]).toEqual([false, 'baton decision answer -i KEY docs:<ticket> <option>']);
+  });
+
+  it('S-BTN-477: the known-type picker and the exact filter write one URL parameter, and an unfamiliar type is kept', async () => {
+    goTo('/repositories/docs/attestations?subject=A');
+    const types = ['std:decision@1', 'std:arrival@1', 'std:evidence@1', 'acme:scan@2'];
+    const { calls } = draw(() => list([row(1)], { types }));
+    await screen.findByRole('table', { name: 'Attestations of the repository' });
+    const picker = screen.getByLabelText('Known attestation type') as HTMLSelectElement;
+    const exact = screen.getByLabelText('Attestation type') as HTMLInputElement;
+    const options = () => [...picker.options].map((o) => [o.value, o.textContent]);
+    // The types this page can name come first with their names; one the read lists and the page
+    // cannot name is offered by its exact id.
+    expect(options()).toEqual([
+      ['', 'Any type'], ['std:decision@1', 'Decision — std:decision@1'], ['std:arrival@1', 'Arrival — std:arrival@1'],
+      ['std:evidence@1', 'Evidence — std:evidence@1'], ['acme:scan@2', 'acme:scan@2 (no description)'],
+    ]);
+    const reads = () => calls.filter((c) => c.path.startsWith(PATH)).map((c) => c.path);
+    fireEvent.change(picker, { target: { value: 'std:arrival@1' } });
+    await waitFor(() => expect(window.location.search).toBe('?subject=A&type=std%3Aarrival%401'));
+    await waitFor(() => expect(reads().at(-1)).toBe(`${PATH}?subject=A&type=std%3Aarrival%401`));
+    expect(exact.value).toBe('std:arrival@1');
+    // An exact type neither the page nor the read names: sent as typed, and still selected.
+    fireEvent.change(exact, { target: { value: ' zeta:thing@9 ' } });
+    await waitFor(() => expect(window.location.search).toBe('?subject=A&type=zeta%3Athing%409'));
+    await waitFor(() => expect(reads().at(-1)).toBe(`${PATH}?subject=A&type=zeta%3Athing%409`));
+    await waitFor(() => expect(picker.value).toBe('zeta:thing@9'));
+    expect(options().at(-1)).toEqual(['zeta:thing@9', 'zeta:thing@9 (no description)']);
+    // "Any type" drops the type alone.
+    fireEvent.change(picker, { target: { value: '' } });
+    await waitFor(() => expect(window.location.search).toBe('?subject=A'));
+    expect(exact.value).toBe('');
+  });
+
+  it('S-BTN-477: typeOptions offers named types the read lists, then the rest, then the selected one', () => {
+    expect(typeOptions(['acme:scan@2', 'std:evidence@1', 7, '', 'std:evidence@1'], '')).toEqual(['std:evidence@1', 'acme:scan@2']);
+    expect(typeOptions([], 'std:review@1')).toEqual(['std:review@1']);
+    expect(typeOptions(['std:decision@1'], HOSTILE)).toEqual(['std:decision@1', HOSTILE]);
+    expect(Object.keys(KNOWN_TYPES)).toEqual(expect.arrayContaining(['std:decision@1', 'std:arrival@1', 'std:evidence@1']));
   });
 
   it('the filters are the URL’s and the read’s; the cursor loads the next page', async () => {

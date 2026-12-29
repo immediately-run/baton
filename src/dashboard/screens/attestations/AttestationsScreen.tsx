@@ -9,15 +9,23 @@
 // session is B-76), so the page names the CLI line and draws no form. A value is drawn through
 // `View` — R-BTN-112's renderer where the type's schema has a view, else pretty-printed text —
 // never as markup (§12.3).
+//
+// Each row leads with what was reported, about what, by whom and until when (§11.4, S-BTN-477);
+// the exact type, id, writer credential, domain, times and raw value are one disclosure away.
+// An attestation is a report with provenance, not proof: the page says who reported it and
+// never that it is true. The type filter offers the types this page can name plus the ones the
+// read lists, beside the exact input; a type neither names stays selectable and is drawn verbatim.
 import { Controls } from '../../app/controls/Controls';
 import { ReadGate } from '../../app/Refusal';
 import { navigate, useSearch } from '../../app/router';
 import { useRead } from '../../lib/reads';
+import { Definition } from '../../lib/Definition';
 import { Text, textOf } from '../../lib/Text';
-import { CliLine, NotBuiltNote, PageHeader, Pager, RelTime, Section, usePager } from '../../lib/ui';
+import { CliLine, KeyValues, NotBuiltNote, PageHeader, Pager, RelTime, Section, UtcTime, usePager } from '../../lib/ui';
 import { View } from '../../lib/View';
 import type { ScreenProps } from '../contract';
 import { CardTable, queryOf, TicketLink, withQuery } from '../conditions/kit';
+import { Exact } from '../credentials/kit';
 
 /** One attestation as `attestation.list` answers it (R-BTN-181's row shape). */
 export interface Attestation {
@@ -48,12 +56,74 @@ export function stateOf(a: Pick<Attestation, 'lapses_at' | 'revoked_at'>, now: n
   return 'in force';
 }
 
+/** The attestation types this page can name: what a statement of the type reports. The key is
+ *  the exact schema id (R-BTN-181); any other type is drawn by that id alone. */
+export const KNOWN_TYPES: Record<string, readonly [label: string, reports: string]> = {
+  'std:decision@1': ['Decision', 'The option chosen on a step that waits for a person.'],
+  'std:arrival@1': ['Arrival', 'Where a leg reached and which leg comes next.'],
+  'std:evidence@1': ['Evidence', 'A reference to possible outside work or to a refused arrival.'],
+  'std:approval@1': ['Approval', 'A person’s approval of a ticket change.'],
+  'std:review@1': ['Review', 'A review of a change at its exact head.'],
+  'std:wrote@1': ['Writing run', 'A writing run’s observed start and reported end.'],
+};
+
+/** What each writer class of R-BTN-181 is, in a few words. An unknown class is drawn verbatim. */
+const WRITER_CLASS: Record<string, string> = {
+  human: 'a person', owner: 'an owner key', member: 'a member', baton: 'Baton itself', runner: 'a runner',
+  sync: 'the repository’s sync', session: 'a person’s session', admin: 'an administrator', instrument: 'an instrument',
+};
+
+/** The filter's options: every type this page names and every type the read lists, then the
+ *  type in the URL if neither has it, so an unfamiliar exact filter is never dropped. */
+export function typeOptions(held: readonly unknown[], selected: string): string[] {
+  const listed = held.filter((t): t is string => typeof t === 'string' && t !== '');
+  return [...new Set([...Object.keys(KNOWN_TYPES).filter((t) => listed.includes(t) || t === selected), ...listed, ...(selected ? [selected] : [])])];
+}
+
+const optionLabel = (type: string) => (KNOWN_TYPES[type] ? `${KNOWN_TYPES[type][0]} — ${type}` : `${type} (no description)`);
+
 function Subject({ subject, repository }: { subject: Attestation['subject']; repository: string }) {
   if (subject && typeof subject === 'object') {
-    if (typeof subject.ticket === 'string') return <TicketLink id={subject.ticket} repository={repository} />;
-    if (typeof subject.commit === 'string') return <Text mono value={subject.commit} />;
+    if (typeof subject.ticket === 'string') return <>ticket <TicketLink id={subject.ticket} repository={repository} /></>;
+    if (typeof subject.commit === 'string') return <>commit <Text mono value={subject.commit} /></>;
   }
   return <Text mono value={subject} />;
+}
+
+function Reported({ type }: { type: unknown }) {
+  const known = typeof type === 'string' ? KNOWN_TYPES[type] : undefined;
+  return (
+    <>
+      {known ? <strong>{known[0]}</strong> : <strong>Unfamiliar type</strong>}
+      <div className="sub-line">{known ? known[1] : 'This page has no description of this type. Its exact id is below; read the raw value before relying on it.'}</div>
+      <div className="sub-line">type <Text mono value={type} /></div>
+    </>
+  );
+}
+
+function Writer({ writer }: { writer: Attestation['writer'] }) {
+  if (!writer || typeof writer !== 'object') return <span className="mut">not recorded</span>;
+  const known = typeof writer.class === 'string' ? WRITER_CLASS[writer.class] : undefined;
+  return (
+    <>
+      {known ?? 'an unfamiliar writer class'}
+      <div className="sub-line"><Text value={writer.class} />{writer.credential ? <> · <Text mono value={writer.credential} /></> : null}</div>
+    </>
+  );
+}
+
+function Validity({ a, now }: { a: Attestation; now: number }) {
+  const state = stateOf(a, now);
+  return (
+    <>
+      <Text value={state} />
+      <div className="sub-line">
+        {state === 'revoked' ? <>revoked <RelTime at={a.revoked_at} /></>
+          : a.lapses_at != null ? <>{state === 'lapsed' ? 'lapsed' : 'lapses'} <RelTime at={a.lapses_at} /></>
+            : 'no end recorded'}
+      </div>
+    </>
+  );
 }
 
 export function AttestationsScreen({ params }: ScreenProps) {
@@ -76,12 +146,22 @@ export function AttestationsScreen({ params }: ScreenProps) {
   const text = q.toString();
   const read = useRead<AttestationList>(`/v1/repositories/${encodeURIComponent(repository)}/attestations${text ? `?${text}` : ''}`);
   const now = Date.now();
+  const options = typeOptions(Array.isArray(read.data?.types) ? read.data.types : [], type);
   return (
     <>
-      <PageHeader title="Attestations" sub="What Baton was told about this repository’s tickets, and by whom." />
+      <PageHeader title="Attestations" sub="What Baton was told about this repository’s tickets: what was reported, about what, by whom and until when." />
+      <p className="page-note mut">
+        An attestation is a report, not proof. It records that a writer made a statement; whether it counts depends on who the writer is and whether the statement is still in force.
+      </p>
       <form className="filters" onSubmit={(e) => e.preventDefault()}>
         <label>Subject <input className="input" type="search" aria-label="Subject" placeholder="a ticket id" value={subject} onChange={(e) => set({ subject: e.target.value.trim() })} /></label>
-        <label>Type <input className="input" type="search" aria-label="Attestation type" placeholder="std:decision@1" value={type} onChange={(e) => set({ type: e.target.value.trim() })} /></label>
+        <label>Known type{' '}
+          <select className="input" aria-label="Known attestation type" value={type} onChange={(e) => set({ type: e.target.value || null })}>
+            <option value="">Any type</option>
+            {options.map((t) => <option key={t} value={t}>{optionLabel(t)}</option>)}
+          </select>
+        </label>
+        <label>Exact type <input className="input" type="search" aria-label="Attestation type" placeholder="std:decision@1" value={type} onChange={(e) => set({ type: e.target.value.trim() })} /></label>
         <label><input type="checkbox" checked={live} onChange={(e) => set({ live: e.target.checked ? '1' : null })} /> In force only</label>
       </form>
       <ReadGate read={read} entity="repository" id={repository}>
@@ -99,21 +179,30 @@ export function AttestationsScreen({ params }: ScreenProps) {
                   rowKey={(a, i) => `${textOf(a.id)} ${i}`}
                   rowClass={(a) => (stateOf(a, now) === 'in force' ? undefined : 'row-lapsed')}
                   columns={[
-                    { head: 'Type', rowHeader: true, cell: (a) => <Text mono value={a.type} /> },
-                    { head: 'Subject', cell: (a) => <Subject subject={a.subject} repository={repository} /> },
-                    { head: 'Value', cell: (a) => (
+                    { head: 'Reported', rowHeader: true, cell: (a) => <Reported type={a.type} /> },
+                    { head: 'About', cell: (a) => <Subject subject={a.subject} repository={repository} /> },
+                    { head: 'Reported by', cell: (a) => <Writer writer={a.writer} /> },
+                    { head: 'When', cell: (a) => <RelTime at={a.at} /> },
+                    { head: 'Validity', cell: (a) => <Validity a={a} now={now} /> },
+                    { head: 'Details', cell: (a) => (
                       <div className="value-cell">
-                        <details>
-                          <summary>Show</summary>
+                        <Exact summary={<>Raw value and exact fields<span className="exact-of"> of attestation <Text value={a.id} /></span></>}>
+                          <KeyValues rows={[
+                            ['id', <Text mono value={a.id} />],
+                            ['type', <Text mono value={a.type} />],
+                            ['subject', <Text mono value={a.subject} />],
+                            ['writer class', <Text mono value={a.writer?.class} />],
+                            ['writer credential', <Text mono value={a.writer?.credential} />],
+                            ['domain', a.domain ? <Text mono value={a.domain} /> : <span className="mut">none recorded</span>],
+                            ['reported at', <UtcTime at={a.at} />],
+                            ['lapses at', a.lapses_at != null ? <UtcTime at={a.lapses_at} /> : <span className="mut">none recorded</span>],
+                            ['revoked at', a.revoked_at != null ? <UtcTime at={a.revoked_at} /> : <span className="mut">not revoked</span>],
+                          ]} />
+                          <p className="sub-line">Value, as reported:</p>
                           <View value={a.value} schema={a.type} repository={repository} />
-                        </details>
+                        </Exact>
                       </div>
                     ) },
-                    { head: 'Writer', cell: (a) => (a.writer ? <><Text value={a.writer.class} />{a.writer.credential ? <> · <Text mono value={a.writer.credential} /></> : null}</> : <span className="mut">—</span>) },
-                    { head: 'Domain', cell: (a) => (a.domain ? <Text mono value={a.domain} /> : <span className="mut">—</span>) },
-                    { head: 'At', cell: (a) => <RelTime at={a.at} /> },
-                    { head: 'Lapses', cell: (a) => (a.lapses_at != null ? <RelTime at={a.lapses_at} /> : <span className="mut">never</span>) },
-                    { head: 'State', cell: (a) => <Text value={stateOf(a, now)} /> },
                   ]}
                 />
                 <Pager pager={pager} next={data.next_cursor} />
@@ -122,6 +211,7 @@ export function AttestationsScreen({ params }: ScreenProps) {
                     Baton holds {held.map((t, i) => <span key={textOf(t)}>{i ? ', ' : ''}<Text mono value={t} /></span>)} here: each applied answer to a person’s leg.
                   </p>
                 ) : null}
+                <Definition term="Attestation" />
                 {data.not_built?.store ? <NotBuiltNote what="The store of every other attestation type, with lapses and revocation" ticket={data.not_built.store} /> : null}
               </Section>
               <Section title="Add attestation">
@@ -131,8 +221,10 @@ export function AttestationsScreen({ params }: ScreenProps) {
                 {writable.length > 0
                   ? <p>Your key may write {writable.map((t, i) => <span key={textOf(t)}>{i ? ', ' : ''}<Text mono value={t} /></span>)}.</p>
                   : <p className="mut">This page writes no attestation{data.writable_why ? <> — <Text value={data.writable_why} /></> : null}.</p>}
-                <p>A person’s answer is written where an owner key or a human-only key is:</p>
-                <p className="needs-line"><CliLine>baton decision answer -i KEY <Text value={repository} />:&lt;ticket&gt; &lt;option&gt;</CliLine></p>
+                <Exact summary="Command that records a person’s answer">
+                  <p>A person’s answer is written where an owner key or a human-only key is:</p>
+                  <p className="needs-line"><CliLine>baton decision answer -i KEY <Text value={repository} />:&lt;ticket&gt; &lt;option&gt;</CliLine></p>
+                </Exact>
               </Section>
             </>
           );
