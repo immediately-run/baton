@@ -1377,7 +1377,12 @@ function stationsPr(ctx2) {
     const conflicts = new Set(home.flatMap((f) => counted.get(f).filter((m) => m.mergeConflict).map((m) => m.sha)));
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
     const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
-    const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0]), ctx2.defaultHead, preparations.get(home[0])) : "open";
+    const pr = home[0];
+    const head = pr?.commits?.at(-1)?.sha;
+    const observedHead = pr?.headSha ?? pr?.headOid;
+    const readableHead = head && (!observedHead || observedHead === head);
+    let homeGate = !pr ? "green" : !readableHead ? "open" : gateOfBranch(pr.commits, counted.get(pr), ctx2.defaultHead, preparations.get(pr));
+    if (homeGate === "open" && readableHead && gateOfBranch(pr.commits, counted.get(pr), void 0, preparations.get(pr)) === "green") homeGate = "green";
     const hasDraft = open.some((f) => f.draft);
     const combine = (homeGate2) => homeGate2 === "red" && home.length === 1 || ci === "red" ? "red" : home.length > 1 ? ci === "running" ? "ci" : "open" : homeGate2 === "open" ? "open" : ci === "running" ? "ci" : hasDraft ? "open" : "green";
     const gate = combine(homeGate);
@@ -1388,9 +1393,7 @@ function stationsPr(ctx2) {
     const phaseEnd = journal.findIndex((r) => isReviewRound(r.leg) || r.leg === "fix" || r.leg === "adjudicate");
     const phase = phaseEnd < 0 ? journal : journal.slice(0, phaseEnd);
     const mergeRuns = new Set(phase.filter((r) => (r.leg === "run-tests" || r.leg === "merge") && (r.reached === "reviewed" || r.reached === "adjudicated")).map((r) => r.evidence));
-    const pr = home[0];
-    const head = pr?.commits?.at(-1)?.sha;
-    const testedMergeGate = !pr ? "green" : !head || (pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head ? "open" : gateOfBranch(
+    const testedMergeGate = !pr ? "green" : !readableHead ? "open" : gateOfBranch(
       pr.commits,
       counted.get(pr),
       ctx2.defaultHead,
@@ -1427,7 +1430,7 @@ function stationsPr(ctx2) {
       placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;
