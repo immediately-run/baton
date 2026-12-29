@@ -1,0 +1,75 @@
+---
+id: B-740
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [BUG, roadmap-item]
+title: B-740 — A fix pushed to any of the ticket's PRs goes to review, not to its owner
+depends_on: []
+project: baton
+repos: [baton]
+description: The fix step compares only the home PR before and after. When the code is in another repository, Baton reads a real fix as empty and asks the owner instead of queuing a review. Seen on hq IR-24, IR-295, IR-399 and IR-415.
+---
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses); `docs/standard-courses.mdx`, *The owner decides (`decide`)*. The existing scenario is [S-BTN-309](../spec/scenarios/S-BTN-309.md).
+
+**Related:** [B-449](archive/B-449.mdx) (built the check that misfires), B-29 (a ticket's PRs in other repositories), B-412 (a fix of a red head that pushes nothing), B-717 (a merge conflict outside the home repository), B-528 (a person's leg that arrives with no question).
+
+### Why
+
+When a `fix` answers a review without pushing anything, `create-pr` asks the owner instead of reviewing the same code again (B-449). To tell whether the fix pushed, the stub compares one head before and after: the home PR's. If a ticket's code is in another repository, its home PR often only holds links, so a real fix leaves it unchanged. Baton then reads the fix as empty and queues `decide`, and the ticket waits for its owner although new code is ready for review.
+
+The check was never meant to cover this case. B-449 says it is "for a ticket whose open PRs are all in the home repository; another repository's is not covered and goes on as today".
+
+It happened to these hq tickets. Each `fix` ended at `fixed` with `decide` next, minutes after it had pushed.
+
+| Ticket | Fix pushed to (UTC) | Fix ended (UTC) |
+|---|---|---|
+| IR-24 | [site-main 965](https://github.com/immediately-run/immediately-run-site-main/pull/965) and [sandbox 192](https://github.com/immediately-run/sandbox/pull/192), 2026-12-27 21:24 | 21:25 |
+| IR-399 | [site-main 967](https://github.com/immediately-run/immediately-run-site-main/pull/967), 2026-12-27 21:59 | 22:00 |
+| IR-415 | [backend 151](https://github.com/immediately-run/immediately-run-backend/pull/151), 2026-12-29 01:46 | 01:57 |
+| IR-295 | [backend 150](https://github.com/immediately-run/immediately-run-backend/pull/150), 2026-12-29 15:49 | 15:59 |
+
+IR-24 still waits on 2026-12-29, and 131 tickets wait on it. IR-295 met it twice: the owner answered `retest` for a fix pushed on 2026-12-28, and that review found a real defect. The question gives no reason, so the owner can't see that a fix was pushed.
+
+The cause is in `src/defaults/stub-runtime.ts`. `preparedFix.mayWait` doesn't ask whether the ticket has PRs outside the home. After the agent ends, `preparedFix.mayWait && fixHead === oid` returns `next: 'decide'` from the home head alone. The sync has the limit that the stub lacks: `stationsPr` (`src/defaults/course-pr.ts`) calls `noPushPlacement` only when the home PR is the ticket's one open PR. This comes from reading the code at `37c731c4` and from the records above; no test reproduces it yet.
+
+### What to build
+
+1. **Compare every PR of the ticket.** Before the agent starts, a `fix` that may wait reads the heads of the ticket's open PRs in its other repositories from the forge, whatever their CI says. It reads them again when the agent ends. `redSiblingPushCheck` (`src/defaults/pr-verify.ts`) does this today for PRs with red CI only.
+2. **A push to any of them is a fix.** If a head moved, or the ticket has a PR it didn't have before, the leg ends at `fixed` with the course's usual next leg, `review`.
+3. **Nothing pushed anywhere still asks the owner,** as B-449 does today.
+4. **If the forge can't be read, go on to `review`.** A review of unchanged code costs one round. A wrong `decide` stops the ticket until its owner notices.
+5. **Say so** in `docs/standard-courses.mdx`, and regenerate the standard course trees and this home's `create-pr`.
+
+An arena gets this when its `create-pr` pin moves to a commit that has it. Tickets that already wait at `decide` still need their owner's answer.
+
+### Trust
+
+One new input: the heads of the ticket's PRs in its other repositories, read from the forge by the stub. It never takes the agent's word for a push. Only PRs that the ticket's own mapping accepts count, as in `redSiblingPushCheck`, so a push to another ticket's PR changes nothing. A false move can only buy a review, within the usual limit of rounds.
+
+### Invariants
+
+- A change is never merged without an approval of its present head.
+- A `fix` of a red gate must still push (B-231), and a red PR in another repository is handled as today.
+- A ticket whose open PRs are all in the home repository behaves as today.
+
+### Exit criteria
+
+- [ ] A test through the stub: the home PR doesn't move and a green PR in another repository does. The leg ends with `review` next. It fails on today's `main`.
+- [ ] A test: neither moves, and the leg ends with `decide` next.
+- [ ] A test: the forge can't be read after the agent ends, and the leg ends with `review` next.
+- [ ] A test: a push to a PR that isn't the ticket's own doesn't count.
+- [ ] `docs/standard-courses.mdx` says that every PR of the ticket is compared.
+- [ ] `npm test` and `npm run typecheck` pass.
+
+**Not needed:** B-356 — it moves the choice of the next leg to selectors; this ticket corrects one fact that the stub reports, in the course as it is now.
+
+**Not needed:** B-464 — it lets a host raise the time limit of the test gate; no test gate runs here.
+
+## Status
+
+_filed 2026-12-29._

@@ -38,7 +38,7 @@ async function waitingReview() {
   const { tickets } = ticketsMarkdown([{ path: `tickets/${id}.md`, text: `---\nid: ${id}\ntitle: First review\nrepos: [${sibling}]\n---\n` }]);
   const pr: PrFact = { number: 1, state: 'open', head: `claude/${id}-work`, pushedAt: 2, checks: ['success'], reviews: [], repository };
   const evidence = evidenceFound(claimId, marker, id);
-  const sync = async (defaultHead: string, check: string | null, pushed = false) => {
+  const sync = async (defaultHead: string, check: string | null, pushed = false, readable = true) => {
     const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: git.head } }));
     const nonce = baton.legs.find((leg) => leg.evidence === marker)?.claim_nonce;
     expect(nonce).toBeTruthy();
@@ -48,7 +48,7 @@ async function waitingReview() {
         message: `baton: tests green\n\nBaton-Tests: green\nBaton-Tested: ${head}\nBaton-Tested-Base: ${base}\nBaton-Claim: ${nonce}` },
     ];
     if (pushed) commits.push({ sha: sha('e'), at: 3, parent: marker, empty: false, message: 'new content' });
-    const { stations } = stationsPr({ tickets, facts: [{ ...pr, pushedAt: commits.at(-1)!.at, commits }, { ...pr, repository: sibling, checks: [check] }],
+    const { stations } = stationsPr({ tickets, facts: [{ ...pr, pushedAt: commits.at(-1)!.at, ...(readable ? { commits } : {}) }, { ...pr, repository: sibling, checks: [check] }],
       closed: new Set(), repository, graph, baton, defaultHead });
     expect(await git.place(id, stations[id]).refresh(evidence)).toMatchObject({ status: 200 });
     return stations[id];
@@ -82,4 +82,14 @@ it('S-BTN-439: a content push replaces the queued first review with run-tests', 
   expect(await sync(moved, 'success', true)).toMatchObject({ station: 'pr-open', next_leg: 'run-tests' });
   expect(await readiness()).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   expect(await claim()).toMatchObject({ status: 200, json: { legs: ['run-tests'] } });
+});
+
+it('S-BTN-439: a sync that cannot read the home head keeps the queued first review', async () => {
+  const { claim, sync, readiness } = await waitingReview();
+  await sync(moved, 'success', false, false);
+  expect(await readiness()).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
+  expect((await claim()).status).not.toBe(200);
+  await sync(moved, 'success');
+  expect(await readiness()).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+  expect(await claim()).toMatchObject({ status: 200, json: { legs: ['review'] } });
 });

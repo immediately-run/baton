@@ -139,7 +139,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose stopping a leg through the authenticated release path over control from a viewer's stream (R-BTN-119).
 - Chose a noun-verb CLI renamed outright over aliases, in one tree whose help is generated from the registry's command table (R-BTN-127).
 - Chose each leg run's output as create-only chunks in an owners' bucket or local directory, over a git transcript repository or relaying through Baton (R-BTN-128).
-- Chose one action registry from which REST, the CLI, the dashboard and the MCP endpoint derive, an MCP key being a delegated key that each action's `delegated` value admits or refuses (R-BTN-129, R-BTN-130, R-BTN-186).
+- Chose one action registry for REST, the CLI, the dashboard and MCP, with personal MCP credentials bounded by live consent scope and delegated keys by each action's `delegated` value (R-BTN-129, R-BTN-130, R-BTN-186).
 - Chose a leg that waits on an effect git or the forge shows over waiting on "sent" (R-BTN-116).
 - Chose either an SSH key or an API key for every administrator, owner and runner, over one kind per role (R-BTN-13, R-BTN-159).
 - Chose administrator keys anchored in the deployment's secret and owner and runner keys in SQLite behind a signed API, over keys in git or Cloudflare Access as identity; Access only binds an email to a key's session (R-BTN-57, R-BTN-155).
@@ -212,3 +212,4 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a Dibber floor and recommendation stated on every response, enforced at a coordinator `next` and by an arena-wide claim gate on the arena's pin, with `min` raised only once every arena's pin meets it, over warnings only, ending each leg, or one Dibber for every arena in lockstep (R-BTN-376).
 - Chose a numbered coordinator protocol, the old numbers served while the floor admits a Dibber that speaks only them, over deriving the answer's form from the Dibber's version (R-BTN-199).
 - Chose to fail a sync whose store names another major Dibber spec than its reader, and to post a newer minor with an arena notice, over warning on both or failing on both (R-BTN-74, R-BTN-376).
+- Chose deterministic detection and operational evidence in Baton, with open-ended investigation and evaluation by people and their agents; prioritise read-only investigation over MCP and maintain the existing private observer (R-BTN-1, R-BTN-33, R-BTN-79, R-BTN-130).
