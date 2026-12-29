@@ -7951,12 +7951,21 @@ function fetchPrHead(checkout, branch, oid2) {
   if (oid2 && head !== oid2) throw new LegError("error.blocked", `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
   return head;
 }
+function testedCandidateTree(checkout, { base, tested, tree }) {
+  let candidate;
+  try {
+    candidate = checkoutGit(checkout, "merge-tree", "--write-tree", tested, base);
+  } catch (e) {
+    throw new LegError("error.transient", e.status === 1 ? "the recorded candidate no longer merges cleanly; retest before merging" : `cannot reconstruct the tested merge tree: ${verificationCause(e)}`);
+  }
+  if (candidate !== tree) throw new LegError("error.transient", "the reconstructed merge tree differs from the green gate; retest before merging");
+  return candidate;
+}
 async function landTestedCandidate(checkout, branch, gate, signal) {
-  const { base, head, tested, tree } = gate;
+  const { base, head } = gate;
   const git3 = (...args) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
-  const candidateTree = git3("merge-tree", "--write-tree", tested, base);
-  if (candidateTree !== tree) throw new LegError("error.transient", "the reconstructed merge tree differs from the green gate; retest before merging");
+  const tree = testedCandidateTree(checkout, gate);
   const candidate = git3("commit-tree", tree, "-p", base, "-p", head, "-m", "Merge tested PR candidate");
   try {
     await retryPush(() => git3("push", "--no-follow-tags", "--recurse-submodules=no", `--force-with-lease=${ref}:${base}`, "origin", `${candidate}:${ref}`), signal);
@@ -8929,7 +8938,8 @@ The stub owns the home write for ${selected.branch} at ${gate.head}. Do not merg
     }
     if (selected && homeLanding) {
       const { gate, branch } = homeLanding;
-      await handOffControlChange(ctx2.workdir, { base: gate.base, head: gate.head, candidate: gate.tree, branch }, selected.comment);
+      const candidate = testedCandidateTree(ctx2.workdir, gate);
+      await handOffControlChange(ctx2.workdir, { base: gate.base, head: gate.head, candidate, branch }, selected.comment);
     }
   }
   if (reconcile2) text = `${text ?? ""}
