@@ -11,6 +11,8 @@
 // is computed here that a read decides: an instance's state, a reading's `stale`, a figure's
 // share of its envelope and whether it is over are the reads' own. Every value is a read's
 // text (§12.3); a reading's detail and a resource's schema are pretty-printed blobs.
+// Public names and their mappings live in §11.4: Instances are resource_instances,
+// Instance settings is admin.settings.show, and Sessions is admin.session.list, not runner sessions.
 import type { ReactNode } from 'react';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
@@ -21,6 +23,7 @@ import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
 import { Badge, Band, Card, Cards, KeyValues, PageHeader, RelTime, Section, StatusMark, Table, UtcTime, type Tone } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
+import type { CommandId } from '../credentials/commands';
 import { Actor, Chips, Fingerprint, HowToChange, NotBuiltBand, YesNo, listOf } from '../credentials/kit';
 import type { CapacitiesAnswer, InstanceRow, InstanceSettingsAnswer, InstancesAnswer, ReadingRow, RegistryAnswer, RegistryRow, ResourcesAnswer, SessionsAnswer, TenantAnswer } from '../credentials/types';
 
@@ -33,13 +36,25 @@ function TenantGate<T>({ read, children }: { read: Read<T>; children: (data: T) 
   return <ReadGate read={read} entity="page">{children}</ReadGate>;
 }
 
+function TenantCommands({ ids, children }: { ids: readonly CommandId[]; children?: ReactNode }) {
+  return <details className="tenant-details">
+    <summary>Terminal commands and details</summary>
+    <HowToChange ids={ids}>{children}</HowToChange>
+  </details>;
+}
+
+function TenantLink({ page, children }: { page: string; children: ReactNode }) {
+  const to = pathOrNull(`tenant/${page}`);
+  return to ? <Link to={to}>{children}</Link> : <>{children}</>;
+}
+
 // ── /repositories — the registry ─────────────────────────────────────────────────────────
 
 export function RegistryScreen(_props: ScreenProps) {
   const read = useRead<RegistryAnswer>('/v1/admin/repositories?retired=1');
   return (
     <>
-      <PageHeader title="Registry" sub="Every repository registered on this Baton, with the row the registry holds — the retired ones too." />
+      <PageHeader title="Registry" sub="The administrator’s inventory for this Baton, not the repository picker. It includes retired records for reference: Baton neither offers nor accepts work for them, and their IDs cannot be reused." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<RegistryRow>(data.repositories);
@@ -47,14 +62,14 @@ export function RegistryScreen(_props: ScreenProps) {
           const live = rows.filter((r) => r.retired_at == null).length;
           return (
             <>
-              <HowToChange ids={['repoAdd', 'repoSet', 'repoRetire']} />
               {seeded.size > 0 ? (
                 <Band tone="warn">
                   <p>Marked <Badge tone="warn">SEED OWNERS</Badge>: a repository owned only by the keys the deployment seeded — it leans on the deploy for its owners. Give each an owner key of its own with <span className="mono">--add-owner-key</span>.</p>
                 </Band>
               ) : null}
-              <Section title="Repositories" count={rows.length} hint={`${live} live, ${rows.length - live} retired.`}>
+              <Section title="Repositories" count={rows.length} hint={`${live} active, ${rows.length - live} retired.`}>
                 <Table<RegistryRow>
+                  keyboardScroll
                   label="The registry"
                   rows={rows}
                   rowKey={(r, i) => `${r.id}-${i}`}
@@ -73,6 +88,7 @@ export function RegistryScreen(_props: ScreenProps) {
                   ]}
                 />
               </Section>
+              <TenantCommands ids={['repoAdd', 'repoSet', 'repoRetire']} />
             </>
           );
         }}
@@ -156,24 +172,22 @@ function Readings({ row }: { row: InstanceRow }) {
 
 export function InstancesScreen(_props: ScreenProps) {
   const read = useRead<InstancesAnswer>('/v1/admin/instances');
-  const resources = pathOrNull('tenant/resources');
   return (
     <>
-      <PageHeader title="Instances" sub="The shared resources’ instances runners rank from: each one’s state, and the readings its instruments posted." />
+      <PageHeader title="Instances" sub="Specific accounts or endpoints that provide a resource. For example, a build service could have a shared account whose availability a probe reports." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<InstanceRow>(data.instances);
           return (
             <>
-              <HowToChange ids={['readingSet', 'instanceAdd']}>
-                <p>A reading is a statement by its instrument — an administrator, a probe, a runner. Baton records each and takes the newest in force as the state.</p>
-              </HowToChange>
-              <Section title="Instance view" count={rows.length}>
+              <p>Availability comes from the newest report still in force. Reports can come from an administrator, a probe or a runner. See <TenantLink page="resources">Resources</TenantLink> for service definitions and probe keys, or <TenantLink page="capacities">Capacities</TenantLink> for seat limits.</p>
+              <Section title="Resource instances" count={rows.length}>
                 <Table<InstanceRow>
+                  keyboardScroll
                   label="Instances"
                   rows={rows}
                   rowKey={(r, i) => `${r.name}-${i}`}
-                  empty="No instance is registered."
+                  empty="No resource instance is registered. You only need one to track a specific account or endpoint."
                   columns={[
                     { head: 'Instance', rowHeader: true, cell: (r) => <Text mono value={r.name} /> },
                     { head: 'Serves', cell: (r) => <Chips values={r.serves} /> },
@@ -182,8 +196,8 @@ export function InstancesScreen(_props: ScreenProps) {
                     { head: 'Newest reading', cell: (r) => <><NewestReading row={r} /><Readings row={r} /></> },
                   ]}
                 />
-                {resources ? <p className="hint">What each resource is, and the probe keys, are on <Link to={resources}>Resources</Link>.</p> : null}
               </Section>
+              <TenantCommands ids={['readingSet', 'instanceAdd']} />
             </>
           );
         }}
@@ -202,16 +216,16 @@ export function ResourcesScreen(_props: ScreenProps) {
   const instances = pathOrNull('tenant/instances');
   return (
     <>
-      <PageHeader title="Resources" sub="The outside things a leg may need — an account, a service — and the keys of the probes that report on them." />
+      <PageHeader title="Resources" sub="Optional definitions for outside services that work depends on, such as a shared build service." />
       <TenantGate read={read}>
         {(data) => {
           const resources = listOf<Resource>(data.resources);
           const probes = listOf<Probe>(data.probes);
           return (
             <>
-              <HowToChange ids={['resourceAdd', 'instanceAdd', 'probeAdd', 'keyRevoke']} />
+              <p>For a build service, a specific account goes under <TenantLink page="instances">Instances</TenantLink>, where you can see availability reports. If only two builds can run at once, <TenantLink page="capacities">Capacities</TenantLink> can separately enforce two seats on a capability required by those builds.</p>
               <Section title="Resources" count={resources.length}>
-                {resources.length === 0 ? <p className="empty">No resource is registered.</p> : (
+                {resources.length === 0 ? <p className="empty">No resource is registered. Leave this empty if no work needs tracked service availability.</p> : (
                   <Cards>
                     {resources.map((r, i) => (
                       <Card key={`${r.name}-${i}`} title={<Text mono value={r.name} />} aside={<Badge><Text value={r.scope} /></Badge>}>
@@ -219,15 +233,19 @@ export function ResourcesScreen(_props: ScreenProps) {
                           ['instances', listOf<string>(r.instances).length === 0 ? <span className="mut">none</span>
                             : <>{listOf<string>(r.instances).map((name, n) => <span key={n}>{n ? ', ' : ''}{instances ? <Link to={instances}><Text mono value={name} /></Link> : <Text mono value={name} />}</span>)}</>],
                         ]} />
-                        <p className="hint">Detail schema — what a reading’s detail must be:</p>
-                        <div className="doc-box" tabIndex={0} aria-label={`The detail schema of ${r.name}`}><JsonText value={r.detail_schema} /></div>
+                        <details className="tenant-details">
+                          <summary>Reading detail schema</summary>
+                          <div className="doc-box" tabIndex={0} aria-label={`The detail schema of ${r.name}`}><JsonText value={r.detail_schema} /></div>
+                        </details>
                       </Card>
                     ))}
                   </Cards>
                 )}
               </Section>
+              <TenantCommands ids={['resourceAdd', 'instanceAdd', 'probeAdd', 'keyRevoke']} />
               <Section title="Probe keys" count={probes.length} hint="Instrument keys: each signs the readings its probe posts.">
                 <Table<Probe>
+                  keyboardScroll
                   label="Probe keys"
                   rows={probes}
                   rowKey={(p, i) => `${p.fingerprint}-${i}`}
@@ -274,17 +292,17 @@ export function CapacitiesScreen(_props: ScreenProps) {
   const read = useRead<CapacitiesAnswer>('/v1/admin/capacities');
   return (
     <>
-      <PageHeader title="Capacities" sub="A capability with a capacity has that many seats across every repository; a claim holds one while its leg runs." />
+      <PageHeader title="Capacities" sub="Enforced concurrency limits shared across repositories. Each claim running a leg that requires a capped capability holds one seat. Baton refuses a new claim or advance that needs a seat when none is free." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<Capacity>(data.capacities);
           return (
             <>
-              <HowToChange ids={['capacitySet', 'capacityClear']}>
-                <p>A lower capacity never takes back a held seat. Not the tenant’s capacity envelope — that is on <StateLink />.</p>
-              </HowToChange>
+              <p>For example, two seats on a build capability let two claims use a shared build service at once. Lowering its capacity does not take back held seats. A runner’s own concurrency and its key’s claim ceiling are separate limits.</p>
+              <p>See <TenantLink page="resources">Resources</TenantLink> and <TenantLink page="instances">Instances</TenantLink> for service availability, and <TenantLink page="state">State</TenantLink> for system targets that only warn.</p>
               <Section title="Capacities" count={rows.length}>
                 <Table<Capacity>
+                  keyboardScroll
                   label="Capacities"
                   rows={rows}
                   rowKey={(c, i) => `${c.capability}-${i}`}
@@ -298,6 +316,7 @@ export function CapacitiesScreen(_props: ScreenProps) {
                   ]}
                 />
               </Section>
+              <TenantCommands ids={['capacitySet', 'capacityClear']} />
             </>
           );
         }}
@@ -306,31 +325,24 @@ export function CapacitiesScreen(_props: ScreenProps) {
   );
 }
 
-function StateLink() {
-  const to = pathOrNull('tenant/state');
-  return to ? <Link to={to}>State</Link> : <>State</>;
-}
-
 // ── /settings — the instance settings ────────────────────────────────────────────────────
 
 export function InstanceSettingsScreen(_props: ScreenProps) {
   const read = useRead<InstanceSettingsAnswer>('/v1/admin/settings');
   return (
     <>
-      <PageHeader title="Instance settings" sub="What this Baton’s administrators set for every repository." />
+      <PageHeader title="Instance settings" sub="Effective system-wide settings for this Baton, across all repositories. These do not configure resource instances." />
       <TenantGate read={read}>
         {(data) => (
           <>
-            <HowToChange ids={['instanceSettingsSet']}>
-              <p>Each flag replaces its own list whole; <span className="mono">none</span> clears one back to what stands without it.</p>
-            </HowToChange>
-            <Section title="Settings">
+            <Section title="Effective settings">
               <Table<[string, ReactNode, string]>
+                keyboardScroll
                 label="Instance settings"
                 rows={[
-                  ['link_hosts', <Chips values={data.link_hosts} none="none — no link to another origin is drawn" />, 'The hosts a link in a ticket’s or a reading’s view may point to. A link to any other host is drawn as text.'],
-                  ['session_hosts', <Chips values={data.session_hosts} none="none — no session link is accepted" />, 'The hosts a runner’s session link may point to. A link to any other host is dropped and logged.'],
-                  ['recommended_client', <Text mono value={data.recommended_client} />, 'The client version this Baton recommends; a runner below it is listed as a stale client.'],
+                  ['Dashboard link hosts', Array.isArray(data.link_hosts) ? <Chips values={data.link_hosts} none="No additional hosts" /> : 'Not reported', 'Additional hosts allowed in dashboard links. Links to the same origin or the repository’s configured forge base have their own checks.'],
+                  ['Runner session link hosts', Array.isArray(data.session_hosts) ? <Chips values={data.session_hosts} none="No allowed runner session hosts" /> : 'Not reported', 'A runner’s reported session link is dropped and logged if its host is not allowed. This does not control dashboard sign-ins.'],
+                  ['Recommended client version', <Text mono value={data.recommended_client ?? 'Not reported'} />, 'Older runner clients are reported on State. A recommendation alone does not refuse a request.'],
                 ]}
                 rowKey={(r) => r[0]}
                 columns={[
@@ -340,6 +352,9 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
                 ]}
               />
             </Section>
+            <TenantCommands ids={['instanceSettingsSet']}>
+              <p>Read fields: <code>link_hosts</code>, <code>session_hosts</code>, <code>recommended_client</code>. Each list flag replaces its whole list; <code>none</code> clears its override.</p>
+            </TenantCommands>
           </>
         )}
       </TenantGate>
@@ -352,26 +367,39 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
 /** Baton's own words for the envelope's figures. A figure the read names and this table does
  *  not is drawn under its own name. */
 const FIGURE_LABEL: Record<string, { label: string; unit?: string }> = {
-  live_runners: { label: 'Live runners' },
-  repositories: { label: 'Repositories' },
-  live_tickets: { label: 'Live tickets' },
-  history_rows: { label: 'History rows' },
-  requests_per_second: { label: 'Requests a second', unit: '5-minute mean' },
-  burst_in_5s: { label: 'Largest burst', unit: 'requests in any 5 seconds of the last 5 minutes' },
+  live_runners: { label: 'Live runners', unit: 'Runner sessions now' },
+  repositories: { label: 'Repositories', unit: 'Active repositories now' },
+  live_tickets: { label: 'Live tickets', unit: 'Tickets now' },
+  history_rows: { label: 'History rows', unit: 'Stored rows now' },
+  requests_per_second: { label: 'Requests a second', unit: 'Requests per second · 5-minute mean' },
+  burst_in_5s: { label: 'Largest burst', unit: 'Requests in the busiest 5 seconds of the last 5 minutes' },
 };
 
-const num = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('en-US') : '—');
+const count = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const num = (v: unknown): string => count(v) ? v.toLocaleString('en-US') : 'Not reported';
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 3 });
+const ratioOf = (value: unknown, limit: unknown): number | undefined =>
+  count(value) && count(limit) && limit > 0 ? value / limit : undefined;
 
-/** One figure against its envelope: the numbers as text, and a bar only where the read gives
- *  an envelope value. */
-function MeterCard({ label, value, envelope, ratio, over, note }: { label: ReactNode; value: unknown; envelope?: unknown; ratio?: unknown; over?: boolean; note?: ReactNode }) {
-  const has = typeof envelope === 'number' && envelope > 0;
-  const share = typeof ratio === 'number' && Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : null;
+/** Use the read's ratio for envelope figures. Only the decorative bar is capped. */
+function comparison(value: unknown, limit: unknown, ratio: unknown, kind: 'target' | 'plan limit') {
+  if (!count(limit)) return `No ${kind} reported.`;
+  if (limit === 0) return `Reported ${kind} is zero; percentage unavailable.`;
+  if (!count(value) || !count(ratio)) return 'Percentage unavailable.';
+  const share = `${percent.format(ratio)} of ${kind}`;
+  if (value > limit) return `${share} · ${num(value - limit)} over ${kind}`;
+  return value === limit ? `${share} · At ${kind}` : share;
+}
+
+function MeterCard({ label, value, limit, ratio, warning, kind, note }: { label: ReactNode; value: unknown; limit?: unknown; ratio?: unknown; warning?: boolean; kind?: 'target' | 'plan limit'; note?: ReactNode }) {
+  const has = count(limit);
+  const share = has && limit > 0 && count(value) && count(ratio) ? Math.min(1, ratio) : null;
   return (
-    <Card className={`meter-card${over ? ' meter-over' : ''}`} title={label} aside={over ? <StatusMark tone="warn" label="over 80%" /> : undefined}>
-      <p className="meter-figure">{num(value)}{has ? <span className="meter-of"> / {num(envelope)}</span> : null}</p>
-      {has && share !== null ? (
-        <div className="meter" role="img" aria-label={`${num(value)} of ${num(envelope)}`}><div className="meter-fill" style={{ width: `${Math.round(share * 100)}%` }} /></div>
+    <Card className={`meter-card${warning ? ' meter-over' : ''}`} title={label} aside={warning ? <StatusMark tone="warn" label="Warning" /> : undefined}>
+      <p className="meter-figure">{num(value)}{has ? <span className="meter-of"> / {num(limit)} {kind}</span> : null}</p>
+      {kind ? <p className="meter-comparison">{comparison(value, limit, ratio, kind)}</p> : null}
+      {share !== null ? (
+        <div className="meter" aria-hidden="true"><div className="meter-fill" style={{ width: `${share * 100}%` }} /></div>
       ) : null}
       {note ? <p className="meter-note">{note}</p> : null}
     </Card>
@@ -382,7 +410,7 @@ export function StateScreen(_props: ScreenProps) {
   const read = useRead<TenantAnswer>('/v1/admin/tenant');
   return (
     <>
-      <PageHeader title="State" sub="This Baton against its capacity envelope — targets it is built for, which refuse nothing — and what needs an administrator." />
+      <PageHeader title="State" sub="System-wide usage, capacity warnings and migration state for this Baton." />
       <TenantGate read={read}>
         {(data) => {
           const figures = listOf<NonNullable<TenantAnswer['figures']>[number]>(data.figures);
@@ -395,12 +423,12 @@ export function StateScreen(_props: ScreenProps) {
           return (
             <>
               {data.sealed_at != null ? (
-                <Band tone="bad"><p><strong>Sealed</strong> <UtcTime at={data.sealed_at} /> for its move: an administrator’s reads alone are served.</p></Band>
+                <Band tone="bad"><p><strong>Sealed</strong> <UtcTime at={data.sealed_at} /> for migration. Only administrator reads are served; writes and runner traffic, including heartbeats, are refused.</p></Band>
               ) : data.frozen_at != null ? (
-                <Band tone="warn"><p><strong>Frozen</strong> <UtcTime at={data.frozen_at} />: new claims and owner writes are refused until it is unfrozen or sealed.</p></Band>
+                <Band tone="warn"><p><strong>Frozen</strong> <UtcTime at={data.frozen_at} /> for migration. New claims and owner writes are refused; runners can keep and finish existing claims.</p></Band>
               ) : null}
               <Section title="Needs an administrator" count={needs} tone={needs ? 'warn' : 'mut'}>
-                {needs === 0 ? <p className="empty">Nothing: the runner key list seeded, no figure is over 80% of its envelope, and every live runner declares a course and a current client.</p> : (
+                {needs === 0 ? <p className="empty">No administrator diagnostics reported.</p> : (
                   <>
                     {keys ? (
                       <Band tone="warn">
@@ -411,7 +439,7 @@ export function StateScreen(_props: ScreenProps) {
                     ) : null}
                     {over.map((f, i) => (
                       <Band tone="warn" key={i}>
-                        <p><strong>{FIGURE_LABEL[f.figure]?.label ?? <Text mono value={f.figure} />}</strong> is over 80% of the envelope: {num(f.value)} of {num(f.envelope)}. Beyond the envelope the answer is another Baton.</p>
+                        <p><strong>{FIGURE_LABEL[f.figure]?.label ?? <Text mono value={f.figure} />}</strong>: {num(f.value)} / {num(f.envelope)} target. {comparison(f.value, f.envelope, ratioOf(f.value, f.envelope), 'target')}</p>
                       </Band>
                     ))}
                     {oldClients.map((w, i) => (
@@ -427,29 +455,30 @@ export function StateScreen(_props: ScreenProps) {
                   </>
                 )}
               </Section>
-              <Section title="Capacity" hint="Each figure against the envelope.">
+              <Section title="System capacity targets" hint="The capacity envelope warns at 80% of target or higher. Passing a target does not refuse work.">
                 <Cards>
                   {figures.map((f, i) => (
-                    <MeterCard key={`${f.figure}-${i}`} label={FIGURE_LABEL[f.figure]?.label ?? <Text mono value={f.figure} />} value={f.value} envelope={f.envelope} ratio={f.ratio} over={!!f.over} note={FIGURE_LABEL[f.figure]?.unit} />
+                    <MeterCard key={`${f.figure}-${i}`} label={FIGURE_LABEL[f.figure]?.label ?? <Text mono value={f.figure} />} value={f.value} limit={f.envelope} ratio={f.ratio} warning={f.over === true} kind="target" note={FIGURE_LABEL[f.figure]?.unit} />
                   ))}
                   <MeterCard label="Live claims" value={data.live_claims} note="No envelope figure names claims." />
                 </Cards>
-                <p className="hint">The request figures are this process’s own count since it last started; a restart empties them.</p>
+                <p className="hint">A restart clears the request samples. For enforced capability seats, see <TenantLink page="capacities">Capacities</TenantLink>. Separate safety limits, such as the size of a source update, can still refuse requests.</p>
               </Section>
-              <Section title="Today’s usage" hint="Against the hosting plan’s daily limits. Nothing is refused at a limit.">
+              <Section title="Today’s usage" hint="Baton’s counts against the hosting plan’s daily limits. These comparisons do not enforce the hosting provider’s limits.">
+                <p>Window: <Text mono value={day?.day ?? 'date not reported'} /> (UTC day).</p>
                 <Cards>
-                  <MeterCard label="Requests handled" value={day?.requests} envelope={day?.limits?.requests} ratio={ratioOf(day?.requests, day?.limits?.requests)} note={<>UTC day <Text mono value={day?.day} /></>} />
-                  <MeterCard label="Rows written" value={day?.rows_written} envelope={day?.limits?.rows_written} ratio={ratioOf(day?.rows_written, day?.limits?.rows_written)} />
+                  <MeterCard label="Requests handled" value={day?.requests} limit={day?.limits?.requests} ratio={ratioOf(day?.requests, day?.limits?.requests)} kind="plan limit" />
+                  <MeterCard label="Rows written" value={day?.rows_written} limit={day?.limits?.rows_written} ratio={ratioOf(day?.rows_written, day?.limits?.rows_written)} kind="plan limit" />
                 </Cards>
               </Section>
               <Section title="Moving this Baton">
-                <HowToChange ids={['freeze', 'unfreeze', 'seal', 'exportState', 'importState']}>
-                  <p>The export is the terminal’s alone: this page offers no download.</p>
-                </HowToChange>
                 <KeyValues rows={[
                   ['frozen', data.frozen_at == null ? <YesNo value={false} /> : <UtcTime at={data.frozen_at} />],
                   ['sealed', data.sealed_at == null ? <YesNo value={false} /> : <UtcTime at={data.sealed_at} />],
                 ]} />
+                <TenantCommands ids={['freeze', 'unfreeze', 'seal', 'exportState', 'importState']}>
+                  <p>The export is the terminal’s alone: this page offers no download.</p>
+                </TenantCommands>
               </Section>
               {data.not_built?.storage_bytes ? (
                 <NotBuiltBand lead="The store’s size is not reported yet" by={data.not_built.storage_bytes}>
@@ -464,10 +493,6 @@ export function StateScreen(_props: ScreenProps) {
   );
 }
 
-/** A day's count as a share of its limit, for the bar's width alone. */
-const ratioOf = (value: unknown, limit: unknown): number | undefined =>
-  (typeof value === 'number' && typeof limit === 'number' && limit > 0 ? value / limit : undefined);
-
 // ── /sessions ────────────────────────────────────────────────────────────────────────────
 
 type Session = NonNullable<SessionsAnswer['sessions']>[number];
@@ -476,29 +501,30 @@ export function SessionsScreen(_props: ScreenProps) {
   const read = useRead<SessionsAnswer>('/v1/admin/sessions');
   return (
     <>
-      <PageHeader title="Sessions" sub="The dashboard sessions that stand now. A session is its minting key’s, and lives at most 12 hours." />
+      <PageHeader title="Sessions" sub="Active dashboard sign-ins, not runner sessions or links to a running leg. A sign-in carries the role of the key it was opened for and lasts at most 12 hours." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<Session>(data.sessions);
           return (
             <>
-              <HowToChange ids={['open']}>
-                <p>That mints a one-time sign-in link. A session ends when its holder logs out, when it expires, or as soon as its key leaves the administrators’ list — there is no command that revokes one session.</p>
-              </HowToChange>
-              <Section title="Live sessions" count={rows.length}>
+              <Section title="Dashboard sign-ins" count={rows.length} hint="Sign-ins end on logout, expiry or removal of the administrator key.">
                 <Table<Session>
-                  label="Live sessions"
+                  keyboardScroll
+                  label="Dashboard sign-ins"
                   rows={rows}
                   rowKey={(_, i) => i}
-                  empty="No session stands."
+                  empty="No active dashboard sign-ins reported."
                   columns={[
-                    { head: 'Key', rowHeader: true, cell: (s) => <><Fingerprint value={s.key_fingerprint} />{s.current ? <> <Badge tone="ok">THIS SESSION</Badge></> : null}</> },
+                    { head: 'Sign-in key fingerprint', rowHeader: true, cell: (s) => <><Fingerprint value={s.key_fingerprint} />{s.current ? <> <Badge tone="ok">THIS SESSION</Badge></> : null}</> },
                     { head: 'Role', cell: (s) => <Text mono value={s.role} /> },
                     { head: 'Signed in', cell: (s) => <RelTime at={s.created_at} /> },
                     { head: 'Expires', cell: (s) => <UtcTime at={s.expires_at} /> },
                   ]}
                 />
               </Section>
+              <TenantCommands ids={['open']}>
+                <p>The command mints a one-time sign-in link; there is no command that revokes one session.</p>
+              </TenantCommands>
               {data.not_built?.last_seen_at ? (
                 <NotBuiltBand lead="A session’s last use and its client’s address are not recorded yet" by={data.not_built.last_seen_at}>
                   <p>Baton keeps a session’s key and its two times, nothing more: there is no “last seen” and no address to show.</p>

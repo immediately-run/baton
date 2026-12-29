@@ -270,8 +270,6 @@ available on demand. Retain existing read-only restrictions.
 | Sync and repository cards | Who assigns work; accepted source update vs outstanding request, delay and dispatch error. Label what Resync requests. Explain held history, unknown discrepancies, observed vs recommended vs supported CLI versions. A recommendation alone doesn't imply a downgrade. |
 | Access, Policy, Rules | Actor, scope and permissions before fingerprints; required floors vs optional guarantees and consequences; operational defaults, units, restrictions and dependency consents. “Unset” must not invent a default. |
 | Attestations | What was reported, by whom, about what and until when. Offer known types plus exact input, preserve unfamiliar types and show raw values safely. |
-| Registry, Instances, Resources, Capacities | Active vs retired scope; distinguish a service from its instances and health reports. Use an example of a shared concurrency limit, separate from a runner limit or system target. |
-| Instance settings, State, Sessions | Global vs resource settings; distinguish dashboard sign-ins from runner and step sessions. Explain frozen and sealed states. Show measured value, denominator, window, enforcement and actual percentage above 100%, including a textual overage when the bar is full. Handle missing or zero denominators without division. |
 
 ## 6. Verification and delivery
 

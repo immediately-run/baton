@@ -829,6 +829,28 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
+  The tenant screens remain read-only, with their terminal commands in keyboard-operable
+  disclosures and their effective values and consequences visible without opening them
+  (S-BTN-469). Keep these scopes distinct:
+
+  | Screen | Implementation | What it explains |
+  |---|---|---|
+  | Registry | `admin.repo.list` with `retired=1` | The administrator's inventory, including active and retired records (R-BTN-47), not the repository picker. |
+  | Resources | `admin.resource.list`, `external_resources` | Optional external services and probe keys (R-BTN-76). |
+  | Instances | `admin.instance.list`, `resource_instances` | Specific accounts or endpoints that serve resources and their availability reports (R-BTN-76), not global settings. |
+  | Capacities | `admin.capacity.list`, `capability_capacity` | Enforced seats shared across repositories (R-BTN-178), not runner concurrency or its key's claim ceiling (R-BTN-375, R-BTN-4). |
+  | Instance settings | `admin.settings.show`, `instance_settings` | System-wide effective host allowlists and recommended client version (R-BTN-112, R-BTN-113, R-BTN-197), with exact fields in details. |
+  | State | `admin.tenant`, `envelope`, `day`, `frozen_at`, `sealed_at` | System targets (R-BTN-87), measured daily usage (R-BTN-2) and the effects of freeze and seal (R-BTN-88). No export from a browser session. |
+  | Sessions | `admin.session.list`, `key_fingerprint` | Active dashboard sign-ins, their associated key fingerprints and times (R-BTN-155), not runner sessions or leg pages. |
+
+  Link Resources, Instances and Capacities with an example of a shared service, one of its
+  accounts and a seat limit for work that needs it. On State, distinguish the advisory system
+  targets from enforced capability seats, separate safety limits (R-BTN-149) and hosting plan
+  limits; the daily usage comparison does not enforce the provider's limits. Print the measured
+  value, denominator, units, window, percentage and any amount over the target or plan limit.
+  Clamp only the decorative bar, and omit it and the percentage for a missing or zero denominator.
+  Keep wide tables independently scrollable and reachable by keyboard at narrow widths.
+
   Conditions presents the R-BTN-163 list as an inbox (S-BTN-455). It groups open entries by
   severity, kind and whether the current session can act, another route or role is needed,
   there is no action to take, or the authority is unknown. Classification uses the reads,
