@@ -1,0 +1,12 @@
+---
+title: B-631 review round 2
+description: Restored stale-coordinator detection for direct npx package pins after the option separator.
+---
+
+- Reviewed head: `a48028041c00fcd88810d548e8a3f885bbe87212`.
+- Forge review: [PR #1102, round 2](https://github.com/immediately-run/baton/pull/1102#pullrequestreview-6547748449).
+- Verdict: [changes](https://github.com/immediately-run/baton/pull/1102#issuecomment-8191832715).
+
+1. [Blocking: direct npx pins after `--` go unreported](https://github.com/immediately-run/baton/pull/1102#discussion_r5088130785).
+   Fixed by consuming the optional separator before a direct `npx` package pin. The S-BTN-444
+   regression confirms that `tickets check` reports the stale pin without running the coordinator.

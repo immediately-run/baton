@@ -110,6 +110,7 @@ export function coordinatorBatonVersion(config: Record<string, unknown> | null):
     else if (npmExec) return null; // npm can consume flags intended for Baton without the separator.
     if (next[i++] !== 'baton') return null;
   } else if (npmExec) return null;
+  else if (pkg === '--') pkg = next[i++];
   const prefix = `${BATON_PACKAGE}@`;
   if (!pkg?.startsWith(prefix) || next[i] !== 'tickets' || next[i + 1] !== 'next' || !next.slice(i + 2).includes('--coordinator')) return null;
   const version = pkg.slice(prefix.length);

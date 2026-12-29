@@ -453,6 +453,7 @@ describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)'
     writeFileSync(key, `bak_${'0'.repeat(16)}_${'a'.repeat(64)}\n`);
     for (const [legacy, pin, finding, launcher] of [
       ['0.7.1', '0.8.0', 'dibber 0.8.0 disagrees', ['npx', '--yes', pkg]],
+      ['0.7.1', '0.8.0', 'dibber 0.8.0 disagrees', ['npx', '--yes', '--', pkg]],
       ['latest', '0.8.0', '.baton/baton.json: dibber is not a Dibber version', ['npx', '--yes', '-p', pkg, 'baton']],
       ['0.7.1', '0.7.1 && true', '.dibber/config.json: dibber is not a Dibber version', ['npm', 'exec', '--yes', `--package=${pkg}`, '--', 'baton']],
     ] as const) {
