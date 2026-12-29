@@ -22,7 +22,10 @@ async function register(token: string, body: unknown, bearer?: string) {
     ...(bearer ? { 'Baton-Registration-Token': token } : {}) };
   const res = await hostCall(new Request(`${ORIGIN}/v1/register`, { method: 'POST', headers, body: JSON.stringify(body) }));
   const json = await res.json() as { api_key: string; credential_id: string; grant: unknown };
-  if (res.ok) expect(validate(matchAction('POST', '/v1/register')!.action.output!, json)).toEqual([]);
+  if (res.ok) {
+    const { action } = matchAction('POST', '/v1/register')!;
+    expect(validate(json, action.id, () => action.output ?? null)).toEqual([]);
+  }
   return { status: res.status, json };
 }
 

@@ -46,7 +46,10 @@ async function take(key: TestKey, repository: string, kind: string, body?: unkno
     created, method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }));
   const json = (await res.json()) as Record<string, any>;
-  if (res.ok) expect(validate(matchAction('POST', path)!.action.output!, json)).toEqual([]);
+  if (res.ok) {
+    const { action } = matchAction('POST', path)!;
+    expect(validate(json, action.id, () => action.output ?? null)).toEqual([]);
+  }
   return { status: res.status, json };
 }
 
