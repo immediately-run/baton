@@ -1,0 +1,74 @@
+---
+id: B-738
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-738 — A runner that cannot take a pull request out of draft learns it before the tests, not after
+depends_on: []
+order: 1356
+project: baton
+description: Claude cloud sessions refuse GitHub's GraphQL API, the only way Baton takes a pull request out of draft. A green gate on a draft fails there after the whole suite has run. Baton should use the REST route the session offers, and find out before the tests whether it can.
+---
+
+**Brief:** the owner, 2026-12-29, asked whether to file the two cloud runner tickets, in a Claude Code cloud session: "File both tickets".
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (how the CLI reaches a forge), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the gate marks a draft ready); scenario [S-BTN-377](../spec/scenarios/S-BTN-377.md).
+
+**Depends on:** none.
+
+**Related:** B-602 (the same step under host routing), B-716 (the cloud runner), B-737 (the other fix a cloud run needs).
+
+**Not needed:** B-504 — Its REST origin is built. The new route is one more path on that origin.
+
+**Not needed:** B-505 — The git base URL plays no part in marking a draft ready.
+
+**Not needed:** B-46 — This ticket relies on the masking that R-BTN-144 already has built, not on the credential scrubbing still to come.
+
+**Not needed:** B-531 — The gate makes this request itself; no agent's forge call is involved.
+
+**Not needed:** B-356 — Which leg follows the gate does not change, only how the gate marks the draft ready.
+
+**Not needed:** B-464 — The gate's time bound does not change.
+
+### Why
+
+After a green gate, `ready()` in `src/defaults/forges/index.ts` takes a draft out of draft with `markPullRequestReadyForReview` or `gh pr ready`. Both use GraphQL. A Claude cloud session answers every GraphQL request with HTTP 403 and names REST routes to use instead, one of them `POST /repos/{owner}/{repo}/pulls/{number}/ccr/ready_for_review`. So a draft's gate would run for 36 minutes, turn green, and end `cannot-finish:transient` with no marker. The ticket pays an attempt, and the next cloud runner can do the same.
+
+This was read from the code and from the refusal on 2026-12-29. No real leg has failed this way. `baton doctor` passes on such a host, and no `baton run` flag keeps a runner to pull requests that are not drafts.
+
+### What to build
+
+1. When GitHub refuses the GraphQL write with a 403 that is not a rate limit and names the `ready_for_review` route, `ready()` calls that route on the same API origin with the same credential, after the head check it already makes. It then reads the pull request back and fails unless it is out of draft at the tested head.
+2. Before it runs the tests on a draft, the gate checks that one of the two ways is open. If neither is, the leg ends at once, says so, and runs no tests.
+3. `baton doctor --role runner` reports whether this host can take a pull request out of draft. A host that cannot is a warning, because it can still gate the others.
+
+### What not to do
+
+- Do not take the route from the refusal's text. The path is fixed in the code; the text only shows that the host offers it.
+- Do not take a pull request out of draft as a probe.
+- Do not change how a red verdict or a pull request that is not a draft is handled.
+- Do not wait for a cloud session to close this ticket. The first draft one gates after it lands checks it on a real host.
+
+### Trust
+
+One new write, to a fixed path on the configured origin, for a pull request the leg already owns and has just tested. A pull request whose head moved after the test is not promoted.
+
+### Invariants
+
+- R-BTN-131: a green gate marks the tested draft ready, and a red one leaves it in draft.
+- R-BTN-369: forge requests stay on the origin the host configured, with its credential. The new route adds no other origin.
+- R-BTN-144: the refusal's text is masked before it is logged.
+
+### Exit criteria
+
+- [ ] A test with a fake forge that refuses GraphQL and offers the route: a draft at the tested head is promoted; a moved head is not.
+- [ ] A test: a forge that refuses both ends the leg before the test command starts.
+- [ ] A test: a rate-limited 403 does not fall back to the route.
+- [ ] A test: the doctor warns on such a host, and does not on one where GraphQL answers.
+- [ ] §3.4, §5.8 and S-BTN-377 are amended, and `npm test` is green.
+
+## Status
+
+_filed 2026-12-29._
