@@ -91,8 +91,10 @@ export function timelineLayout<A extends TimelineActivity, C extends TimelineCla
   });
   const ends: number[] = [];
   const laneDepths: number[] = [];
+  // x + (right - x) can round just past the next bar's x at an exact handoff.
+  const rounding = Number.EPSILON * width;
   for (const { bar, left, right, depth } of intervals.sort((a, b) => a.left - b.left)) {
-    const free = ends.findIndex(end => end <= left);
+    const free = ends.findIndex(end => end <= left + rounding);
     const lane = free < 0 ? ends.length : free;
     bar.lane = lane;
     ends[lane] = right;

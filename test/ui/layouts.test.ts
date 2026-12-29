@@ -81,6 +81,16 @@ describe('the timeline layout (B-211)', () => {
     expect(layout.bars.map(b => b.lane)).toEqual([0, 1, 2, 0, 1]);
     expect(layout.laneDepths).toEqual([1, 0, 0]);
   });
+
+  it('S-BTN-287: reuses a fractional boundary at an exact handoff but keeps a millisecond overlap separate', () => {
+    const min = 60_000;
+    const lanes = (start: number) => timelineLayout({ since: 0, until: H }, [
+      { claim_id: 1, started_at: 12 * min, ended_at: 31 * min },
+      { claim_id: 2, started_at: start, ended_at: 47 * min },
+    ], 976).bars.map(b => b.lane);
+    expect(lanes(31 * min)).toEqual([0, 0]);
+    expect(lanes(31 * min - 1)).toEqual([0, 1]);
+  });
 });
 
 /** A fixture course of four stations in a line with one way back, and a fifth reached two ways. */
