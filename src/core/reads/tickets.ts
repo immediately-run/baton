@@ -11,6 +11,7 @@ import { qualify, repositoryOf, TICKET_ID } from '../validate';
 import type { PostedDependency } from '../ticketRequirement';
 import { sessionCaller, ACTIONS } from '../actions';
 import { countStates, statesOf, ticketDetail, ticketRows, withEligible, CLOSED_LISTED_MS, TICKET_STATES, TICKET_TABS, type TicketRow } from '../tickets';
+import { openDecisions } from './conditions';
 import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 
 /** `?q=` is matched, never interpreted: a bounded substring of an id or a title. */
@@ -138,6 +139,7 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
     } : {}),
     ...detail,
     evidence: cx.sql('SELECT ref, kind FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL ORDER BY found_at, ref', id),
+    decisions: openDecisions(cx, call.principal, repo, id),
     allowed: allowedOn(cx, call.principal, repo, detail.overrides.hold),
     server_time: cx.now(),
   };

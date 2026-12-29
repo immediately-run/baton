@@ -19,7 +19,7 @@ numbers.
   .baton/
     baton.json          # baton_url; courses: [{id, source?, ...explicit overrides}] (R-BTN-134);
                         #   and the CLI's settings (R-BTN-74): default_course, repos,
-                        #   agent_command, agent_wrapper, check, legacy_ids,
+                        #   agent_command, agent_wrapper, check, ignored_checks, legacy_ids,
                         #   the arena's capability_types (R-BTN-121),
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
@@ -421,8 +421,9 @@ numbers.
     may release or post it; revoking a sync key voids its number without resetting the counter.
     The release may include `failure: read-failed` to report that the sync failed before posting;
     Baton records the latest result by observation number, with its time and any failure code,
-    never the error text. A successful same-head refresh is a result too. See R-BTN-187 for quotas
-    and owner alerts.
+    never the error text. A successful same-head refresh is a result too. If the release itself
+    fails, the sync logs that the number may be held until it is void, and keeps its own outcome.
+    See R-BTN-187 for quotas and owner alerts.
   - Renewal and the bar on a credential that lets numbers lapse are
     proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
@@ -454,7 +455,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   event (actor `sync`). The founded-head check, the lagging-fetch and dropped-ticket conditions
   are proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
-- **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: partly B-176 B-629 B-630` A
+- **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: partly B-176 B-630` A
   number that must be unique across concurrent branches is one Baton hands out (R-BTN-193),
   from a per-arena, per-kind sequence.
   - **The route.** `POST /v1/repositories/{repository}/sequences/{kind}/next` → `{kind,
@@ -500,7 +501,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
 { sha, parent_sha, observation, force?,                                   -- R-BTN-11, R-BTN-62
   read_sha?,                                                      -- the commit the tickets were read at (§4.3)
   source: { kind: 'markdown' | 'custom', versions?, cli, baton_closure?: boolean,
-            dibber?: { pin?, spec?, reads } },                    -- R-BTN-74, R-BTN-376 (not built, B-629)
+            dibber?: { pin?, spec?, reads } },                    -- R-BTN-74, R-BTN-376
   course_sources?: { <course>: { branch, sha } },                  -- R-BTN-134
   contains?: [<sha>],                                            -- the provisional commits (R-BTN-126) this post contains
   registry: [{ id, version, min_runner_version,
@@ -550,7 +551,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   and `reads`, each a format version (R-BTN-376); `reads` is required, and any other key or form
   is refused `invalid-params`. Baton keeps the last accepted `dibber`, for R-BTN-376's notice and
   claim gate; a post without one leaves it as it was, as a post without `source` leaves the
-  declaration (not built, B-629). A post from a `custom` source with `versions: "current"` to an arena whose
+  declaration. A post from a `custom` source with `versions: "current"` to an arena whose
   policy's `floors` include `tickets-approved` is refused `invalid-params`, naming the
   guarantee, which is defined over a ticket file's approval (R-BTN-184).
 - **Each ticket's `version`** is validated on write (§12.3) and stored on its row. `key`

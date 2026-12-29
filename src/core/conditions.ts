@@ -9,6 +9,7 @@
 // (R-BTN-161) — no `handler` is filed for any type, and a binding of `interact` is ignored
 // —, the in-claim suspend wait and its restart (retired, B-564), and an owner's resolve
 // (R-BTN-163). A `suspend` raise is recorded and listed; nothing waits on it yet.
+import { DIBBER_NOTICE } from './dibber';
 import { BatonError } from './http';
 import { logEvent } from './db';
 import { checkConditionReport, localOf, repositoryOf, type ConditionReport } from './validate';
@@ -121,13 +122,13 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; index?: number; text?: string; ref?: string };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; index?: number; text?: string; pin?: string; spec?: string; reads?: string; min?: string; recommended?: string; gate?: boolean; ref?: string };
   unblocks?: string[];
   runner_id?: number;
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', 'baton.deadlock', UNCONFIRMED, DEPENDENCY_UNCONSENTED, RECONCILE_BLOCKED].includes(r.type);
+  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', 'baton.deadlock', UNCONFIRMED, DEPENDENCY_UNCONSENTED, DIBBER_NOTICE, RECONCILE_BLOCKED].includes(r.type);
   const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
@@ -533,6 +534,11 @@ export class Conditions {
     if (rows.length) this.c.conditionBlocks?.(ticket);
   }
 
+  /** R-BTN-163: a `grant` question blocks its ticket only while its own leg is queued. */
+  refreshBlocks(ticket: string) {
+    this.c.conditionBlocks?.(ticket);
+  }
+
   dependencyEnded(ticket: string): boolean {
     if (this.rows('SELECT 1 FROM closed_tickets WHERE ticket_id = ?', ticket).length) return true;
     const t = this.rows<{ course_id: string; station: string | null; status: string }>(`SELECT t.course_id, t.status, s.station FROM tickets t
@@ -611,10 +617,14 @@ export class Conditions {
       COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim`, row.ticket_id, row.ticket_id)[0] : {};
     // S-BTN-289. A claim and a renewed hold can follow in the same clock tick.
     // Store only this ticket's boundaries. Older answers fall back to timestamps.
-    const retry = row.type === 'baton.retries' ? this.rows<{ last_claim: number; last_hold: number }>(`SELECT
+    const retry = row.type === 'baton.retries' ? this.rows<{ last_claim: number; last_hold: number;
+      queue_course: string | null; queue_leg: string | null; hold_reason: string | null }>(`SELECT
       COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim,
-      COALESCE((SELECT MAX(seq) FROM events WHERE ticket_id = ? AND kind = 'held'), 0) AS last_hold`,
-      row.ticket_id, row.ticket_id)[0] : {};
+      COALESCE((SELECT MAX(seq) FROM events WHERE ticket_id = ? AND kind = 'held'), 0) AS last_hold,
+      m.course_id AS queue_course, m.leg AS queue_leg, o.hold_reason
+      FROM (SELECT ? AS ticket_id) t LEFT JOIN leg_queue_members m USING (ticket_id)
+      LEFT JOIN ticket_overrides o USING (ticket_id)`,
+      row.ticket_id, row.ticket_id, row.ticket_id)[0] : {};
     this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, batch, ...boundary, ...retry } });
     return { ...row, missingNext };
   }

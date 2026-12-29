@@ -3,13 +3,13 @@ import { admitsSession, bodyMatches, matchActions } from '../actions';
 import { logEvent } from '../db';
 import { BatonError, json, readJson } from '../http';
 import { authorize } from '../reads/kit';
-import { checkAccept, checkConditionResolve, checkConfirm, checkOverride, checkResync } from '../validate';
+import { checkAccept, checkConditionResolve, checkConfirm, checkInvestigation, checkOverride, checkResync } from '../validate';
 import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants' | 'recovery' | 'stations' | 'outside'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
   const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui);
   if (!candidates.length) return null;
@@ -36,6 +36,18 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     const input = checkConditionResolve(body, Number(params.condition));
     return json(core.store.transaction(() => core.claims.resolveCondition(`admin:${owner}`, null, input)));
   }
+  // A posted decision, answered from the dashboard: the body names the option alone.
+  if (action.id === 'ticket.answer-decision') {
+    if (role !== 'session' || !admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'a dashboard session is required');
+    const { id: ticket, repository } = qualifiedTicket(params.ticket);
+    const { answer, ...rest } = body as Record<string, unknown>;
+    const unknown = Object.keys(rest)[0];
+    if (unknown !== undefined) throw new BatonError('invalid-params', `body.${unknown}: unknown field`);
+    return json(core.store.transaction(() => {
+      liveRepoParam(core.registry, repository);
+      return core.claims.resolveDecision(owner, ticket, { decision: pathSegment(params.decision), answer }, 'session');
+    }));
+  }
   const scoped = params.repository !== undefined;
   const retryBatch = action.id === 'owner.resolve-all';
   if (!shared && retryBatch && (url.pathname.startsWith('/v1/owner/') !== (role === 'owner'))) {
@@ -60,6 +72,12 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such id');
     return Number(raw);
   };
+  if (action.id === 'course.investigate') {
+    if (role !== 'session') throw new BatonError('forbidden', 'An administrator dashboard session is required.');
+    const input = checkInvestigation(pathSegment(params.course), body);
+    const repo = tx(id => id!);
+    return json(await core.recovery.investigate(core, repo, input, core.now()));
+  }
   if (action.id === 'owner.resolve-all') {
     return json(tx((repo) => core.claims.resolveRetryDecisions(`${role === 'owner' ? 'owner' : 'admin'}:${owner}`, repo!, body, role !== 'owner')));
   }

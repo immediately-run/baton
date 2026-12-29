@@ -394,6 +394,17 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     `until` as `start_before` (Unix milliseconds) on an advance; Baton refuses without recording
     a start if its clock has reached that instant. The runner checks its own clock before dispatch
     too. Local queue orders do not supersede a leg list.
+  - **Leaving when idle.** With `--exit-when-idle-s <seconds>` (0 to 86400) the runner takes the
+    graceful drain path and exits `0` once Baton has had nothing for it to claim for that long.
+    The time runs from Baton's first answer that nothing is claimable and starts again when a
+    claim is granted, a request fails, or no request is made because placement is paused. A
+    refusal because Baton is frozen (R-BTN-88) or the arena is not cut over is such an answer. A
+    refused local order (R-BTN-202) is not, nor is an answer to a request made while the runner
+    held a claim. When the time is up the runner asks once more, and leaves only if that answer
+    grants nothing either; `0` leaves at the first such answer. It never leaves while it holds a
+    claim, has one to recover, or has an end that Baton has not acknowledged. The log says how
+    long it was idle. With `--until`, whichever comes first applies. Without the flag the runner
+    keeps asking.
   - **The session never talks to Baton**; the runner makes every Baton call.
   - **The runner checks each channel move** using the same graph checks as for a script's result: `reached` an outcome of the
     leg, each output valid against its schema, every entry requirement
@@ -585,6 +596,14 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     result. Otherwise the CLI may use its authentication or placement probe for the corresponding
     name. A non-executor capability uses its host check (R-BTN-121) when configured. A name with
     no applicable check is `unchecked`. Preflight changes no grants and follows R-BTN-144.
+    For `create-pr` the builtin check reads the checkout's `origin` repository through `gh api`
+    and tries a dry-run push there; both must succeed. What `gh` says about its stored token
+    decides nothing, since a proxy may add the real credential. An `origin` that names no
+    repository `gh` can read, or a host `gh` holds no login for, leaves the read `unchecked`. A
+    failed `llm-call` names the program tried and whether it was missing, timed out, exited with
+    an error or gave another answer, never what it printed. When the operator names a
+    `--harness` and the checkout's `agent_command` runs another program, the `runner config` row
+    says so, whatever the grant holds.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
     On a digest mismatch the refusal gives the replacement pin command. It also names the

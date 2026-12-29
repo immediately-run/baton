@@ -9,6 +9,9 @@ tags: [context]
 <Lede>These are core's words. A word not on this page — pull request, review, model, provider —
 belongs to a course, and Baton passes it through unread.</Lede>
 
+For the names people see on screen and how they map to these terms, see the
+[dashboard information architecture](ux.mdx#public-words-and-internal-concepts).
+
 **Arena.** What one Baton coordinates as a unit: one **ticket source**; one Baton configuration
 (`.baton/`), kept in a git repository, the arena's **config repository**; everything Baton owns
 about those tickets — where each stands in its course, its history, claims and attestations; and
@@ -377,3 +380,83 @@ the duty again and the policy does not change.
 that runs no legs, that reads Needs you, sends, and attests that it told. A **sealed secret** is a person's
 secret signed with their SSH key and encrypted with age to an arena's notifier keys, which Baton
 stores and the person who set it may overwrite, never read.
+
+## Public vocabulary
+
+Use `baton vocabulary show "Leg run"` to look up a term without connecting to Baton.
+The [CLI contract](../../spec/BATON_SPEC/11-people.md#sec-11-3) lists its active inputs.
+Update `src/shared/publicVocabulary.mjs` and run `node scripts/public-vocabulary.mjs --write`
+to refresh both excerpts.
+
+| Public term | Implementation |
+|---|---|
+| Course | `course, course_id, course.json` |
+| Station | `station` |
+| Leg | `leg, next_leg, claim.leg` |
+| Leg run | `run_id, leg.runs` |
+| Claim | `claim, claim_id` |
+| Holder | `holder` |
+| Session claim | `session.claim` |
+| Expedite | `expedite, expedited` |
+| Status | `runner.status-request, status_request, status request` |
+| Wind down | `runner.wind-down, wind-down` |
+| Board / Overview | `repo.board` |
+| Board post | `tickets and stations` |
+| Needs you / Inbox | `repo.needs-you` |
+| Repository | `root` |
+| Queue health | `repo.queue-health` |
+| Condition | `condition, condition_id` |
+| Restart | `restart, resolution option, resolution options` |
+| Lease | `lease, lease_ends_at, assignment expiry` |
+| Priority | `rank, inherited` |
+| Minimum legs to an end | `to_end, minimum steps to an end` |
+| Ticket | `ticket, ticket_id` |
+| Runner | `runner, runner_id` |
+| Sync | `sync` |
+| Resync | `repo.resync` |
+| Snapshot | `snapshot_sha` |
+| Observation | `observation` |
+| Dispatch | `last_sync_dispatch_at` |
+| Want | `wanted_at, sync wanted` |
+| Forge secret | `forge_secret_missing` |
+| Held post | `held_snapshots` |
+| Cutover | `repo.cutover, cut-over` |
+| Grant | `grant, owner.grant.list` |
+| Access | `grantsView` |
+| Fingerprint | `fingerprint` |
+| Owner | `owner` |
+| Runner key | `runner_key` |
+| Sync key | `sync_key` |
+| Rules | `dependency_consents, owner settings` |
+| Policy | `policy` |
+| Floor | `floor` |
+| Guarantee | `guarantee` |
+| Bar | `bar, owner bar, owner bars` |
+| Required bar | `required_bars` |
+| Consent | `dependency consent` |
+| Pusher | `pusher` |
+| Attestation | `attestation` |
+| Arrival | `std:arrival@1` |
+| Evidence | `std:evidence@1` |
+| Subject | `subject` |
+| Writer | `writer` |
+| Domain | `domain` |
+| In force | `in_force` |
+| Lapses | `lapses_at` |
+| Registry | `admin.repo.list` |
+| Resource | `resource` |
+| Instance | `instance` |
+| Probe | `probe` |
+| Instrument | `instrument` |
+| Reading | `reading` |
+| Capability | `capability` |
+| Capacity | `capacity` |
+| Seat | `seat` |
+| Instance settings | `admin.settings.show` |
+| State | `admin.tenant` |
+| Admin state | `stateView` |
+| Capacity envelope | `envelope` |
+| Frozen | `freeze` |
+| Sealed | `seal` |
+| Session | `session, admin.session.list` |
+| Minting key | `key_fingerprint` |

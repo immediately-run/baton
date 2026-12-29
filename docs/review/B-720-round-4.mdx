@@ -1,0 +1,15 @@
+---
+title: B-720 review round 4
+description: Findings and fixes for parser validation, priority overrides and initialization examples.
+---
+
+[The independent review](https://github.com/immediately-run/baton/pull/1079#pullrequestreview-6524250529)
+of `6488a1960918d3dc5edeed6f6ec9f474d3545a7b` requested changes.
+[Reproduction on that commit](https://github.com/immediately-run/baton/pull/1079#issuecomment-8132626976)
+also identified two more cases where an appended flag masked an invalid command.
+
+| Finding | Disposition |
+|---|---|
+| Blocking: the fixture's extra flag hid errors after flag parsing. | Removed the flag. Exercise the listed arguments through validation. Check the planned session request with a stubbed transport, the course test kit arguments, initialization in a temporary directory and the request parser's checkout boundary. Negative cases cover all five spellings. |
+| Blocking: the clear example alone satisfied the priority inventory. | Require each complete example and check the opposite `expedite` values in their planned requests. Deleting either example fails the inventory test. |
+| Missing leg inputs to `repo init`. | Added `--override LEG` and `--instructions LEG` to the shared vocabulary and the independent inventory. Check the generated override and instructions files separately. |

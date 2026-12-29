@@ -45,9 +45,13 @@ export interface QueueRecovery {
   stalled_runs?: { ticket_id: string; hostname: string; claim_id: number; leg: string | null }[];
   groups: {
     reason: string; count: number; oldest: number;
-    examples?: { ticket_id: string; decision: number | null; last_leg: string | null; last_end: string | null; detail: string | null }[];
+    examples?: { ticket_id: string; decision: number | null; last_leg: string | null; last_end: string | null; detail: string | null;
+      since?: number; finding?: number; evidence?: import('../../../shared/recovery').Evidence }[];
   }[];
-  investigation?: { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number; expires?: number } | null;
+  findings?: import('../../../shared/recovery').Finding[];
+  trigger?: import('../../../shared/recovery').Trigger;
+  watched_since?: number;
+  investigation?: import('../../../shared/recovery').Analysis | null;
 }
 
 export interface CourseLeg {

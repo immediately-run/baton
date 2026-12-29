@@ -41,6 +41,8 @@ export function sqliteStore(db: DatabaseSync): Store {
         stmt.setReadBigInts(true);
         statements.set(query, stmt);
       }
+      // Node 22 keeps a cached statement's old column count after a schema change.
+      if (/^\s*(ALTER|CREATE|DROP)\b/i.test(query)) statements.clear();
       const rows = stmt.all(...(params.map(toSqlite) as never[])).map((r) => {
         const out: Row = {};
         for (const [k, v] of Object.entries(r)) out[k] = fromSqlite(v);

@@ -85,7 +85,7 @@ describe('B-169 the security review’s corrections', () => {
     expect(await rows("SELECT name FROM pragma_table_info('instance_settings') WHERE name = 'check_app_id'")).toEqual([]);
     expect(await rows("SELECT scope_policy FROM repositories WHERE id = 'ops'")).toEqual([{ scope_policy: 'hold' }]);
     const settings = await as(admin, '/v1/admin/settings');
-    expect(settings.json).toEqual({ link_hosts: ['links.example'], session_hosts: [], recommended_client: expect.any(String) });
+    expect(settings.json).toEqual({ link_hosts: ['links.example'], session_hosts: [], recommended_client: expect.any(String), recommended_dibber: expect.any(String) });
     expect(await policy()).toEqual(before);
     expect(await history()).toEqual(versions);
   });

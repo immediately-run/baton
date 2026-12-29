@@ -1100,6 +1100,46 @@ SSH verifier before examining the bearer. [OpenAI documents its signature header
 [S-BTN-126](../spec/scenarios/S-BTN-126.md) now covers the Web Bot Auth case on both
 hosts. A live owner read after deployment still needs to confirm the cloud path.
 
+## 2026-12-23 — The production suite had less time than the PR suite
+
+[The test job for `af1e95f00`](https://github.com/immediately-run/baton/actions/runs/51334435746)
+passed both checks that had [failed on `7aec50323`](https://github.com/immediately-run/baton/actions/runs/51295953587),
+then reached its 40-minute deadline during UI tests.
+**Check the job deadline as well as the last test in the log.** The PR workflow already
+allowed an hour for this suite. [`386f572ac`](https://github.com/immediately-run/baton/commit/386f572ac15be14e1495cfe8233ada752fd5a65a)
+gave production the same hour, and [deployment succeeded](https://github.com/immediately-run/baton/actions/runs/51351398868).
+
+## 2026-12-23 — A plausible diagnosis can outrun its evidence
+
+The first local replay of the course warning contained hold counts but no
+previous attempts. The model asserted that the last attempted leg differed
+from the queued leg. A [full course read](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-23-1442-metallic-dashboard-branches.mdx)
+later confirmed this for all 25 blocked results. The replay alone could not support that claim.
+**Require the evidence for each check before the model can select it.**
+[`ada946efc`](https://github.com/immediately-run/baton/commit/ada946efcb53f539aa1426643ca1d69e9be6eb3b)
+excludes that check without a measured difference. The second replay suggested
+comparing the affected tickets' last attempts with their current PR checks.
+
+## 2026-12-23 — Exercise private bindings in the deployment runtime
+
+The local observer tests passed with `redirect: 'error'`. In a Worker
+replay, workerd rejected that setting before sending a request. **Test both
+sides of a service binding with redirects disabled in the target runtime.**
+The [private observer change](https://github.com/immediately-run/baton/commit/007f9959e5b1f1bc3d4a73d6fdbfabf5b2ed67f5)
+uses `manual` and rejects unsuccessful responses. With a simulated provider,
+the first incident returned a supported comparison and the second received
+a redirect. Neither replay made another provider request.
+
+## 2026-12-23 — A combined merge can leave the individual tickets held
+
+GitHub marked seven PRs merged when [#1025](https://github.com/immediately-run/baton/pull/1025)
+landed. The [sync](https://github.com/immediately-run/baton/actions/runs/51386068203)
+succeeded. After deployment, five tickets were still held at run-tests and two
+at review. **Verify the final station of each ticket after an indirect merge.**
+The [post-deployment check](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-23-1647-dashboard-integration.mdx)
+showed that the course still counted the held work. The operator recorded the
+discrepancy and left the holds in place.
+
 ## 2026-12-23 — Observe the last hook after replacing a controller
 
 **Test two different release directories and follow the transferred calls through settlement.**
@@ -1127,3 +1167,36 @@ matching the merge commit on `main`. After `retry`, bering took B-576 for `recon
 and B-514 for `adjudicate`. The latter returned the same incomplete result described in
 [B-627](../tickets/B-627.mdx). Leave condition 2378 in place until the failed path is fixed
 or Baton can reconcile the merge directly. The evidence alone cannot predict the next leg.
+
+## 2026-12-24 — A dashboard index changed the board sync query plan
+
+**Check the observation query with overlapping test, review and fix histories when
+adding a leg index.** The last accepted board at 08:22 UTC preceded the
+[course metrics deployment](https://github.com/immediately-run/baton/actions/runs/51537415913).
+The [next push sync](https://github.com/immediately-run/baton/actions/runs/51546447032)
+and [subsequent retry](https://github.com/immediately-run/baton/actions/runs/51566567927/attempts/2)
+failed while requesting an observation. Neither issued a new number. Both test hosts
+chose the new `course_finishes` index for ticket-specific lookups. SQLite repeatedly
+searched unrelated runs while finding the test before a review. The sync now selects
+finished runs through each relevant ticket's claims and computes the retained history
+from that set. S-BTN-243 checks the plan and the surviving evidence after 2,000 newer
+runs. Verify live recovery by comparing the accepted board revision with the merge.
+
+## 2026-12-25 — A probe can reach the provider and still fail before inference
+
+The [initial verification](https://github.com/immediately-run/baton/actions/runs/51841425179)
+returned HTTP 401. The [replacement-key probe](https://github.com/immediately-run/baton/actions/runs/51847487568)
+returned HTTP 400. Both rolled back. **A status change alone cannot identify the
+rejected parameter or prove that a new key works.** The observer now requests
+a strict response schema and omits tool selection when no tools are available.
+A synthetic probe may report a recognized field and error code. Provider
+messages stay private. Activation still requires a validated answer.
+
+## 2026-12-26 — A missing assessment hid the reason for a manual refusal
+
+**Distinguish a cooldown from the budget needed for the entire investigation.**
+A local replay of the [grouped observer](https://github.com/immediately-run/baton/commit/f6efef6ae6c94d4c2e0422447096f859d7c6977d)
+with nine groups reproduced identical empty refusals after a recent manual
+request and after eight calls. The operator saw the same suggestion to check
+both. The original cause could not be recovered. The observer now reports
+bounded reasons and the dashboard explains that ranking needs two calls.

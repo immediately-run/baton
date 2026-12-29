@@ -1,0 +1,69 @@
+---
+id: B-734
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-734 — A failed leg's end says what Baton found as well as what the agent last said
+depends_on: []
+order: 1354
+project: baton
+description: "When Baton's own check fails a leg, only the agent's last line of output is recorded, so the board does not say why the leg was blocked. The end's detail should carry what Baton found and what the agent last said."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-27, in a Claude Code cloud session, asked "Should I file a ticket to make blocked legs record their real reason?": "Yes".
+
+**Spec:** [BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (an end's `detail`), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4), what is masked); scenario [S-BTN-231](../spec/scenarios/S-BTN-231.md).
+
+**Depends on:** none.
+
+**Related:** B-256 (built the end's `detail`), B-456 (put stdout after stderr), B-643 (took that to the live launchers), B-598 (generated course files change only in a refresh).
+
+### Why
+
+On 2026-12-27, 27 held tickets kept `baton`'s intake closed. Ten had an approved pull request and a `merge` leg that ended `released:cannot-finish:blocked`. The `detail` Baton kept for them was unrelated text: `_filed 2026-12-14._` for B-613, `## main...origin/main [behind 14]` for B-633, `Answer:` for B-630. Seven of the held `fix` legs had the same problem. Why those merges were refused could not be recovered from Baton.
+
+There are two causes. The first is fixed:
+
+- **stderr came last.** The launchers then live joined stdout and stderr in that order, and the runner keeps the last line (`failureDetail`, `src/runner/mask.ts`). B-456 put stdout last in source on 2026-12-15. The live launchers got it with B-643 on 2026-12-27.
+- **Baton's own reason is never kept.** The stub's error starts with what Baton's check found and ends with the agent's output (`failed` and `lastOutput`, `src/defaults/stub-runtime.ts`). Only the last line is kept, so the check's finding is always dropped when the agent printed anything.
+
+Run through today's `failureDetail`, a merge that left its pull request open, whose agent ended on the pull request's address, records only that address. A `fix` leg that pushed nothing, whose agent ended on `Done.`, records `Done.`. A `blocked` end holds the ticket at once, so this line is what a person has to decide on.
+
+### What to build
+
+1. When an agent stub's leg fails on Baton's check or on the agent's exit, the end's `detail` says both what Baton found and the agent's last line of stdout, in that order, within the 200 characters §9.4 allows. Neither pushes the other out: a long one is cut, and the cut is marked. With no stdout, it is Baton's finding alone.
+2. Write it as the last line of the stub's error, as the `.baton/` hand-off already does (`handOffControlChange`). The runner then needs no change, and a runner on an older release records it too.
+3. Keep the runner's log as it is: the finding, then the bounded tails of stderr and stdout.
+4. Amend §9.4 and S-BTN-231, which today promise only the agent's last line.
+
+### What not to do
+
+- Do not read the `detail` to decide anything. It is shown to people only.
+- Do not change which ends hold a ticket, or how attempts are counted.
+- Do not change the errors that already carry one line on purpose: a transient check failure, a person's question and the `.baton/` hand-off.
+- Do not hand-edit the generated launchers. The next bundle refresh carries this (B-598). Until then the live courses keep today's behaviour.
+
+### Trust
+
+The agent's line is untrusted text, as it is today: masked, bounded, stored and shown, never read. Baton's finding can quote branch names, pull request titles and forge errors, so the composed line goes through the same masking and free-text rules.
+
+### Invariants
+
+- R-BTN-144: no secret value reaches the `detail`. Each part is masked before it is cut, so a cut cannot leave part of a secret behind.
+- §9.4: `detail` is free text of at most 200 characters.
+
+### Exit criteria
+
+- [ ] A test: a merge agent exits 0 with the pull request still open and its last stdout line is a bare address. The `detail` names the open pull request and holds the address.
+- [ ] A test: a `fix` leg pushes nothing and its agent ends on `Done.`. The `detail` says that nothing was pushed.
+- [ ] A test: a finding and an agent line that are each over 200 characters. Both appear, each cut is marked, and the whole is at most 200 characters.
+- [ ] A test: 30 lines on stderr after the answer do not reach the `detail`, and an agent that printed nothing leaves Baton's finding alone.
+- [ ] A test: a secret in either part, including one that a cut would split, is absent from the `detail`.
+- [ ] §9.4 and S-BTN-231 are amended, and `npm test` is green.
+
+## Status
+
+_filed 2026-12-27._

@@ -1,0 +1,65 @@
+---
+id: B-707
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-707 — Keep the leg-count question open while another leg is queued
+depends_on: []
+project: baton
+repos: [baton]
+description: A merge that makes the tests stale closes the owner's question about a review leg without runs, so the owner cannot answer it. Keep it open until its cause ends.
+order: 1083
+---
+
+**Spec:** [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [S-BTN-371](../spec/scenarios/S-BTN-371.md).
+
+**Depends on:** none.
+
+**Not needed:** B-57 — it owns another part of R-BTN-163; the leg-count question is built.
+
+**Not needed:** B-195 — it owns another part of R-BTN-163; the leg-count question is built.
+
+**Not needed:** B-352 — it owns another part of R-BTN-163; the leg-count question is built.
+
+**Not needed:** B-524 — it owns another part of R-BTN-163; the leg-count question is built.
+
+**Not needed:** B-543 — it owns another part of R-BTN-163; the leg-count question is built.
+
+**Not needed:** B-564 — it owns another part of R-BTN-163; the leg-count question is built.
+
+**Not needed:** B-487 — it owns another part of R-BTN-163; the leg-count question is built.
+
+### Why
+
+When a ticket's `review` has used its three runs, Baton asks the owner "Restart the leg count" and lists it under Needs you. The next merge to the home repository's default branch makes the ticket's tests stale, so the sync queues `run-tests` instead of `review` at the same station. `NoProgress.settle()` then closes the question as `cause-ended`, because the queued leg is no longer the one the question names. But `review` still has no runs left. After the next test run Baton asks again, under a new id, until the next merge.
+
+On a busy repository the owner almost never sees the question, and a link to it stops working within minutes. HQ's IR-150 was asked four times in nine hours on 2026-12-24 and 25 (conditions 2467, 2470, 2475 and 2483); the first three closed by themselves, one after nine minutes, and the tests were run again each time. HQ's R3-1449 has the same trouble.
+
+### What to build
+
+1. **The question stays open** while the leg it names has no runs left and the ticket rests at the same station, whichever leg is queued there. It keeps its id, so its link keeps working, and `grant` still restarts the count of the leg it names.
+2. **It blocks only while that leg is queued.** When the sync queues another leg at the station (`run-tests`, `fix`, `review-resolution`, a reconcile leg), that leg is offered as it is today. When the named leg is queued again, the block returns without a new question.
+3. **It still closes** when the ticket changes station or ends, when the leg has runs again, or when the course no longer has the leg leaving that station. If the leg queued meanwhile needs a question of its own (it has no runs left, or two of its suspensions changed nothing), that question replaces this one.
+4. **The spec says so:** R-BTN-163's row for a leg without runs, and S-BTN-371.
+
+### Trust
+
+No new input. Only an owner answers, as before.
+
+### Invariants
+
+A leg with no runs left is never offered. A leg that is offered today is still offered. The repeated-suspension question (`retry`) doesn't change.
+
+### Exit criteria
+
+- [ ] A test queues `run-tests` over an exhausted `review` through a sync post: the question keeps its id, and `run-tests` can be claimed. It fails on today's code.
+- [ ] When `review` is queued again, the same question blocks the ticket.
+- [ ] `grant` answered while `run-tests` is queued lets `review` run afterwards.
+- [ ] Moving to another station still closes the question.
+- [ ] Two unchanged suspensions of the other leg still raise the `retry` question.
+
+## Status
+
+_filed 2026-12-25._

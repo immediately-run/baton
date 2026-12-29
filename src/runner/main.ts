@@ -55,6 +55,8 @@ export interface RunArgs {
   capabilities: string[] | null;
   beatEvery: number;
   leaseTimeoutSeconds?: number;
+  /** B-718 (R-BTN-72): `--exit-when-idle-s` — exit 0 after this long with nothing to claim. */
+  exitWhenIdleSeconds?: number;
   /** B-103: narrows the courses this runner serves to this one, of those its home checkout
    *  declares (R-BTN-131); absent, it serves and declares every one of them. */
   course?: string;
@@ -160,6 +162,10 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error('--lease-timeout-s: an integer from 900 to 86400');
       }
       out.leaseTimeoutSeconds = seconds;
+    } else if (a === '--exit-when-idle-s') {
+      const raw = value();
+      if (!/^\d+$/.test(raw) || Number(raw) > 86_400) throw new Error('--exit-when-idle-s: an integer from 0 to 86400');
+      out.exitWhenIdleSeconds = Number(raw);
     } else if (a === '--beat-every-ms') {
       const n = Number(value());
       if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every-ms: an integer of at least 50 ms');
@@ -202,6 +208,8 @@ export const RUN_USAGE = [
   '  --legs a,b         claims and chains into only these named legs.',
   '  --max-legs <n>     suspends before running more than n legs in one claim (default 8).',
   '  --until <instant>  stops starting legs at this timestamp (ISO with time zone).',
+  '  --exit-when-idle-s <s>  exits 0 once Baton has had nothing to claim for this long, 0 to 86400;',
+  '                          0 leaves at the first such answer. Absent, the runner keeps asking.',
   '  --beat-every-ms <ms>  heartbeat cadence in milliseconds (minimum 50; default 120000).',
   '  --lease-timeout-s <s>  requested lease in seconds, 900 to 86400. Longer leases delay recovery after host loss.',
   '  --executor <source> how legs run (R-BTN-107): builtin (the default — child processes) or',
@@ -1026,6 +1034,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     credentialSecrets: () => [...startupSecrets, ...keyFileValues()],
     ...(a.concurrency !== 1 ? { concurrency: a.concurrency } : {}),
     ...(a.bounds ? { bounds: a.bounds } : {}),
+    ...(a.exitWhenIdleSeconds !== undefined ? { exitWhenIdleSeconds: a.exitWhenIdleSeconds } : {}),
   });
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
