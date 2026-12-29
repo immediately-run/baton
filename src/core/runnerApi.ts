@@ -7,6 +7,7 @@
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
 import { UNSUPPORTED } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
+import { ATTEMPT_HOST_REPORT } from '../shared/attemptBudget';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
 import { isClaimLeaseLive, isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
@@ -454,7 +455,10 @@ export class RunnerApi {
         if (w.reaped_at != null) throw new BatonError('runner-reaped', 'this runner was reaped; re-key to start a new incarnation');
       }
       if (moving) this.exec('UPDATE runners SET credential_id = ? WHERE id = ?', cred.id, w.id);
-      if (moving || rekeyed) this.exec('DELETE FROM runner_idle WHERE runner_id = ?', w.id);
+      if (moving || rekeyed) {
+        this.exec('DELETE FROM runner_idle WHERE runner_id = ?', w.id);
+        this.exec('DELETE FROM runner_reports WHERE runner_id = ? AND key = ?', w.id, ATTEMPT_HOST_REPORT);
+      }
     }
 
     const current = rekeyed ? hb.secret_hash : w.secret_hash; // the hash stored now

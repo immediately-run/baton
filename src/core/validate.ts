@@ -16,6 +16,7 @@ import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, DIBBER_VERSION, compareVersions, isDibberVersion, parseDibberFormatVersion, parseVersion } from '../shared/versions.mjs';
 import { MAX_CLAIMS_CAP, ROLES } from '../shared/vocabulary.mjs';
 import type { RunnerProtocol } from '../shared/runnerProtocol';
+import { ATTEMPT_HOST_REPORT, type AttemptHostReport } from '../shared/attemptBudget';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
 import { checkJoinTarget, type JoinTarget } from './legJoin';
@@ -358,6 +359,17 @@ export const REPORT_HORIZON_MS = 6 * 3_600_000;
 export const REPORT_KEYS_MAX = 16;
 export type RunnerReport = { key: string; payload: string } & ({ claim_id: number } | { repository: string });
 
+export function attemptHostPayload(value: unknown): AttemptHostReport | undefined {
+  if (!isObj(value)) return;
+  const { version, profile, observed_at, slots, work_ms, sandbox_until, credential_until } = value as Record<string, unknown>;
+  const integer = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  if (version === 1 && typeof profile === 'string' && SESSION_NAME.test(profile)
+    && integer(observed_at) && integer(slots) && slots <= MAX_CLAIMS_CAP && integer(work_ms) && work_ms > 0
+    && integer(sandbox_until) && integer(credential_until)) {
+    return { version, profile, observed_at, slots, work_ms, sandbox_until, credential_until };
+  }
+}
+
 function checkReports(raw: unknown): RunnerReport[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > REPORT_KEYS_MAX) bad('reports', `must be a list of at most ${REPORT_KEYS_MAX} reports`);
@@ -366,7 +378,8 @@ function checkReports(raw: unknown): RunnerReport[] {
     if (!isObj(value)) bad(at, 'must be an object');
     const r = value as Record<string, unknown>;
     const key = r.key === undefined ? '' : matches(SESSION_NAME, `${at}.key`)(r.key);
-    const payload = boundedJson(r.payload, `${at}.payload`);
+    // Unsupported or malformed capacity replaces the last good report without refusing the lease beat.
+    const payload = key === ATTEMPT_HOST_REPORT ? JSON.stringify(attemptHostPayload(r.payload) ?? null) : boundedJson(r.payload, `${at}.payload`);
     if (r.claim_id === undefined) return { key, payload, repository: checkRepositoryId(r.repository, `${at}.repository`) };
     if (!Number.isSafeInteger(r.claim_id) || Number(r.claim_id) < 1 || r.repository !== undefined) bad(at, 'must name a claim_id or repository, not both');
     return { key, payload, claim_id: Number(r.claim_id) };
