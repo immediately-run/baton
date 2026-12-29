@@ -12,6 +12,18 @@ what it establishes and the rules it tests, in the change that makes its test pa
 The rows are as they were written for the design, script and expectation in full. A gate is
 here when only scenarios on this page prove it.
 
+## Sharing a runner key
+
+The design: [sharing a runner key's time](arena-fairness.md). Tickets: B-741, B-742, B-743, B-744, B-745.
+
+| Scenario | Sets up | Expects |
+|---|---|---|
+| S-BTN-481 occupied time (R-BTN-380) | parallel claims, waits, replay, restart, rollback, reap, weight change; repeat 100-hour A and one-hour B on one place at equal weight | charges once through removal from occupancy, conserved targets, equal accumulated time at each return to a tie, no credit for a second place a capped runner could never fill |
+| S-BTN-482 coordinated choice (R-BTN-380) | one and four places, 2:1 weights, duplicate sessions, urgency, leg filters, absent work and contested requests; flexible X and A-only Y with 3:1 weights and one second of cleanup on X | spare places borrowed, only the winner commits after checking gates; X gives B about half its time despite Y always refilling first |
+| S-BTN-483 separate sessions (R-BTN-380) | faster incumbent, full executor, delayed cleanup, singleton handoff, lost dispatcher and reply, incompatible client | each opening considers recovered siblings, a failed member yields, a closed intent cannot commit after takeover, an eligible loser stays available while an idle peer exits |
+| S-BTN-484 one runner (R-BTN-380) | identical course and local ticket names in two different checkouts, changed pins and restart | same allocation as equivalent separate sessions, correct binding and isolation through recovery, unsafe combinations refused before claiming |
+| S-BTN-485 allocation evidence (R-BTN-380) | two shared keys, a dedicated claim, partial participation, interrupted coverage and a restricted reader | separate actual and target hours per key, outside work and uncertainty labelled, no disclosure by totals or differences |
+
 ## Multi-tenant deployment and admission limits
 
 The design: [multi-tenancy](multi-tenancy.md). Tickets: B-45.

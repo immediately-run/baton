@@ -111,6 +111,7 @@ const DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, 'review-question': { from: 'revie
 export const WAIVE_TESTS = 'waive-tests';
 export const DECIDE_LEG = {
   kind: 'person', asks: 'owner', answer_source: 'person',
+  max_queue: 6,
   from: ['pr-open', 'reviewed', 'fixed', 'adjudicated'], to: ['reviewed', 'fixed', 'adjudicated'],
   options: [{ id: 'fix', reached: 'reviewed', grants: ['review'] }, { id: 'retest', reached: 'fixed', grants: ['review'] }, { id: 'accept', reached: 'adjudicated' },
     { id: WAIVE_TESTS, reached: 'fixed', grants: ['review'] }],
@@ -144,7 +145,7 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   },
   legs: {
     implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open', 'reviewed', 'adjudicated'], to: ['pr-open', 'reviewed', 'adjudicated', 'merged'], reported_outcomes: ['merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open', 'reviewed', 'adjudicated'], to: ['pr-open', 'reviewed', 'adjudicated', 'merged'], reported_outcomes: ['merged'], drawn_as: 'check', max_runs: 30, max_queue: 15, inputs: DECIDE_INPUT, outputs: {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
@@ -154,18 +155,18 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { 'review-question': { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
-    'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
-    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], reported_outcomes: ['merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
-    adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
-    merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, max_queue: 8, outputs: { 'review-question': { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
+    'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, max_queue: 6, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
+    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], reported_outcomes: ['merged'], max_runs: 30, max_queue: 8, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
+    adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', max_queue: 8, autonomous: true, label: 'The owner answers the last round' },
+    merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, max_queue: 6, inputs: DECIDE_INPUT, outputs: {
       'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'merge-conflict': { schema: MERGE_CONFLICT_SCHEMA, required: false },
     }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
-    confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, label: 'A person confirms it was already delivered' },
+    confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, max_queue: 6, label: 'A person confirms it was already delivered' },
     'opened-by-hand': { from: ['filed'], to: 'pr-open', arrives: { fact: 'pr-opened', next: 'run-tests' } },
     'reviewed-by-hand': { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: 3, arrives: { fact: 'pr-verdict', next: { approve: 'run-tests', changes: 'fix' } } },
     'fixed-by-hand': { from: ['pr-open', 'reviewed', 'fixed'], to: 'fixed', max_runs: 3, arrives: { fact: 'pr-pushed', next: 'review' } },
