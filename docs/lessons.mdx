@@ -1345,4 +1345,6 @@ The [gate](https://github.com/immediately-run/baton/blob/82f6f4a4a103a8d79296d69
 can append test output after its diagnosis. The runner's `failureDetail` keeps
 only the last nonempty line. That line alone cannot establish a tenant issue or
 a timeout. The approved head had no new marker, and `main` had advanced
-during testing. We checked the queued leg and left the hold for an owner decision.
+during testing. We checked the queued leg before the owner authorized one retry
+(event 209564). Three later runs on the same host also stopped after about 61
+minutes, each with a different last line. The host log is needed to verify the cause.
