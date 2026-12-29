@@ -14,8 +14,9 @@ import documentAnswer from '../../src/defaults/course-assets/build-app/schemas/d
 import { answerPlan } from '../../cli/baton.mjs';
 import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, placed, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, syncToken, tick, withCore } from '../helpers';
 import { readLegInputs } from '../../src/runner/contracts';
-import { stdSchema } from '../../src/shared/std.mjs';
+import { STD, stdSchema } from '../../src/shared/std.mjs';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
+import { rewindPendingAnswerIdMigration } from '../lib/pendingAnswerIdMigration';
 
 const T0 = Date.parse('2026-11-04T09:00:00Z');
 const REVIEWED: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
@@ -176,6 +177,35 @@ it('answers a visit with no question and supplies a valid decision to the next r
   } }]);
 });
 
+it.each([
+  { case: 'keeps a supplied id', given: { id: 'my-own-id' }, expected: 'my-own-id', legacy: false },
+  { case: 'defaults an omitted id', given: {}, expected: 'decide-1', legacy: false },
+  { case: 'defaults the id of a pre-migration answer', given: {}, expected: 'decide-1', legacy: true },
+])('$case when a claim defers an answer', async ({ given, expected, legacy }) => {
+  git.add('D', {}, placed('reviewed', REVIEWED, [['fix', 'ready']]));
+  expect((await git.postWithHistory(['D'])).status).toBe(200);
+  const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const claim = await claimItem('vm-a', secret, { ticket_id: 'docs:D' });
+  expect(claim).toMatchObject({ status: 200 });
+
+  const p = answerPlan('docs:D', 'adjudicated');
+  expect(await keyCall(owner, p.path, { ...p.body, value: { ...p.body.value, leg: 'decide', ...given } }))
+    .toMatchObject({ status: 200, json: { reached: 'adjudicated', deferred: true } });
+  if (legacy) {
+    await withCore((core) => {
+      rewindPendingAnswerIdMigration(core.store);
+      core.migrate();
+    });
+  }
+  const output = () => rows(`SELECT json_extract(value_json, '$.id') AS id FROM leg_outputs WHERE ticket_id = ? AND name = 'answer'`, 'docs:D');
+  await tick();
+  expect(await output()).toEqual([]);
+
+  expect(await endClaim('vm-a', secret, claim.json.claim_id, { end_reason: 'released:requested' })).toMatchObject({ status: 200 });
+  await tick();
+  expect(await output()).toEqual([{ id: expected }]);
+});
+
 it('rejects a plain std:decision@1 schema violation without writing decision state', async () => {
   git.add('I', {}, placed('reviewed', REVIEWED, [['decide', 'ready']]));
   expect((await git.postWithHistory(['I'])).status).toBe(200);
@@ -189,6 +219,39 @@ it('rejects a plain std:decision@1 schema violation without writing decision sta
   expect(await kinds('I')).toEqual(history);
   expect(await answerRow('I')).toEqual([]);
   expect(await rows('SELECT 1 FROM leg_outputs WHERE ticket_id = ?', 'docs:I')).toEqual([]);
+});
+
+const entryRefinement = 'roadmap-pr:entry-answer@1';
+const decisionSchema = STD['std:decision@1'];
+it.each([
+  { reason: 'another output', output: 'document', schema: 'std:url@1', status: 409, code: 'not-eligible',
+    message: 'entry must take answer' },
+  { reason: 'an unrelated schema', output: 'answer', schema: 'std:url@1', status: 409, code: 'not-eligible',
+    message: 'entry must take answer' },
+  { reason: 'an unbounded refinement', output: 'answer', schema: entryRefinement,
+    reached: { type: 'string' }, status: 409, code: 'not-eligible', message: 'a string without maxLength' },
+  { reason: 'a bounded refinement that requires a different destination', output: 'answer', schema: entryRefinement,
+    reached: { type: 'string', const: 'parked' }, status: 400, code: 'invalid-params', message: `answer fails ${entryRefinement}: /reached` },
+])('refuses a direct answer for $reason with $code', async ({ output, schema, reached, status, code, message }) => {
+  git.registry = [course(4, 3, { course: { ...PERSON, stations: { ...PERSON.stations,
+    adjudicated: { label: 'Adjudicated', entry: [{ output, schema }] },
+  } }, ...(reached ? { schemas: [{ id: schema, schema: {
+    ...decisionSchema, 'x-baton-base': 'std:decision@1',
+    properties: Object.assign({}, decisionSchema.properties, { reached }),
+  }, digest: 'c'.repeat(64) }] } : {}) })];
+  atDecide('P');
+  expect((await git.postWithHistory(['P'])).status).toBe(200);
+  const before = await station('P');
+  const history = await kinds('P');
+  const { path, body } = answerPlan('docs:P', 'ship');
+  expect(await keyCall(owner, path, body)).toMatchObject({
+    status, json: { code, message: expect.stringContaining(message),
+      ...(code === 'not-eligible' ? { rule: 'entry', rule_code: 'output-invalid' } : {}) },
+  });
+  expect(await station('P')).toEqual(before);
+  expect(await kinds('P')).toEqual(history);
+  expect(await answerRow('P')).toEqual([{ option: null, answered_by: null }]);
+  expect(await rows('SELECT 1 FROM leg_outputs WHERE ticket_id = ?', 'docs:P')).toEqual([]);
 });
 
 it('with attestation-only answers a configured key can answer without owning the repository, but the sync and ordinary owner cannot', async () => {
