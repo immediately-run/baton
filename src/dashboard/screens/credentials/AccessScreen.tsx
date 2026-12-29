@@ -7,6 +7,7 @@ import { Definition } from '../../lib/Definition';
 import { count } from '../../lib/format';
 import { Text } from '../../lib/Text';
 import { Band, CliLine, PageHeader, RelTime, Section, Table } from '../../lib/ui';
+import { CardTable } from '../conditions/kit';
 import type { ScreenProps } from '../contract';
 import { COMMANDS } from './commands';
 import { Actor, Chips, Fingerprint, HowToChange, NotBuiltBand, Unset, YesNo, listOf, useGrants } from './kit';
@@ -16,7 +17,7 @@ export function AccessScreen({ params, repos, role }: ScreenProps) {
   const read = useGrants(params.repository);
   const seeded = (repos.seed_owners ?? []).includes(params.repository);
   return (
-    <>
+    <div className="repository-settings">
       <PageHeader title="Access" sub="Who and what may act on this repository, and within what limits." />
       <ReadGate read={read} entity="repository" id={params.repository}>
         {(data) => (
@@ -28,7 +29,7 @@ export function AccessScreen({ params, repos, role }: ScreenProps) {
           </>
         )}
       </ReadGate>
-    </>
+    </div>
   );
 }
 
@@ -48,7 +49,8 @@ function WhoMayAct({ data, repository }: { data: GrantsAnswer; repository: strin
       <dl className="who">
         <div>
           <dt>Owners — {keys(owners.length)}</dt>
-          <dd>An owner key administers this repository only: it grants and revokes runner keys and changes its rules, and its policy where the policy’s approvers admit it. {owners.length === 0
+          <dd>An owner key administers this repository only. It can grant or revoke runner keys only if it meets the policy’s membership approval rules (<code>approvers.members</code>).
+            Loosening rules or changing policy requires a key that meets the policy approval rules (<code>approvers.policy</code>). {owners.length === 0
             ? 'No owner key is listed.'
             : `Marked human-only: ${humanOnly} of ${owners.length}. Baton counts an act signed with a human-only key as a person’s.`}</dd>
         </div>
@@ -77,7 +79,7 @@ function Grants({ data }: { data: GrantsAnswer }) {
   return (
     <>
       <Section title="Grants in force" count={grants.length} hint="Each row is one runner key and the work it may take on this repository.">
-        <Table<GrantRow>
+        <CardTable<GrantRow>
           label="Grants in force"
           rows={grants}
           rowKey={(g, i) => `${g.credential_id}-${i}`}
@@ -134,7 +136,7 @@ function Owners({ owners, seeded, role }: { owners: OwnerRow[]; seeded: boolean;
         </Band>
       ) : null}
       <Section title="Owner keys" count={owners.length} hint="Who may administer this repository.">
-        <Table<OwnerRow>
+        <CardTable<OwnerRow>
           label="Owner keys"
           rows={owners}
           rowKey={(o, i) => `${o.fingerprint}-${i}`}
@@ -156,7 +158,7 @@ function Owners({ owners, seeded, role }: { owners: OwnerRow[]; seeded: boolean;
 function SyncKeys({ keys: rows }: { keys: SyncKeyRow[] }) {
   return (
     <Section title="Sync keys" count={rows.length} hint="What may report this repository’s snapshot.">
-      <Table<SyncKeyRow>
+      <CardTable<SyncKeyRow>
         label="Sync keys"
         rows={rows}
         rowKey={(k, i) => `${k.fingerprint}-${i}`}

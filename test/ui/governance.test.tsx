@@ -90,12 +90,21 @@ describe('the governance screens (B-200)', () => {
   });
 
   it('/policy distinguishes a broken legacy floor from a floor in the policy document', async () => {
-    const legacy_floors = [{ name: 'protection-check', guarantees: ['no-runner-lands'], remove_by: 'human', broken_guarantees: ['no-runner-lands'] }];
-    mockFetch({ '/v1/repositories/docs/policy': { ...policy, legacy_floors }, '/v1/owner/docs/policy/log': log });
+    const legacy_floors = [
+      { name: 'protection-check', guarantees: ['independent-review'], remove_by: 'human', broken_guarantees: [] },
+      { name: 'people-check', guarantees: ['human-gates'], remove_by: 'owner', broken_guarantees: ['human-gates'] },
+    ];
+    mockFetch({ '/v1/repositories/docs/policy': { ...policy, floors: [], legacy_floors }, '/v1/owner/docs/policy/log': log });
     const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
     await screen.findByRole('table', { name: 'Legacy named floors' });
-    expect(tableText(container, 'Floors')).toEqual([['control-paths-human'], ['independent-review']]);
-    expect(tableText(container, 'Legacy named floors')).toEqual([['protection-check', 'no-runner-lands', 'Human-only key', 'Blocking claims no-runner-lands']]);
+    expect(tableText(container, 'Floors')).toEqual([]);
+    expect(tableText(container, 'Legacy named floors')).toEqual([
+      ['protection-check', 'independent-review', 'Human-only key', 'Blocking work independent-review'],
+      ['people-check', 'human-gates', 'Owner key', 'Met'],
+    ]);
+    expect(container.querySelector('.band-bad')?.textContent).toContain('Broken legacy floor: protection-check');
+    expect(container.querySelector('.requires')?.textContent).toContain('Legacy named floors: 2. 1 broken, 0 not reported, 1 holding.');
+    expect(container.querySelector('.requires')?.textContent).toContain('Optional guarantees: 1.');
     expect(cliLines(container)).toContain(COMMANDS.policyFloorLegacyRemove.line);
   });
 
@@ -185,18 +194,18 @@ describe('the governance screens (B-200)', () => {
     expect(badges()).toEqual(GUARANTEE_NAMES.map((name) => [name, 'OPTIONAL — NOT PROVIDED']));
     const lines = [...requires.querySelectorAll('.requires li')].map((li) => li.textContent);
     expect(lines).toEqual([
-      'Required floors: 0. This repository requires no guarantee, so no floor can block work.',
+      'Document floors: 0. The policy document requires no guarantee.',
       'Optional guarantees: 6. 0 provided and 6 not provided by the current policy. An optional guarantee that is not provided is a choice of this policy, not a failure.',
     ]);
     // Nothing on the page is drawn as a failure: no bad tone, no band, no "broken", no "not met".
     expect(container.querySelectorAll('.tone-bad, .band-bad, .guarantee-floor-broken').length).toBe(0);
     expect(container.textContent).not.toMatch(/BROKEN|not met|refuses claims/);
     expect(tableText(container, 'Floors')).toEqual([]);
-    expect(screen.getByText('No floor is set: this repository requires no guarantee.')).toBeDefined();
+    expect(screen.getByText('No floor is set in the policy document.')).toBeDefined();
     // Each says what it would promise, and that nothing is blocked without it.
     const first = container.querySelector('.guarantees li') as HTMLElement;
     expect(first.textContent).toContain('change only when a person lands the change');
-    expect(first.textContent).toContain('Nothing is blocked.');
+    expect(first.textContent).toContain('This does not block work.');
     expectNoControl(container);
   });
 
@@ -204,17 +213,17 @@ describe('the governance screens (B-200)', () => {
     const guarantees = { ...guaranteesOf(COOPERATIVE), 'human-gates': true };
     const broken = await drawPolicy({ guarantees, floors: ['independent-review', 'human-gates'] });
     const band = broken.container.querySelector('.band-bad') as HTMLElement;
-    expect(band.textContent).toContain('1 required floor is broken: independent-review.');
-    expect(band.textContent).toContain('refuses claims on tickets that reach this repository and releases the claims already held there');
+    expect(band.textContent).toContain('Broken document floors: independent-review');
+    expect(band.textContent).toContain('refuses claims and advances on tickets that reach this repository and releases the claims already held there');
     expect(broken.badges().slice(0, 3)).toEqual([['independent-review', 'REQUIRED — BROKEN'], ['human-gates', 'REQUIRED — HOLDS'], ['control-paths-human', 'OPTIONAL — NOT PROVIDED']]);
-    expect(broken.requires.querySelector('.requires li')!.textContent).toBe('Required floors: 2. 1 broken, 0 not reported, 1 holding.');
+    expect(broken.requires.querySelector('.requires li')!.textContent).toBe('Document floors: 2. 1 broken, 0 not reported, 1 holding.');
     expect(broken.container.querySelectorAll('.guarantee-floor-broken').length).toBe(1);
     cleanup();
     resetShell();
     const optional = await drawPolicy({ guarantees, floors: ['human-gates'] });
     expect(optional.container.querySelector('.band-bad')).toBeNull();
     expect(optional.badges().find(([name]) => name === 'independent-review')).toEqual(['independent-review', 'OPTIONAL — NOT PROVIDED']);
-    expect(optional.requires.querySelector('.requires li')!.textContent).toBe('Required floors: 1. Each one holds.');
+    expect(optional.requires.querySelector('.requires li')!.textContent).toBe('Document floors: 1. Each one holds.');
   });
 
   it('S-BTN-477: the state is the read’s guarantees and floors, whatever preset the log names', async () => {
@@ -233,19 +242,23 @@ describe('the governance screens (B-200)', () => {
   });
 
   it('S-BTN-477: an unreported floor, an unknown guarantee and a missing knob are said as they are', async () => {
-    const { container, badges } = await drawPolicy({ guarantees: { [HOSTILE]: false }, floors: ['tickets-approved'], policy: { merge: { reviews: { count: 0 } }, approvers: { policy: ['human', `key:${FP}`] } } });
+    const { container, badges } = await drawPolicy({ guarantees: { [HOSTILE]: false }, floors: ['tickets-approved'], policy: { merge: { reviews: { count: 0 }, checks: 'required' }, approvers: { policy: ['human', `key:${FP}`] } } });
     expect(badges()).toEqual([['tickets-approved', 'REQUIRED — NOT REPORTED'], [HOSTILE, 'OPTIONAL — NOT PROVIDED']]);
     expect(container.querySelector('.band-bad')).toBeNull();
     expect(container.querySelectorAll('.guarantees li')[1].textContent).toContain('This page has no description of this guarantee');
     expect(container.querySelector('img')).toBeNull();
     const knobs = Object.fromEntries(tableText(container, 'Policy settings in force').map((r) => [/key (\S+)$/.exec(r[0])![1], r]));
     // A stored zero is a value; a key the document lacks is unset, with no default named.
-    expect(knobs['merge.reviews.count'][1]).toBe('0');
+    expect(knobs['merge.reviews'][1]).toBe(JSON.stringify({ count: 0 }, null, 2));
+    expect(knobs['merge.checks']).toBeUndefined();
+    const stored = screen.getByRole('heading', { name: 'Stored but not yet enforced' }).closest('section');
+    expect(stored?.querySelector('dd')?.textContent).toBe('required');
+    expect(stored?.textContent).toContain('not enforced by Baton yet');
     expect(knobs['approvers.policy'][1]).toBe(`humankey:${FP}`);
     for (const key of ['human_key', 'merge.trusted', 'paths.control', 'tickets.created', 'repos.unlisted', 'approvers.members']) {
       expect([key, knobs[key][1]]).toEqual([key, 'Unset The document holds no value for this key, and this read reports no default.']);
     }
-    expect(knobs['merge.reviews.count'][0]).toBe('Reviews a merge needskey merge.reviews.count');
+    expect(knobs['merge.reviews'][0]).toBe('Reviews a merge needskey merge.reviews');
   });
 
   it('S-BTN-477: a guarantee, setting or bar named for an inherited property is an unknown name like any other', async () => {
@@ -293,6 +306,14 @@ describe('the governance screens (B-200)', () => {
     expect([consent.open, consent.textContent!.includes('POST /v1/owner/<repository>/dependency-consents')]).toEqual([false, true]);
     expect(screen.getByText(/has no consent recorded: a withdrawn consent is removed/)).toBeDefined();
     expectNoControl(container);
+  });
+
+  it('S-BTN-477: unset retry uses the built-in default without guessing its value', async () => {
+    mockFetch({ [GRANTS]: { ...grants, settings: { ...grants.settings, retry: null } } });
+    const { container } = renderWithShell(<RulesScreen {...at('repository/rules')} />, { repos });
+    await screen.findByRole('table', { name: 'Owner settings' });
+    const retry = tableText(container, 'Owner settings').find((cells) => cells[0].endsWith('key retry'));
+    expect(retry?.[1]).toBe('Unset Baton uses its built-in retry default; this read does not report its value.');
   });
 
   it('S-BTN-477: seconds are whole units or the value as it stands; a retry is words only in its stored shape', () => {

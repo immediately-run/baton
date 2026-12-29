@@ -15,6 +15,7 @@ import { SCREENS } from '../../src/core/screens';
 import { AttestationsScreen, KNOWN_TYPES, stateOf, typeOptions, type Attestation, type AttestationList } from '../../src/dashboard/screens/attestations/AttestationsScreen';
 import type { Action } from '../../src/dashboard/lib/types';
 import type { ScreenProps } from '../../src/dashboard/screens/contract';
+import { STD } from '../../src/shared/std.mjs';
 import { goTo, mockFetch, renderWithShell, repoList, repoRow, resetShell, type Call } from './helpers';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
@@ -115,7 +116,7 @@ describe('the Attestations screen (B-213)', () => {
     draw(list([row(9, { type: 'std:evidence@1', value, writer: { credential: null, class: 'sync' }, subject: { ticket: 'docs:A' } })]));
     const table = await screen.findByRole('table', { name: 'Attestations of the repository' });
     const cells = within(table).getAllByRole('row')[1].children;
-    expect(cells[0].textContent).toBe('EvidenceA reference to possible outside work or to a refused arrival.type std:evidence@1');
+    expect(cells[0].textContent).toBe(`EvidenceFinding: ${HOSTILE}A reference to possible outside work or to a refused arrival.type std:evidence@1`);
     expect(cells[1].textContent).toBe('ticket docs:A');
     expect(cells[2].textContent).toBe('the repository’s syncsync');
     expect(document.querySelector('.value-cell pre')!.textContent).toBe(JSON.stringify(value, null, 2));
@@ -143,6 +144,29 @@ describe('the Attestations screen (B-213)', () => {
     // The command is kept too, behind its own disclosure.
     const command = screen.getByText('Command that records a person’s answer').closest('details') as HTMLDetailsElement;
     expect([command.open, command.querySelector('.cli')!.textContent]).toEqual([false, 'baton decision answer -i KEY docs:<ticket> <option>']);
+  });
+
+  it('S-BTN-477: shows different options and subject heads, the replacement, and fields omitted by the decision schema view', async () => {
+    const head = 'a'.repeat(40);
+    const otherHead = 'b'.repeat(40);
+    const value = { id: 'release', leg: 'decide', option: 'ship', reached: 'released', ref: 'refs/answers/release', commit: head };
+    expect(JSON.stringify(STD['std:decision@1']['x-baton-view'])).not.toMatch(/\/ref|\/commit/);
+    const old = row(9, { subject: { ticket: 'docs:A', head: otherHead }, value: { ...value, option: 'wait', commit: otherHead }, superseded_by: 10 });
+    const replacement = row(10, { subject: { ticket: 'docs:A', head }, value });
+    const { calls } = draw((call) => list(call.path.includes('live=1') ? [replacement] : [replacement, old]));
+    const table = await screen.findByRole('table', { name: 'Attestations of the repository' });
+    const [, latest, earlier] = within(table).getAllByRole('row');
+    expect(within(latest).getByRole('rowheader').textContent).toContain('Option chosen: ship');
+    expect(within(earlier).getByRole('rowheader').textContent).toContain('Option chosen: wait');
+    expect(latest.children[1].textContent).toContain(`head ${head}`);
+    expect(earlier.children[1].textContent).toContain(`head ${otherHead}`);
+    expect(earlier.children[4].textContent).toContain('superseded');
+    expect(latest.children[4].textContent).toContain('in force');
+    expect(earlier.querySelector('.kv')?.textContent).toContain('superseded_by10');
+    expect(latest.querySelector('.value-cell pre')?.textContent).toBe(JSON.stringify(value, null, 2));
+    fireEvent.click(screen.getByLabelText('In force only'));
+    await waitFor(() => expect(calls.at(-1)?.path).toBe(`${PATH}?live=1`));
+    await waitFor(() => expect(screen.queryByText('wait', { exact: true })).toBeNull());
   });
 
   it('S-BTN-477: the known-type picker and the exact filter write one URL parameter, and an unfamiliar type is kept', async () => {

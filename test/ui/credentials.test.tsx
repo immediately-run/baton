@@ -126,6 +126,8 @@ describe('Access (B-199, S-BTN-437)', () => {
     expect(kinds.map((k) => k[0])).toEqual(['Owners — 2 keys', 'Runners — 2 keys granted', 'Sync — 1 key']);
     expect(kinds[0][1]).toContain('Marked human-only: 1 of 2.');
     expect(kinds[0][1]).toContain('this repository only');
+    expect(kinds[0][1]).toMatch(/grant or revoke runner keys only if it meets.*approvers\.members/);
+    expect(kinds[0][1]).toMatch(/Loosening rules or changing policy requires.*approvers\.policy/);
     expect(kinds[1][1]).toMatch(/only within its grant.*cannot change access, rules or policy/);
     expect(kinds[2][1]).toContain('takes no work and changes no access');
     // No fingerprint is needed to read it, and it stands before the first one.

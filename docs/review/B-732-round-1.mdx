@@ -1,0 +1,22 @@
+---
+title: B-732 review round 1
+description: Qualify permissions, show both sources of floors and report attestation validity accurately.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/1122#pullrequestreview-6550948107)
+reviewed `e7d90baa486914a4131c310296f6d9ed1fa9e386`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| Blocking: Access overstates an owner key's authority. | Name the membership gate for grants and revocations and the policy gate for loosening rules or changing policy. |
+| Blocking: a broken legacy floor is absent from the Policy lead. | Count both sources separately, using the computed guarantee map for both. The band names broken floors in either source, including legacy-only requirements. |
+| Blocking: stored merge checks look enforced. | Show `merge.checks` separately from settings in force, with the B-140 enforcement gap. |
+| Blocking: superseded attestations look in force. | Label them superseded, show the replacement id in details and test the live filter alongside the replacement. |
+| Blocking: schema projections hide exact value fields. | Render raw JSON text regardless of schema; test the decision fields omitted by the projection. |
+| Blocking: rows do not distinguish individual reports or subject heads. | Show reported options and other type-specific fields, and the subject head alongside its ticket. |
+| Blocking: no browser verification. | Check the built dashboard with local fixtures in Chromium at 320, 375 and 1191 × 733, in both themes. Reuse the dashboard's responsive card tables and fix overflow in the policy actor and disclosure labels. |
+| Should-fix: unset retry hides the built-in default. | State that the default applies without inventing its value. |
+| Should-fix: the merge review key does not match the CLI. | Show `merge.reviews` with its object value. |
+| Should-fix: shared proposal and UX guide still need promotion cleanup. | Leave files shared with B-731 and B-733 untouched. The ticket coordinator did not allocate a follow-up id; the PR records the exact docs-only cleanup for separate filing. |
+| Nit: the consequence omits advances. | Include both claims and advances in the broken-floor band. |
+| Nit: some other standard schemas have no prose description. | Leave the list curated; unlabelled types remain available verbatim with raw values. |

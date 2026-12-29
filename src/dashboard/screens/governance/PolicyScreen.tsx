@@ -1,16 +1,17 @@
 // Policy draws the versioned policy and its log, independently of the grants read. It leads
 // with what the policy requires (§11.4, S-BTN-477): a floor is a required guarantee, and any
 // other guarantee is optional, so one the policy does not provide is a choice and not a failure.
-// Every status is the read's `guarantees` and `floors` (R-BTN-189); a preset's name is history
-// and decides nothing here. Implementation names stay as the exact keys beside each explanation.
+// Status comes from `guarantees` and the requirements in `floors` and `legacy_floors`
+// (R-BTN-189); a preset's name is history and decides nothing here. Implementation names
+// stay as the exact keys beside each explanation.
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { Definition } from '../../lib/Definition';
-import { count } from '../../lib/format';
 import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
-import { Badge, Band, ErrorNote, KeyValues, Loading, PageHeader, Section, StatusMark, Table, UtcTime, type Tone } from '../../lib/ui';
+import { Badge, Band, ErrorNote, KeyValues, Loading, PageHeader, Section, StatusMark, UtcTime, type Tone } from '../../lib/ui';
+import { CardTable } from '../conditions/kit';
 import type { ScreenProps } from '../contract';
 import { Actor, Chips, Exact, Fingerprint, HowToChange, Unset, listOf, own } from '../credentials/kit';
 import type { PolicyAnswer, PolicyLogAnswer } from '../credentials/types';
@@ -18,6 +19,8 @@ import type { PolicyAnswer, PolicyLogAnswer } from '../credentials/types';
 // ── /policy ──────────────────────────────────────────────────────────────────────────────
 
 type Version = NonNullable<PolicyLogAnswer['versions']>[number];
+type LegacyFloor = NonNullable<PolicyAnswer['legacy_floors']>[number];
+type NamedFloor = LegacyFloor & { broken: string[]; unreported: string[] };
 
 /** What each of R-BTN-189's guarantees promises, in one sentence. A name the read carries and
  *  this table does not is still drawn, by its exact name, with no promise invented for it. */
@@ -34,8 +37,7 @@ export type GuaranteeState = 'floor-holds' | 'floor-broken' | 'floor-unreported'
 
 export interface GuaranteeRow { name: string; state: GuaranteeState }
 
-/** Every guarantee the read names and every floor, each under one state. The inputs are the
- *  read's computed `guarantees` and its `floors` list alone: no preset name, no document knob. */
+/** Every guarantee the read names, including those required by either source of floors. */
 export function guaranteeRows(guarantees: unknown, floors: unknown): GuaranteeRow[] {
   const computed = guarantees !== null && typeof guarantees === 'object' && !Array.isArray(guarantees) ? guarantees as Record<string, unknown> : {};
   const required = listOf<unknown>(floors).filter((f): f is string => typeof f === 'string');
@@ -53,33 +55,40 @@ const STATE_WORDS: Record<GuaranteeState, { tone: Tone; badge: string; text: str
   'floor-unreported': { tone: 'warn', badge: 'REQUIRED — NOT REPORTED', text: 'A required floor whose state this read does not report.' },
   'floor-holds': { tone: 'ok', badge: 'REQUIRED — HOLDS', text: 'A required floor: Baton refuses a policy change that would break it.' },
   provided: { tone: 'ok', badge: 'OPTIONAL — PROVIDED', text: 'Not required here. The current policy happens to provide it; a later change may drop it.' },
-  'not-provided': { tone: 'mut', badge: 'OPTIONAL — NOT PROVIDED', text: 'Not required here, and the current policy does not provide it. Nothing is blocked.' },
+  'not-provided': { tone: 'mut', badge: 'OPTIONAL — NOT PROVIDED', text: 'The current policy does not provide it. This does not block work.' },
 };
 const ORDER: GuaranteeState[] = ['floor-broken', 'floor-unreported', 'floor-holds', 'provided', 'not-provided'];
 
-function Requires({ rows, repository }: { rows: GuaranteeRow[]; repository: string }) {
+function Requires({ rows, documentFloors, legacy, repository }: { rows: GuaranteeRow[]; documentFloors: string[]; legacy: NamedFloor[]; repository: string }) {
   const of = (state: GuaranteeState) => rows.filter((r) => r.state === state);
   const floors = rows.filter((r) => r.state.startsWith('floor-'));
-  const broken = of('floor-broken');
-  const unreported = of('floor-unreported');
+  const documentRows = floors.filter((r) => documentFloors.includes(r.name));
+  const broken = documentRows.filter((r) => r.state === 'floor-broken');
+  const unreported = documentRows.filter((r) => r.state === 'floor-unreported');
+  const brokenLegacy = legacy.filter((f) => f.broken.length > 0);
+  const unreportedLegacy = legacy.filter((f) => f.broken.length === 0 && f.unreported.length > 0);
   const optional = rows.length - floors.length;
   const rules = pathOrNull('repository/rules', { repository });
   return (
     <Section title="What this policy requires" hint="Computed by Baton from the policy and facts in force now, not from a preset’s name.">
-      {broken.length > 0 ? (
+      {broken.length + brokenLegacy.length > 0 ? (
         <Band tone="bad">
-          <p><strong>{count(broken.length, 'required floor')} {broken.length === 1 ? 'is' : 'are'} broken:</strong>{' '}
-            {broken.map((r, i) => <span key={r.name}>{i ? ', ' : ''}<Text mono value={r.name} /></span>)}.</p>
-          <p>While a floor is broken, Baton refuses claims on tickets that reach this repository and releases the claims already held there. Restore the guarantee’s conditions to resume work.</p>
+          {broken.length > 0 ? (
+            <p><strong>Broken document floors:</strong> <Chips values={broken.map((r) => r.name)} /></p>
+          ) : null}
+          {brokenLegacy.map((f) => <p key={f.name}><strong>Broken legacy floor:</strong> <Text mono value={f.name} /> — <Chips values={f.broken} /></p>)}
+          <p>While a floor is broken, Baton refuses claims and advances on tickets that reach this repository and releases the claims already held there. Restore the guarantee’s conditions to resume work.</p>
         </Band>
       ) : null}
       <ul className="requires">
         <li>
-          <strong>Required floors: {floors.length}.</strong>{' '}
-          {floors.length === 0 ? 'This repository requires no guarantee, so no floor can block work.'
+          <strong>Document floors: {documentRows.length}.</strong>{' '}
+          {documentRows.length === 0 ? 'The policy document requires no guarantee.'
             : broken.length + unreported.length === 0 ? 'Each one holds.'
-              : `${broken.length} broken, ${unreported.length} not reported, ${of('floor-holds').length} holding.`}
+              : `${broken.length} broken, ${unreported.length} not reported, ${documentRows.length - broken.length - unreported.length} holding.`}
         </li>
+        {legacy.length > 0 ? <li><strong>Legacy named floors: {legacy.length}.</strong>{' '}
+          {brokenLegacy.length} broken, {unreportedLegacy.length} not reported, {legacy.length - brokenLegacy.length - unreportedLegacy.length} holding.</li> : null}
         <li>
           <strong>Optional guarantees: {optional}.</strong>{' '}
           {optional === 0 ? 'Every guarantee the read names is required.'
@@ -127,8 +136,7 @@ const KNOBS: readonly [key: string, label: string, meaning: string][] = [
   ['approvers.members', 'Who approves a change to people and grants', 'Adding or removing owners, members and runner grants needs one of these approvers.'],
   ['human_key', 'Minimum for a human-only key', '“hardware” asks for a verified hardware key; “any” accepts any human-only key.'],
   ['merge.trusted', 'Merges go through a trusted merge leg', 'When true, no workflow commits to the default branch except through the merge leg.'],
-  ['merge.reviews.count', 'Reviews a merge needs', 'Reviews of the exact head, each from its own run of a review leg.'],
-  ['merge.checks', 'Checks before a merge', '“required” or “optional”.'],
+  ['merge.reviews', 'Reviews a merge needs', 'The count of reviews of the exact head, each from its own run of a review leg.'],
   ['paths.control', 'Who lands a control file', '“any”, “approval” (the merge leg with a person’s approval) or “human”.'],
   ['paths.tickets', 'Ticket changes', '“approval” means a ticket change needs a person’s approval; “any” means it does not.'],
   ['tickets.created', 'A ticket a runner creates', '“filed” lands directly; “proposed” waits for a person.'],
@@ -154,12 +162,13 @@ function KnobValue({ value }: { value: unknown }) {
 function Permits({ document }: { document: unknown }) {
   return (
     <Section title="What the current policy permits" hint="The values in force, read from the document below.">
-      <Table<(typeof KNOBS)[number]>
+      <CardTable<(typeof KNOBS)[number]>
         label="Policy settings in force"
         rows={KNOBS}
+        empty="No policy settings to display."
         rowKey={([key]) => key}
         columns={[
-          { head: 'Setting', rowHeader: true, width: '30%', cell: ([key, label]) => <>{label}<div className="sub-line">key <Text mono value={key} /></div></> },
+          { head: 'Setting', rowHeader: true, cell: ([key, label]) => <>{label}<div className="sub-line">key <Text mono value={key} /></div></> },
           { head: 'In force', cell: ([key]) => <KnobValue value={knobOf(document, key)} /> },
           { head: 'What it means', cell: ([, , meaning]) => <span className="setting-meaning">{meaning}</span> },
         ]}
@@ -173,20 +182,29 @@ export function PolicyScreen({ params }: ScreenProps) {
   const policy = useRead<PolicyAnswer>(`/v1/repositories/${repository}/policy`);
   const log = useRead<PolicyLogAnswer>(`/v1/owner/${repository}/policy/log`);
   return (
-    <>
+    <div className="repository-settings">
       <PageHeader title="Policy" sub="What this repository requires before authority or trust changes, and what the current version permits. Held in Baton, never in git." />
       <ReadGate read={policy} entity="policy" id={params.repository}>
         {(p) => {
           const versions = [...listOf<Version>(log.data?.versions)].sort((a, b) => b.version - a.version);
           const current = versions.find((v) => v.version === p.version);
           const floors = listOf<string>(p.floors);
-          const legacyFloors = listOf<NonNullable<PolicyAnswer['legacy_floors']>[number]>(p.legacy_floors);
-          const rows = guaranteeRows(p.guarantees, p.floors);
+          const legacyFloors: NamedFloor[] = listOf<LegacyFloor>(p.legacy_floors).map((floor) => {
+            // Both floor sources use the same live map, not the unreliable legacy broken_guarantees field.
+            const states = guaranteeRows(p.guarantees, floor.guarantees);
+            return { ...floor, broken: states.filter((r) => r.state === 'floor-broken').map((r) => r.name),
+              unreported: states.filter((r) => r.state === 'floor-unreported').map((r) => r.name) };
+          });
+          const rows = guaranteeRows(p.guarantees, [...floors, ...legacyFloors.flatMap((f) => listOf<string>(f.guarantees))]);
           return (
             <>
-              <Requires rows={rows} repository={params.repository} />
+              <Requires rows={rows} documentFloors={floors} legacy={legacyFloors} repository={params.repository} />
               <Guarantees rows={rows} />
               <Permits document={p.policy} />
+              <Section title="Stored but not yet enforced">
+                <KeyValues rows={[[<>Merge checks (<code>merge.checks</code>)</>, <KnobValue value={knobOf(p.policy, 'merge.checks')} />]]} />
+                <p className="mut">This setting is not enforced by Baton yet, even if it is set to “required” (B-140).</p>
+              </Section>
               <Section title="In force">
                 <KeyValues rows={[
                   ['version', <Text mono value={p.version} />],
@@ -195,33 +213,36 @@ export function PolicyScreen({ params }: ScreenProps) {
                   ['last preset applied', current ? (current.preset == null ? <span className="mut">none — set knob by knob</span> : <Text mono value={current.preset} />) : <span className="mut">—</span>],
                   ['hash', <Fingerprint value={p.hash} />],
                 ]} />
-                <p className="mut">A preset writes a set of values once. The policy may have changed since, so the guarantees above are computed from the document and never from the preset’s name.</p>
+                <p className="mut">A preset writes a set of values once. The guarantees above are computed from the policy and facts in force now, never from the preset’s name.</p>
                 <HowToChange ids={['policySet', 'policyApply', 'policyFloorAdd']} summary="Commands that change the policy or add a floor">
                   <p>A change names the version it builds on; one that would break a floor is refused.</p>
                 </HowToChange>
               </Section>
               <Section title="Floors" count={floors.length} hint="The exact names in the policy’s floors list.">
-                <Table
+                <CardTable
                   label="Floors"
                   rows={floors}
                   rowKey={(name) => name}
-                  empty="No floor is set: this repository requires no guarantee."
+                  empty="No floor is set in the policy document."
                   columns={[{ head: 'Guarantee', rowHeader: true, cell: (name) => <Text mono value={name} /> }]}
                 />
               </Section>
               {legacyFloors.length > 0 && (
                 <Section title="Legacy named floors" count={legacyFloors.length} hint="These rows are still enforced under the legacy rules. To remove a row by name, use a policy approver key that also meets its removal requirement.">
-                  <Table
+                  <CardTable
                     label="Legacy named floors"
                     rows={legacyFloors}
+                    empty="No legacy named floors."
                     rowKey={(floor) => floor.name}
                     columns={[
                       { head: 'Name', rowHeader: true, cell: (floor) => <Text mono value={floor.name} /> },
                       { head: 'Guarantees', cell: (floor) => <Chips values={floor.guarantees} /> },
                       { head: 'Removal requires', cell: (floor) => floor.remove_by === 'human' ? 'Human-only key' : 'Owner key' },
-                      { head: 'Status', cell: (floor) => floor.broken_guarantees.length
-                        ? <><Badge tone="bad">Blocking claims</Badge> <Chips values={floor.broken_guarantees} /></>
-                        : <Badge tone="ok">Met</Badge> },
+                      { head: 'Status', cell: (floor) => <>
+                        {floor.broken.length > 0 ? <><Badge tone="bad">Blocking work</Badge> <Chips values={floor.broken} /></> : null}
+                        {floor.unreported.length > 0 ? <><Badge tone="warn">Not reported</Badge> <Chips values={floor.unreported} /></> : null}
+                        {floor.broken.length + floor.unreported.length === 0 ? <Badge tone="ok">Met</Badge> : null}
+                      </> },
                     ]}
                   />
                   <HowToChange ids={['policyFloorLegacyRemove']} />
@@ -234,7 +255,7 @@ export function PolicyScreen({ params }: ScreenProps) {
               </Section>
               <Section title="Versions" count={log.data ? versions.length : undefined} hint="Newest first.">
                 {log.data === undefined ? (log.error ? <ErrorNote error={log.error} what="The policy log" /> : <Loading what="the versions" />) : (
-                  <Table<Version>
+                  <CardTable<Version>
                     label="Policy versions"
                     rows={versions}
                     rowKey={(v) => v.version}
@@ -256,6 +277,6 @@ export function PolicyScreen({ params }: ScreenProps) {
           );
         }}
       </ReadGate>
-    </>
+    </div>
   );
 }

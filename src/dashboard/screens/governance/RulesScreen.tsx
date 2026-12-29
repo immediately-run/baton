@@ -1,14 +1,15 @@
 // Rules draws owner settings, bars and consents from the same grants read as Access. Each
 // setting leads with a plain name, its value in force with readable units and what it decides;
 // the exact key, the stored value and the signed commands are one disclosure away (§11.4,
-// S-BTN-477). A value the read does not carry is "Unset": the page names no default, because
-// the read reports none. Implementation names (`remind_after_s`, `required_bars`) stay as keys.
+// S-BTN-477). An unset value does not imply a default; retry is known to use a built-in default
+// (R-BTN-122). Implementation names (`remind_after_s`, `required_bars`) stay as keys.
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { Definition } from '../../lib/Definition';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
-import { KeyValues, PageHeader, RelTime, Section, StatusMark, Table, UtcTime } from '../../lib/ui';
+import { KeyValues, PageHeader, RelTime, Section, StatusMark, UtcTime } from '../../lib/ui';
+import { CardTable } from '../conditions/kit';
 import type { ScreenProps } from '../contract';
 import { Actor, Chips, Exact, HowToChange, NotBuiltBand, Seconds, Unset, YesNo, listOf, own, secondsInUnits, useGrants } from '../credentials/kit';
 import type { BarRow, DependencyConsentRow, GrantsAnswer } from '../credentials/types';
@@ -17,7 +18,7 @@ export function RulesScreen({ params, repository }: ScreenProps) {
   const read = useGrants(params.repository);
   const policy = pathOrNull('repository/policy', { repository: params.repository });
   return (
-    <>
+    <div className="repository-settings">
       <PageHeader title="Rules" sub="How this repository operates: its settings in force, the restrictions on its runners and the dependencies it has consented to." />
       <p className="page-note mut">
         Rules are operating settings an owner changes one at a time. {policy ? <Link to={policy}>Policy</Link> : 'Policy'} is the separate versioned document
@@ -32,7 +33,7 @@ export function RulesScreen({ params, repository }: ScreenProps) {
           </>
         )}
       </ReadGate>
-    </>
+    </div>
   );
 }
 
@@ -79,7 +80,7 @@ export function retryInWords(held: unknown): string | null {
 }
 
 function SettingValue({ name, value }: { name: string; value: unknown }) {
-  if (value === null || value === undefined) return <Unset />;
+  if (value === null || value === undefined) return <Unset why={name === 'retry' ? 'Baton uses its built-in retry default; this read does not report its value.' : undefined} />;
   if (typeof value === 'boolean' || (FLAG_SETTINGS.has(name) && (value === 0 || value === 1))) return <YesNo value={value} />;
   if (name.endsWith('_s') && typeof value === 'number') return <Seconds value={value} />;
   const held = heldOf(value);
@@ -105,13 +106,13 @@ function Settings({ settings, repository }: { settings: Record<string, unknown>;
   return (
     <>
       <Section title="Owner settings" count={rows.length} hint="The value in force for each setting an owner controls.">
-        <Table<[string, unknown]>
+        <CardTable<[string, unknown]>
           label="Owner settings"
           rows={rows}
           rowKey={([k]) => k}
           empty="The read carries no owner setting."
           columns={[
-            { head: 'Setting', rowHeader: true, width: '24%', cell: ([k]) => {
+            { head: 'Setting', rowHeader: true, cell: ([k]) => {
               const known = own(SETTINGS, k);
               return known ? <>{known[0]}<div className="sub-line">key <Text mono value={k} /></div></> : <Text mono value={k} />;
             } },
@@ -162,7 +163,7 @@ function Bars({ data }: { data: GrantsAnswer }) {
   return (
     <>
       <Section title="Restrictions on runners (owner bars)" count={bars.length} hint="A bar keeps runners that carry its tag off the work it covers, in force or scheduled.">
-        <Table<BarRow>
+        <CardTable<BarRow>
           label="Owner bars"
           rows={bars}
           rowKey={(b, i) => `${b.id}-${i}`}
@@ -185,7 +186,7 @@ function Bars({ data }: { data: GrantsAnswer }) {
         <Definition term="Bar" />
       </Section>
       <Section title="Required bars" count={required.length} hint="A leg they cover must bar a tag with the prefix.">
-        <Table<RequiredBarRow>
+        <CardTable<RequiredBarRow>
           label="Required bars"
           rows={required}
           rowKey={(_, i) => i}
@@ -214,7 +215,7 @@ function Consents({ data }: { data: GrantsAnswer }) {
   return (
     <>
       <Section title="Dependency consents" count={consents.length} hint="Repositories whose tickets may depend on this repository’s, though they see less of it.">
-        <Table<DependencyConsentRow>
+        <CardTable<DependencyConsentRow>
           label="Dependency consents"
           rows={consents}
           rowKey={(c, i) => `${c.repository}-${i}`}
@@ -234,7 +235,7 @@ function Consents({ data }: { data: GrantsAnswer }) {
         </Exact>
       </Section>
       <Section title="Code repositories" count={code.length} hint="The forge repositories this repository’s owners list for its tickets’ work.">
-        <Table<CodeRepoRow>
+        <CardTable<CodeRepoRow>
           label="Code repositories"
           rows={code}
           rowKey={(c, i) => `${c.path}-${i}`}
