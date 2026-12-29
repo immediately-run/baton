@@ -16,6 +16,7 @@ import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, pl
 import { readLegInputs } from '../../src/runner/contracts';
 import { stdSchema } from '../../src/shared/std.mjs';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
+import { rewindPendingAnswerIdMigration } from '../lib/pendingAnswerIdMigration';
 
 const T0 = Date.parse('2026-11-04T09:00:00Z');
 const REVIEWED: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
@@ -174,6 +175,35 @@ it('answers a visit with no question and supplies a valid decision to the next r
   expect(checked).toMatchObject([{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: {
     id: 'decide-1', leg: 'decide', option: 'adjudicated', reached: 'adjudicated', answered_by: `owner:${owner.fingerprint}`,
   } }]);
+});
+
+it.each([
+  { case: 'keeps a supplied id', given: { id: 'my-own-id' }, expected: 'my-own-id', legacy: false },
+  { case: 'defaults an omitted id', given: {}, expected: 'decide-1', legacy: false },
+  { case: 'defaults the id of a pre-migration answer', given: {}, expected: 'decide-1', legacy: true },
+])('$case when a claim defers an answer', async ({ given, expected, legacy }) => {
+  git.add('D', {}, placed('reviewed', REVIEWED, [['fix', 'ready']]));
+  expect((await git.postWithHistory(['D'])).status).toBe(200);
+  const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const claim = await claimItem('vm-a', secret, { ticket_id: 'docs:D' });
+  expect(claim).toMatchObject({ status: 200 });
+
+  const p = answerPlan('docs:D', 'adjudicated');
+  expect(await keyCall(owner, p.path, { ...p.body, value: { ...p.body.value, leg: 'decide', ...given } }))
+    .toMatchObject({ status: 200, json: { reached: 'adjudicated', deferred: true } });
+  if (legacy) {
+    await withCore((core) => {
+      rewindPendingAnswerIdMigration(core.store);
+      core.migrate();
+    });
+  }
+  const output = () => rows(`SELECT json_extract(value_json, '$.id') AS id FROM leg_outputs WHERE ticket_id = ? AND name = 'answer'`, 'docs:D');
+  await tick();
+  expect(await output()).toEqual([]);
+
+  expect(await endClaim('vm-a', secret, claim.json.claim_id, { end_reason: 'released:requested' })).toMatchObject({ status: 200 });
+  await tick();
+  expect(await output()).toEqual([{ id: expected }]);
 });
 
 it('rejects a plain std:decision@1 schema violation without writing decision state', async () => {
