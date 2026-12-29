@@ -10,6 +10,8 @@ import { authenticated, verifySigned } from './principal';
 import { holderTicket, liveRepoParam, requireGrant, runnerSecret } from './kit';
 import { noteIdle, type IdleDetail } from '../idleReasons';
 import { requireRunnerKeyPolicy, runnerKeyAllowed } from '../runnerKeyPolicy';
+import { matchAction } from '../actions';
+import { authorize } from '../reads/kit';
 
 type RunnerAuthCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'admin'>;
 type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config' | 'queueHealth'>;
@@ -360,14 +362,17 @@ async function claimControl(core: Pick<BatonCore, 'sql' | 'admin'>, ticket: stri
 }
 
 export async function probeRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'sql' | 'resources'>, req: Request, url: URL): Promise<Response | null> {
-  if (req.method !== 'POST' || url.pathname !== '/v1/probe/readings') return null;
-  // R-BTN-53, R-BTN-101: a probe key's readings, on any registered instance.
-  if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a probe key');
-  const signed = await verifySigned(core, req);
-  const kind = core.sql<{ kind: string }>('SELECT kind FROM credentials WHERE id = ?', signed.cred)[0]?.kind;
-  if (kind !== 'probe') throw new BatonError('forbidden', 'only a probe key posts here (R-BTN-57: one role per key)');
-  const out = core.resources.post({ kind: 'probe', fingerprint: signed.cred }, await readJson(signed.req), null);
-  return json(out);
+  const action = matchAction(req.method, url.pathname)?.action;
+  if (action?.id === 'probe.readings.post') {
+    // R-BTN-53, R-BTN-101: a probe key's readings, on any registered instance.
+    if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a probe key');
+    const signed = await verifySigned(core, req);
+    const kind = core.sql<{ kind: string }>('SELECT kind FROM credentials WHERE id = ?', signed.cred)[0]?.kind;
+    if (kind !== 'probe') throw new BatonError('forbidden', 'only a probe key posts here (R-BTN-57: one role per key)');
+    authorize({ kind: 'protocol', role: 'probe' }, action, 'instance');
+    return json(core.resources.post({ kind: 'probe', fingerprint: signed.cred }, await readJson(signed.req), null));
+  }
+  return null;
 }
 
 /** B-244: an idle refusal may queue a notification, but never commits the refused claim's

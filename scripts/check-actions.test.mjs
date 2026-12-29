@@ -83,7 +83,9 @@ test('B-25: removing the signed owner resolve fails although the dashboard resol
 test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
   const sources = routeSources();
   for (const [file, ids] of [
-    ['index.ts', ['admin.repo.purge']],
+    ['index.ts', ['admin.repo.purge', 'runner.register']],
+    ['public.ts', ['session.login', 'sequence.next']],
+    ['runner.ts', ['probe.readings.post']],
     ['admin.ts', writeDispatches(sources['admin.ts']).map(({ id }) => id)],
     ['session.ts', writeDispatches(sources['session.ts']).map(({ id }) => id)],
     ['sync.ts', writeDispatches(sources['sync.ts']).map(({ id }) => id)],

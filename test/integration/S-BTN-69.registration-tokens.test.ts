@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { call as hostCall } from '#host';
 import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, seedNarrowedEnrollmentGrant, seedRunnerFault, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
 import type { BatonCore } from '../../src/core/baton';
+import { matchAction } from '../../src/core/actions';
+import { validate } from '../../src/shared/schema.mjs';
 import { RunnerFaults } from '../../src/core/runnerFaults';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
@@ -19,7 +21,9 @@ async function register(token: string, body: unknown, bearer?: string) {
   const headers = { 'Content-Type': 'application/json', Authorization: bearer ? `Bearer ${bearer}` : `Baton-Token ${token}`,
     ...(bearer ? { 'Baton-Registration-Token': token } : {}) };
   const res = await hostCall(new Request(`${ORIGIN}/v1/register`, { method: 'POST', headers, body: JSON.stringify(body) }));
-  return { status: res.status, json: await res.json() as { api_key: string; credential_id: string; grant: unknown } };
+  const json = await res.json() as { api_key: string; credential_id: string; grant: unknown };
+  if (res.ok) expect(validate(matchAction('POST', '/v1/register')!.action.output!, json)).toEqual([]);
+  return { status: res.status, json };
 }
 
 beforeEach(async () => {

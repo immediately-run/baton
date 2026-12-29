@@ -19,6 +19,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Sequences } from '../../src/core/sequences';
+import { matchAction } from '../../src/core/actions';
+import { validate } from '../../src/shared/schema.mjs';
 import type { Row } from '../../src/core/ports';
 import { call as hostCall, HOST } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
@@ -39,10 +41,13 @@ let syncKey: TestKey;
 /** A take, signed by `key` at the core's clock: `POST …/sequences/{kind}/next`. */
 async function take(key: TestKey, repository: string, kind: string, body?: unknown) {
   const created = Math.floor((await withCore((c) => c.now())) / 1000);
-  const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/repositories/${repository}/sequences/${encodeURIComponent(kind)}/next`, {
+  const path = `/v1/repositories/${repository}/sequences/${encodeURIComponent(kind)}/next`;
+  const res = await hostCall(await signedRequest(key, ORIGIN + path, {
     created, method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }));
-  return { status: res.status, json: (await res.json()) as Record<string, any> };
+  const json = (await res.json()) as Record<string, any>;
+  if (res.ok) expect(validate(matchAction('POST', path)!.action.output!, json)).toEqual([]);
+  return { status: res.status, json };
 }
 
 /** An ed25519 key ssh-keygen makes: its private file is a file the CLI itself signs with. */

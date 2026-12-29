@@ -139,6 +139,32 @@ const SYNC_DEPENDENCY = {
 /** @type {Action[]} */
 export const ACTIONS = [
   {
+    id: 'sequence.next', summary: 'Allocate the next number of an arena sequence.',
+    effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/sequences/{kind}/next' },
+    callers: [RUNNER, OWNER, ADMIN, SYNC], delegated: false,
+    input: object({ floor: NULLABLE_INT, for: NULLABLE_TEXT }),
+    output: object({ kind: STR, number: INT, home: object({ forge: STR, path: STR, webBase: NULLABLE_TEXT }, ['forge', 'path', 'webBase']) }, ['kind', 'number', 'home']),
+  },
+  {
+    id: 'session.login', summary: 'Exchange a one-time link or verified Access email for a dashboard session cookie.',
+    effect: 'write', http: { method: 'POST', path: '/v1/login' }, callers: [{ principal: 'public', scope: 'instance' }], delegated: false,
+    input: object({ token: STR, access: { type: 'boolean', const: true } }), output: OK,
+  },
+  {
+    id: 'runner.register', summary: 'Register or re-key a runner using a registration token.',
+    effect: 'write', http: { method: 'POST', path: '/v1/register' }, callers: [{ principal: 'token', scope: 'instance' }], delegated: false,
+    input: object({ name: STR, public_key: STR, api_key: { type: 'boolean', const: true } }, ['name']),
+    output: object({ credential_id: STR, grant: object({ repository_id: STR, capabilities: STRINGS,
+      accepted_at: INT, expires_at: NULLABLE_INT }, ['repository_id', 'capabilities', 'accepted_at', 'expires_at']), api_key: STR }, ['credential_id', 'grant']),
+  },
+  {
+    id: 'probe.readings.post', summary: 'Report resource instance readings from a probe.',
+    effect: 'write', http: { method: 'POST', path: '/v1/probe/readings' }, callers: [{ principal: 'probe', scope: 'instance' }], delegated: false,
+    input: object({ readings: { type: 'array', items: object({ instance: STR, kind: STR, available: BOOL,
+      until: INT, valid_for_s: INT, valid_for: INT, detail: JSON_VALUE }, ['instance']) } }, ['readings']),
+    output: object({ ...OK.properties, refused: { type: 'array', items: object({ instance: STR, code: STR, message: STR }, ['instance', 'code']) } }, ['ok', 'refused']),
+  },
+  {
     id: 'sync.head', summary: 'Read the accepted head and unconfirmed completions for the sync arena.',
     effect: 'read', http: { method: 'GET', path: '/v1/sync/head' }, callers: [SYNC], delegated: false,
     input: object({ repository: STR }), output: object(SYNC_HEAD, ['sha', 'unconfirmed']),

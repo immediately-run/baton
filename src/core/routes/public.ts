@@ -6,13 +6,17 @@ import { checkSequenceTake, COURSE_ID, SEQUENCE_KIND, repositoryOf } from '../va
 import { boardView } from '../views';
 import type { SessionLinkView } from '../links';
 import type { ReadCall, ReadPrincipal } from '../reads/kit';
-import { liveRepoParam, pathSegment, requireGrant, runnerSecret, ticketOf } from './kit';
+import { liveRepoParam, pathSegment, runnerSecret, ticketOf } from './kit';
 import { requireRunnerKeyPolicy } from '../runnerKeyPolicy';
 import { authenticated } from './principal';
 import { forgeCoordinates } from '../registry';
+import { matchAction, type Matched } from '../actions';
+import { authorize } from '../reads/kit';
 
 export async function publicRoute(core: Pick<BatonCore, 'admin'>, req: Request, url: URL, principal: { accessEmail: string | null }): Promise<Response | null> {
-  if (req.method === 'POST' && url.pathname === '/v1/login') {
+  const action = matchAction(req.method, url.pathname)?.action;
+  if (action?.id === 'session.login') {
+    authorize({ kind: 'protocol', role: 'public' }, action, 'instance');
     // R-BTN-155, R-BTN-16: exchange a link token or verified Access email for the session cookie — `__Host-`,
     // host-only, Secure, HttpOnly, SameSite=Strict, at most 12 hours.
     const value = await core.admin.login(await readJson(req), principal.accessEmail);
@@ -32,11 +36,17 @@ export async function publicRoute(core: Pick<BatonCore, 'admin'>, req: Request, 
  * recorded, never trusted.
  */
 export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'store' | 'sequences' | 'instance' | 'config'>, req: Request, url: URL): Promise<Response | null> {
-  const m = /^\/v1\/repositories\/([^/]+)\/sequences\/([^/]+)\/next$/.exec(url.pathname);
-  if (!m || req.method !== 'POST') return null;
-  const seg = pathSegment;
-  const { id: repo } = liveRepoParam(core.registry, seg(m[1]));
-  const kind = seg(m[2]);
+  const hit = matchAction(req.method, url.pathname);
+  const action = hit?.action;
+  if (action?.id === 'sequence.next') {
+    return takeSequence(core, req, hit!);
+  }
+  return null;
+}
+
+async function takeSequence(core: Parameters<typeof sequenceRoute>[0], req: Request, { action, params }: Matched): Promise<Response> {
+  const { id: repo } = liveRepoParam(core.registry, pathSegment(params.repository));
+  const kind = pathSegment(params.kind);
   if (!SEQUENCE_KIND.test(kind)) throw new BatonError('invalid-params', 'kind: must match ' + SEQUENCE_KIND);
   // The same principals the repository's reads take (blocksRoute), with the repository's sync
   // key beside them: a sync credential files tickets too, and its key is never a runner's.
@@ -44,8 +54,8 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
   // (front.ts's verifyRunner) — takes numbers only where R-BTN-58's grant binds it, exactly as
   // blocksRoute checks the same path (review round 1, finding 1: the bearer once skipped it).
   let cred = req.headers.get('X-Baton-Credential');
-  let actor = `runner:${cred ?? ''}`;
-  let runnerKey = true;
+  let role: 'runner' | 'owner' | 'admin' = 'runner';
+  let syncRepository: string | null = null;
   if (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
     const admins = await core.admin.adminFingerprints();
     // The signed request's body is put back by the verifier: read it from the returned request.
@@ -53,18 +63,19 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
     req = v.req;
     cred = v.cred;
     const sync = core.registry.syncKey(cred);
-    if (admins.has(cred)) { actor = `admin:${cred}`; runnerKey = false; }
-    else if (core.admin.ownerKey(cred)) {
-      if (!core.admin.owns(cred, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
-      actor = `owner:${cred}`;
-      runnerKey = false;
-    } else if (sync?.role === 'sync' && sync.repository === repo) { actor = 'sync'; runnerKey = false; }
-    else if (sync?.role === 'sync') throw new BatonError('forbidden', `this sync key serves ${sync.repository}, not ${repo}`);
+    if (admins.has(cred)) role = 'admin';
+    else if (core.admin.ownerKey(cred)) role = 'owner';
+    else if (sync?.role === 'sync') syncRepository = sync.repository;
     else if (sync) throw new BatonError('forbidden', `this key is ${sync.repository}'s ${sync.role} key, not ${repo}'s sync key`);
-    else actor = `runner:${cred}`;
   }
   if (!cred) throw new BatonError('unauthenticated', 'no principal');
-  if (runnerKey) requireGrant(core.store, cred, repo);
+  if (syncRepository !== null) {
+    authorize({ kind: 'sync', binding: { repository: syncRepository } }, action, { repository: repo, store: core.store,
+      refuse: () => new BatonError('forbidden', `this sync key serves ${syncRepository}, not ${repo}`) });
+  } else {
+    authorize({ kind: 'key', role, cred }, action, { repository: repo, access: { core, store: core.store }, runnerGrantOnly: true,
+      refuse: () => new BatonError('forbidden', role === 'runner' ? `the key is not granted on ${repo} (R-BTN-58)` : `this key does not own ${repo}`) });
+  }
   // An empty body legitimately carries neither field; a body that is not JSON is the caller's
   // error, never "no floor, no for" (review round 1, nit 2).
   const rawBody = await req.text();
@@ -77,7 +88,7 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
     }
   }
   const take = checkSequenceTake(body);
-  if (runnerKey) requireRunnerKeyPolicy(core.store, cred, repo);
+  if (syncRepository === null && role === 'runner') requireRunnerKeyPolicy(core.store, cred, repo);
   if (kind.startsWith('ticket-') && kind.length > 'ticket-'.length && req.headers.has(DIBBER_CLIENT_HEADER)) {
     const dibber = dibberClientVersionOf(req.headers.get(DIBBER_CLIENT_HEADER));
     const { min, recommended } = servedDibberVersions(core.config, core.instance.recommendedDibber());
@@ -86,6 +97,7 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
     }
   }
   const home = core.registry.get(repo)!;
+  const actor = syncRepository !== null ? 'sync' : `${role}:${cred}`;
   return json({ ...core.sequences.next(repo, kind, take.floor, actor, take.forTicket), home: forgeCoordinates(home) });
 }
 

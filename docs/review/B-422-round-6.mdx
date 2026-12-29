@@ -1,0 +1,17 @@
+---
+title: B-422 review round 6
+description: Disposition of the registry blockers after migrating registration, sign-in, probes and sequences.
+---
+
+[Baton #1032](https://github.com/immediately-run/baton/pull/1032) was reviewed at
+`0d6deb49a62330eaed4f74686ebd8ea5c3685064`. The
+[review](https://github.com/immediately-run/baton/pull/1032#pullrequestreview-6549902097)
+returned changes: five prior blockers and no new findings.
+
+| Finding | Disposition |
+|---|---|
+| [Registry and output contracts incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5089896138) | Partial. Add input and output metadata for registration, login, probe readings and sequence allocation. The previously missing outputs remain. |
+| [Dispatch and inventory incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5089896149) | Partial. The four migrated core routes dispatch by registry id; the dispatch-removal check covers each. Other runner and public routes, human keys, webhooks, roster, CLI and the old API route check remain. |
+| [Authorization and caller parity incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5089896157) | Partial. Sequence allocation uses `authorize` for owner reach, runner grant and sync binding. Login, registration and probes use it for the protocol principal without replacing their proof verifiers. Operator targeting, `own` scope and full caller parity remain. |
+| [CLI generation and grammar](https://github.com/immediately-run/baton/pull/1032#discussion_r5089896164) | Open. This commit does not change the CLI or its version floor. |
+| [Gate and rule promotion](https://github.com/immediately-run/baton/pull/1032#discussion_r5089896174) | Open. S-BTN-100 adds dispatch-removal coverage for the migrated routes. This is not full parity; G-BTN-120 and the vocabulary are unchanged. |
