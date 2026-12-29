@@ -1,0 +1,103 @@
+---
+title: Run the Baton cloud runner in Codex Cloud
+description: Set up a Codex Cloud environment and give it a prompt that hosts one short run of a Baton runner.
+---
+
+A Codex Cloud task can host one short run of a Baton runner, as a Claude Code cloud session does.
+Both use `scripts/cloud-runner.sh`. The runner tests one pull request and exits.
+
+**Status, 2026-12-29:** nobody has run this in Codex yet. The preflight ran outside Codex, in a
+clean shell without Claude Code installed. Every check passed except the hostname, because the key
+used there belongs to another host. [Check on the first run](#check-on-the-first-run) lists what is still unknown.
+
+**Only `run-tests` works.** It is the one `create-pr` leg that starts no agent. Every other leg needs
+the Codex harness from B-715.
+
+## 1. Set up the environment
+
+Baton must already know the host: a key granted on the arena for the hostname `codex-cloud-runner`,
+with the capability `create-pr`. [Register Baton](register-baton.mdx) shows how an owner grants one.
+
+In Codex, open **Settings > Codex Cloud > Environments** and edit the environment that hosts the
+runner. Republish it afterwards, and start a new task: a task that is already open keeps the old
+settings.
+
+| Setting | Value |
+|---|---|
+| Repository | `immediately-run/baton`, with permission to push |
+| Network secret | Key `BATON_TOKEN`; value, the bearer key granted to `codex-cloud-runner`; allowed domain `baton.immediately.run` |
+| Network, if restricted | Allow package manager domains, and add `github.com` and `api.github.com` |
+| Node | 22.13 or newer |
+| Machine | 4 CPUs and 16 GB. The suite takes about 40 minutes on that size; with 2 CPUs it will probably pass the 60-minute limit |
+
+Codex gives programs a placeholder for a network secret, and its proxy puts the real value into
+requests to the allowed domain. Never put the key in the prompt or in a plain environment variable.
+
+## 2. Give Codex this prompt
+
+````text
+Host one run of the Baton cloud runner. Do not work on any ticket yourself, and never print a credential or the environment.
+
+1. Run this:
+
+```bash
+set -eu
+cd "$HOME"
+[ -d baton-runner/.git ] || git clone https://github.com/immediately-run/baton.git baton-runner
+cd baton-runner
+git pull --ff-only
+npm ci
+git config -f "$HOME/runner.gitconfig" user.name codex-cloud-runner
+git config -f "$HOME/runner.gitconfig" user.email codex-cloud-runner@localhost
+cat > "$HOME/start-baton.sh" <<'EOF'
+cd "$HOME/baton-runner"
+exec env -u GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL="$HOME/runner.gitconfig" \
+  NODE_USE_ENV_PROXY=1 NODE_OPTIONS="${NODE_OPTIONS:-} --disable-warning=UNDICI-EHPA" \
+  BATON_HOSTNAME=codex-cloud-runner BATON_RUN_TESTS_TIMEOUT_S=3600 \
+  CLAUDE_CODE_SESSION_ID="codex-$(date +%s)" \
+  bash scripts/cloud-runner.sh --home "$PWD" --exit-when-idle-s 60 \
+  --until "$(date -u -d '+4 minutes' +%Y-%m-%dT%H:%M:%SZ)" "$@"
+EOF
+bash "$HOME/start-baton.sh" --check
+```
+
+2. If the check fails, report the failing line and stop. Do not work around it.
+3. If it passes, run: bash "$HOME/start-baton.sh"
+4. Do not end your turn while the runner is alive. Its pid and log are runner.pid and runner.log in ~/.cache/immediately-run/baton/cloud-runner/. Check every few minutes until the process exits, which can take about an hour.
+5. Report which ticket it claimed, how the leg ended and the exit code. Do not start a second run.
+````
+
+## What the settings do
+
+- **One leg.** The runner takes no new claim after four minutes and leaves after 60 idle seconds. A
+  leg already running finishes. It takes the first `run-tests` ticket in line; you cannot choose one.
+- **`CLAUDE_CODE_SESSION_ID`** is the name the script requires for the session, in Codex too. Baton
+  shows its value as the runner's session.
+- **The clean git and Node settings** keep the container's own settings out of the tests. In a
+  Claude cloud container those settings failed 98 tests on code that was fine. B-737 moves them
+  into the script.
+- **`BATON_RUN_TESTS_TIMEOUT_S=3600`** gives the suite 60 minutes instead of 30.
+
+## After the run
+
+A green result cannot merge until a Baton sync confirms it. If no sync starts by itself, start one:
+
+```sh
+gh workflow run baton-sync.yml -R immediately-run/baton
+```
+
+If `main` moves before the merge, the pull request needs its tests again.
+
+## Check on the first run
+
+- **Pushing to GitHub.** The clean git settings may leave out Codex's own GitHub login. The
+  preflight does a dry-run push, so a missing login fails there.
+- **Long runs.** OpenAI's guide gives no maximum task length, and does not say whether a process
+  survives the end of a turn. The prompt therefore tells Codex to wait.
+- **Draft pull requests.** A green result on a draft may fail at the last step, when Baton takes the
+  pull request out of draft. This is known for Claude cloud sessions (B-738) and untested in Codex.
+
+When one of these is settled, correct this page.
+
+OpenAI's guide: [Codex Cloud environments](https://learn.chatgpt.com/docs/environments/cloud-environments),
+read 2026-12-29. Its labels may change.
