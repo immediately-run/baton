@@ -116,7 +116,16 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const row = withEligible(cx, ticketRows(cx, repo).filter((r) => r.ticket_id === id))[0];
   const detail = ticketDetail(cx, repo, id, typeof shown.path === 'string' ? shown.path : null, call.sessionLink);
   const station = cx.sql<{ next_source: string; implied_station: string | null }>('SELECT next_source, implied_station FROM ticket_stations WHERE ticket_id = ?', id)[0];
-  const deps = cx.sql<{ depends_at: string }>('SELECT depends_at FROM tickets WHERE id = ?', id)[0];
+  const deps = cx.sql<{ depends_at: string; course_json: string | null }>(
+    `SELECT t.depends_at, c.course_json FROM tickets t LEFT JOIN courses c
+       ON c.repository_id = t.repository_id AND c.id = t.course_id WHERE t.id = ?`, id)[0];
+  // Current course captions for the summary only. Keep the exact station and leg ids
+  // authoritative, including when a custom course supplies no label or has changed.
+  const file = deps?.course_json ? JSON.parse(deps.course_json) : null;
+  const labels = (kind: 'stations' | 'legs', ids: unknown[]) => Object.fromEntries(ids.flatMap(key => {
+    const label = typeof key === 'string' ? file?.[kind]?.[key]?.label : null;
+    return typeof label === 'string' && label.trim() ? [[key, label]] : [];
+  }));
   const waits = (JSON.parse(deps?.depends_at ?? '[]') as PostedDependency[])
     .filter((d) => !d.leg && 'done' in d && d.done).map((d) => d.ticket);
   const needs = cx.core.blocks.outsideNeeds(id);
@@ -130,6 +139,12 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
       state: row.state, closed: row.closed, reasons: row.reasons, detail: row.detail,
+      // ticketRows has the repository order before filtering or any runner-specific offer view.
+      ...(row.ready_position != null ? { ready_position: row.ready_position } : {}),
+      labels: {
+        stations: labels('stations', [row.position?.station]),
+        legs: labels('legs', [row.position?.next_leg, detail.claim?.leg, row.detail.reported_leg]),
+      },
       // R-BTN-370: a dependency target's inherited urgency, beside its own.
       ...(row.inherited ? { inherited: row.inherited } : {}),
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),

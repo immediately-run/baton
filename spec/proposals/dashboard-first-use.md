@@ -2,7 +2,7 @@
 title: "Proposal: a dashboard and CLI with one public vocabulary"
 description: "Show what happened, what happens next and who can act. Specify command spellings, evidence, counts, navigation and accessible controls."
 ---
-**Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx), [B-733](../../tickets/B-733.mdx).
+**Status:** proposed; tickets: [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx), [B-733](../../tickets/B-733.mdx).
 
 The [dashboard information architecture](../../docs/context/ux.mdx) describes where each
 task belongs and how to explain a decision. The [walkthrough](../../docs/review/dashboard-first-use-2026-12-27.mdx) found that someone
@@ -87,34 +87,8 @@ the separate arena migration (B-358), registry project (B-422) or policy on alia
 
 ## 2. Ticket summary and history
 
-Take the primary state and secondary reasons from [§11.4](../BATON_SPEC/11-people.md#sec-11-4).
-Show a sentence using those facts, the assigned actor and current step if running, last
-recorded stage, next queued step if known, who can clear each impediment and the relevant
-permitted control or link. Keep the precise values available. Do not derive a different
-state from the latest event or a stage name.
-
-| Example input | First information to show |
-|---|---|
-| IR-300, `unconfirmed`, `fixed`, latest `run-tests` finished, `review` next | “The runner reported finishing run-tests. Waiting for a sync to confirm the report. Next step: review.” Link to Sync. Explain any separate block. |
-| Same ticket, `ready`, ready position 8 | “Ready for review · #8 in the repository queue.” No completion override. |
-| Running `implement`, next field also `implement` | “Running implement · runner #123 · 55 min.” Avoid predicting a second run. |
-| Waiting for a person, held or blocked | Show whose input, hold reason or required dependency and its target. Keep simultaneous causes visible. |
-| Backoff, sync wait or no selection | Show known retry time, missing observation or absence of a queued step. Never invent an ETA. |
-| Closed or missing data | State the recorded outcome and time, or identify what couldn't be loaded. Never treat missing data as success. |
-
-Separate a reported end from verified evidence ([§9.6](../BATON_SPEC/09-claims.md#sec-9-6)).
-`suspended:fixed` can be a handoff. Never infer test success, a merge, an owner decision
-or a unique route from it. Use the workflow's label where supplied, with the exact ID.
-Show queue position only from a matching scoped order; otherwise link to that queue.
-
-Put the validated source link and any already authorized structured evidence links by
-the title. Explain unavailable source or evidence. No ticket body or PR list ingestion,
-URL mining from messages, new forge calls or reliance on GitHub. Give distinct labels to
-the current session link, ticket source, evidence and logs. A missing session is neutral.
-Group adjacent repeated events by step, outcome and cause, showing times and count; retain
-individual events, actors, failures, last messages when recorded, exact timestamps, run
-IDs, durations and details. Don't collapse intervening decisions. Use “Ended at” and
-“Outcome”. Put raw data and CLI help behind named disclosures.
+Promoted to [§11.4, Ticket summary and history](../BATON_SPEC/11-people.md#sec-11-4)
+and [§14, Ticket progress fields](../BATON_SPEC/14-api.md#sec-14) by B-724.
 
 ## 3. Actions and Inbox
 

@@ -9,19 +9,51 @@ import { JsonText } from '../../lib/View';
 import { CliLine, ErrorNote, KeyValues, Loading, RelTime, Section, Table, UtcTime, useClock } from '../../lib/ui';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../../../shared/provenanceLabel.mjs';
 import { definitionOf } from '../../../shared/publicVocabulary.mjs';
-import { Chips, LeaseBar, RunnerLink, StateMark, reasonOf } from './parts';
+import { Chips, LeaseBar, PositionName, RunnerLink, StateMark, reasonOf } from './parts';
 import { Capacity } from '../courses/Capacity';
 import { AcknowledgeFinding } from './TicketControls';
 import type { BlocksAnswer, TicketShow } from './types';
 
-export function TicketStatus({ ticket: t, repository, blocks }: { ticket: TicketShow; repository: string; blocks: Read<BlocksAnswer> }) {
+const legName = definitionOf('leg')!.term.toLowerCase();
+const stationName = definitionOf('station')!.term;
+
+function Evidence({ ticket: t, outputs }: { ticket: TicketShow; outputs: string[] }) {
+  const links = useLinkContext();
+  const refs = new Map<string, string>();
+  const add = (value: unknown, name: string) => {
+    if (typeof value === 'string' && value && !refs.has(value)) refs.set(value, name);
+  };
+  add(t.station?.handoff_url, 'Hand-off');
+  for (const url of t.resume?.prs ?? []) add(url, 'Reported PR');
+  for (const item of t.evidence ?? []) add(item.ref, item.kind);
+  for (const url of outputs) add(url, 'Recorded output');
+  const available = [...refs].filter(([url]) => safeHref(url, links));
+  const link = ([url, name]: [string, string]) => <div key={url}>
+    <ExtLink href={url} showHost><Text value={name} />: <Text value={url} /></ExtLink>
+  </div>;
+  return <>
+    {available.length ? available.slice(0, 2).map(link) : 'No evidence link available.'}
+    {available.length > 2 && <details><summary>More evidence links ({available.length - 2})</summary>{available.slice(2).map(link)}</details>}
+    {available.length < refs.size && <details><summary>References without an allowed link</summary>
+      {[...refs].filter(([url]) => !safeHref(url, links)).map(([ref, name]) =>
+        <div key={ref}><Text value={name} />: <Text mono value={ref} /></div>)}
+    </details>}
+  </>;
+}
+
+export function TicketStatus({ ticket: t, repository, blocks, outputs }: { ticket: TicketShow; repository: string; blocks: Read<BlocksAnswer>; outputs: string[] }) {
   const now = useClock();
   const links = useLinkContext();
-  const claim = t.claim;
+  const states = [t.state, ...(t.reasons ?? [])];
+  const claim = states.includes('running') && t.state !== 'closed' ? t.claim : null;
   const start = claim?.leg_started_at ?? claim?.claimed_at;
   const finished = t.state === 'closed';
   const next = t.position?.next_leg;
-  const states = [t.state, ...(t.reasons ?? [])];
+  const pending = states.includes('unconfirmed');
+  const ready = t.state === 'ready';
+  const queue = `${pathOf('repository/tickets', { repository })}?state=ready`;
+  const knownPosition = Number.isSafeInteger(t.ready_position) && (t.ready_position ?? 0) > 0;
+  const nextName = next && <PositionName id={next} labels={t.labels?.legs} />;
   const person = states.includes('waiting-person');
   const why = reasonOf(t, repository);
   const stored = blocks.data?.blocks ?? [];
@@ -33,25 +65,37 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
       || (kind === 'backoff' && t.state === 'backing-off') || (kind === 'waiting_on' && t.state === 'suspended')));
   return (
     <Section title="Current status">
+      {pending && <p>{why} <Link to={pathOf('repository/sync', { repository })}>Check Sync</Link></p>}
+      {ready && <p>Ready{nextName ? <> for {nextName}</> : null} · <Link to={queue}>
+        {knownPosition ? <>#{t.ready_position} in the repository queue</> : 'View repository queue'}</Link></p>}
+      {finished && <p>{why}{!t.detail?.end && ' · Outcome unavailable'}
+        {t.detail?.at == null ? ' · Closure time unavailable' : <> · <UtcTime at={t.detail.at} exact /></>}</p>}
       <KeyValues rows={[
         ['State', <StateMark state={t.state} />],
         ...(states.length > 1 ? [['Also', <Chips names={states.slice(1)} empty="none" />] as const] : []),
-        ...(!finished && !t.position && states.includes('suspended') ? [['Station', 'Unplaced'] as const] : []),
-        ...(t.position ? [['Station', <Text mono value={t.position.station} />] as const] : []),
-        ['Next leg', finished ? 'None — ticket finished' : next ? <Text mono value={next} /> : 'No leg is queued'],
+        ...(!finished && !t.position ? [[stationName, states.includes('suspended') ? 'Unplaced' : 'Position unavailable'] as const] : []),
+        ...(t.position ? [[`Last ${stationName.toLowerCase()}`, <PositionName id={t.position.station} labels={t.labels?.stations} />] as const] : []),
+        ...((next && (ready || next === claim?.leg)) ? [] : [[`Next ${legName}`, finished ? 'None — ticket finished' : nextName || (t.position ? `No ${legName} is queued` : 'Selection unavailable')] as const]),
         ...(t.overrides?.expedite ? [['Priority override', 'Expedited'] as const] : []),
         ...(claim && !finished ? [
           ['Runner', <RunnerLink runner={claim} repository={repository} />],
-          ['Running leg', <><Text mono value={claim.leg ?? 'Not recorded'} />{typeof start === 'number' && Number.isFinite(start) ? <> · {span(Math.max(0, now - start))} elapsed</> : null}{claim.alive === false ? ' · runner silent' : null}</>],
-          ['Session', claim.session_url ? <><ExtLink href={claim.session_url} kind="session" showHost join={claim.session_join === true ? claim.claim_id : null} />{!safeHref(claim.session_url, links, 'session') ? ' — reported link unavailable here' : null}</> : 'No session reported'],
+          [claim.run_id || claim.leg_started_at != null ? `Running ${legName}` : `Offered ${legName}`, <>
+            <PositionName id={claim.leg ?? 'Not recorded'} labels={t.labels?.legs} />
+            {typeof start === 'number' && Number.isFinite(start) ? <> · {span(Math.max(0, now - start))} elapsed{claim.leg_started_at == null ? ' since claim' : ''}</> : null}
+            {claim.alive === false ? ' · runner silent' : null}
+          </>],
+          ['Current session', claim.alive === false ? 'Runner silent' : claim.session_url ? <><ExtLink href={claim.session_url} kind="session" showHost join={claim.session_join === true ? claim.claim_id : null} />{!safeHref(claim.session_url, links, 'session') ? ' — reported link unavailable here' : null}</> : 'No session reported'],
         ] as const : []),
+        ['Ticket source', safeHref(t.web_url, links) ? <ExtLink href={t.web_url} showHost><Text mono value={t.path ?? t.web_url} /></ExtLink>
+          : <>Source link unavailable{t.path ? <> · <Text mono value={t.path} /></> : null}</>],
+        ['Evidence', <Evidence ticket={t} outputs={outputs} />],
       ]} />
       {!finished ? <div className="tp-reasons">
-        {person ? <p><Link to={decision}>Answer the outstanding decision</Link>{next ? <> for <Text mono value={next} /></> : null}</p> : null}
-        {why && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? (t.capacity ? 'One reported check · ' : 'Offer delay: ') : null}{why}</p> : null}
+        {person ? <p><Link to={decision}>View the outstanding decision</Link>{t.decisions?.length ? <> · Asked: <Chips names={t.decisions.map(d => d.asks)} /></> : null}</p> : null}
+        {why && !pending && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? (t.capacity ? 'One reported check · ' : 'Offer delay: ') : null}{why}</p> : null}
         {t.capacity && <Capacity capacity={t.capacity} repository={repository} />}
         {hold && t.state !== 'held' ? <p>{reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'held', detail: hold }, repository)}</p> : null}
-        {states.includes('awaiting-sync') && t.state !== 'awaiting-sync' ? <p>Waiting for a sync after the last claim ended.</p> : null}
+        {states.includes('awaiting-sync') && !pending ? <p>{t.state !== 'awaiting-sync' ? 'Waiting for a sync after the last claim ended. ' : null}<Link to={pathOf('repository/sync', { repository })}>Check Sync</Link></p> : null}
         {t.fence ? <p>A reaped claim’s fence is pending on <Text value={t.fence.hostname} />{t.fence.since != null ? <> · <RelTime at={t.fence.since} /></> : null}. Nothing can claim the ticket until the runner reports the fence or an administrator clears it.</p> : null}
         {blocks.error ? <ErrorNote error={blocks.error} what="The blocks read" /> : !blocks.data ? <Loading /> : null}
         {(stored.length > 0 || states.includes('blocked')) ? <>
@@ -71,7 +115,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
           return <details key={i}><summary>Other reported reason: <Text value={kind} /></summary><JsonText value={detail} /></details>;
         })}
         {t.waits_for?.length ? <p>Posted dependencies (must finish before any leg starts): {t.waits_for.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</p> : null}
-      </div> : why ? <p>{why}</p> : null}
+      </div> : null}
       <OpenItems t={t} repository={repository} />
     </Section>
   );

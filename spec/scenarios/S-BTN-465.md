@@ -10,5 +10,12 @@ The timeline reads newest first, with recorded attempts, outcomes, times, actors
 The override stream follows the ticket across renumberings and excludes events
 from other uses of the same id. Within each stream, ties on time sort by decreasing
 sequence even after paging and refresh. The CLI accepts `--stream overrides`.
+When the active and queued legs match, show the leg once with its custom
+caption and literal id. Use only a known repository queue position or link
+to that queue. A ticket's source and structured evidence precede the timeline.
+Repeated failures retain individual details, actors and times behind a count
+and time range. A decision or changed cause interrupts the group. A new matching
+failure keeps keyboard focus and the expanded event. Runs show start, end,
+duration and outcome separately from the whole claim's end reason.
 
 **Rules:** R-BTN-81, R-BTN-112, R-BTN-113, R-BTN-155

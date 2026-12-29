@@ -2242,6 +2242,8 @@ export class Claims {
           claim: r.claim_id, runner: r.runner_id, seq: r.seq, leg: r.leg, contract_leg: r.contract_leg ?? r.leg,
           run_id: r.run_id, from: r.from_station, started_at: r.started_at, ready_at: r.ready_at,
           ended_at: r.finished_at ?? r.abandoned_at ?? null,
+          // S-BTN-465: the run's outcome is independent of `end`, which covers the whole claim.
+          outcome: r.finished_at != null ? 'finished' : r.abandoned_at != null ? 'abandoned' : r.status === 'active' ? 'running' : null,
           end: r.status === 'active' ? null : r.end_reason,
           snapshot_sha: r.snapshot_sha, head_sha: r.head_sha,
           ...(r.course_source_json ? { course_source: JSON.parse(r.course_source_json) as CourseResolution } : {}),

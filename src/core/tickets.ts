@@ -198,10 +198,12 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   for (const c of cx.sql<Held>(
     `SELECT c.id, c.ticket_id, c.runner_id, c.status, c.claimed_at, c.ended_at, w.hostname, w.session_name, w.kind, w.last_seen_at, w.last_activity_at, w.lease_timeout_ms, c.api_lease_cap_at,
             CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS lease_ends_at,
-            COALESCE(l.leg, c.offered_leg) AS leg, ${sessionLink ? 'l.session_url' : 'NULL'} AS session_url, l.session_incarnation
+            CASE WHEN c.status = 'active' THEN COALESCE(l.leg, c.offered_leg)
+                 WHEN l.finished_at IS NOT NULL THEN l.leg END AS leg,
+            ${sessionLink ? 'l.session_url' : 'NULL'} AS session_url, l.session_incarnation
      FROM claims c JOIN runners w ON w.id = c.runner_id
      LEFT JOIN claim_legs l ON l.claim_id = c.id AND l.seq = (SELECT MAX(seq) FROM claim_legs
-       WHERE claim_id = c.id AND finished_at IS NULL AND abandoned_at IS NULL)
+       WHERE claim_id = c.id AND (c.status = 'completed' OR (finished_at IS NULL AND abandoned_at IS NULL)))
      WHERE (c.status = 'active' OR (c.status = 'completed' AND c.confirmed_at IS NULL)) AND c.ticket_id >= ? AND c.ticket_id < ? ORDER BY c.id`, lo, hi)) {
     const e = claims.get(c.ticket_id) ?? {};
     if (c.status === 'active') e.active = c;
@@ -249,7 +251,10 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       condition_wait: waits.get(c.id) ?? null,
     };
   };
-  const unconfirmed = (c: Held) => ({ claim_id: c.id, reported_at: c.ended_at, runner_id: c.runner_id, hostname: c.hostname });
+  // S-BTN-12: only the reporting claim's final, finished leg names the report. An offer,
+  // an earlier leg in the chain or the next selection cannot supply that evidence.
+  const unconfirmed = (c: Held) => ({ claim_id: c.id, reported_at: c.ended_at, runner_id: c.runner_id, hostname: c.hostname,
+    ...(c.leg ? { reported_leg: c.leg } : {}) });
 
   const rows: TicketRow[] = [];
   const seen = new Set<string>();

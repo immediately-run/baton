@@ -334,9 +334,20 @@
 
 .tp-page details > summary {
   width: fit-content;
+  min-height: 24px;
   cursor: pointer;
   color: var(--mut);
   padding: 4px 0;
+}
+
+.tp-page .kv a {
+  display: inline-block;
+  max-width: 100%;
+  min-height: 24px;
+}
+
+.tp-timeline .tp-timeline > li {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tp-timeline {
@@ -367,5 +378,24 @@
 @media (max-width: 760px) {
   .tp-timeline > li {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tp-runs .table, .tp-runs tbody, .tp-runs tr, .tp-runs td, .tp-runs th {
+    display: block;
+    white-space: normal;
+    min-width: 0;
+  }
+
+  .tp-runs thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .tp-runs td::before {
+    content: attr(data-label) ': ';
+    color: var(--mut);
   }
 }

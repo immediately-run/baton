@@ -156,7 +156,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(rowOf('READY').querySelector('a')!.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
     expect(rowOf('READY').classList.contains('tk-has-band')).toBe(false);
     expect(bandOf('STUCK').textContent).toContain('Claim gate: Runners lack a required capability');
-    expect(bandOf('UNCONF').textContent).toMatch(/^host-two reported it done 1 h ago; no snapshot has confirmed it yet$/);
+    expect(bandOf('UNCONF').textContent).toBe('host-two reported a finish 1 h ago. Waiting for a sync to confirm the report.');
     expect(bandOf('RUN').textContent).toMatch(/^Stalled — no activity since 3 h ago · Waits on condition 31$/);
     expect(within(bandOf('RUN')).getByRole('link', { name: 'condition 31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
     expect(rowOf('RUN').textContent).toContain('host-one');
@@ -169,7 +169,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(rowOf('READY').querySelector('.chip-unmet')).toBeNull();
     expect(bandOf('DEP').textContent).toBe('Waiting on docs:READY');
     expect(within(bandOf('DEP')).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/READY');
-    expect(bandOf('BACKOFF').textContent).toBe('Backing off — 2 of 3 failed attempts; offered again in 1 h');
+    expect(bandOf('BACKOFF').textContent).toBe('Backing off — 2 of 3 failed attempts; retry delay ends in 1 h');
     expect(bandOf('REST').textContent).toBe('Resting at station-b — waits for label-w');
     expect(bandOf('DONE').textContent).toBe('Closed as done 1 h ago');
     expect(rowOf('READY').querySelector('[data-label="Position"]')!.textContent).toBe('station-a → leg-a');

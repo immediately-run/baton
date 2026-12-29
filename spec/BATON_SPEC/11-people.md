@@ -818,6 +818,39 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   `waiting-person`, `backing-off`, `awaiting-sync` and `suspended`; Closed today is `closed`
   for 24 hours after a ticket closed.
 
+- **Ticket summary and history (S-BTN-465, S-BTN-12, S-BTN-76).** Lead with
+  the state above and its simultaneous causes. Separate the last recorded position
+  (`position.station`), the current run (`claim.leg` with a start or run id) and
+  the queued selection (`position.next_leg`). Before a run starts, distinguish the
+  offer from a running leg. When the current and queued ids match, show the current
+  one once. Use §11.3's public terms and include any current course label beside
+  the exact id. Keep the runner, elapsed time and current session link together
+  while active (R-BTN-113). A missing link is neutral.
+
+  An `unconfirmed` report names the reporting actor and, when available, the
+  final finished leg of that claim (`detail.reported_leg`). Link to Sync and say
+  that confirmation is pending (R-BTN-10). For example, IR-300 can have a report
+  for `run-tests`, position `fixed`, and `review` queued. Neither that report
+  nor `suspended:fixed` establishes a test result, merge or decision. Once ready,
+  show “Ready for review” with the repository queue position from `ready_position`,
+  or a queue link if absent. Never substitute priority rank or a runner's offer
+  order. Show known retry delays, holds, dependencies and decision targets with
+  their permitted controls or links. A delay ending makes no promise of an offer.
+  Show the recorded end and time for a closed ticket, with gaps explicit.
+
+  By the title, show the ticket source and available structured evidence
+  (hand-off, reported PRs, evidence references and loaded output pointers).
+  Apply §12.3's link checks, distinguish unavailable links and keep log paths as
+  text. Never scan messages for links, ingest ticket bodies or fetch forge data.
+  Keep raw records and CLI examples in named disclosures.
+
+  Merge the two paged history streams with attempts newest first (R-BTN-81).
+  Group only adjacent repeats of the same kind, leg, outcome and cause. Keep
+  decisions and overrides separate. Give the count and time range, and retain
+  individual messages, failures, timestamps, actors, ids and details when expanded.
+  Preserve focus on retained events across refresh. Run rows show start, end,
+  duration and outcome when known; label the claim's end reason separately.
+
 - **The screens.** `src/core/screens.ts` is the one table of screens: each has an id (`root`,
   `tenant/<segment>` or `repository/<segment>[/{param}]`), a path, and the session role that may
   open it. The front serves the dashboard's shell at each path, every `{param}` one id-shaped

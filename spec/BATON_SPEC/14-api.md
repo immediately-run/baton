@@ -54,6 +54,14 @@ offset and seconds, represented in epoch milliseconds internally (no leap second
 defaults to server time; a default lookback is measured from `until`. Legacy input forms remain
 accepted during the R-BTN-197 transition.
 
+**Ticket progress fields (§11.4).** On an unconfirmed row the list and detail reads
+include `detail.reported_leg` only if the reporting claim's last run finished.
+`ticket.show` includes `ready_position` for ready tickets, one-based in the repository
+queue before filtering. Its `labels` maps `stations` and `legs` by exact id for
+the current position, report, claim and selection where the course supplies captions.
+In `leg.runs`, `outcome` is `finished`, `abandoned`, `running` or `null` for an
+unknown result; `end` remains the end reason of the whole claim.
+
 **Runner history fields.** The arena runner reads and the `runners` section of
 `GET /v1/admin/state` give every alive runner in their roster its latest `transcript_url`
 and `last_report` when present. Both fields are `null` for runners not alive under R-BTN-3.

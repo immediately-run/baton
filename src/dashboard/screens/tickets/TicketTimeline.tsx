@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toMs } from '../../lib/format';
+import { span, toMs } from '../../lib/format';
 import { ExtLink } from '../../lib/links';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
@@ -63,7 +63,8 @@ function HistoryEvent({ row, repository }: { row: HistoryRow; repository: string
     {d?.end_detail != null ? <div><Text value={d.end_detail} /></div> : null}
     {d?.omitted != null ? <div>Event details omitted: <Text value={d.omitted} /></div> : null}
     {d?.retry_after != null ? <div>Until <UtcTime at={d.retry_after} /></div> : null}
-    <details><summary>Event details</summary>
+    <details><summary>Event details · <Text value={row.id} /></summary>
+      <UtcTime at={row.at} exact />
       <Pointers list={row.inputs ?? d?.inputs} />
       <Pointers list={d?.outputs} />
       <JsonText value={row} />
@@ -71,7 +72,7 @@ function HistoryEvent({ row, repository }: { row: HistoryRow; repository: string
   </>;
 }
 
-function useHistory(path: string) {
+export function useHistory(path: string) {
   const first = useRead<HistoryAnswer>(path);
   const [paging, setPaging] = useState<{ befores: number[]; head: HistoryAnswer; retained: HistoryRow[] } | null>(null);
   const befores = paging?.befores ?? [];
@@ -101,32 +102,94 @@ function useHistory(path: string) {
   };
 }
 
-export function TicketTimeline({ base, attempts, repository }: { base: string; attempts: TicketShow['attempts']; repository: string }) {
-  const history = useHistory(`${base}/history`);
+/** Only explicit output pointers on loaded pages. In particular, never scan a message for URLs. */
+export function outputLinks(rows: HistoryRow[]) {
+  const links: string[] = [];
+  for (const { detail } of rows) {
+    if (!isObj(detail) || !Array.isArray(detail.outputs)) continue;
+    for (const pointer of detail.outputs) {
+      const uri = isObj(pointer) ? pointer.uri : pointer;
+      if (typeof uri === 'string' && uri.startsWith('https://')) links.push(uri);
+    }
+  }
+  return links;
+}
+
+export function duration(start: unknown, end: unknown) {
+  const a = toMs(start);
+  const b = toMs(end);
+  return a != null && b != null && b >= a ? span(b - a) : 'Unavailable';
+}
+
+// S-BTN-465: the two streams and attempts have already been interleaved. An override,
+// question, decision, unknown kind or missing cause is a boundary, even on a time tie.
+function repetition(row: HistoryRow) {
+  const d = isObj(row.detail) ? row.detail : null;
+  if (!['leg-started', 'leg-finished', 'leg-abandoned', 'arrival-unapplied'].includes(row.kind)
+      || d?.omitted || (!row.leg && row.kind !== 'arrival-unapplied') || toMs(row.at) == null) return null;
+  const cause = d?.end_reason ?? d?.reason ?? d?.why;
+  if (!cause && (row.kind === 'leg-abandoned' || row.kind === 'arrival-unapplied')) return null;
+  return JSON.stringify([row.kind, row.leg, row.reached, row.next_leg, cause, d?.outcome, d?.cause, d?.reason, d?.why]);
+}
+
+export function TicketTimeline({ base, history, attempts, repository }: {
+  base: string; history: ReturnType<typeof useHistory>; attempts: TicketShow['attempts']; repository: string;
+}) {
   const overrides = useHistory(`${base}/history?stream=overrides`);
   const events = [
     ...[history, overrides].flatMap((stream, i) => stream.rows.map((row) => ({
-      key: `${i}:${row.id}`, at: toMs(row.at), body: <HistoryEvent row={row} repository={repository} />,
+      key: `${i}:${row.id}`, at: toMs(row.at), repeat: i === 0 ? repetition(row) : null, row,
+      body: <HistoryEvent row={row} repository={repository} />,
       cutoff: row.id === stream.cutoff ? `Earlier ${i === 0 ? 'course' : 'override'} events are not shown yet.` : null,
     }))),
     ...(attempts ?? []).map((a) => ({
-      key: `claim:${a.claim_id}`, at: toMs(a.ended_at ?? a.started_at), body: <>
+      key: `claim:${a.claim_id}`, at: toMs(a.ended_at ?? a.started_at), repeat: null, row: null, body: <>
         <div><strong>Claim attempt <Text value={a.run} /></strong> · <RunnerLink runner={a} repository={repository} /></div>
-        <div>Started <UtcTime at={a.started_at} />{a.ended_at != null ? <> · ended <UtcTime at={a.ended_at} /></> : null}</div>
+        <div>Started at <UtcTime at={a.started_at} />{a.ended_at != null ? <> · Ended at <UtcTime at={a.ended_at} /> · Duration: {duration(a.started_at, a.ended_at)}</> : null}</div>
         <div>{a.end_reason ? <>Outcome: <Text value={a.end_reason} /></> : 'No outcome recorded'}</div>
         {a.detail ? <div><Text value={a.detail} /></div> : null}
-        <details><summary>Claim details</summary>Claim ID: <Text mono value={a.claim_id} /></details>
+        <details><summary>Claim details · <Text value={a.claim_id} /></summary>
+          <div>Started at <UtcTime at={a.started_at} exact /></div>
+          {a.ended_at != null && <div>Ended at <UtcTime at={a.ended_at} exact /></div>}
+        </details>
       </>, cutoff: null,
     })),
   ].sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
+  const groups: (typeof events)[] = [];
+  for (const event of events) {
+    const last = groups.at(-1);
+    if (event.repeat && last?.[0].repeat === event.repeat && !last.at(-1)?.cutoff) last.push(event);
+    else groups.push([event]);
+  }
+  const entry = ({ key, at, body, cutoff }: typeof events[number], grouped = false) => <li key={key}>
+    <div className="tp-event-time">{at == null ? 'Time not recorded' : <UtcTime at={at} />}</div>
+    <div>{body}{cutoff && !grouped ? <div className="mut">{cutoff}</div> : null}</div>
+  </li>;
   const loading = history.loading || overrides.loading;
   return <Section title="Timeline" hint="Newest first · recorded events only">
     {history.error ? <ErrorNote error={history.error} what="The course history" /> : null}
     {overrides.error ? <ErrorNote error={overrides.error} what="The override history" /> : null}
-    {events.length ? <ol className="tp-timeline" aria-label="Ticket events">{events.map(({ key, at, body, cutoff }) => <li key={key}>
-      <div className="tp-event-time">{at == null ? 'Time not recorded' : <UtcTime at={at} />}</div>
-      <div>{body}{cutoff ? <div className="mut">{cutoff}</div> : null}</div>
-    </li>)}</ol> : !loading && !history.error && !overrides.error ? <Empty>No events recorded in the available history.</Empty> : null}
+    {events.length ? <ol className="tp-timeline" aria-label="Ticket events">{groups.map(group => {
+      const newest = group[0];
+      const oldest = group[group.length - 1];
+      if (group.length === 1 || !newest.row) return entry(newest);
+      const row = newest.row;
+      const d = isObj(row.detail) ? row.detail : null;
+      // Appending newer reports on refresh keeps the disclosure and focused event mounted.
+      return <li key={`repeat:${oldest.key}`}>
+        <div className="tp-event-time"><UtcTime at={newest.at} /> back to <UtcTime at={oldest.at} /></div>
+        <div>
+          <strong>{EVENTS[row.kind]} · {group.length} times</strong> <Text mono value={row.leg ?? ''} />
+          {row.reached ? <> · reached <Text mono value={row.reached} /></> : null}
+          <div><Text value={d?.end_reason ?? d?.reason ?? d?.why ?? ''} /></div>
+          {d?.end_detail != null && <div>Latest message: <Text value={d.end_detail} /></div>}
+          <details><summary>Show {group.length} events through #{row.id}</summary>
+            <ol className="tp-timeline">{group.map(event => entry(event, true))}</ol>
+          </details>
+          {oldest.cutoff && <div className="mut">{oldest.cutoff}</div>}
+        </div>
+      </li>;
+    })}</ol> : !loading && !history.error && !overrides.error ? <Empty>No events recorded in the available history.</Empty> : null}
     {loading ? <Loading /> : null}
     {history.more || overrides.more ? <p className="tp-more">
       {history.more ? <button type="button" className="btn" onClick={history.more}>Earlier course events</button> : null}

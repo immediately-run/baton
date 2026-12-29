@@ -22,6 +22,7 @@ export interface TicketRow {
   order?: string | null;
   rank?: number | null;
   ready_position?: number | null;
+  labels?: { stations: Record<string, string>; legs: Record<string, string> };
   parent?: string | null;
   expedite?: boolean;
   inherited?: { expedite?: string; rank?: { rank: number; from: string } };
@@ -93,6 +94,7 @@ export interface TicketShow extends TicketRow {
   fence: { claim_id: number; runner_id: number; hostname: string; since: number | null } | null;
   resume: { end_reason: string; ended_at: number; branches: string[]; prs: string[] } | null;
   web_url: string | null;
+  evidence?: { ref: string; kind: string }[];
   allowed: string[];
 }
 
@@ -153,6 +155,7 @@ export interface LegRun {
   started_at?: number;
   ended_at?: number | null;
   end?: string | null;
+  outcome?: string | null;
   mode?: string;
   session_url?: string | null;
   log_dir?: string | null;

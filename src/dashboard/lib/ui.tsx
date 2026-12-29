@@ -143,7 +143,7 @@ export function Table<R>({ label, columns, rows, rowKey, empty }: { label: strin
             <tr key={rowKey(row, r)}>
               {columns.map((c, i) => c.rowHeader
                 ? <th key={i} scope="row" className={c.align === 'right' ? 'right' : undefined}>{c.cell(row, r)}</th>
-                : <td key={i} className={c.align === 'right' ? 'right' : undefined}>{c.cell(row, r)}</td>)}
+                : <td key={i} data-label={typeof c.head === 'string' ? c.head : undefined} className={c.align === 'right' ? 'right' : undefined}>{c.cell(row, r)}</td>)}
             </tr>
           ))}
         </tbody>
@@ -281,8 +281,9 @@ export function RelTime({ at }: { at: unknown }) {
 }
 
 /** A time from a read as `2026-10-16 16:56 UTC`. */
-export function UtcTime({ at }: { at: unknown }) {
+export function UtcTime({ at, exact = false }: { at: unknown; exact?: boolean }) {
   const ms = toMs(at);
-  if (ms === null) return <span className="mut">—</span>;
-  return <time className="mono" dateTime={new Date(ms).toISOString()}>{utc(ms)}</time>;
+  if (ms === null || !Number.isFinite(new Date(ms).valueOf())) return <span className="mut">—</span>;
+  const iso = new Date(ms).toISOString();
+  return <time className="mono" dateTime={iso}>{exact ? iso : utc(ms)}</time>;
 }
