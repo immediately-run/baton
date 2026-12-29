@@ -29,5 +29,16 @@ missing count. At equal severity an older entry without a count or direct blocks
 ahead of measured zero but still says the count is unavailable. At the same age, the id
 breaks the tie; the mixed group's largest known wait is zero. The detail labels direct
 blocks separately. Run the reads on both hosts.
+With 45 open entries and 22 actionable ones, follow both totals from a filtered
+view. Check all three entry kinds, an invalid interaction link, a missing grant,
+and permissions changing on refresh. Remove a collection and check the missing
+totals. The root makes no extra read. Choose a type and edit its prefix.
+Reproduce condition 2621 from §11.4 in the Inbox and by direct link. Change the
+option order under keyboard focus and verify the described effect and submitted
+ID. Check a read-only session, a stale refusal on one ticket as another succeeds,
+and resolved condition 2641 without live actions. Compare a stalled selection,
+a blocker without further details, an exhausted ticket with a scheduled retry,
+the automatic release, and a second hold after that retry. Check linked failure
+text on both hosts.
 
 **Rules:** R-BTN-163, R-BTN-155, R-BTN-370

@@ -69,7 +69,11 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
   const actionsRead = useRead('/v1/actions', { every: ACTIONS_EVERY_MS });
   const repos = useMemo(() => (reposRead.data === undefined ? null : asRepoList(reposRead.data)), [reposRead.data]);
   const actions = useMemo(() => asActions(actionsRead.data), [actionsRead.data]);
-  const state = useMemo<ShellState | null>(() => (repos ? { actions, repos, role: repos.session?.role ?? null } : null), [actions, repos]);
+  const registry = Array.isArray(actionsRead.data) ? actionsRead.data : (actionsRead.data as { actions?: unknown } | undefined)?.actions;
+  const permissionsIncomplete = Boolean(actionsRead.error || reposRead.error || !repos?.session || !Array.isArray(registry) ||
+    registry.length !== actions.length || !Array.isArray((reposRead.data as { session_hosts?: unknown } | undefined)?.session_hosts));
+  const state = useMemo<ShellState | null>(() => (repos ? { actions, repos, role: repos.session?.role ?? null, permissionsIncomplete } : null),
+    [actions, repos, permissionsIncomplete]);
   const links = useMemo<LinkContext>(() => ({
     webBases: (repos?.repositories ?? []).map((r) => r.web_base).filter((b): b is string => typeof b === 'string' && b !== ''),
     linkHosts: repos?.link_hosts ?? [],

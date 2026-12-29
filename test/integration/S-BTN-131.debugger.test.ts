@@ -92,12 +92,18 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
     const older = await raise(run, { type: 'hitl', restarts: { continue: 'Continue the leg' } });
     await setClock(T0 + MIN);
     const newer = await raise(run, { type: 'hitl.help', severity: 'high', restarts: { continue: 'Continue the leg' } });
-    expect((await endClaim(run.cred, run.secret, run.claimId, { end_reason: 'released:cannot-finish:spec' })).status).toBe(200);
+    expect((await endClaim(run.cred, run.secret, run.claimId, { end_reason: 'released:cannot-finish:spec',
+      detail: 'Conflicting requirements', error: { type: 'error.spec', message: 'Two different destinations' } })).status).toBe(200);
 
     const needs = await readSession(f.cookie, '/v1/repositories/docs/needs-you');
     expect(needs.status).toBe(200);
     expect(needs.json.conditions.map((c: { type: string }) => c.type)).toEqual(['hitl.help', 'hitl', 'baton.retries']);
     const retry = needs.json.conditions[2];
+    // S-BTN-455: only the claim tied to this pause supplies the failure text.
+    expect(retry.retry_context).toMatchObject({ held: true, reason: 'non-retryable:spec',
+      end_detail: 'Conflicting requirements', message: 'Two different destinations' });
+    const direct = await readSession(f.cookie, `/v1/repositories/docs/conditions/${retry.condition_id}`);
+    expect(direct.json.retry_context).toEqual(retry.retry_context);
     expect(retry).toMatchObject({ disposition: 'suspend', default: null, restarts: { retry: expect.any(String), park: expect.any(String) }, unblocks: ['docs:B', 'docs:C'] });
     expect(await rows('SELECT handler FROM conditions WHERE id = ?', retry.condition_id)).toEqual([{ handler: null }]);
     expect(await rows("SELECT ref FROM ticket_blocks WHERE kind = 'decision'")).toEqual([]);

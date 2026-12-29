@@ -24,7 +24,8 @@ export interface Kind {
 const CORE_KINDS: [type: string, kind: Kind][] = [
   ['interact', { name: 'Interaction request', glyph: '◆', tone: 'run' }],
   ['hitl', { name: 'Waiting on a person', glyph: '▲', tone: 'warn' }],
-  ['baton.retries', { name: 'Retries exhausted', glyph: '■', tone: 'bad' }],
+  ['baton.retries', { name: 'Retry decision', glyph: '■', tone: 'bad' }],
+  ['baton.no-progress', { name: 'Work has stopped progressing', glyph: '▲', tone: 'warn' }],
   ['baton.person-need', { name: 'Person need', glyph: '▲', tone: 'warn' }],
   ['baton.dependents-on-hold', { name: 'Other tickets are waiting on this hold', glyph: '▲', tone: 'warn' }],
   ['baton.missing-next', { name: 'No leg is queued', glyph: '▲', tone: 'warn' }],
@@ -95,24 +96,6 @@ export function KindMark({ kind, type }: { kind: Kind; type?: unknown }) {
 export function Severity({ value }: { value: unknown }) {
   if (value !== 'critical' && value !== 'high') return null;
   return <Badge tone={value === 'critical' ? 'bad' : 'warn'}><Text value={value} /></Badge>;
-}
-
-/** The restarts a condition offers — the id, what it does, the default marked — as text. A
- *  restart is a button only through the registry (`Controls`), where the read allows one. */
-export function Restarts({ condition }: { condition: Pick<Condition, 'restarts' | 'default'> }) {
-  const entries = Object.entries(condition.restarts ?? {});
-  if (entries.length === 0) return null;
-  return (
-    <ul className="needs-restarts" aria-label="Restarts">
-      {entries.map(([id, description]) => (
-        <li key={id}>
-          <Text mono value={id} />
-          {id === condition.default ? <span className="mut"> (default)</span> : null}
-          {textOf(description) !== '' ? <> — <Text value={description} /></> : null}
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /** A person leg's options. No session answers one (R-BTN-57; an owner's session is B-76), so

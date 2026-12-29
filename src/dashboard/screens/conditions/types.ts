@@ -28,6 +28,15 @@ export interface Condition {
   allowed?: string[];
   unblocks?: string[];
   waiting?: Waiting;
+  retry_context?: {
+    next_leg: string | null;
+    held: boolean;
+    reason: string | null;
+    eligible_at?: number;
+    automatic_retry_used?: boolean;
+    end_detail?: string;
+    message?: string;
+  };
   runner_id?: number;
   detail?: { target?: string; course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[]; index?: number; text?: string };
 }
@@ -64,6 +73,7 @@ export interface Question {
  *  each one does, and whether this caller may take it. */
 export interface PostedDecision {
   ticket_id: string;
+  waiting?: Waiting;
   title?: string;
   decision_id: string;
   leg: string | null;
@@ -77,6 +87,9 @@ export interface PostedDecision {
 /** `repo.needs-you`. */
 export interface NeedsYou {
   repository: string;
+  partial?: boolean;
+  truncated?: boolean;
+  cursor?: string | null;
   conditions: Condition[];
   questions: Question[];
   decisions?: PostedDecision[];

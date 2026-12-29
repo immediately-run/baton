@@ -68,6 +68,10 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await fail(w, 'R', 'implement', 'initial-failure');
     if (hold !== 'new hold') await seedPreUpgradeExhaustion('docs:R', true);
     expect((await git.refresh()).status).toBe(200);
+    // S-BTN-455: an open decision alone does not say whether another attempt is scheduled.
+    const retry = async () => (await signed(owner, '/v1/repositories/docs/needs-you', { method: 'GET' }))
+      .json.conditions.find((c: { type: string }) => c.type === 'baton.retries').retry_context;
+    if (hold === 'new hold') expect(await retry()).toMatchObject({ held: true, eligible_at: T0 + 2 * MIN, next_leg: 'implement' });
     await setClock(T0 + MIN);
     expect((await keyCall(owner, '/v1/owner/docs/overrides/R', { expedite: true })).status).toBe(200);
     await setClock(T0 + 2 * MIN - 1);
@@ -77,11 +81,14 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await tick();
     expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 0 }]);
     expect(await decisions('R')).toHaveLength(1);
+    expect(await retry()).toMatchObject({ held: false, automatic_retry_used: true });
     const path = await start(w, 'R', 'implement', 'automatic-retry', false);
     expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
     await setClock(T0 + 24 * H);
     await tick();
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1, hold_reason: 'attempts-exhausted' }]);
+    expect(await retry()).toMatchObject({ held: true, automatic_retry_used: true });
+    expect(await retry()).not.toHaveProperty('eligible_at');
     expect(await decisions('R')).toHaveLength(1);
     expect(await rows(`SELECT seq FROM events WHERE json_extract(detail_json, '$.reason') = 'exhausted-retry'`)).toHaveLength(1);
   });

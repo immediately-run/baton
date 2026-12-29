@@ -6,6 +6,8 @@ import type { Action, RepoList, SessionRole } from '../lib/types';
 
 export interface ShellState {
   actions: readonly Action[];
+  /** A missing or stale registry cannot establish an exact actionable Inbox count. */
+  permissionsIncomplete?: boolean;
   repos: RepoList;
   role: SessionRole | null;
 }

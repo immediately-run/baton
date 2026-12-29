@@ -1,14 +1,15 @@
 import { Link, pathOrNull } from '../../app/router';
 import { ExtLink } from '../../lib/links';
 import { Text, textOf } from '../../lib/Text';
-import { RelTime } from '../../lib/ui';
-import { isInteraction, type InboxEntry } from './inbox';
-import { KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, Restarts, Severity, TicketLink, UnrankedDetail, WaitingTickets } from './kit';
-import { RestartControls } from './RestartControls';
+import { RelTime, UtcTime } from '../../lib/ui';
+import { AUTHORITY, isInteraction, type InboxEntry } from './inbox';
+import { KindMark, Options, QUESTION_KIND, QuestionLink, Severity, TicketLink, UnrankedDetail, WaitingTickets } from './kit';
+import { causeOf, DecisionContext, RestartControls } from './RestartControls';
+import { PostedDecisionRow } from './PostedDecisions';
 import type { Condition, Question } from './types';
 
 function WaitingCount({ entry }: { entry: InboxEntry }) {
-  return entry.waiting != null ? <strong>{entry.partial ? 'At least ' : ''}{entry.waiting} waiting</strong> : null;
+  return entry.waiting != null ? <strong>{entry.partial ? 'At least ' : ''}{entry.waiting} waiting</strong> : <span>Impact unavailable</span>;
 }
 
 function QuestionRow({ question, repository, entry }: { question: Question; repository: string; entry: InboxEntry }) {
@@ -23,14 +24,15 @@ function QuestionRow({ question, repository, entry }: { question: Question; repo
           <span>leg <Text mono value={question.leg} /></span>
           {question.asks ? <span>asks <Text mono value={question.asks} /></span> : null}
           <Severity value={question.severity} />
+          <span>{AUTHORITY[entry.authority]}</span>
           <span>queued <RelTime at={entry.since} /></span>
           <WaitingCount entry={entry} />
           {question.expires_at != null ? <span>expires <RelTime at={question.expires_at} /></span> : null}
           <QuestionLink url={question.url} />
         </div>
+        <Options question={question} />
         <details className="inbox-detail">
-          <summary>Question and choices</summary>
-          <Options question={question} />
+          <summary>Waiting tickets · <Text value={question.ticket_id} /></summary>
           <WaitingTickets waiting={question.waiting} repository={repository} />
         </details>
       </div>
@@ -39,7 +41,7 @@ function QuestionRow({ question, repository, entry }: { question: Question; repo
 }
 
 function ConditionRow({ condition, repository, entry }: { condition: Condition; repository: string; entry: InboxEntry }) {
-  const kind = kindOf(condition);
+  const kind = causeOf(condition);
   const queueHealth = condition.type === 'baton.queue-health';
   const oldForm = condition.type === 'baton.old-form';
   const recovery = condition.type === 'baton.queue-over' && condition.detail?.course
@@ -48,7 +50,6 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = isInteraction(textOf(condition.type));
   const personNeed = condition.type === 'baton.person-need';
-  const hasChoices = Object.keys(condition.restarts ?? {}).length > 0;
   return (
     <li className="needs-row">
       <KindMark kind={kind} type={condition.type} />
@@ -62,6 +63,7 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
         </div>
         <div className="needs-detail">
           <Severity value={condition.severity} />
+          <span>{AUTHORITY[entry.authority]}</span>
           <span>raised <RelTime at={condition.raised_at} /></span>
           <WaitingCount entry={entry} />
           {condition.type === 'baton.dependency-unconsented' && condition.detail?.target ? <span>
@@ -71,10 +73,17 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
             : entry.authority === 'elsewhere' ? <span>This session offers no restart control; an authorized role must resolve it.</span> : null}
           {interact && !condition.url ? <span>No session link was provided to this session.</span> : null}
         </div>
+        <DecisionContext condition={condition} repository={repository} />
+        {condition.ticket_id && <details className="inbox-detail">
+          <summary>View waiting tickets · <Text value={condition.ticket_id} /></summary>
+          <WaitingTickets waiting={condition.waiting} repository={repository} />
+        </details>}
+        <RestartControls condition={condition} repository={repository} />
         <details className="inbox-detail">
-          <summary>{hasChoices ? 'Details and restarts' : 'Details'}</summary>
+          <summary>Technical details · <Text value={condition.condition_id} /></summary>
           <div className="needs-detail">
             <Text mono value={condition.type} />
+            <UtcTime at={condition.raised_at} />
             {personNeed ? <span>Need <Text value={condition.detail?.index} />: <Text value={condition.detail?.text} />. Acknowledge it with <code>baton owner need met</code>.</span> : null}
             {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
             {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
@@ -92,12 +101,9 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
             )) : null}
           </div>
           <UnrankedDetail condition={condition} repository={repository} />
-          <Restarts condition={condition} />
-          {condition.ticket_id && <WaitingTickets waiting={condition.waiting} repository={repository} />}
           {oldForm ? <p>Arena owners: move notification delivery off couriers. Remove personal courier registrations and have runner operators omit the couriers field from heartbeats, even when the list is empty. This warning clears automatically.</p> : null}
           {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
             <li key={code}><Text value={oldForm && code === 'personal-courier' ? 'Personal courier keys' : oldForm && code === 'runner-heartbeat' ? 'Runner sessions sending the couriers field' : code} />: <Text value={count} /></li>)}</ul> : null}
-          <RestartControls condition={condition} repository={repository} />
         </details>
       </div>
       <div className="needs-act">
@@ -110,6 +116,7 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
 }
 
 export function InboxRow({ entry, repository }: { entry: InboxEntry; repository: string }) {
+  if (entry.decision) return <PostedDecisionRow decision={entry.decision} repository={repository} view="repository/conditions" authority={entry.authority} />;
   return entry.question ? <QuestionRow entry={entry} question={entry.question} repository={repository} />
     : <ConditionRow entry={entry} condition={entry.condition} repository={repository} />;
 }

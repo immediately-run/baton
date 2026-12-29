@@ -16,7 +16,7 @@ const ready = (id: string, course: string, failed_rule: string | null = 'intake'
   ticket_id: `docs:${id}`, title: id, course, failed_rule, expedite, state: 'ready', requires: [], reasons: [], detail: {}, position: null,
   eligible_runners: failed_rule ? [] : [{ runner_id: 1, hostname: 'runner', session_name: 'session' }],
 });
-const needs = (conditions: Condition[] = [], questions: object[] = []) => ({ conditions, questions, held_posts: 0 });
+const needs = (conditions: Condition[] = [], questions: object[] = []) => ({ repository: 'docs', conditions, questions, decisions: [], held_posts: 0 });
 function serve(over: Record<string, Route> = {}) {
   return mockFetch({
     '/v1/repositories': repoList([repoRow('docs')]), '/v1/actions': { actions: [] },
@@ -131,7 +131,7 @@ it.each([
   ], [{ ticket_id: 'docs:ASK', leg: 'answer', options: [] }]) });
   renderApp('/repositories/docs/board');
   fireEvent.click(await screen.findByRole('link', { name: label }));
-  const inbox = await screen.findByRole('region', { name: 'Needs you' });
+  const inbox = await screen.findByRole('region', { name: 'Matching entries' });
   expect(within(inbox).getAllByRole('listitem')).toHaveLength(count);
   for (const row of within(inbox).getAllByRole('listitem')) expect(within(row).getAllByText(kind).length).toBeGreaterThan(0);
   expect(within(inbox).getByRole('link', { name: 'Clear attention group' })).toBeDefined();

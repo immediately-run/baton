@@ -5,7 +5,7 @@
 // does not carry draws §11.4's repository refusal, and `ReadGate` the entity's.
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { SCREENS, isScreenPath } from '../../src/core/screens';
 import { SCREEN_COMPONENTS } from '../../src/dashboard/app/App';
 import { NAV_LABEL, REPOSITORY_NAV, REPOSITORY_SETTINGS, TENANT_NAV, navIdOf } from '../../src/dashboard/app/nav';
@@ -95,9 +95,10 @@ describe('the router (B-221 item 1)', () => {
     fireEvent.click(docs);
     expect(window.location.pathname).toBe('/repositories/docs/board');
     await screen.findByRole('navigation', { name: 'Repository overview' });
-    fireEvent.click(screen.getByRole('link', { name: /^Inbox/ }));
+    const navigation = within(screen.getByRole('navigation', { name: 'Screens' }));
+    fireEvent.click(navigation.getByRole('link', { name: /^Inbox/ }));
     expect(window.location.pathname).toBe('/repositories/docs/conditions');
-    expect(screen.getByRole('link', { name: /^Inbox/ }).getAttribute('aria-current')).toBe('page');
+    expect(navigation.getByRole('link', { name: /^Inbox/ }).getAttribute('aria-current')).toBe('page');
     // jsdom's history.back is asynchronous: wait for its popstate.
     act(() => window.history.back());
     await waitFor(() => expect(window.location.pathname).toBe('/repositories/docs/board'));

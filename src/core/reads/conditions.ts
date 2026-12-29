@@ -58,6 +58,40 @@ interface ConditionRow {
 
 const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, closed_at, closed_how, reraised, detail_json, ref, unranked_json';
 
+/** S-BTN-455: one projection for Inbox and direct links. An open retry decision
+ * can outlive the hold. Only a matching held event identifies the failing claim;
+ * a later claim, a queued leg, or a gap in retained history is not evidence. */
+function retryContexts(cx: ReadCtx, repository: string, rows: ConditionRow[]) {
+  const ids = rows.filter(r => r.outcome === 'open' && (r.type === 'baton.retries' || r.type === 'baton.contract')).map(r => r.id);
+  if (!ids.length) return new Map<number, never>();
+  const contexts = cx.sql<{
+    id: number; next_leg: string | null; hold: number; hold_reason: string | null;
+    exhausted_retry_position: string | null; exhausted_retry_s: number; end_detail: string | null; message: string | null;
+  }>(`SELECT d.id, s.next_leg, o.hold, o.hold_reason, o.exhausted_retry_position, r.exhausted_retry_s,
+       c.end_detail, json_extract(e.detail_json, '$.error.message') AS message
+     FROM conditions d JOIN repositories r ON r.id = d.repository_id
+     JOIN ticket_overrides o ON o.ticket_id = d.ticket_id
+     LEFT JOIN ticket_stations s ON s.ticket_id = d.ticket_id
+     LEFT JOIN events h ON h.seq = (SELECT MAX(seq) FROM events WHERE ticket_id = d.ticket_id AND kind = 'held')
+       AND h.at >= d.raised_at AND h.actor = 'baton' AND o.hold = 1
+       AND json_extract(h.detail_json, '$.hold_reason') = o.hold_reason
+       AND o.hold_reason = json_extract(d.detail_json, '$.reason')
+     LEFT JOIN claims c ON c.id = h.claim_id AND c.ticket_id = d.ticket_id
+     LEFT JOIN events e ON e.claim_id = c.id AND e.ticket_id = d.ticket_id AND e.kind = 'released'
+     WHERE d.repository_id = ? AND d.id IN (SELECT value FROM json_each(?))`, repository, JSON.stringify(ids));
+  return new Map(contexts.map(row => {
+    const position = row.exhausted_retry_position && JSON.parse(row.exhausted_retry_position);
+    const pending = position?.awaiting_alarm === 1 && row.hold_reason === 'attempts-exhausted' && row.hold === 1;
+    return [row.id, {
+      next_leg: row.next_leg, held: row.hold === 1, reason: row.hold_reason,
+      ...(pending && typeof position.held_at === 'number' ? { eligible_at: position.held_at + 1000 * row.exhausted_retry_s } : {}),
+      ...(position && position.awaiting_alarm !== 1 ? { automatic_retry_used: true } : {}),
+      ...(row.end_detail ? { end_detail: row.end_detail } : {}),
+      ...(row.message ? { message: row.message } : {}),
+    }] as const;
+  }));
+}
+
 /** A condition as these reads answer it: the list's fields (`Conditions.entry`), and its
  *  outcome, close, Resolve path, and the registry ids the caller may call on it. */
 function conditionOf(cx: ReadCtx, r: ConditionRow, disclose: boolean, principal: ReadPrincipal) {
@@ -182,6 +216,7 @@ export const CONDITION_READS: ReadRoute[] = [
       const condition = conditionOf(cx, row, call.showInteractionLinks, call.principal);
       return {
         ...withWaiting(cx.core.waits.view(), [condition])[0],
+        retry_context: retryContexts(cx, repository, [row]).get(row.id),
         repository,
         claim_id: row.claim_id,
         ticket: ticket ? { ticket_id: row.ticket_id, title: ticket.title, course_id: ticket.course_id, station: ticket.station, next_leg: ticket.next_leg } : null,
@@ -212,14 +247,18 @@ export const CONDITION_READS: ReadRoute[] = [
       }
       // R-BTN-163: an entry on a stuck end carries the tickets waiting on it.
       const waits = cx.core.waits.view();
-      const conditions = withWaiting(waits, cx.sql<ConditionRow>(
-        `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)
-        .map((r) => ({ ...conditionOf(cx, r, call.showInteractionLinks, call.principal), unblocks: waiting.get(r.ticket_id ?? '') ?? [] })));
+      const rows = cx.sql<ConditionRow>(
+        `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository);
+      const contexts = retryContexts(cx, repository, rows);
+      const conditions = withWaiting(waits, rows.map((r) => ({
+        ...conditionOf(cx, r, call.showInteractionLinks, call.principal),
+        retry_context: contexts.get(r.id), unblocks: waiting.get(r.ticket_id ?? '') ?? [],
+      })));
       return {
         repository,
         conditions,
         questions: await questionsOf(cx, call, repository, waits),
-        decisions: openDecisions(cx, call.principal, repository),
+        decisions: withWaiting(waits, openDecisions(cx, call.principal, repository)),
         diagnostics: cx.core.syncDiagnostics(now, repository),
         retry_decisions: cx.core.claims.retryDecisions(repository),
         held_posts: cx.sql<{ n: number }>('SELECT COUNT(*) AS n FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NULL', repository)[0].n,

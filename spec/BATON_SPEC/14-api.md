@@ -60,6 +60,14 @@ and `last_report` when present. Both fields are `null` for runners not alive und
 The history lookups follow R-BTN-87's runner history read budget. This does not limit the
 roster or change retention.
 
+**Inbox fields (§11.4).** `repo.needs-you` includes R-BTN-163's optional `waiting`
+on posted decisions too. An open `baton.retries` or `baton.contract` entry in that
+read or `condition.show` can carry `retry_context`: `next_leg`, `held`, current
+hold `reason`, and where recorded `eligible_at` (earliest automatic retry time
+under R-BTN-122, subject to eligibility) or `automatic_retry_used`. `end_detail`
+and `message` come only from the same ticket's claim identified by the matching
+hold event and its release. Missing evidence leaves the fields absent.
+
 **Errors** are `{ok: false, code, message}`, with these codes. A code with no rule is described
 here; every other cause is its rule's.
 

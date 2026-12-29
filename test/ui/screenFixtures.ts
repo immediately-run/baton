@@ -128,7 +128,7 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
       repository: 'docs',
       conditions: [{ condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: text, disposition: 'suspend', severity: 'high', raised_at: now - MIN, url, detail: text,
         restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [] }],
-      questions: [], held_posts: 0, not_built: { resolve: 'B-56' }, server_time: now,
+      questions: [], decisions: [], held_posts: 0, not_built: { resolve: 'B-56' }, server_time: now,
     },
     '/v1/repositories/docs/conditions/4': {
       condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: 'interact', disposition: 'notify', severity: 'high', raised_at: now - MIN, url, detail: text,

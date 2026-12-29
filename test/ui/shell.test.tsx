@@ -168,7 +168,7 @@ describe('the frame (B-206 item 1)', () => {
     expect(text(/^Tickets/)).toBe('Tickets5 · 1');
     expect(text(/^Runners/)).toBe('Runners3 online');
     expect(within(nav).getByLabelText('3 online with a grant on this repository')).toBeDefined();
-    expect(text(/^Inbox/)).toBe('Inbox2');
+    expect(text(/^Inbox/)).toBe('Inbox · 2 open');
     expect(text(/^Sync ?6/)).toBe('Sync6');
     for (const label of ['Courses', 'Access', 'Policy', 'Rules', 'Attestations']) {
       expect(within(nav).getByRole('link', { name: label })).toBeDefined();

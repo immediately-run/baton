@@ -126,7 +126,7 @@ function CodeDialog({ code, control, target, onClose }: { code: string; control:
   );
 }
 
-function ControlItem({ control, target, onDone }: { control: Control; target: Record<string, unknown>; onDone?: (data: unknown) => void }) {
+function ControlItem({ control, target, onDone, describedBy }: { control: Control; target: Record<string, unknown>; onDone?: (data: unknown) => void; describedBy?: string }) {
   const store = useReadStore();
   const id = useId();
   const form = control.form;
@@ -193,7 +193,7 @@ function ControlItem({ control, target, onDone }: { control: Control; target: Re
 
   const inputs = fields.map((f) => <FieldInput key={f.path} field={f} id={`${id}-${f.path}`} value={raw[f.path] ?? ''} fault={faults[f.path]} onChange={(v) => change(f.path, v)} />);
   const button = (
-    <button type="submit" className={`btn${control.destructive ? ' btn-danger' : ''}`} disabled={busy} title={control.entry.summary} aria-expanded={fields.length > 1 ? open : undefined}>
+    <button type="submit" className={`btn${control.destructive ? ' btn-danger' : ''}`} disabled={busy} title={control.entry.summary} aria-describedby={describedBy} aria-expanded={fields.length > 1 ? open : undefined}>
       {busy && control.entry.id === 'course.investigate' ? 'Investigating…' : control.label}
     </button>
   );
@@ -239,12 +239,12 @@ function ControlItem({ control, target, onDone }: { control: Control; target: Re
  *  `target` the ids the screen knows — they fill the routes' parameters and the inputs' fields of
  *  the same name — and `allowed` the read's own word where it carries one. Draws nothing when
  *  the session has no entry for the screen. */
-export function Controls({ view, target, allowed, label = 'Actions', buttonLabel, onDone }: { view: string; target: Record<string, unknown>; allowed?: readonly string[] | null; label?: string; buttonLabel?: string; onDone?: (data: unknown) => void }) {
+export function Controls({ view, target, allowed, label = 'Actions', buttonLabel, onDone, describedBy }: { view: string; target: Record<string, unknown>; allowed?: readonly string[] | null; label?: string; buttonLabel?: string; onDone?: (data: unknown) => void; describedBy?: string }) {
   const controls = useControls(view, target, allowed);
   if (controls.length === 0) return null;
   return (
     <div className="controls" role="group" aria-label={label}>
-      {controls.map((c) => <ControlItem key={`${c.entry.id} ${c.path}`} control={buttonLabel ? { ...c, label: buttonLabel } : c} target={target} onDone={onDone} />)}
+      {controls.map((c) => <ControlItem key={`${c.entry.id} ${c.path}`} control={buttonLabel ? { ...c, label: buttonLabel } : c} target={target} describedBy={describedBy} onDone={onDone} />)}
     </div>
   );
 }

@@ -18,10 +18,9 @@ import { Text, textOf } from '../../lib/Text';
 import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager } from '../../lib/ui';
 import { titleOf } from '../../app/nav';
 import type { ScreenProps } from '../contract';
-import { CardTable, conditionKind, queryOf, TicketLink, withQuery } from './kit';
-import { AUTHORITY, entryKind, inboxOf, postedOf, type InboxGroup, type InboxFilter } from './inbox';
+import { CardTable, queryOf, TicketLink, withQuery } from './kit';
+import { AUTHORITY, entriesOf, entryKind, inboxOf, type InboxGroup, type InboxFilter } from './inbox';
 import { InboxRow } from './InboxRows';
-import { PostedDecisions } from './PostedDecisions';
 import type { ConditionsPage, NeedsYou } from './types';
 
 const BATCH_ACTIONS = ['owner.resolve-all'];
@@ -35,7 +34,7 @@ function RetryDecisions({ repository, decisions, filtered }: { repository: strin
   return (
     <div className="retry-summary inbox-batch">
       {decisions.length > 0 ? <>
-        <p><strong>{decisions.length} open retry decisions</strong> — Repository-wide batch. Retry lets the leg run again. Park leaves the ticket on hold.</p>
+        <p><strong>{decisions.length} open retry decisions</strong> · Repository-wide batch. Retry resets attempts and delay. Park keeps or sets a pause.</p>
         <Controls view="repository/conditions" target={target} allowed={BATCH_ACTIONS}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
@@ -63,31 +62,33 @@ function DecisionGroup({ group, repository, first }: { group: InboxGroup; reposi
         <span className="inbox-group-meta">
           <strong>{entries.length} {entries.length === 1 ? 'entry' : 'entries'}</strong>
           <span>{AUTHORITY[lead.authority]}</span>
-          <span className={`inbox-severity inbox-${lead.severity}`}>{lead.severity}</span>
+          <span className={`inbox-severity inbox-${lead.severity}`}>{lead.decision ? 'Urgency unspecified' : lead.severity}</span>
           <span>Oldest: {oldest == null ? 'age unknown' : <RelTime at={oldest} />}</span>
           {largest?.waiting == null ? <span>Waiting count unavailable</span> : <span>
-            {entries.some(e => e.waiting == null || e.partial) ? 'Largest known wait' : 'Largest wait'}: {largest.partial ? 'at least ' : ''}{largest.waiting}
-            {largest.waiting > 0 ? <> on <Text mono value={largest.question?.ticket_id ?? largest.condition?.ticket_id} /></> : null}
+            {entries.some(e => e.waiting == null || e.partial) ? 'Most known waiting tickets' : 'Most waiting tickets'}: {largest.partial ? 'at least ' : ''}{largest.waiting}
+            {largest.waiting > 0 ? <> on <Text mono value={largest.question?.ticket_id ?? largest.condition?.ticket_id ?? largest.decision?.ticket_id} /></> : null}
           </span>}
         </span>
       </summary>
-      <ul className="needs-list">{entries.map((entry) => <InboxRow key={entry.id} entry={entry} repository={repository} />)}</ul>
+      <ul className="needs-list" aria-label={lead.decision ? 'Decisions waiting for an answer' : undefined}>
+        {entries.map((entry) => <InboxRow key={entry.id} entry={entry} repository={repository} />)}
+      </ul>
     </details>
   );
 }
 
 function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter; filtered: boolean }) {
-  const { actions } = useShell();
+  const { actions, permissionsIncomplete } = useShell();
   const links = useLinkContext();
   const search = useSearch();
-  const groups = inboxOf(filter.group === null ? data : {
-    ...data,
-    conditions: (data.conditions ?? []).filter(c => filter.group === `condition:${conditionKind(c.type)}`),
-    questions: filter.group === 'questions' ? data.questions : [],
-  }, filter, actions, links);
   const repository = data.repository;
-  const decisions = postedOf(data, filter);
-  const count = decisions.length + groups.reduce((n, group) => n + group.entries.length, 0);
+  const entries = entriesOf(data, permissionsIncomplete ? [] : actions, links);
+  const complete = !permissionsIncomplete && [data.conditions, data.questions, data.decisions].every(Array.isArray) &&
+    !data.partial && !data.truncated && data.cursor == null;
+  const groups = inboxOf(entries, filter, repository);
+  const count = groups.reduce((n, group) => n + group.entries.length, 0);
+  const all = pathOrNull('repository/conditions', { repository });
+  const history = queryOf(search).get('open') === '0';
   const sync = pathOrNull('repository/sync', { repository });
   const diagnostics = filter.group !== null || filter.ticket || filter.questions || filter.authority ? [] : [
             ...(data.diagnostics?.sync_late ?? []).map((issue) => ({ kind: issue.kind, key: issue.kind,
@@ -107,14 +108,17 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
         return to && d?.depth != null && d.max_queue != null && d.depth > d.max_queue ?
           <Band key={c?.condition_id} tone="warn"><p><Text mono value={d.course} /> · <Text mono value={d.leg} /> is {d.depth - d.max_queue} over its limit. <Link to={to}>Review affected tickets</Link></p></Band> : null;
       })}
-      <Section title="Needs you" count={count} tone={count ? 'warn' : 'mut'} hint="Urgency first, then the number of tickets waiting on a single entry.">
+      <Section title={filtered ? 'Matching entries' : 'Open entries'} count={complete ? count : undefined} tone={count ? 'warn' : 'mut'}>
+        {complete && all ? <nav className="inbox-totals" aria-label="Inbox totals">
+          <Link to={all + (history ? '?open=0' : '')}>All open · {entries.length}</Link>
+          <Link to={`${all}?authority=here${history ? '&open=0' : ''}`}>You can act here · {entries.filter(e => e.authority === 'here').length}</Link>
+        </nav> : <p role="status">Incomplete Inbox. Totals unavailable. Showing the entries received.</p>}
         {filter.group !== null && <p><Link to={withQuery(search, { kind: null })}>Clear attention group</Link>
-          {queryOf(search).get('open') === '0' && ' (This group filters only the Needs you list.)'}</p>}
-        <RetryDecisions repository={repository} decisions={data.retry_decisions ?? []} filtered={filtered} />
-        {count === 0 ? <Empty>{filtered ? 'No entries match these filters.'
-          : data.held_posts > 0 ? 'No open inbox entries. Review held posts on Sync.' : 'Nothing needs you right now.'}</Empty>
-          : <><PostedDecisions decisions={decisions} repository={repository} view="repository/conditions" tickets />
-            <div className="inbox-groups">{groups.map((group, i) => <DecisionGroup key={group.key} group={group} repository={repository} first={i === 0} />)}</div></>}
+          {history && ' (This group filters only the open entries.)'}</p>}
+        {complete && <RetryDecisions repository={repository} decisions={data.retry_decisions ?? []} filtered={filtered} />}
+        {count === 0 ? complete && <Empty>{filtered ? 'No entries match these filters.'
+          : data.held_posts > 0 ? 'No open inbox entries. Review held posts on Sync.' : 'No open Inbox entries.'}</Empty>
+          : <div className="inbox-groups">{groups.map((group, i) => <DecisionGroup key={group.key} group={group} repository={repository} first={i === 0} />)}</div>}
       </Section>
     </>
   );
@@ -175,13 +179,18 @@ export function ConditionsScreen({ params }: ScreenProps) {
   const invalidAuthority = authority !== '' && !Object.hasOwn(AUTHORITY, authority);
   const filter = { type, ticket, questions, authority, group };
   const read = useRead<NeedsYou>(`/v1/repositories/${encodeURIComponent(repository)}/needs-you`);
+  const types = [...new Set(Array.isArray(read.data?.conditions) ? read.data.conditions.map(c => textOf(c.type)) : [])].sort();
   const set = (changes: Record<string, string | null>) => navigate(withQuery(search, changes), { replace: true });
 
   return (
     <>
-      <PageHeader title={titleOf('repository/conditions')} sub="What waits on a person in this repository." />
-      <form className="filters" onSubmit={(e) => e.preventDefault()}>
-        <label>Type <input className="input" type="search" aria-label="Condition type" placeholder="a type, or its prefix" value={type} disabled={questions} onChange={(e) => set({ type: e.target.value.trim() })} /></label>
+      <PageHeader title={titleOf('repository/conditions')} sub="Open decisions, questions and notices, ordered by urgency and waiting tickets." />
+      <form className="filters inbox-filters" onSubmit={(e) => e.preventDefault()}>
+        <label>Type <select className="input" aria-label="Choose condition type" value={types.includes(type) ? type : ''} disabled={questions} onChange={e => set({ type: e.target.value })}>
+          <option value="">{type && !types.includes(type) ? 'Custom prefix' : 'All types'}</option>
+          {types.map(value => <option key={value} value={value}>{value}</option>)}
+        </select></label>
+        <label>Prefix <input className="input" type="search" aria-label="Condition type" placeholder="a type, or its prefix" value={type} disabled={questions} onChange={(e) => set({ type: e.target.value.trim() })} /></label>
         <label>Ticket <input className="input" type="search" aria-label="Ticket" placeholder="a ticket id" value={ticket} onChange={(e) => set({ ticket: e.target.value.trim() })} /></label>
         <label>Who can act <select className="input" value={authority} onChange={(e) => set({ authority: e.target.value })}>
           <option value="">All entries</option>
@@ -192,7 +201,8 @@ export function ConditionsScreen({ params }: ScreenProps) {
         <label><input type="checkbox" checked={closed} onChange={(e) => set({ open: e.target.checked ? '0' : null })} /> Show closed conditions</label>
       </form>
       <ReadGate read={read} entity="repository" id={repository}>
-        {(data) => <Inbox key={repository} data={data} filter={filter} filtered={Boolean(group !== null || type || ticket || questions || authority)} />}
+        {(data) => !read.error && data.repository === repository ? <Inbox key={repository} data={data} filter={filter} filtered={Boolean(group !== null || type || ticket || questions || authority)} />
+          : <p role="alert">Inbox unavailable for this repository.</p>}
       </ReadGate>
       {closed ? <AllConditions key={JSON.stringify([repository, type, ticket])} repository={repository} type={type} ticket={ticket} /> : null}
     </>
