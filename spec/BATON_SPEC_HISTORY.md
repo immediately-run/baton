@@ -18,6 +18,32 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-29 — R-BTN-79, R-BTN-130: operational evidence.** Clarified §1 and linked the proposed read-only
+  investigation workflow from R-BTN-79 and R-BTN-130. Aligned the registry decision with
+  R-BTN-130's personal and delegated credentials. No change to permissions, endpoints,
+  observations or private inference.
+
+- **2026-12-28 — R-BTN-51, R-BTN-131, S-BTN-473: checks that do not count.** An arena names in
+  `ignored_checks` the forge checks that neither hold nor fail a PR. HQ's backend, site and SDK
+  have a check that stays open until a review of another process passes, so their approved
+  tickets waited at `ci` for good.
+
+- **2026-12-26 — R-BTN-96: checks of open PRs only.** The GitHub adapter reads a PR's
+  checks only while the PR is open. On a private repository that a
+  fine-grained token reads, every owned PR's checks cost a request of their own, merged ones
+  included. HQ's sync passed its 500 requests that way and posted no board from 19:35 UTC.
+
+- **2026-12-24 — R-BTN-79, S-BTN-289.** A separate production reader streams
+  course measurements and outages to the private supervisor. The briefing
+  separates held work and queue limits from station admission.
+
+- **2026-12-24 — R-BTN-79, S-BTN-289.** The optional local supervisor tracks
+  course and host signals separately and consults reviewed outcomes without a model.
+
+- **2026-12-23 — R-BTN-79, S-BTN-289.** The course read separates runner
+  compatibility from ceilings and records queue changes by UTC hour. Retry and
+  park decisions keep a batch reference for measuring later outcomes.
+
 - **2026-12-23 — R-BTN-79: intake recovery (S-BTN-289).**
   Course reads distinguish holds from readiness and show how far each queue is over
   its limit. A person can confirm a selection of current retry decisions. An optional
@@ -6369,6 +6395,15 @@ changes):
 - m14 fixed: G-BTN-55 cites S-BTN-30 and S-BTN-126.
 
 ## Decisions in full
+
+- **Operational evidence for people and agents** (2026-12-29, owner; R-BTN-1, R-BTN-33,
+  R-BTN-79, R-BTN-130). The private observer can rank supported checks on aggregates.
+  Answering a follow-up such as “what blocked this attempt, and has that changed?” can
+  require a particular run, the revision it tested and an external log. Put effort into
+  preserving and connecting those facts. The reader chooses how to investigate and
+  interprets the outcome. Keep deterministic detection running without a client.
+  Freeze expansion of the private model while testing [read-only MCP investigation](proposals/operational-evidence.md).
+  Retiring the observer requires a separate decision after comparison on real incidents.
 
 - **A per-repository capability ontology in one named fragment of ASP-Core-2, evaluated in core**
   (2026-10-22, owner; R-BTN-174, R-BTN-175). Holdings are labels and the ontology maps them, so

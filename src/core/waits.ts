@@ -385,11 +385,10 @@ export class WaitsView {
   }
 
   /** An entry's `waiting` on a stuck end: the tickets whose chain reaches it passing no other
-   *  stuck end (R-BTN-163). Null when `id` is no stuck end or nothing waits on it. */
+   *  stuck end (R-BTN-163). Null only outside a stuck end; an empty walk is a known zero. */
   stuckWaiting(id: string): Waiting | null {
     if (!this.index.stuckEnds([id]).has(id)) return null;
-    const walk = this.index.walk(id, 'up', (ids) => this.index.stuckEnds(ids));
-    return walk.ids.length ? shown(walk) : null;
+    return shown(this.index.walk(id, 'up', (ids) => this.index.stuckEnds(ids)));
   }
 
   /** The same walk, with each waiting ticket's block `since` on its first wait (for a park). */
@@ -408,10 +407,11 @@ export class WaitsView {
 }
 
 /** R-BTN-163: each entry on a stuck end with its `waiting`, an entry elsewhere as it was. */
-export function withWaiting<T extends { ticket_id: string | null }>(view: WaitsView, entries: T[]): (T & { waiting?: Waiting })[] {
+export function withWaiting<T extends { ticket_id: string | null; outcome?: string | null }>(view: WaitsView, entries: T[]): (T & { waiting?: Waiting })[] {
   const memo = new Map<string, Waiting | null>();
   return entries.map((e) => {
-    if (!e.ticket_id) return e;
+    // History can include closed conditions on a ticket that is still stuck for another reason.
+    if (!e.ticket_id || (e.outcome !== undefined && e.outcome !== 'open')) return e;
     if (!memo.has(e.ticket_id)) memo.set(e.ticket_id, view.stuckWaiting(e.ticket_id));
     const waiting = memo.get(e.ticket_id);
     return waiting ? { ...e, waiting } : e;

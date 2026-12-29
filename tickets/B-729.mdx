@@ -1,0 +1,46 @@
+---
+id: B-729
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-729 — Use stable runner labels and separate assignment expiry from progress
+depends_on: [B-722]
+order: 1093
+project: baton-ui-v2
+repos: [baton]
+description: Long session UUIDs hid the ticket and the same runner appeared elsewhere as runner 127. A lease bar looked like a job completion gauge.
+---
+
+Long session UUIDs hid the ticket and the same runner appeared elsewhere as runner 127. A lease bar looked like a job completion gauge.
+
+**Depends on:** B-722.
+
+**Spec:** [Finding and understanding work](../spec/proposals/dashboard-first-use.md#4-finding-and-understanding-work), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Build one short runner label from the full stable server identity and a readable name. Apply it in cards, tables, selectors, prompts, timeline and detail. Keep the exact identity accessible.
+2. Separate active, granted, eligible, idle and historical populations. Label elapsed time, expiry and deadline independently. Handle clock skew and missing activity or session data.
+3. Explain status request, drain and stop before use. Give each timeline bar a labeled row with duration, outcome, log availability and target-specific details.
+
+### Trust
+
+Target existing IDs only, never shortened labels. Validate session URLs, remove stale session access and use safe text for host and session data.
+
+### Invariants
+
+S-BTN-466 and S-BTN-310: preserve session scope and active-first grouping. Keep real future deadlines and message semantics. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Two same-name runners remain distinguishable across links and controls, even after sorting and polls. Check the exact recipient, missing telemetry, expired links and inaccessible logs.
+- [ ] Skewed last-seen data never says last seen in the future. Renewing a lease cannot change displayed job progress. Verify timeline keyboard and textual access.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-466](../spec/scenarios/S-BTN-466.md), [S-BTN-310](../spec/scenarios/S-BTN-310.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

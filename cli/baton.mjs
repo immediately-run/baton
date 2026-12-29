@@ -34,7 +34,7 @@
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
 //   baton admin -i KEY export [--with-history]                           the owner state, written mode 0600
 //   baton admin -i KEY import FILE                                       into an empty Baton, from an export
-//                [--recommended-client VER|none]
+//                [--recommended-client VER|none] [--recommended-dibber VER]
 //                — the instance settings (B-4, R-BTN-113, §13.1): each flag replaces its own
 //                whole; none clears one to what stands without it (session_hosts: the deploy's
 //                BATON_SESSION_HOSTS, default claude.ai; recommended_client: the code's own,
@@ -187,6 +187,7 @@ import { git } from '../src/defaults/git.mjs';
 import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
 import { consentAsk } from '../src/shared/dependencyConsent.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
+import { definitionOf } from '../src/shared/publicVocabulary.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -667,16 +668,17 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // above the code's own; `none` clears it back to the code's.
     if (cmd === 'settings' && rest[0] === 'set') {
       // Keep --check-app-id for older servers until the CLI surface changes in a new version.
-      const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'check-app-id', 'recommended-client'], 0);
+      const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'check-app-id', 'recommended-client', 'recommended-dibber'], 0);
       const hosts = (v) => (v === 'none' ? null : list(v));
       const body = {
         ...(flags['link-hosts'] !== undefined ? { link_hosts: hosts(flags['link-hosts']) } : {}),
         ...(flags['session-hosts'] !== undefined ? { session_hosts: hosts(flags['session-hosts']) } : {}),
         ...(flags['check-app-id'] !== undefined ? { check_app_id: flags['check-app-id'] === 'none' ? null : flags['check-app-id'] } : {}),
         ...(flags['recommended-client'] !== undefined ? { recommended_client: flags['recommended-client'] === 'none' ? null : flags['recommended-client'] } : {}),
+        ...(flags['recommended-dibber'] !== undefined ? { recommended_dibber: flags['recommended-dibber'] } : {}),
       };
       if (!Object.keys(body).length) {
-        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --recommended-client; none clears one)');
+        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --recommended-client, --recommended-dibber)');
       }
       return { method: 'PUT', path: '/v1/admin/settings', body };
     }
@@ -1508,21 +1510,26 @@ async function homesContext(flag, explicitUrl = null) {
 }
 
 // Local fallback for the current CLI. The generated command tree is B-157's.
-const HELP_TOPICS = {
-  admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import',
+export const HELP_TOPICS = {
+  vocabulary: 'show TERM',
+  admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import | claim',
+  session: 'claim | status | release',
+  request: 'TEXT --course COURSE',
   owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
-  ticket: 'history TICKET | show TICKET',
+  ticket: 'history TICKET | show TICKET | hold | unhold | expedite | resolve',
   tickets: 'new | claim | set | done | check | next',
-  leg: 'raise | replay | log',
+  leg: 'raise | replay | why | stop | status | output | done | suspend | release',
+  course: 'show COURSE [LEG] | test ROOT COURSE',
+  runner: 'status ID | wind-down ID | start | register | concurrency | upgrade | supervise',
   decision: 'list | answer',
-  repo: 'sync | init | migrate-markers',
+  repo: 'sync | init | migrate-markers | resync | resolve',
   home: 'list | use | add | remove | show',
   queue: 'add | list | remove',
   key: 'create FILE',
-  board: 'REPOSITORY',
+  board: 'REPO',
   blocked: 'TICKET | --repository REPO --on KIND:REF',
   run: '[--home HOME]',
-  'test-course': '[--help]',
+  'test-course': 'ROOT COURSE [--board FILE] [--base REF]',
 };
 
 async function helpMain(argv) {
@@ -1570,6 +1577,18 @@ function connectionArgs(argv) {
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  // Public terms map to implementation names for local explanation only. Neither
+  // aliases nor permission checks belong here; keyed help still reads /v1/actions.
+  if (argv[0] === 'vocabulary') {
+    if (argv.length !== 3 || argv[1] !== 'show') throw new Error(`usage: baton vocabulary ${HELP_TOPICS.vocabulary}`);
+    const row = definitionOf(argv[2]);
+    if (!row) throw new Error('unknown vocabulary term; use a displayed term or its implementation name');
+    const lines = [`${row.term}: ${row.meaning}`, `Implementation: ${row.core.join(', ')}`];
+    if (row.displayOnly) lines.push(row.displayOnly);
+    else lines.push('Syntax (permissions still apply):', ...row.syntax.map(s => `  baton ${s}`));
+    process.stdout.write(`${lines.join('\n')}\n`);
+    return 0;
+  }
   if (argv[0] === 'doctor') {
     const { doctorMain } = (await import('../scripts/baton-run.mjs')).default;
     return doctorMain(argv.slice(1));

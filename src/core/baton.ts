@@ -4,8 +4,9 @@ import { attestationPins } from './fido';
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
+import { settleStationWaits } from './stationWaits';
 import { versionedStore, type VersionedStore } from './stateVersion';
-import { BatonError, servedClientVersions, withClientVersions } from './http';
+import { BatonError, isV1, servedClientVersions, servedDibberVersions, withClientVersions } from './http';
 import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
 import { REPOSITORY_ID } from './validate';
 import type { BoardPayload } from './board';
@@ -269,7 +270,8 @@ export class BatonCore {
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
-      sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork, noProgress: this.noProgress });
+      sessionHosts: () => this.instance.sessionHosts(), dibberMin: servedDibberVersions(ports.config).min,
+      outsideWork: this.outsideWork, noProgress: this.noProgress });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
     this.soak = new Soak(store, this.stations);
@@ -607,7 +609,7 @@ export class BatonCore {
     if (trailing !== null) await this.armBy(trailing);
     await this.armBy(this.blocks.nextDue());
     if (this.ports.recoveryObserver) {
-      this.ports.dispatch.defer(this.recovery.observe(this.store, this.now()).catch(() => undefined));
+      this.ports.dispatch.defer(this.recovery.observe(this, this.now()).catch(() => undefined));
     }
     // R-BTN-116: the earliest person expiry still pending, so the alarm wakes at the instant.
     await this.armBy(this.questions.nextDue());
@@ -645,9 +647,10 @@ export class BatonCore {
     }
     // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
     // on, when its tables exist.
-    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure', 'course_intake'], () => {
+    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure', 'course_intake', 'leg_queue_members', 'ticket_next_legs', 'courses'], () => {
       this.waits.settle();
       this.queues.settle();
+      settleStationWaits(this.store, this.now());
     });
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();
@@ -694,9 +697,9 @@ export class BatonCore {
       // code's `min` (never a setting's) and the recommended as this instance serves it, an
       // administrator's raise (instance_settings) included, clamped at or above `min`. The front
       // learns this value from these answers, for the responses it builds itself.
-      return url.pathname.startsWith('/v1/')
-        ? withClientVersions(res, servedClientVersions(this.ports.config, this.instance.recommendedClient()))
-        : res;
+      if (!isV1(url.pathname)) return res;
+      const { client, dibber } = this.instance.recommendations();
+      return withClientVersions(res, servedClientVersions(this.config, client), servedDibberVersions(this.config, dibber));
     } catch (e) {
       this.pendingDispatch.clear(); // the transaction rolled back: nothing changed to dispatch
       this.recordUsage(polling);

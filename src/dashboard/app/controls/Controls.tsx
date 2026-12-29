@@ -19,6 +19,9 @@ export const CODE_MS = 120_000;
 
 /** The target's ids, as the dialogs name them: every scalar of the context, as text. */
 function TargetList({ target }: { target: Record<string, unknown> }) {
+  const selection = target.selection;
+  const count = selection && typeof selection === 'object' && 'tickets' in selection && Array.isArray(selection.tickets)
+    ? selection.tickets.length : 0;
   const rows = Object.entries(target).filter(([, v]) => typeof v === 'string' || typeof v === 'number');
   if (rows.length === 0) return null;
   return (
@@ -26,7 +29,9 @@ function TargetList({ target }: { target: Record<string, unknown> }) {
       {rows.map(([k, v]) => (
         <div className="kv-row" key={k}>
           <dt>{k.replace(/[_-]+/g, ' ')}</dt>
-          <dd className="mono">{textOf(v)}</dd>
+          <dd className="mono">{k === 'selected' && count > 1
+            ? <details><summary>{count} selected tickets</summary>{textOf(v)}</details>
+            : textOf(v)}</dd>
         </div>
       ))}
     </dl>
@@ -189,7 +194,7 @@ function ControlItem({ control, target, onDone }: { control: Control; target: Re
   const inputs = fields.map((f) => <FieldInput key={f.path} field={f} id={`${id}-${f.path}`} value={raw[f.path] ?? ''} fault={faults[f.path]} onChange={(v) => change(f.path, v)} />);
   const button = (
     <button type="submit" className={`btn${control.destructive ? ' btn-danger' : ''}`} disabled={busy} title={control.entry.summary} aria-expanded={fields.length > 1 ? open : undefined}>
-      {control.label}
+      {busy && control.entry.id === 'course.investigate' ? 'Investigating…' : control.label}
     </button>
   );
   return (

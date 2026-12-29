@@ -1,23 +1,31 @@
 ---
 title: "Proposal — operational observer and second brain"
 description: "Read-only runner diagnosis and bounded consultation under independent execution, disclosure and delegation checks."
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # Proposal — operational observer and second brain
 
-**Status:** Unscheduled, tickets: none yet.
+**Status:** Partially built, tickets: none yet.
 
 For the narrower queue investigation and reviewed lesson lookup, see
 [R-BTN-79](../BATON_SPEC/05-courses.md#sec-5-4) and the
-[recovery observer](../../docs/recovery-observer.mdx). The host observer,
-broader knowledge system and delegation described here remain proposed.
+[recovery observer](../../docs/recovery-observer.mdx). The [private local pilot](../../docs/factory-watch.mdx) implements the initial
+interruption baseline, aggregate host and course monitoring and scoped retrieval in
+[R-BTN-79](../BATON_SPEC/05-courses.md#sec-5-4). The remaining designs here include
+per-execution correlation, verified publication bundles, blind evaluation and delegation.
 
-No canonical rule, scenario number, gate or permission is added here. All designs, thresholds, records and test names below are proposed unless identified as existing. Example projects and measurements are fictional.
+This proposal adds no authority. The additional designs and thresholds below remain proposed unless identified as existing. Example projects and measurements are fictional.
 
 ## 1. Decision requested
 
-**The operational observer diagnoses execution. Infrastructure manages processes. Baton owns work.** A separate consultation service may answer a discretionary question without interrupting a person. Only the requester can say whether the answer helped it proceed. Neither service gains authority over the work.
+**Baton supplies operational evidence. Infrastructure manages processes. People and their
+agents diagnose execution.** The observer and consultation service proposed here are optional
+external consumers. Neither is required for [read-only MCP investigation](operational-evidence.md).
+The existing private queue model is in maintenance while that workflow is evaluated. A
+consultation service may answer a discretionary question without interrupting a person. Only
+the requester can say whether the answer helped it proceed. Neither service gains authority
+over the work.
 
 Reserve “supervisor” for the existing infrastructure supervisor that manages controller replacement and recovery under [§8](../BATON_SPEC/08-runners.md). The observer has a separate identity and no access to the supervisor’s private state, handles or controls.
 
@@ -47,7 +55,7 @@ Source reading at [Baton 7a2a1f5](https://github.com/immediately-run/baton/blob/
 
 **Current integration point.** The table above records the original source review. Since then, [R-BTN-79, §5.4](../BATON_SPEC/05-courses.md#sec-5-4) and the [private recovery observer](../../docs/recovery-observer.mdx) cover queue investigation. Reuse its stale-feed handling, journaled attempt budget and reviewed lesson lookup where applicable. Keep its private aggregate input contract and administrator-only suggestions unchanged. The additional host data below requires its own access checks and storage. Never infer a ticket identity from aggregate evidence.
 
-**Smallest integration.** Begin with host counters and an operator-approved, minimized export of existing reads. A trusted launcher can supply a per-leg consultation endpoint and lifecycle mapping without changing course semantics. Where per-leg binding or least-privilege reads cannot be established, disable that path. Only consider an additive scoped read or runner adapter after demonstrating that gap. A missing event means incomplete coverage, never proof that nothing happened. No new Baton core feature is required for the initial experiment.
+**Beyond the local pilot.** The initial host counters and minimized course export are specified in §5.4. A trusted launcher can supply a per-leg consultation endpoint and lifecycle mapping without changing course semantics. Where per-leg binding or least-privilege reads cannot be established, disable that path. Only consider an additive scoped read or runner adapter after demonstrating that gap. A missing event means incomplete coverage, never proof that nothing happened. No new Baton core feature is required for the initial experiment.
 
 ## 3. Boundaries and invariants
 
@@ -247,6 +255,23 @@ Use Principle, Source, Decision, Lesson and Question as editorial labels. Requir
 2. Resolve applicable current sources, required negative cases, supersession and conflicts first. Reject cycles, dangling mandatory references and inconsistent binding constraints. If one constraint prohibits an option, remove it. Route genuine ambiguity to the responsible owner. Never vote by document count, recency or similarity.
 3. Rank remaining examples by exact identifiers, lexical relevance, scope fit and verified source quality. Expand only bounded permitted links. Deduplicate summaries sharing a source. Pack counterexamples and excerpts with byte hashes and locations. If mandatory evidence exceeds budget, abstain. Record the ordered packet, exclusions by safe reason and retrieval version.
 4. Stage edits continuously. Build a new release and derived index off-line, compare ids, links and packet hashes on a clean rebuild, then publish atomically. Advice may follow the latest approved release. Delegation uses only its evaluated release. Ordinary additions to staging cannot change it. Withdraw unsafe, superseded or unverified support immediately, before reindexing. Block affected releases and clear cached answers. If impact is uncertain, block the whole domain. Keep prior manifests for audit. When an original is unavailable, rely only on an approved immutable copy still within validity with a live withdrawal check. Otherwise refer.
+
+**One brain per arena, and one for the factory.** Split the knowledge by the question it answers, and keep each
+bundle separate:
+
+| Bundle | Answers | Home |
+|---|---|---|
+| An arena's | What a leg must know to change that arena's code: principles, decisions, lessons, open questions. | The arena's config repository. |
+| The factory's | What an operator or the observer must know whatever the arena: runners and hosts, earlier interventions, signs that the factory is unhealthy. | `factory/knowledge/` in HQ, which is private. Its audience is operators, so a leg's retrieval never includes it. |
+
+An arena's bundle carries that arena's id in `x-baton-scope`, and never holds runner, host or incident details. A
+lesson that applies to both is written once, where its reader looks, and the other bundle links to it if its
+audience may read it.
+
+Baton's own arena has a first bundle at [`docs/knowledge/`](../../docs/knowledge/index.md). It is plain files in
+git that a leg can read, without the protected publication, signed manifest or consultation service described here.
+Its unreviewed entries are candidates in the table above, so a leg may use one only as a lead to its sources.
+A leg that reads it is no longer an unassisted case for §8 or for the baseline in §14.
 
 ### 6.4 Acquiring knowledge
 

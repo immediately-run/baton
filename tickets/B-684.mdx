@@ -1,0 +1,49 @@
+---
+id: B-684
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-684 — Skip writers that cannot fit a full attempt before a hard deadline
+depends_on: []
+project: baton
+repos: [baton]
+description: An impossible request at the front of a queue can repeatedly stop other writers and draft tests.
+---
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4), [BATON_SPEC §9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+An impossible request at the front of a queue can repeatedly stop other writers and draft tests.
+
+B-464 sets a host gate bound. This uses that effective value. FLDH-136 owns the executor expiry calculation.
+
+### What to build
+
+1. Define an optional versioned runner input for dated host capacity, effective gate bounds and hard limits. Have the course budget setup, configured gate, CI wait, handoff and cleanup. Pass generic bounds to admission without embedding course semantics in core.
+2. Before blocking readers, evaluate all eligible hosts against the earliest hard turn, claim, sandbox, credential and leg limit. Require a finite turn even for an unbounded leg. Skip infeasible requests, expose the limiting deadline to the owner and reconsider only after relevant capacity or configuration changes.
+3. Recheck before each test. On temporary loss yield without charging an attempt, invalidate old proof, bound requeues and escalate exhaustion. Handle renewable leases separately and stop at the fence.
+
+### Trust
+
+Use authorized runner reports and server time. Missing or stale host limits confer no eligibility. A lease renewal cannot extend a hard limit.
+
+### Invariants
+
+An infeasible request holds no reservation or sandbox and never closes a reader queue. Transfer preserves absolute deadlines and retry counters. [R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) still fences a lost lease.
+
+### Exit criteria
+
+- [ ] Use `npm test` with `test/unit/` budget cases for each limiting clock, an exact fit, a host override, no leg limit, stale data and one feasible host among several.
+- [ ] Under `test/integration/` with `setClock` on both backends, skip an impossible first request, admit a later feasible request, and verify one notice until an input changes. Exercise requeue exhaustion and lease loss independently.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

@@ -23,6 +23,12 @@ import { STD } from '../../src/shared/std.mjs';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
 const currentProtocol = { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) };
+// Exercise the compatibility path for a graph that does not bind review output to a person leg.
+const legacyReviewDecisions = {
+  ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, decide: { ...CREATE_PR_COURSE.legs.decide,
+    question_from: CREATE_PR_COURSE.legs.decide.question_from.filter((binding) => binding.leg !== 'review'),
+  } },
+};
 const sha = (n: number) => String(n).padStart(40, 'a');
 const pr = (number: number, extra: Partial<PrFact> = {}): PrFact => ({ number, head: 'feature', state: 'merged', pushedAt: 0, checks: [], reviews: [], repository: 'org/repo', url: `https://github.com/org/repo/pull/${number}`, pusher: true, mergedAt: 200, mergeSha: sha(number), ...extra });
 const classify = (facts: PrFact[], overrides: { station?: string; graph?: object; record?: OutsideRecord; since?: number | null; repos?: string[]; commits?: MentionCommit[]; filing?: string } = {}) => outsideAttestations({
@@ -68,7 +74,7 @@ it('accepts machine-key boards but drops outside-work attestations on head advan
 });
 
 it('B-437: keeps the owner wait through PR closure and journal turnover, then carries the answer into fix', async () => {
-  const graph = CREATE_PR_COURSE;
+  const graph = legacyReviewDecisions;
   const git = await setup(graph);
   expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -269,7 +275,7 @@ it('S-BTN-394: a target reaching an end by person-leg expiry unblocks its depend
 
 it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red sibling', 'owner question'])(
   'B-449: places a completed fix using recorded branch and gate evidence (%s)', async (mode) => {
-    const graph = mode === 'clean merge' ? CREATE_PR_COURSE : splitCourseFile(homeCreatePr).graph;
+    const graph = mode === 'owner question' ? legacyReviewDecisions : mode === 'clean merge' ? CREATE_PR_COURSE : splitCourseFile(homeCreatePr).graph;
     const git = await setup(graph);
     const churn = mode === 'fix' || mode === 'review' || mode === 'park';
     if (churn) expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
@@ -387,6 +393,26 @@ it('finds four B-166 mentions without a mapped PR, only within a window or backf
   expect(classify(facts166, { since: null })).toEqual([]);
   expect(classify(facts166, { since: 250 })).toEqual([]);
   expect(classify([pr(10, { title: 'B-166 B-1 B-2 B-3' }), pr(11, { title: 'B-16' }), ...facts166]).map((a) => a.value)).toEqual(facts166.map((p) => ({ ref: p.url, kind: 'mention' })));
+});
+
+it('S-BTN-45: closed intake offers reconciliation but never the unchanged filing it restores', async () => {
+  const git = await setup({ ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs,
+    implement: { ...CREATE_PR_COURSE.legs.implement, max_queue: 1 } } });
+  expect(await git.add('B-167').add('B-168').post({ attestations: classify(facts166) })).toMatchObject({ status: 200 });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  expect(await recommended(runner.id)).toEqual(['docs:B-166']);
+  const hold = (value: boolean) => withCore((c) => c.store.transaction(() => c.claims.setOverride('owner', 'docs:B-166', { hold: value })));
+  await hold(true);
+  expect(await recommended(runner.id)).toEqual([]);
+  await hold(false);
+  const claim = await claimItem('vm-a', runner.secret);
+  expect(claim.json).toMatchObject({ ticket_id: 'docs:B-166', legs: ['reconcile'], displaced: 'implement' });
+  const id = claim.json.claim_id;
+  expect((await advance('vm-a', runner.secret, id, { leg: 'reconcile' })).status).toBe(200);
+  expect(await endClaim('vm-a', runner.secret, id, { reached: 'filed', next: 'implement', end_reason: 'done' })).toMatchObject({ status: 200 });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await placement()).toEqual([{ station: 'filed', next_leg: 'implement' }]);
+  expect(await recommended(runner.id)).toEqual([]);
 });
 
 it.each(['unchanged verified no change', 'delivered abcdef0 tests passed'])('queues evidence at filed and settles %s', async (answer) => {

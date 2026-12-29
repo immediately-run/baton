@@ -1,3 +1,4 @@
+import { dibberPinBelow, dibberSource } from './dibber';
 import { legAttestationBlocks, reservedWorkRun, workHead, type AttestationBlock } from './attestationRequirements';
 import { WorkAttestations } from './attestations';
 import { backoffMs, backoffSample, fixedBackoff } from './backoff';
@@ -9,8 +10,10 @@ import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
 import { holdPosition } from './heldPosition';
+import { intakeRecovery } from './intakeRecovery';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
+import type { CapacityGroup, OfferCheck } from '../shared/courseMetrics';
 import { expiredLeaseSql, FENCE_DIAGNOSTICS_SQL, isClaimFenceLive, isClaimLeaseLive, LAPSED_FENCES_SQL, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
 import { BatonError, type ErrorCode } from './http';
@@ -44,7 +47,7 @@ import { schedulingVersion } from './stateVersion';
 import { fleetSummary, instanceView, opaque, REPORT_AGE_FROM, REPORTS_FROM, requireFleetScope, type ViewScope } from './runnerViews';
 import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
-import type { Blocks } from './blocks';
+import { sessionMayAnswer, type Blocks } from './blocks';
 import { dependencyAnswerId, goOnLabel, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import type { NoProgress } from './noProgress';
 import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
@@ -61,7 +64,7 @@ const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 const BARS_MISMATCH_LISTED_MS = 24 * 3_600_000;
 const RELEASE_ACK_MS = 2 * 3_600_000; // §9: a delivered release unacknowledged for 2 h reaps the claim
 export const UNCONFIRMED_FLAG_MS = 6 * 3_600_000; // §6.7
-const STALLED_MS = 2 * 3_600_000; // R-BTN-72
+export const STALLED_MS = 2 * 3_600_000; // R-BTN-72
 
 export function claimIsStalled(alive: boolean, now: number, claimedAt: number, activityAt: number | null): boolean {
   return alive && now - Math.max(claimedAt, activityAt ?? claimedAt) > STALLED_MS;
@@ -83,7 +86,7 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd'>;
+  questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd' | 'continuationFromOutput'>;
   outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queueAtArrival' | 'queue' | 'requeue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
@@ -115,6 +118,7 @@ export interface Ctx {
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
   sessionHosts: () => string[];
+  dibberMin: string;
   /** The retired-fields window's one writer (B-168): a claim's `bills`. */
   deprecated: Pick<Deprecated, 'note'>;
 }
@@ -260,6 +264,7 @@ function ordinaryOrder(a: Candidate, b: Candidate): number {
 /** B-237: what one recommendation or claim decision reads many times and no write changes
  *  between — the per-request reads, held only while `cached` runs. */
 interface RequestCache {
+  dibberPins: Map<string, string | null>;
   bars: Map<string, ReturnType<Admin['bars']>>;
   capacity: { capability: string; capacity: number }[] | null;
   occupiedSeats: Map<string, number>;
@@ -269,6 +274,7 @@ interface RequestCache {
   standardOutputs: Map<string, string[]>;
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
+  continuations: Map<string, Map<string, string>>;
   flow: FlowSnapshot;
   item: Map<string, ItemFacts | null>;
   candidatePages: Map<string, CandidatePage>;
@@ -401,7 +407,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), flow: new FlowSnapshot(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { dibberPins: new Map(), bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), continuations: new Map(), flow: new FlowSnapshot(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -470,6 +476,20 @@ export class Claims {
     if (broken) {
       throw new BatonError('not-eligible', `${ticketId}: the floor ${broken.floor} is broken on ${broken.repository} (${broken.guarantee}) (R-BTN-189)`, { rule: 'floor', rule_code: 'floor-broken', repository: broken.repository });
     }
+  }
+
+  /** R-BTN-376: only the ticket's own arena's pin, and only for a new claim. */
+  private stoppedDibber(repository: string): string | null {
+    return this.memo(this.cache?.dibberPins, repository, () => {
+      const pin = dibberSource(this.c.store, repository)?.pin;
+      return dibberPinBelow(pin, this.c.dibberMin) ? pin : null;
+    });
+  }
+
+  private refuseDibber(repository: string): void {
+    const pin = this.stoppedDibber(repository);
+    if (pin !== null) throw new BatonError('not-eligible', `${repository}: Dibber pin ${pin} is below Baton's minimum ${this.c.dibberMin} (R-BTN-376)`,
+      { rule: 'dibber', rule_code: 'dibber-pin' });
   }
 
   /** Release every active claim that reaches a repository with a broken floor. */
@@ -1161,8 +1181,8 @@ export class Claims {
     const packedPass = new Map<string, boolean>();
     const passes = (q: QueueFact) => this.memo(packedPass, q.ticket_id, () => this.queueOfferExclusion(w, q, this.c.now()) === null);
     // B-239: for a small prefix, don't read 50 candidates before checking the first ten.
-    // Keep the legacy 200-candidate horizon. On a controlled course a
-    // paused prefix must never hide the very departure that could reopen it.
+    // Keep the legacy 200-candidate horizon unless pressure can hide a
+    // departure or a closed course has a known recovery behind new filings.
     const batch = lazy && !all && !full && limit <= 10 ? 10 : 50;
     const sortedPages = full && lazy && !all && limit <= 10;
     const probe = full && limit === 1 ? out : undefined;
@@ -1206,7 +1226,7 @@ export class Claims {
       for (const c of read) {
         const key = `${c.repository_id}\u0000${c.course_id}`;
         if (wanted && !wanted.includes(key)) continue;
-        if (unsignedBlocked.has(c.repository_id)) continue;
+        if (unsignedBlocked.has(c.repository_id) || this.stoppedDibber(c.repository_id) !== null) continue;
         // R-BTN-4 (B-188): a repository where the runner already holds its bound offers nothing more.
         if (this.claimRoom(w, c.repository_id) <= 0) continue;
         counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -1214,6 +1234,10 @@ export class Claims {
         if (!groups.has(key) && !all) {
           const graph = this.stations.graph(c.repository_id, c.course_id);
           if (graph && (graph.thresholds.size || [...graph.legs.values()].some((l) => l.maxConcurrency != null))) controlled.add(key);
+        }
+        if (!all && !controlled.has(key) && page * batch + counts.get(key)! === 200) {
+          const graph = this.stations.graph(c.repository_id, c.course_id);
+          if (graph && this.legacyContinuations(c.repository_id, c.course_id, graph)?.size) controlled.add(key);
         }
         groups.set(key, g);
         if (sortedPages && (pagePassed.get(key) ?? 0) >= limit) continue;
@@ -1311,17 +1335,31 @@ export class Claims {
     return out;
   }
 
-  /** R-BTN-79: whether `item` is a new ticket — at its course's start with an empty path — of a
-   *  course whose intake is closed, and not expedited (R-BTN-12: the owner's say still counts). */
+  /** R-BTN-79: legacy intake advice for new filings, after expedite and recovery exceptions. */
   private intakeClosed(item: ItemFacts): boolean {
-    if (item.expedite || !item.station || item.station.path.length) return false;
-    return this.isIntakeClosed(item, item.station.station) && !this.inheritsExpedite(item.id);
+    if (item.expedite || !item.station) return false;
+    return this.isIntakeClosed(item, item.station.station, item.station.next_leg, item.station.path) && !this.inheritsExpedite(item.id);
   }
 
-  private isIntakeClosed(item: GateTicket, station: string): boolean {
+  private isIntakeClosed(item: GateTicket & { id: string }, station: string, leg: string | null, path?: Step[]): boolean {
     const g = this.c.stations.graph(item.repository, item.course);
     if (g?.start !== station || g.thresholds.size) return false;
-    return this.memo(this.cache?.intake, `${item.repository}\u0000${item.course}`, () => this.c.intake(item.repository, item.course)) === 'closed';
+    const continuations = this.legacyContinuations(item.repository, item.course, g);
+    if (!continuations) return false;
+    // An unchanged reconciliation records a self-loop. It must not turn a
+    // previously empty filing into an admission for the restored first leg.
+    const steps = path ?? this.item(item.id)?.station?.path;
+    if (steps?.some(s => s.reached !== station || !g.legs.get(resolveLeg(g, s.leg) ?? s.leg)?.reconciles)) return false;
+    // S-BTN-45. An empty path can still have outstanding work. Only the exact
+    // continuation bypasses legacy intake advice. Never exempt its displaced
+    // leg, a posted choice, or a retry still awaiting the alarm.
+    return continuations.get(item.id) !== leg;
+  }
+
+  private legacyContinuations(repo: string, course: string, graph: Graph) {
+    const key = `${repo}\u0000${course}`;
+    if (this.memo(this.cache?.intake, key, () => this.c.intake(repo, course)) !== 'closed') return null;
+    return this.memo(this.cache?.continuations, key, () => intakeRecovery(this.c.store, repo, course, graph));
   }
 
   /** The refusal a failed gate becomes (§11): `barred-tag`, `stale-skills`, `backing-off` and
@@ -1363,6 +1401,7 @@ export class Claims {
     // §12.8 (B-145, R-BTN-189): a ticket that reaches a repository whose floored guarantee is
     // broken is not claimable — rule `floor`, `floor-broken`.
     this.refuseStopped(wanted);
+    this.refuseDibber(repositoryOf(wanted));
     // B-127 (fail closed, unpenalised): the pre-ceremony window — the repository requires
     // signed control and a group has no owner-signed version — hands out no claim; the notice
     // under Needs you names what an owner signs once.
@@ -1385,17 +1424,23 @@ export class Claims {
   }
 
   private canOffer(ticket: string): boolean {
+    if (this.stoppedDibber(repositoryOf(ticket)) !== null) return false;
     try { this.refuseStopped(ticket); return true; }
     catch (error) { if (!(error instanceof BatonError)) throw error; return false; }
   }
 
   private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): { code: string; missingProtocol?: string[] } | null {
+    if (this.stoppedDibber(item.repository) !== null) return { code: 'dibber-pin' };
     if (this.unsignedControlBlocked().has(item.repository)) return { code: 'unsigned-control' };
     if (this.claimRoom(w, item.repository) <= 0) return { code: 'max-claims' };
-    const v = this.gate(w, item, leg, 'claim');
+    return this.offerGates(w, item, leg);
+  }
+
+  private offerGates(w: RunnerFacts, item: ItemFacts, leg: string, missingCapabilities?: (names: string[]) => void) {
+    const v = this.gate(w, item, leg, 'claim', { missingCapabilities });
     if (!v.ok) return v;
-    if (this.intakeClosed(item)) return { code: 'intake' };
-    if (!this.canOffer(item.id)) return { code: 'floor-broken' };
+    if (this.intakeClosed(item)) return { code: 'intake' } as const;
+    if (!this.canOffer(item.id)) return { code: 'floor-broken' } as const;
     return null;
   }
 
@@ -1463,7 +1508,7 @@ export class Claims {
       get flow() { return core.c.flow.check(item, leg, undefined, undefined, core.cache?.flow); },
     });
     if (!verdict.ok) return verdict.code;
-    if (!q.expedite && !q.candidate?.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
+    if (!q.expedite && !q.candidate?.expedite && this.isIntakeClosed(item, q.station, q.leg, q.at_start ? [] : undefined)) return 'intake';
     return null;
   }
 
@@ -1478,7 +1523,7 @@ export class Claims {
       for (const q of this.queueFacts(w)) {
         const { repository_id, ticket_id, leg, queued_since } = q;
         if (queued_since == null || ticket_id === taken || (only && !only.includes(leg))) continue;
-        const code = unsigned.has(repository_id) ? 'unsigned-control'
+        const code = this.stoppedDibber(repository_id) !== null ? 'dibber-pin' : unsigned.has(repository_id) ? 'unsigned-control'
           : this.claimRoom(w, repository_id) <= 0 ? 'max-claims'
             : this.queueOfferExclusion(w, q, now) ?? (floorBroken(q) ? 'floor-broken' : null);
         diagnoses.push({ repository_id, ticket_id, leg, queued_since, code });
@@ -1577,6 +1622,7 @@ export class Claims {
     const first = recs.find(canOffer) ?? recs[0];
     if (first) {
       this.refuseStopped(first.ticket_id);
+      this.refuseDibber(repositoryOf(first.ticket_id));
       return { item: this.item(first.ticket_id)!, advice: { recommendation: first } };
     }
     // Rule 9 is per course: say `stale-skills` when it alone stood between this runner and a
@@ -1585,6 +1631,10 @@ export class Claims {
     // B-237: the recommendation's own first reading, not a second query — only its rule-9
     // groups can refuse by rule 9 (the gate's rule 9 reads what the query's does).
     const page0 = this.reference ? this.candidates(w, 0, false, null, undefined, 50, only, undefined, undefined, read.full) : (read.page0 ?? []).filter((c) => !c.r9);
+    // If only the arena gate kept a ready candidate out of an untargeted claim, say so.
+    const stopped = (read.page0 ?? page0).find((c) => c.r9 && this.stoppedDibber(c.repository_id) !== null
+      && this.claimRoom(w, c.repository_id) > 0);
+    if (stopped) this.refuseDibber(stopped.repository_id);
     if (page0.some((c) => {
       const item = this.item(c.id);
       return !!item?.station?.next_leg && (!w.courses.length || w.courses.some((k) => k.repository === item.repository && k.course === item.course))
@@ -1652,6 +1702,7 @@ export class Claims {
 
   private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities' | 'missing_protocol'> | null {
     const repo = item.repository;
+    if (this.stoppedDibber(repo) !== null) return { gate: 'dibber-pin', ...refusalEnvelope('dibber-pin') };
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control', ...refusalEnvelope('unsigned-control') };
     if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims', ...refusalEnvelope('max-claims') };
     let unconfirmed = false;
@@ -1703,7 +1754,8 @@ export class Claims {
         if (unused) for (const { id } of byRepo.get(repository) ?? []) {
           const item = this.item(id);
           if (!item?.station?.next_leg) continue;
-          const code = frozen ? 'frozen' : !this.canOffer(id) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
+          const code = frozen ? 'frozen' : this.stoppedDibber(repository) !== null ? 'dibber-pin'
+            : !this.canOffer(id) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
           if (code) refusals.set(code, (refusals.get(code) ?? 0) + 1);
           else claimable = true;
         }
@@ -1720,7 +1772,59 @@ export class Claims {
   fits(runnerId: number, ticketId: string): boolean {
     const item = this.item(ticketId);
     if (!item?.station?.next_leg) return false;
-    return this.gate(this.runner(runnerId), item, item.station.next_leg, 'claim').ok;
+    return this.stoppedDibber(item.repository) === null && this.gate(this.runner(runnerId), item, item.station.next_leg, 'claim').ok;
+  }
+
+  /** S-BTN-289. Read only. Ask the same gates even for a full runner so a
+   *  ceiling alone never counts as proof of compatibility. A missing course
+   *  declaration is conclusive regardless of a runner's other capabilities.
+   *  Never return a foreign claim, grant, key, or the sizes of other queues. */
+  capacity(repo: string, course: string, tickets: string[], fleet: { id: number; elsewhere: number }[]): CapacityGroup[] {
+    return this.cached(() => {
+      const runners = fleet.map(({ id, elsewhere }) => {
+        const w = this.runner(id);
+        const version = w.courses.find(c => c.repository === repo && c.course === course)?.version ?? null;
+        const facts = { runner_id: id, version, busy_elsewhere: !!elsewhere,
+          full: w.concurrency > 0 && w.held >= w.concurrency, key_full: w.keyHeld >= (w.grants?.[repo]?.max_claims ?? 1) };
+        return { w, facts };
+      });
+      const frozen = this.frozenAt() != null;
+      const groups = new Map<string, CapacityGroup>();
+      for (const id of tickets) {
+        const item = this.item(id);
+        const leg = item?.station?.next_leg;
+        if (!item || !leg || item.repository !== repo || item.course !== course) continue;
+        const stop = frozen ? 'frozen' : !this.cutOver(id) ? 'not-cut-over'
+          : this.unsignedControlBlocked().has(repo) ? 'unsigned-control' : null;
+        const sessions = runners.map(({ w, facts }): OfferCheck => {
+          if (stop) return { ...facts, code: stop };
+          if (facts.version == null) return { ...facts, code: 'undeclared' };
+          let missing: string[] = [];
+          const refusal = this.offerGates(w, item, leg, names => { missing = names; });
+          if (!refusal) {
+            if (w.concurrency === 0) return { ...facts, code: 'paused' };
+            return { ...facts, code: this.claimRoom(w, repo) > 0 ? 'available' : 'max-claims' };
+          }
+          if (refusal.code === 'missing-capability') {
+            // Rule 4 reports the first refusal, but the callback lists every gap.
+            // A missing requirement already held by this runner lacks permission.
+            const held = this.holdingsIn(w, repo);
+            const gaps = [...new Set(missing.map(n => held.has(n) ? 'permission' as const
+              : n.startsWith('runner:') ? 'protocol' as const : 'execution' as const))];
+            const code = gaps.length > 1 ? 'missing-multiple' : gaps[0] === 'permission' ? 'capability-not-granted'
+              : gaps[0] === 'protocol' ? 'missing-protocol' : refusal.code;
+            return { ...facts, code, gaps, missing: missing.slice(0, 16) };
+          }
+          if (refusal.code === 'runner-protocol') return { ...facts, code: refusal.code, missing: refusal.missingProtocol?.slice(0, 16) };
+          return { ...facts, code: refusal.code };
+        });
+        const key = JSON.stringify([leg, sessions]);
+        const group = groups.get(key) ?? { leg, sessions, tickets: [] };
+        group.tickets.push(id);
+        groups.set(key, group);
+      }
+      return [...groups.values()];
+    });
   }
 
   /** B-194 (§6.6, §11.4): for each ticket, which of `runnerIds` would pass the claim gates for
@@ -1729,7 +1833,7 @@ export class Claims {
    *  runner that came closest (the gates' own order; `no-runner` with no runner to ask).
    *  Also report individual protocol refusals even if other runners fit. */
   eligibility(ticketIds: readonly string[], runnerIds: readonly number[]) {
-    const order: readonly string[] = ['frozen', 'not-cut-over', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
+    const order: readonly string[] = ['frozen', 'not-cut-over', 'dibber-pin', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
     return this.cached(() => {
       const frozen = this.frozenAt() != null;
       const runners = runnerIds.map((id) => this.runner(id));
@@ -1739,7 +1843,8 @@ export class Claims {
         const leg = item?.station?.next_leg ?? null;
         const eligible: number[] = [];
         const protocolRefusals: { runnerId: number; missing: string[] }[] = [];
-        let failed: string | null = runners.length && item && leg ? null : item && leg ? 'no-runner' : 'not-ready';
+        let failed: string | null = runners.length && item && leg ? null
+          : item && leg ? (this.stoppedDibber(item.repository) !== null ? 'dibber-pin' : 'no-runner') : 'not-ready';
         let reach = -1;
         if (item && leg) for (const w of runners) {
           const exclusion = frozen ? { code: 'frozen' } : !this.cutOver(id) ? { code: 'not-cut-over' } : this.offerExclusion(w, item, leg);
@@ -2586,11 +2691,21 @@ export class Claims {
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = !e.needs && (reconcile ? e.end_reason === 'done' : traversed);
+    let next = ask?.leg ?? e.next;
     if (e.status === 'completed' && finished && g) {
       if (leg) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);
       if (endingRun) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, e.outputs);
-      if (leg) this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, e.next);
+      if (leg) {
+        const named = next == null ? null : resolveLeg(g, next);
+        let personNext = named != null && g.legs.get(named)?.person ? named : null;
+        if (!personNext && !reconcile && !g.ends.has(reached) && e.end_reason.startsWith('suspended:') && endingRun) {
+          personNext = this.c.questions?.continuationFromOutput(c.ticket_id, g, reached, endingRun.run_id) ?? null;
+        }
+        next = personNext ?? next;
+        this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, next);
+        if (personNext && endingRun) this.c.questions?.fromRun(c.ticket_id, personNext, g.legs.get(personNext)!, endingRun.run_id);
+      }
     }
     else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
     // B-134: the ending claim's leg-end scope audit, likewise — the actions outside the claim's
@@ -2625,7 +2740,7 @@ export class Claims {
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
     if (!endingRun && g && !g.ends.has(reached)) this.settleArrivalEnd(c, g, reached, e);
     if (endingRun && e.status === 'completed' && finished) this.c.blocks.write([c.ticket_id], ['attestation']);
-    this.finish(c.id, c.ticket_id, e.status, e.end_reason, actor, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: ask?.leg ?? e.next, localOrder, ask, postedNeeds: e.needs !== null,
+    this.finish(c.id, c.ticket_id, e.status, e.end_reason, actor, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next, localOrder, ask, postedNeeds: e.needs !== null,
       reofferNow: runnerId != null && e.prerequisite?.kind === 'capability' && !finished && reached === c.station && !e.ended_at_sha && !e.verdict_ref && !e.spawned?.length
         && this.rows(`SELECT 1 FROM runners w, json_each(w.withdrawn_json) WHERE w.id = ? AND value->>'capability' = ?`, runnerId, e.prerequisite.ref).length > 0 });
     if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);
@@ -3224,6 +3339,8 @@ export class Claims {
    *  the bounded recent history. */
   syncRecord(repo: string) {
     const local = (id: string) => id.slice(id.indexOf(':') + 1);
+    // S-BTN-243: unary + disqualifies the leg index for this question check.
+    // Look up the run that produced the output even on a large course.
     const live = `t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`;
     // A question on the current arrival is live state, not rolling history. Only the
     // last completed arrival can supply it; a superseded run cannot revive its question.
@@ -3235,46 +3352,51 @@ export class Claims {
        JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE ${live} AND o.schema = ? AND o.name = 'review-question' AND o.value_json IS NOT NULL
          AND l.evidence IS NOT NULL AND l.to_station = s.station
-         AND l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
+         AND +l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
     // At fixed, the gate, review and any merge preflight leading into this series of fixes
     // are live placement evidence. Keep that suffix even if other tickets fill the journal.
-    const fixedWindow = `fixed AS (
-      SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-        WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
-          AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1) AS fix_id
+    // S-BTN-243: collect these tickets' finished runs once, in ticket → claim → leg
+    // order. Inlining nested lookups lets SQLite search the course_finishes index
+    // across every ticket repeatedly for each candidate fix, review and test.
+    const fixedWindow = `fixed_legs AS MATERIALIZED (
+      SELECT t.id AS ticket_id, l.id, l.leg, l.to_station
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+      CROSS JOIN claims c ON c.ticket_id = t.id CROSS JOIN claim_legs l ON l.claim_id = c.id
       WHERE ${live} AND s.station = 'fixed' AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
+        AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL
+    ), fixed AS (
+      SELECT ticket_id AS id, MAX(id) AS fix_id FROM fixed_legs
+      WHERE leg = 'fix' AND to_station = 'fixed' GROUP BY ticket_id
     )`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
       `WITH ${fixedWindow}
        SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
-         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
+         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ?)
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
        WHERE a.ticket_id IN (SELECT value FROM json_each(?))
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
-       WHERE f.fix_id IS NOT NULL AND a.decision_id IN (
-         'fix-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'fix'),
-         'review-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'review'))
-       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       JOIN ticket_stations s ON s.ticket_id = f.id
+       WHERE a.decision_id IN (
+         'fix-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'fix'),
+         'review-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'review'))
+       ORDER BY answered_at DESC`, repo, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     // S-BTN-385: a suspension at the current station can be live before the first sync sees it.
     // Check the newest evidence-bearing run before filtering, so an older wait cannot be revived.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
       `WITH ${fixedWindow}, reviewed AS (
-         SELECT f.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-           WHERE c.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
-             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), f.fix_id) AS review_id
-         FROM fixed f WHERE f.fix_id IS NOT NULL
+         SELECT f.id, COALESCE(MAX(l.id), f.fix_id) AS review_id
+         FROM fixed f LEFT JOIN fixed_legs l ON l.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+         GROUP BY f.id, f.fix_id
        ), anchors AS (
-         SELECT r.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-           WHERE c.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
-             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), r.review_id) AS first_id
-         FROM reviewed r
+         SELECT r.id, COALESCE(MAX(l.id), r.review_id) AS first_id
+         FROM reviewed r LEFT JOIN fixed_legs l ON l.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
+         GROUP BY r.id, r.review_id
        ), recent AS (
          SELECT l.id FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
          WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
@@ -3289,9 +3411,8 @@ export class Claims {
          WHERE ${live} AND l.from_station = s.station AND l.to_station = s.station
            AND k.end_reason = 'suspended:' || s.station
        ), retained AS (
-         SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
+         SELECT l.id FROM anchors a JOIN fixed_legs l ON l.ticket_id = a.id
          WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
-           AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
        )
        SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
@@ -3516,17 +3637,20 @@ export class Claims {
       }
     }
     if (!a.dry_run) {
-      for (const { ticket_id, condition_id } of tickets) this.resolveCondition(actor, ticket_id, { restart: a.answer, condition_id });
+      // Correlate resolved history rows even if the condition reopens or
+      // tickets move immediately. A wall clock alone does not identify a batch.
+      const batch = this.rows<{ id: number }>('SELECT COALESCE(MAX(id), 0) + 1 AS id FROM ticket_history')[0].id;
+      for (const { ticket_id, condition_id } of tickets) this.resolveCondition(actor, ticket_id, { restart: a.answer, condition_id }, batch);
       this.event('admin', actor, { act: 'resolve-all', restart: a.answer, station: a.station, since: a.since, count: tickets.length }, null, null, repo);
     }
     return { ok: true, dry_run: a.dry_run, answer: a.answer, tickets: tickets.map(({ ticket_id, station, opened_at }) => ({ ticket_id, station, opened_at })) };
   }
 
   /** S-BTN-131: execute the effects of the restart in the condition's close transaction. */
-  resolveCondition(actor: string, ticket: string | null, input: { restart: string; condition_id?: number }) {
+  resolveCondition(actor: string, ticket: string | null, input: { restart: string; condition_id?: number }, batch?: number) {
     return this.c.blocks.batch(() => {
       const { restart, condition_id } = input;
-      const row = this.c.conditions.resolve(ticket, condition_id, restart, actor);
+      const row = this.c.conditions.resolve(ticket, condition_id, restart, actor, batch);
       const id = row.ticket_id;
       if (row.missingNext) {
         if (restart === 'park') this.hold(id, 'parked', actor);
@@ -3570,15 +3694,19 @@ export class Claims {
     });
   }
 
-  /** Compatibility for decisions still posted by older sync clients. */
-  resolveDecision(owner: string, ticket: string, body: unknown) {
+  /** Compatibility for decisions still posted by older sync clients. `role` is whose answer it is:
+   *  an administrator's session takes only the options `sessionMayAnswer` admits. */
+  resolveDecision(by: string, ticket: string, body: unknown, role: 'owner' | 'session' = 'owner') {
     const a = checkDecisionAnswer(body);
-    const actor = `owner:${owner}`;
+    const actor = `${role === 'owner' ? 'owner' : 'admin'}:${by}`;
     const d = this.c.blocks.postedDecision(ticket, a.decision);
     if (!d) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
     const option = d.options.find((o) => o.id === a.answer);
     if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
-    this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
+    if (role === 'session' && !sessionMayAnswer(option)) {
+      throw new BatonError('forbidden', `${a.answer} neither grants runs nor holds the ticket: only an owner key answers it (R-BTN-57)`);
+    }
+    this.c.blocks.answerPosted(ticket, a.decision, a.answer, role === 'owner' ? by : actor, this.c.now(), option.label);
     if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
     if (option.hold) this.hold(ticket, option.hold, actor);
     this.c.noProgress?.settle(ticket);
@@ -3625,6 +3753,7 @@ export class Claims {
     // §12.8 (R-BTN-189): rule `floor` binds a person's claim as a runner's.
     this.refuseStopped(b.ticket_id);
     const repo = repositoryOf(b.ticket_id);
+    this.refuseDibber(repo);
     if (this.unsignedControlBlocked().has(repo)) {
       throw new BatonError('not-eligible', `${b.ticket_id}: ${repo} requires owner-signed control and a control input has no owner-signed version yet (B-127)`, { rule: 'unsigned-control' });
     }

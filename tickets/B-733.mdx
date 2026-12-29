@@ -1,0 +1,46 @@
+---
+id: B-733
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/1110]
+tags: [roadmap-item]
+title: B-733 — Clarify system settings, sign-ins, resource limits and overages
+depends_on: [B-720]
+order: 1097
+project: baton-ui-v2
+repos: [baton]
+description: State labeled 117 of 50 runners as over 80 percent. Instances and Instance settings sound related despite different scope.
+---
+
+State labeled 117 of 50 runners as over 80 percent. Instances and Instance settings sound related despite different scope.
+
+**Depends on:** B-720.
+
+**Spec:** [Monitoring and settings](../spec/proposals/dashboard-first-use.md#5-monitoring-and-settings), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Explain Registry including retired records; connect Resources, Instances and Capacities with a concrete optional service example and distinguish seats, runner limits and system targets.
+2. Explain global Instance settings, dashboard Sessions and State, including frozen and sealed effects. Lead with effective values and keep CLI details accessible.
+3. Use text and numbers for targets, enforcement, units, windows and overages. Handle full bars and zero or missing denominators safely.
+
+### Trust
+
+Tenant reads stay administrator-only. Keep credential material private and render instance names, service labels and settings as untrusted text.
+
+### Invariants
+
+S-BTN-301 and S-BTN-300: keep page and session boundaries and underlying metrics. Change no limits, registry state or login behavior. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Test 117/50 as 234 percent of target, 148/100, 730523/100000, exact boundaries, zero and unknown denominators in both themes. Distinguish warnings from refusal.
+- [ ] Cover empty and configured resources, retired entries, dashboard vs runner sessions and denied routes. Verify all seven pages by keyboard and at narrow widths.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-301](../spec/scenarios/S-BTN-301.md), [S-BTN-300](../spec/scenarios/S-BTN-300.md), [S-BTN-76](../spec/scenarios/S-BTN-76.md) with these cases. [S-BTN-469](../spec/scenarios/S-BTN-469.md) covers the new behavior ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

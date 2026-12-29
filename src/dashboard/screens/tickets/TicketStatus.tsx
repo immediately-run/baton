@@ -1,13 +1,16 @@
+import { TICKET_ID } from '../../../core/validate';
 import { Link, pathOf, pathOrNull } from '../../app/router';
 import { shortSha, span } from '../../lib/format';
 import { ExtLink, safeHref, useLinkContext } from '../../lib/links';
 import type { Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
-import { localOf, TicketLink } from '../../lib/TicketLabel';
+import { TicketLink } from '../../lib/TicketLabel';
 import { JsonText } from '../../lib/View';
 import { CliLine, ErrorNote, KeyValues, Loading, RelTime, Section, Table, UtcTime, useClock } from '../../lib/ui';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../../../shared/provenanceLabel.mjs';
+import { definitionOf } from '../../../shared/publicVocabulary.mjs';
 import { Chips, LeaseBar, RunnerLink, StateMark, reasonOf } from './parts';
+import { Capacity } from '../courses/Capacity';
 import { AcknowledgeFinding } from './TicketControls';
 import type { BlocksAnswer, TicketShow } from './types';
 
@@ -45,7 +48,8 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
       ]} />
       {!finished ? <div className="tp-reasons">
         {person ? <p><Link to={decision}>Answer the outstanding decision</Link>{next ? <> for <Text mono value={next} /></> : null}</p> : null}
-        {why && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? 'Offer delay: ' : null}{why}</p> : null}
+        {why && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? (t.capacity ? 'One reported check · ' : 'Offer delay: ') : null}{why}</p> : null}
+        {t.capacity && <Capacity capacity={t.capacity} repository={repository} />}
         {hold && t.state !== 'held' ? <p>{reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'held', detail: hold }, repository)}</p> : null}
         {states.includes('awaiting-sync') && t.state !== 'awaiting-sync' ? <p>Waiting for a sync after the last claim ended.</p> : null}
         {t.fence ? <p>A reaped claim’s fence is pending on <Text value={t.fence.hostname} />{t.fence.since != null ? <> · <RelTime at={t.fence.since} /></> : null}. Nothing can claim the ticket until the runner reports the fence or an administrator clears it.</p> : null}
@@ -94,7 +98,8 @@ function OpenItems({ t, repository }: { t: TicketShow; repository: string }) {
 }
 
 export function TicketMetadata({ ticket: t, repository }: { ticket: TicketShow; repository: string }) {
-  const local = localOf(t.ticket_id);
+  // Only substitute a simple qualified ID into the reviewed terminal examples.
+  const ticket = TICKET_ID.test(t.ticket_id) ? t.ticket_id : 'TICKET';
   const lw = t.last_written_by;
   const label = provenanceLabel(lw);
   const c = t.claim;
@@ -112,8 +117,9 @@ export function TicketMetadata({ ticket: t, repository }: { ticket: TicketShow; 
         ...(t.station?.path?.length ? [['Course path', <ol className="tp-path">{t.station.path.map((s, i) => <li key={i}><Text mono value={s.leg} /> → <Text mono value={s.reached} /></li>)}</ol>] as const] : []),
         ...(t.station?.handoff_url ? [['Hand-off', <ExtLink href={t.station.handoff_url} showHost />] as const] : []),
       ]} />
-      <p className="tp-cli"><CliLine>baton ticket route {local} &lt;leg&gt;</CliLine></p>
-      <p className="tp-cli"><CliLine>baton ticket adopt {local} …</CliLine></p>
+      {definitionOf('ticket')?.syntax.map(usage => (
+        <p key={usage} className="tp-cli"><CliLine>baton {usage.replace('TICKET', ticket)}</CliLine></p>
+      ))}
     </details>
     {c || t.resume || t.fence ? <details><summary>Claim and resume details</summary>
       {c ? <>
@@ -125,7 +131,6 @@ export function TicketMetadata({ ticket: t, repository }: { ticket: TicketShow; 
           ...(c.next_backoff_until != null ? [['Backoff until', <UtcTime at={c.next_backoff_until} />] as const] : []),
           ...(c.log_dir ? [['Log directory', <Text mono value={c.log_dir} />] as const] : []),
         ]} />
-        {c.leg ? <p className="tp-cli"><CliLine>baton leg log {local} {c.leg}</CliLine></p> : null}
       </> : null}
       {t.fence ? <p>Fenced claim ID: <Text mono value={t.fence.claim_id} /></p> : null}
       {t.resume ? <p className="tp-resume">Last claim ended: <Text value={t.resume.end_reason} /> · <UtcTime at={t.resume.ended_at} />

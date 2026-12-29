@@ -1,0 +1,45 @@
+---
+id: B-732
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-732 — Lead Access, Policy, Rules and Attestations with scope and consequences
+depends_on: [B-720]
+order: 1096
+project: baton-ui-v2
+repos: [baton]
+description: On the cooperative preset six unmet guarantees looked like six failures. Fingerprints, raw settings and typed evidence codes obscured effective permissions.
+---
+
+On the cooperative preset six unmet guarantees looked like six failures. Fingerprints, raw settings and typed evidence codes obscured effective permissions.
+
+**Depends on:** B-720.
+
+**Spec:** [Monitoring and settings](../spec/proposals/dashboard-first-use.md#5-monitoring-and-settings), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Explain who may act, the difference between Policy and Rules, required floors and optional guarantees. Show effective settings, restrictions, consents, durations and unknown defaults honestly.
+2. Explain each attestation by subject, reporter, type and validity. Add a known-type picker while keeping exact filters and unknown types. Put raw data, fingerprints and CLI instructions in accessible details.
+
+### Trust
+
+Keep existing role checks and read-only boundaries. Treat evidence as a report with provenance, not proof by itself. Escape all labels and values.
+
+### Invariants
+
+S-BTN-307 and S-BTN-76: no new permissions, write controls or untrusted markup. Never determine effective security from a preset name. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] Exercise optional unmet checks vs a broken required floor, missing defaults, several credential types, hostile evidence and an unknown type. Verify restricted navigation and exact filters.
+- [ ] Retain all current commands, exact keys and values on demand, with keyboard access and readable units on narrow layouts.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-307](../spec/scenarios/S-BTN-307.md), [S-BTN-76](../spec/scenarios/S-BTN-76.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

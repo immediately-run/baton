@@ -1793,4 +1793,11 @@ describe('the client versions the CLI states and answers (R-BTN-197, B-254)', ()
       .toEqual({ session_hosts: ['claude.ai'], recommended_client: '0.1.6' });
     expect(() => plan('admin', ['settings', 'set'])).toThrow(/--recommended-client/);
   });
+
+  it('S-BTN-441: admin settings set --recommended-dibber plans the recommendation', () => {
+    expect(plan('admin', ['settings', 'set', '--recommended-dibber', '0.8.0'])).toEqual({
+      method: 'PUT', path: '/v1/admin/settings', body: { recommended_dibber: '0.8.0' },
+    });
+    expect(() => plan('admin', ['settings', 'set'])).toThrow(/--recommended-dibber/);
+  });
 });

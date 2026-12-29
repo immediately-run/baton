@@ -1,0 +1,49 @@
+---
+id: B-687
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-687 — Use admitted final-test evidence without moving the approved PR head
+depends_on: [B-603, B-685]
+project: baton
+repos: [baton]
+description: A final marker changes the approved head and currently carries information needed by several independent course readers.
+---
+
+**Depends on:** B-603, B-685.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+**Proposal:** [HQ #144 · Landing coordination](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/landing-coordination.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A final marker changes the approved head and currently carries information needed by several independent course readers.
+
+B-603 supplies immutable candidate and same-command default evidence. B-462 owns eventual hold release. This change only consumes evidence on a dedicated final route.
+
+### What to build
+
+1. Extend the immutable candidate evidence with a versioned course contract binding result, candidate tree, ordered parents, test configuration, course revision, claim, run and turn. Represent conflicts without inventing a candidate. Validate the admitted writer and evidence policy.
+2. Add the opt-in evidence reader to placement, sync, close, fix and merge together. Update `course-pr.ts`, `pr-markers.ts` and `stub-runtime.ts` so green does not push a final marker, genuine red or conflict reaches fix and a reproduced default failure preserves the default CI wait.
+3. Retain the pre-review tests and legacy marker route. Require compatible readers before selecting the new format and current checks and approval for any changed head.
+
+### Trust
+
+Only immutable evidence admitted for the exact run counts. A marker, agent verdict, altered tree or copied result cannot authorize this route.
+
+### Invariants
+
+Never reuse green across turns. An unchanged failed tree remains failed. Shared default failures must not direct a fix to unrelated PR code. [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) keeps the course record authoritative.
+
+### Exit criteria
+
+- [ ] Run `npm test` with a common green, PR red, conflict and shared-default-red matrix through placement, sync, close, fix and merge in `test/unit/course-pr.test.ts`, `test/unit/pr-markers.test.ts` and `test/integration/create-pr-forge.test.ts`.
+- [ ] Change one binding at a time, replay a prior turn and supply an untrusted writer. Assert rejection. Check no final marker push, unchanged pre-review behavior and legacy default CI handling under mixed versions.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

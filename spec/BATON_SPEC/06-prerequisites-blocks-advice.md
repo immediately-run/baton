@@ -29,7 +29,7 @@ Not built, each a design its rule below still states:
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
   | `attestation` | `requires.attestations` | R-BTN-181 | type and requirement ordinal | R-BTN-181 |
-  | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
+  | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, its cause ended, or another leg is queued than the one it says has no runs left | the condition's id | the condition's type, with its restarts |
 
   ```json
   "deploy": { "from": ["approved"], "to": "deployed",
@@ -307,6 +307,10 @@ Not built, each a design its rule below still states:
     person's leg leaving the station it reached (R-BTN-63). Baton queues it in the transaction
     that accepts the arrival, `next_source: baton` (R-BTN-83), and never offers it to a runner.
     No other leg a result names is queued (R-BTN-72), but a completed end's `next` (§9.4).
+    For a suspension that itself finishes a runner leg (R-BTN-71), a named person continuation
+    takes precedence. Without one, Baton queues a person leg in place of the reported `next`
+    if exactly one person leg leaving the reached station binds to an inline output of that run.
+    The same transaction builds the question; an unbound or ambiguous output does not reroute the end.
   - **The question.** A queued person's leg is listed under **Needs you** from the moment it is
     queued (R-BTN-163). While it is queued, the ticket source may post its **question** with the
     ticket (§4.4): `{id, url?, severity?, options?: [{id, reached}]}` — an id for the question
@@ -348,7 +352,8 @@ Not built, each a design its rule below still states:
   - **The answer** is a `std:decision@1` attestation (R-BTN-191), `{id, leg, option, reached,
     ref?, answered_by?, commit?}`: `leg` a `kind: person` leg leaving Baton's station, `option` one
     of its options, `reached` the outcome that option names, `id` the question's when one is
-    posted or built. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
+    posted or built. When a direct answer omits `id` and there is no question id, Baton uses
+    `<leg>-<n>` from its recorded visit count, or 1 when no visit is recorded. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
     decision answer` (R-BTN-127) or the dashboard's Needs-you entry — or attested by the sync from the answer the ticket shows (the markdown
     source's `answer:` field, R-BTN-74), where the policy's entry admits `sync` and the leg does
     not set `"answer_source": "person"`. A leg that sets it requires a direct answer and an
@@ -356,9 +361,15 @@ Not built, each a design its rule below still states:
     `protected` the entry admits `human` alone, so an answer in git does not count there
     (R-BTN-191). An answer naming a leg that is not a person's, an `option` the leg does not
     offer, a `reached` other than the option's, or an `id` other than the question's is
-    refused `invalid-params`; the sync's is dropped and logged `answer-invalid`.
-  - **Applied as an arrival.** The accepted answer is the leg's arrival under R-BTN-39's rules; it
-    may carry a value or refinement the station reached requires (R-BTN-109). The applied answer
+    refused `invalid-params`; the sync's is dropped and logged `answer-invalid`. The same applies
+    if the completed answer fails its output schema (R-BTN-108), including plain `std:decision@1`.
+  - **Applied as an arrival.** For the reached station's
+    [`entry` (R-BTN-109)](05-courses.md#sec-5-5), Baton first checks that it requires no output
+    other than `answer` and that any schema it requires is a bounded `std:decision@1` or a
+    bounded refinement of it. If either structural check fails, a direct answer is refused
+    `not-eligible` (rule `entry`); the sync's is dropped and logged `answer-invalid`.
+    If the entry passes those checks, the completed answer is validated as above.
+    The accepted answer is the leg's arrival under R-BTN-39's rules. The applied answer
     is the leg's output `answer` (R-BTN-82), recorded with no claim, which a later leg may declare
     as an input, `required: false` where a route can skip the person leg. Baton logs
     `question-answered` with the option and `answered_by`, and the question is closed.
@@ -429,7 +440,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
   | `sessions` | A session claim's leg says `"sessions": "allow"`, and the arena's policy admits writer `session` for `std:arrival@1` (R-BTN-372, R-BTN-188) | claim, advance | `sessions` |
   | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its arena's config repository and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
-  | `dibber` | The arena's last accepted `source.dibber` names no pin below R-BTN-376's `min`; arena-wide, session claims included (not built, B-629) | claim | `dibber-pin` |
+  | `dibber` | The arena's last accepted `source.dibber` names no pin below R-BTN-376's `min`; arena-wide, session claims included | claim | `dibber-pin` |
   - **Ready list.** The read names the refusal of the runner that reached furthest in the
     claim gates, including rule 1's final `awaiting-sync` check. The list of eligible runners
     also applies the offer filters (including closed intake and stopped arenas).
@@ -464,7 +475,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
   | `capacity` | `capacity-full`, `leg-full`, `station-pressure`, `max-claims`, `quota` |
   | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
-  | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
+  | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `dibber-pin`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
   | `unavailable` | `unavailable`, `internal`, `sealed` |
 

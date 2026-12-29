@@ -14,12 +14,17 @@ process for development and CI. Nothing crosses a tenant.
   to the tenant's object. The object runs one request at a time between awaits; its SQLite
   calls are synchronous and its writes transactional, so every step that does not await is
   atomic without a lock.
-  - A request awaits only to verify its signature (WebCrypto), before it reads anything.
+  - Signed requests await signature verification (WebCrypto) before reading state.
     Claim and `advance` are decided in one synchronous transaction after that check.
+    A manual investigation (R-BTN-79) authorizes and reads its evidence before
+    releasing the gate for the private observer. Its reply can populate only
+    the display cache for that evidence.
   - The Worker fetches CI identity key sets and verifies CI tokens, App deliveries and forge
     notifications before forwarding; every key's signature, a sync key's included (R-BTN-93),
     is verified inside the object.
-  - The object makes no outbound call. A workflow dispatch, which B-559 deletes, is the host
+  - The object makes no direct calls to external services. The host shell
+    supplies the optional private observer binding (R-BTN-79).
+    A workflow dispatch, which B-559 deletes, is the host
     shell's, after commit (R-BTN-94), and no request awaits it. The outbox (R-BTN-171) and the doorbell (R-BTN-91)
     are not built.
   - A claim's repeated `request_id` returns the first request's committed result (G-BTN-2);
@@ -64,7 +69,7 @@ process for development and CI. Nothing crosses a tenant.
   | Interface | Cloudflare | Local (`baton server start`) |
   |---|---|---|
   | `Store` — synchronous `exec`, `transaction` | Durable Object SQLite | `node:sqlite` |
-  | serialization — one request at a time between awaits | the object's input gate | one in-process queue in front of the handler and the alarm, released only at the signature check |
+  | serialization — one request at a time between awaits | the object's input gate | one in-process queue in front of the handler and the alarm, released for signature verification, archive transfer and manual observer requests |
   | `Scheduler` — the alarm | the object's alarm | a timer |
   | `Push` — the doorbell (not built, R-BTN-91) | hibernating WebSockets, by runner id | an HTTP upgrade, one socket per runner |
   | `Dispatch` — a workflow dispatch with the tenant's dispatch credentials; B-559 deletes it (R-BTN-94, §12.7) | the object class's wiring, after commit | the server process, after commit |
@@ -200,8 +205,8 @@ process for development and CI. Nothing crosses a tenant.
     independent of retained history size. The budget scales with the live fleet; it does not cap
     how many live runners receive their history fields or bound the cost of the roster itself.
   - The dashboard shows each figure against the envelope (current counts, rates as 5-minute means).
-    The alarm logs `capacity` when a figure crosses 80% upward and again when it falls back,
-    and raises `baton.capacity` while it is over. The envelope refuses nothing; R-BTN-149's
+    The alarm logs `capacity` when a figure reaches or exceeds 80% from below and again when it
+    falls below 80%, and raises `baton.capacity` while it is at or above 80%. The envelope refuses nothing; R-BTN-149's
     caps do. `npm run test:load` checks the envelope against the stated workload and budgets (§15).
   - Beyond the envelope the answer is another Baton: arenas partition across Batons
     (R-BTN-56).

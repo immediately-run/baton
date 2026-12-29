@@ -1,0 +1,92 @@
+---
+title: "First use of the Baton dashboard, 27 December 2026"
+description: "Where a software engineer new to Baton lost the thread, from IR-300 through the Inbox, workflow map, runners and administration."
+tags: [design, review]
+---
+
+I wanted to know whether I should intervene on IR-300. I could see that a runner had finished
+something. I could also see two red buttons. I couldn't tell what would happen if I left it
+alone. During the walkthrough the ticket became ready for review without my intervention.
+
+This is one engineer's first-use walkthrough of the signed-in desktop dashboard at
+1191 × 733, in dark mode. I used the navigation, filters, keyboard tabs, disclosures, ticket
+jump and two repositories, including an empty one. I didn't submit an operational action,
+inspect its final confirmation, test sign-in, or run a mobile or assistive technology audit.
+Counts below are examples observed at different times. The interface refreshed as work ran.
+The [change proposal](../../spec/proposals/dashboard-first-use.md) separates design decisions
+from these observations.
+
+## Decisions I couldn't make confidently
+
+1. **Should I intervene?** On `hq:IR-300`, Current status said `unconfirmed`, station `fixed`,
+   next leg `review`. A runner “reported it done”; the latest event said “Leg finished”,
+   `run-tests` run 9, reason `suspended:fixed`. The page didn't identify what “it” meant.
+   The next four test runs I could see in reverse order all pointed to review. After the
+   status changed, the list showed rank 138, queue #8; opening the ticket lost the queue position.
+   Describe the reported step, pending evidence and next step separately. A check mark for
+   passing tests would need evidence beyond “finished”.
+2. **What am I about to change?** “Confirm an unconfirmed completion…” and “Release an
+   unconfirmed completion…” don't tell me what happens to the work. On running IR-13,
+   “stop holder”, “Hold…”, “Stop…” and “Force-reap a live claim…” all looked like ways to
+   stop it. “stop holder” remained on ready IR-300. “expedite \*” looked required; the
+   checkbox and “Set or clear a ticket’s expedite” left the current value unclear.
+   Put the effect and target beside each action, including whether it requests a response.
+3. **Which decision matters most?** The Inbox twice showed nine named tickets waiting on
+   `hq:R3-1166`. Opening condition 2533 twice showed “Waiting on its ticket 0” and “No
+   ticket is blocked on it.” These are different measures in the checkout: the list prefers
+   `waiting`, which can include chains, and detail counts `unblocks`. See
+   [the reads](../../src/core/reads/conditions.ts) and
+   [the detail view](../../src/dashboard/screens/conditions/ConditionScreen.tsx).
+   That distinction explains why equivalence isn't guaranteed; the exact historical graph
+   wasn't captured. Show the same measure first and label any narrower one.
+4. **What needs me?** “Needs you 45” became 22 with “Available in this session”. An
+   administrator could see owner questions but couldn't answer them. Informational notices
+   were also in the total. Show what I can do here and retain the other work with its audience.
+
+## Following the work
+
+| Screen | Where I hesitated | What would help |
+|---|---|---|
+| Repositories | Green `cut-over` on every card; “9 alive of 107” sounded like 98 failures. A head hash and age didn't establish health. All repositories removed most navigation. | State who assigns work, separate online from historical sessions, label the last accepted update and scope the navigation. |
+| Overview | 337 blocked sounded like 337 incidents. “Active claims” and a lease gauge looked like job progress. “3 from hq:IR-334 (own 13)” required inference. `baton.runner-faulting` and `baton.no-progress` mixed with prose. | Separate routine waits from interventions; show the current step, elapsed time, expiry and reason for priority. Keep the queue and current session link handy. |
+| Overview diagnostics | Release soak said FAIL with inversions, stale counts, idle slot-minutes and B-361. | Explain the failed checks, observation gaps and time window; keep exact counters in details. |
+| Inbox and Resolve | Type requires a prefix. “Largest wait: 9” sounds like time. Normal severity, triangles and nested “Details and restarts” compete. “Apply retry” can reset a stall clock or lift a hold and clear backoff. `non-retryable:spec` appeared above it. “Apply park” can keep or set a hold. | Show the reason, affected count, who can act and effect of each choice before confirmation. Keep repository-wide batch scope explicit. |
+| Tickets | The sorting paragraph starts with expedite and `to_end`. Rank 143 was queue #1. Position meant `pr-open → review`. Order for changed queue numbers to offer numbers. Blocked included `waiting-person` and held. Closed today included a closure 23 hours ago. | Give queue order, priority and workflow position different headings. Explain the runner-specific view, grouped states, rolling window and limits of historical search. |
+| Ticket detail | The source was under “Ticket metadata and CLI” after 41 events and 16 runs. PR references were in event prose. Repeated “Outside arrival not applied”, raw JSON, “Ended” beside “End”, and two “1 d ago” timestamps obscured the useful story. | Put source and available trusted links by the title. Summarize repeated events, preserve evidence and show duration and outcome. |
+| Courses | A course sounded like training. `filed → … → confirmed` didn't explain why merged and confirmed had separate totals. | Introduce the workflow and all possible end stages. |
+| Course detail | “Intake open”, “arrivals”, “changed station”, “compatible at capacity” and 18 queued vs 13 ready lacked context. “Open the highest priority condition” made me find the link. Board led to Overview. | Explain the denominators and link the exact decision. Separate the path, performance and configuration. |
+| Map and flow chart | Horizontal scrolling, tiny truncated labels, repeated return paths, and `▲ ‖ ● ◷ ○ ◌ ↩ ↻` with a legend below the graph. The adjacent list was crowded. Four hourly series shared a plot. | Start with a readable path and a textual alternative, with the full graph and data available. Put the key beside what it explains. |
+| Runners | Nine online, nine with a grant and 116 visible sessions. “Working” beside “Activity: none reported”, “No leg page reported” and “executor: not recorded (B-184)” looked like faults. “Last seen in 3 s” and “idle since in 3 s” appeared. | Label populations, separate missing telemetry from failures and account for clock skew. Make “Status” visibly a request, and distinguish Wind down from Stop. |
+| Runner detail | The same runner was `runner 127` elsewhere and a long session UUID here. Tiny timeline bars, repeated “Show” links and many suspended claims obscured outcomes. Logs required a CLI command. | Use a stable short label everywhere, retain exact identity, name the detail target and explain log availability. |
+| Empty Overview and Tickets | `leg-lab` had two online runners, no tickets, a 19-day-old update and “Showing 0 of 0”. I couldn't tell how to begin. | Show observed setup progress and how tickets reach this source. Distinguish an empty board from a filter with no matches. |
+
+## Monitoring and administration
+
+| Screen | Finding |
+|---|---|
+| Queue health | “Past refusal and offer exclusion observations”, “queue episode” and a paragraph of runner IDs came before the tickets. Of 10,401 observations on IR-1, 10,352 said held. Lead with the current reason if known; frequency alone can't establish it. |
+| Sync | `cut-over` was finally explained here. A sync wanted for 17 hours coexisted with a head received two minutes earlier. Installed CLI 0.1.17, recommended 0.1.5: should I downgrade? Observations, held posts, dispatches, forge secrets and wants need separate explanations. Some discrepancies were rows of dashes. |
+| Access | Fingerprints obscured actors and grants. Explain who may do what and distinguish owner, sync and runner credentials. |
+| Policy | Six guarantees “not met” and zero floors looked alarming. Explain which checks are required and what the current policy permits. |
+| Rules | Difficult to distinguish from Policy. Bars, consents, pushers, raw field names, 86400-second values and “not set” obscure effective behavior. |
+| Attestations | `std:arrival@1`, `std:evidence@1`, subject, writer, domain, in force and lapses require prior knowledge. A type selector and an example would help. |
+| Registry | A second repository list with six entries vs five on the landing page. Explain the retired record and administrative scope. |
+| Instances and Resources | Empty pages introduce instances, instruments, probes and readings together. Give an account or service example and connect these pages. |
+| Capacities | “A capability with a capacity has that many seats” and the separate capacity envelope need a concrete concurrency example. |
+| Instance settings | Sounds like the configuration for Instances, but applies to all repositories. |
+| State | “Over 80%” for 117/50 runners and 148/100 burst requests understated the overage. 730,523/100,000 rows looked like a full bar. Explain targets vs enforced limits, and the effects of frozen and sealed. |
+| Sessions | Dashboard logins, runner sessions and step sessions use the same word. “Minting key” obscures which sign-in this is. |
+
+## Navigation and access
+
+The sidebar's `11 · 4` was ready then running; the strip reversed them. Sync appeared twice.
+Thirteen Settings links shared a scroll area that initially showed just Access, Policy and
+Rules below the main pages. After scrolling to Overview diagnostics and choosing Inbox I
+landed near the bottom, about 1,095 pixels down, with filters out of view. The ticket jump
+and list filter looked similar. I found no obvious introduction or vocabulary help.
+
+Secondary text was often 12–13 px. Small checkboxes, faint labels, native selects beside
+custom inputs and hover-only explanations made important details easy to miss. Preserve
+the working keyboard tabs, visible focus, shape plus text status marks, theme choices,
+shareable filters and direct ticket jump. Test the changes at phone widths, in both
+themes and without a pointer.

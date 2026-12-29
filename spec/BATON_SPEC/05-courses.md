@@ -130,6 +130,7 @@ Designs for this section that are not built are on the proposal page
   | `entry` | station | outputs any leg arriving here must have produced | R-BTN-109 |
   | `from` | leg | the stations it leaves | R-BTN-69 |
   | `to` | leg | its outcome station, or a list of them | R-BTN-83 |
+  | `reported_outcomes` | ordinary runner leg | non-empty list of its outcome stations that report work done elsewhere, omitted from the runner route for `to_end` | R-BTN-69 |
   | `drawn_as` | leg | `forward` (default): a node with arrows from its `from` stations and to its `to` stations; `check`: a ↻ tag on each `from` station, where the ticket can stay (R-BTN-126). When omitted, a view may infer a check if there is no forward pair | R-BTN-69 |
   | `kind` | leg | absent: run by a runner; `person`: a person answers | R-BTN-116 |
   | `reconciles` | leg | `{to: {<station>: <next leg> \| null}}`: a reconcile leg, run by a runner, which Baton queues when the ticket has evidence of work done outside Baton (R-BTN-39, R-BTN-203). It declares no `to`: its outcomes are each of its `from` (concluding `unchanged`, with the displaced leg next) and each station of `reconciles.to`, with that entry's next leg (`null` at an end). It needs `max_runs`; at most one reconcile leg leaves a station; it is never `start_leg` and never a selector's `run`; the leg an entry names is what the default selector takes after that conclusion (R-BTN-205). Not on a fact or `kind: person` leg | R-BTN-39, R-BTN-203 |
@@ -178,6 +179,12 @@ Designs for this section that are not built are on the proposal page
     is refused without applying its board. A refused file or schema raises `baton.course-refused`
     in the arena, with the course id and refused version, until a file is accepted or the
     course leaves the registry.
+  - **Distance to an end (`to_end`).** Count the fewest legs from the station to any end,
+    following only runner legs and omitting their `reported_outcomes`. Fact legs and person
+    legs are not claimed, and reconcile legs only record outside work; none shortens that route.
+    For a station with no such route, use the fewest legs to any end over the full graph instead.
+    This changes no outcome or transition. The sync's course loader warns, without refusing the
+    file, when all non-end stations share the same distance.
   - **Edges carry no conditions.** Which outcome a leg reached is a git fact the station
     function evaluates (R-BTN-39), never part of the file. Parallel work inside a leg is the
     leg's own business; parallel tickets are children (R-BTN-86).
@@ -462,10 +469,18 @@ Designs for this section that are not built are on the proposal page
     still issues on the crossing. Core never holds, refuses or reorders for it.
   - **Legacy intake.** Without station watermarks an arena's course is `closed` while any of its legs is over `max_queue`
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
-    recommendations leave out its new tickets (at `start` with an empty path). This is advice
+    recommendations leave out its new tickets (at `start` with an empty path or only
+    unchanged reconciliation loops). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
     an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
     recommended.
+  - **Continuations under closed legacy intake (S-BTN-45).** Keep offering the exact
+    next leg for an admitted ticket's last failed attempt with a retry delay, the
+    alarm's one released retry of the same leg at the same station with its decision
+    still open, or Baton's reconciliation of unweighed evidence with a displaced leg.
+    Scan past the usual candidate horizon when paused filings would hide such work.
+    All claim gates, synchronization, delays and attempt limits still apply. Restoring
+    the displaced leg after an unchanged reconciliation gives it no exception.
   - **Station feedback (S-BTN-459).** A non-end station can set `high_watermark` (integer
     1–10,000) and, with it, `low_watermark` (integer from zero to one below high, default
     high minus one). Count each admitted live ticket once at its recorded source until
@@ -518,18 +533,104 @@ Designs for this section that are not built are on the proposal page
     and the course's stalled runs. Distinguish the queued leg from the last attempt.
     Lifting a hold alone leaves depth unchanged. A person can review individual decisions
     or confirm an exact selection of open retry decisions (R-BTN-122).
-  - A deployment may enroll one arena for read-only investigation. On alarms at most once
-    per minute, send the private observer the eight largest excesses, with aggregate hold,
-    last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
-    Repeated unexplained failures or a stalled run may prompt a bounded model suggestion.
+  - **Operational measurements (S-BTN-289).** Count entries into and exits from each
+    queue with membership changes. Count an entry after a recorded run of that leg on
+    that ticket and course as a return. A claim can remove a ticket without starting
+    or finishing a run. Show finished runs and their most frequent recorded next legs
+    separately. Reconstruct hourly depth from
+    the current count and recorded deltas only within observed history. Estimate the
+    time to the limit only for a single over-limit legacy queue after three complete
+    hours of net drainage with finishes in each and no subsequent growth. Withhold
+    the estimate when the held tickets alone exceed the limit.
+  - **Station waits (S-BTN-289).** Observe committed queue visits by station and next
+    leg. Changing state keeps the arrival time; changing route ends the visit.
+    Attribute each instant once, in order: held, person leg, gate blocked on the
+    ticket or selected leg, retry delay, ready, otherwise waiting. Deadlines split
+    time even without writes. Ready describes queue state before intake, capacity
+    and runner checks. Compare ready ticket-hours in equal halves of the observed
+    interval. Count arrivals, departures and time in the window, including unfinished
+    waits. Show the oldest observed age at window end and the peak age during
+    the window, including departures. For departures with known
+    arrival, report the full visit's median and nearest-rank 90th percentile and
+    sample size. An existing queue at installation has unknown arrival and contributes
+    only observed time, age and any departure. Report run time overlapping the window
+    independently, including ongoing and chained runs, starts, extra starts of the
+    same ticket on that route, abandonments and runs active at window end.
+  - Explain sampled offers per visible live runner using the claim gates, checking
+    compatibility independently of runner and key ceilings. Distinguish zero
+    concurrency from occupied slots and show mixed capability, protocol and
+    permission gaps together. Preserve the representative
+    refusal on the ticket read. Show recent retry and park decisions with later
+    claims, runs, station changes, renewed holds, reconciliation and closure. Compare
+    finishes on those tickets over equal periods without attributing causation.
+  - On full course reads group held examples by hold reason, last leg, independent
+    gate and next check. Use only a unique, current work head for PR signals. The
+    optional sync ticket field `recovery: {head, checks, review, merge}` carries
+    check state, verdict on that head and conflict state. Ignore it unless authorized
+    work evidence matches, the reading is at most 30 minutes old and it is at least
+    as recent as the last attempt. Show unknowns explicitly. Compare subsequent
+    finishes and renewed holds for retries of the same queue and reason among its
+    newest 100 decisions in seven days. Stop counting at the ticket's next retry or
+    park decision, even on a different queue. These counts may overlap. Offer a prevention
+    ticket draft for recurring failures.
+  - **Private queue observer.** A deployment may enroll one arena for read-only investigation. On alarms at most once
+    per minute, send the private observer up to eight incidents, largest excesses first.
+    In remaining slots consider up to 32 other queues with old claims, failure holds
+    or paused admission. Flag incomplete coverage. Exclude ticket ids, free text and
+    runner identities. Investigate on a stalled claim on that leg, a renewed failure after retry,
+    three matching failure signals, 15 minutes fully held and idle with intake closed,
+    or 30 minutes without a departure with intake closed.
+    When the observer advertises support, a warning open for at least an hour can
+    also prompt investigation of these aggregates:
+    - Ready work without an automatic offer across the full visible live fleet.
+      Check up to four ready tickets per queue, excluding person legs. Distinguish
+      compatible sessions at their claim limits from offers excluded by intake.
+    - At least two current members with no recorded leg start since their latest
+      retry decision at least an hour ago, among the arena's most recent 100
+      resolved retry or park decisions in 24 hours.
+    - Two complete measured UTC hours within the warning with at least two returns
+      in total, a drop of at least half from at least two finishes, or no net
+      drainage in either hour or the current partial hour.
+
+    An administrator session may request a fresh assessment with a focus,
+    once a minute per incident. Only priority applies without a held group.
+    Distinguish the manual cooldown from daily and rolling budget refusals when
+    the observer reports them. Show only recognized reasons and bounded counts.
+    Never infer exhaustion from a missing result. Do not retry a refusal automatically.
+    Reuse unchanged evidence. Dashboard reads spend no inference budget.
+    For held work the observer compares attempts, runners, revisions or outcomes
+    over at most 20 groups, then ranks up to five. An automatic investigation
+    may select one supported queue check in place of a group ranking.
+    Charge each call, including failures.
     Only an administrator session sees that suggestion, labelled unverified with sources,
-    uncertainty and a check, for matching current evidence. The private observer
+    uncertainty and a check, for matching current evidence. Show the check for the
+    largest excess with a suggestion alongside the course's deterministic next step.
+    The private observer
     ranks checks whose predicates hold for the snapshot. It ignores generated prose and
     abstains on an unknown choice or citation. Reviewed cases record a diagnosis,
     intervention, observed outcome, verdict and evidence references. Only matching,
     unexpired and unwithdrawn cases for this arena, course and leg may inform the
     ranking. Withdrawing a case retains its history. Observation and suggestion
     grant no action and have no part in allocation, authorization or retry policy.
+    The [proposed MCP investigation](../proposals/operational-evidence.md) uses ordinary
+    evidence reads independently of this observer and its administrator-only suggestions.
+  - **Private supervision (S-BTN-289).** An operator can project a full current course
+    read to counts for one tenant, instance, arena, course version, leg and local host.
+    An optional trusted reader polls only that production course by authenticated GET.
+    It refuses redirects and sends only projected measurements or a scoped failure
+    over a private channel. A failure immediately withholds advice until a newer read.
+    The brief distinguishes held pressure and net departures from admission under
+    station watermarks. A separate local monitor accepts only that scope. It needs
+    no Baton credential and records no ticket or runner
+    identity. It checks queue pressure, offer coverage, returns, finishes, course stalls
+    and retry outcomes independently of local memory and filesystem headroom.
+    A partial fleet cannot establish lack of capacity. Missing observations and gaps
+    break consecutive readings and never establish recovery. Two consecutive healthy
+    readings close an occurrence. The supervising session sees fixed checks and past
+    verdicts only while current supporting evidence is fresh. An operator may separately
+    inspect reviewed symptoms, provenance and outcomes in the same scope. The monitor
+    has no control or publication rights. Voluntary interruption counts and measured
+    effort stay outside retrieval. This local path sends nothing to the model.
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
     appears in its arena's queue-health report. The report shows its age and the refusal codes
     with counts for this queue episode, also grouped by runner. Baton counts exclusions at the
@@ -628,8 +729,11 @@ Designs for this section that are not built are on the proposal page
     it, and posts whether each is valid with the ticket. An invalid output is the discrepancy
     `output-invalid` (R-BTN-85), is never resolved as an input, and raises
     `baton.output-invalid`. Baton never fetches.
-  - **A fact arrival** — an `std:arrival@1` or a person leg's `std:decision@1` (R-BTN-39,
-    R-BTN-116) — is checked the same way when its attestation is accepted.
+  - **An `std:arrival@1` fact** is checked the same way when its attestation is accepted
+    (R-BTN-39).
+  - **A person's answer** follows [R-BTN-116](06-prerequisites-blocks-advice.md#sec-6-4): a direct
+    answer that fails its output schema is refused `invalid-params`; one whose station `entry`
+    fails R-BTN-116's structural checks is refused `not-eligible` (rule `entry`).
   - A leg whose work is only a side effect arrives at a station with no `entry`, or with one
     `std:effect@1` requirement.
 - **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-487 B-521` Baton ships beside its
@@ -931,8 +1035,10 @@ Designs for this section that are not built are on the proposal page
       list, fails the run and no merge runs. The idle watch and the ceiling cover every pass.
       Which model a pass uses is the executor's, by its ordinal (R-BTN-107).
   - **`create-pr`'s test gate** (B-427). Run `run-tests` before the first review and before
-    merge, after approval or the owner's `merge` answer. Red queues `fix` without spending a
-    review round. After `fix`, queue the next review with its usual CI wait. The merge stub
+    merge, after approval or the owner's `merge` answer. Before first review, a recorded green
+    result still counts for unchanged home PR content when the default branch moves. A new
+    content push reopens that gate, and review still waits for mapped PR CI. Red queues `fix`
+    without spending a review round. After `fix`, queue the next review with its usual CI wait. The merge stub
     refuses a home PR without a recorded green pre-merge gate on its live head and default
     branch; a push seen after its empty evidence marker invalidates the gate. The stub
     fast-forwards the exact tested default tip to a merge commit with the recorded tree and
@@ -946,6 +1052,14 @@ Designs for this section that are not built are on the proposal page
     entries, non-string entries, NUL and line breaks. It invokes the command without a shell.
     When absent, the leg runs `npm run <test_script>` (default `test`). Only npm invocations
     use npm dependency setup. Isolated file reruns require `npm run <script>`.
+  - **Checks that do not count.** `ignored_checks` in the home repository's `.baton/baton.json`
+    is an array of check names. A check with one of these names neither holds nor fails a PR, at
+    home or in another repository; every other check still counts. A name matches exactly: the
+    check run's name on GitHub, the status's `name` on GitLab and its `context` on Gitea. If no
+    other check has registered, the PR still waits. The sync and the legs read the same list. The
+    legs read it at the verified `agent_command` revision when signed control applies. Blank or
+    padded names, control characters and any other shape are refused. Where a token cannot read
+    check runs and the sync reads workflow runs instead, nothing is ignored.
   - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
     test command and any `npm ci` are bounded at 1,800 s, the
     leg's own bound. The runner host's operator may raise it, never lower it, with

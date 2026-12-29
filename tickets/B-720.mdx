@@ -1,0 +1,46 @@
+---
+id: B-720
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/1079]
+tags: [roadmap-item]
+title: B-720 — Check one public vocabulary against the dashboard, CLI and core terms
+depends_on: []
+order: 1084
+project: baton-ui-v2
+repos: [baton]
+description: A user who learns a name in Baton needs to type it at a terminal. A help-only synonym can hide an unusable or unsafe command.
+---
+
+A user who learns a name in Baton needs to type it at a terminal. A help-only synonym can hide an unusable or unsafe command.
+
+**Depends on:** none.
+
+**Spec:** [Public vocabulary](../spec/proposals/dashboard-first-use.md#1-public-vocabulary), [verification](../spec/proposals/dashboard-first-use.md#6-verification-and-delivery), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) and [the walkthrough](../docs/review/dashboard-first-use-2026-12-27.mdx).
+
+### What to build
+
+1. Establish the §1 concept table in shared source, tied to the existing action and command metadata. Model the active spelling, its core reference, explanation and affected input positions. Keep pending migrations inactive; use no second dispatcher.
+2. Add local `baton vocabulary show TERM` and a reusable dashboard definition control. Resolve public singular, plural and quoted phrases and underlying terms, without giving authority or advertising pending syntax.
+3. Add a drift check for the owning §11 mapping, docs/context/vocabulary.mdx and shipped CLI fixtures. Cover all §1 families and the administrative vocabulary from the walkthrough. Preserve the mapping after proposal retirement.
+
+### Trust
+
+Only reviewed metadata defines grammar. Treat lookup text as data. No key, network, shell interpolation or dynamic code for definitions.
+
+### Invariants
+
+S-BTN-97 and S-BTN-255: retain canonical grammar and permission-sensitive command discovery. No dependence on completion of the registry rewrite. Keep public terms consistent with executable CLI syntax. Map changed terms to implementation names in the owning spec and boundary comments; internal names may stay.
+
+### Exit criteria
+
+- [ ] A missing position, mismatched help/example, stale spec mapping or input with only a glossary entry fails the check. Test singular/plural, spaces, unknown words and inert hostile strings.
+- [ ] Show an end-to-end existing term in the dashboard and packed CLI. Contrast a locally looked-up definition with permission-filtered actions.
+- [ ] Update the affected specification and scenarios with the implementation. Run `npm run typecheck` and `npm test` successfully.
+
+**Tests:** Extend [S-BTN-97](../spec/scenarios/S-BTN-97.md), [S-BTN-255](../spec/scenarios/S-BTN-255.md), [S-BTN-76](../spec/scenarios/S-BTN-76.md) with these cases. Give new behavior a scenario under [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15)). Use local fixtures only.
+
+## Status
+
+_filed 2026-12-27._

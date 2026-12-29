@@ -99,6 +99,9 @@ Two things in `create-pr` run without an agent (2026-10-24):
   instructions surface the recorded marker's note;
   the Board shows the latest recoveries and counts recovered runs by file over the last seven
   days, capped at the latest 1,000 recoveries. The pre-merge gate requires a clean full run and does not rerun.
+  A check that is held open for something Baton does not do would keep every ticket at `ci`.
+  Name it in `.baton/baton.json`, for example `"ignored_checks": ["review-gate"]`, and it
+  neither holds nor fails a PR. Every other check still counts.
   A repository with checks on its default branch can distinguish a shared red (B-514).
   The test script may write a JSON array to `BATON_GATE_FAILURES` on a nonzero exit, listing
   **every** failure as `{name, fingerprint, file?}`. The fingerprint is a stable SHA-256 of
@@ -277,8 +280,9 @@ runs both passes in one agent server, so the second writes to the first's file a
 
 The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Tested-Base`, `Baton-Claim`) is a record, not
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker
-anyone else pushes is a push like any other and re-opens the gate. A change to the default-branch
-commit invalidates the previous verdict even without a PR push or after approval. A refreshed
+anyone else pushes is a push like any other and re-opens the gate. A default-branch move alone
+does not invalidate green for first review; the PR content must still match and CI must pass.
+Before merge, a default-branch move invalidates the verdict even without a PR push. A refreshed
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
 stub verifies a recorded green pre-merge marker at the exact live home head and for the live

@@ -231,6 +231,9 @@ Enterprise hosts.
   applies after the merge. A ticket is offered only for its queued leg (R-BTN-83), named in
   `legs`, a list of one.
 
+- **R-BTN-380 (sharing a runner key's time across arenas).** `status: specified B-741 B-742 B-743 B-744 B-745`
+  Not built: [weighted selection across cooperating runners](../proposals/arena-fairness.md).
+
 ### 3.2 Who may post a board
 
 - **R-BTN-93 (sync keys and the one verifier).** `status: built` An arena's sync authenticates with a sync
@@ -261,7 +264,10 @@ Enterprise hosts.
     default branch; `job_workflow_ref` is
     `<repository>/<sync_workflow>@refs/heads/<default branch>` and equals `workflow_ref` (the
     sync is the run's top-level workflow); `event_name` is `push`, `schedule` or
-    `workflow_dispatch`.
+    `workflow_dispatch`. GitHub's token lasts five minutes and a sync may take longer, so the
+    CLI asks for a new one when less than a minute of the present one is left. If GitHub answers
+    none, the run fails with that error and never sends the old token. A bearer passed with
+    `--token` or `BATON_SYNC_TOKEN` can't be renewed and is sent as it is.
   - **GitLab CI `id_tokens`**: issuer equal to `ci_identity.issuer` and listed as a
     `gitlab_issuer` in `BATON_FORGE_SECRETS` (keys at `<issuer>/oauth/discovery/keys`, never
     fetched from a token's own `iss`); `ref_type: branch`, `ref` the default branch;
@@ -408,6 +414,9 @@ Enterprise hosts.
     per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
     an hour, and at most 200 per host that reports less or none. A board that needs more fails the
     sync before it exceeds the limit.
+  - On GitHub a PR's checks are read only while it is open. A merged or closed PR's list
+    is empty: no standard course reads it, and the requests would grow with the finished PRs of
+    live tickets. A course's own `sync.mjs` gets the empty list too.
   - Where a token cannot read a repository's check suites, that repository's heads' checks are
     their Actions workflow runs (a completed run's conclusion, none while it runs); a token that
     cannot read those either fails the sync.

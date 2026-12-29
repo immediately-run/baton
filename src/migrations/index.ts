@@ -5,9 +5,19 @@ import { SERVICE_ARRIVAL_MIGRATION } from '../core/attestations';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';
+import { CLEAR_HELD_POSITIONS_MIGRATION } from '../core/heldPosition';
+import clearHeldPositions from './0219_clear_held_positions.sql';
+import dibberVersions from './0220_dibber_versions.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
+import courseMetrics from './0218_course_metrics.sql';
+import recovery from './0221_recovery.sql';
+import pendingAnswerId from './0222_pending_answer_id.sql';
+import stationWaits from './0224_station_waits.sql';
+import { settleStationWaits, STATION_WAITS_MIGRATION } from '../core/stationWaits';
+import { PENDING_ANSWER_ID_MIGRATION } from '../core/questions';
 import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
+import { DIBBER_VERSIONS_MIGRATION } from '../core/instanceSettings';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
 import { retireRunnerDistrust } from '../core/policy';
@@ -435,4 +445,10 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
   { id: 217, sql: courseFlow },
+  { id: 218, sql: courseMetrics },
+  { id: CLEAR_HELD_POSITIONS_MIGRATION, sql: clearHeldPositions },
+  { id: DIBBER_VERSIONS_MIGRATION, sql: dibberVersions },
+  { id: 221, sql: recovery },
+  { id: PENDING_ANSWER_ID_MIGRATION, sql: pendingAnswerId },
+  { id: STATION_WAITS_MIGRATION, sql: stationWaits, backfill: (store, _random, now) => settleStationWaits(store, now(), true) },
 ];
