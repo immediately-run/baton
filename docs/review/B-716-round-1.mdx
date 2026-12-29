@@ -1,0 +1,13 @@
+---
+title: "B-716 review round 1"
+description: "Disposition of the model-check, relative-path, host-config, placeholder and leg-name findings on the cloud runner script."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1094#pullrequestreview-6537534292)
+on `455d80badc1b19887dd2dba5a4f41f54f41683d6`. Verdict: approve, with one should-fix and four nits.
+
+- [The model is not always checked](https://github.com/immediately-run/baton/pull/1094#discussion_r5079734641) (should-fix): fixed in the text. The script's header and the skill now say that only `llm-call`, or a name with a check in `runner.json`, is tested. The skill has the session report each `unchecked` row before it starts the runner. Refusing such a run is left to B-715, which decides how a cloud runner gets an agent.
+- [A relative `BATON_CONFIG`](https://github.com/immediately-run/baton/pull/1094#discussion_r5079734644) (nit): fixed. Relative `--home` and `BATON_KEY_FILE` broke the same way. All of them are now resolved before the preflight, and a test covers all three.
+- [The host's `runner.json` replaces the script's own](https://github.com/immediately-run/baton/pull/1094#discussion_r5079734647) (nit): kept, and now listed in the PR as a deviation from the ticket's fourth item.
+- [An ordinary word as the placeholder](https://github.com/immediately-run/baton/pull/1094#discussion_r5079734649) (nit): fixed in the script's header and message and in the registration runbook.
+- [Leg names that `baton run` refuses](https://github.com/immediately-run/baton/pull/1094#discussion_r5079734653) (nit): fixed. The script applies the same limits.

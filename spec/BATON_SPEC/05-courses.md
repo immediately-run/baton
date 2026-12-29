@@ -700,8 +700,11 @@ Designs for this section that are not built are on the proposal page
     it, and posts whether each is valid with the ticket. An invalid output is the discrepancy
     `output-invalid` (R-BTN-85), is never resolved as an input, and raises
     `baton.output-invalid`. Baton never fetches.
-  - **A fact arrival** — an `std:arrival@1` or a person leg's `std:decision@1` (R-BTN-39,
-    R-BTN-116) — is checked the same way when its attestation is accepted.
+  - **An `std:arrival@1` fact** is checked the same way when its attestation is accepted
+    (R-BTN-39).
+  - **A person's answer** follows [R-BTN-116](06-prerequisites-blocks-advice.md#sec-6-4): a direct
+    answer that fails its output schema is refused `invalid-params`; one whose station `entry`
+    fails R-BTN-116's structural checks is refused `not-eligible` (rule `entry`).
   - A leg whose work is only a side effect arrives at a station with no `entry`, or with one
     `std:effect@1` requirement.
 - **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-487 B-521` Baton ships beside its
@@ -1003,8 +1006,10 @@ Designs for this section that are not built are on the proposal page
       list, fails the run and no merge runs. The idle watch and the ceiling cover every pass.
       Which model a pass uses is the executor's, by its ordinal (R-BTN-107).
   - **`create-pr`'s test gate** (B-427). Run `run-tests` before the first review and before
-    merge, after approval or the owner's `merge` answer. Red queues `fix` without spending a
-    review round. After `fix`, queue the next review with its usual CI wait. The merge stub
+    merge, after approval or the owner's `merge` answer. Before first review, a recorded green
+    result still counts for unchanged home PR content when the default branch moves. A new
+    content push reopens that gate, and review still waits for mapped PR CI. Red queues `fix`
+    without spending a review round. After `fix`, queue the next review with its usual CI wait. The merge stub
     refuses a home PR without a recorded green pre-merge gate on its live head and default
     branch; a push seen after its empty evidence marker invalidates the gate. The stub
     fast-forwards the exact tested default tip to a merge commit with the recorded tree and
