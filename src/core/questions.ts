@@ -24,6 +24,8 @@ import { recordTicketClosure } from './ticketClosure';
 import { HEAD_QUESTION_SCHEMA, questionHeadSet } from './decisionTypes';
 import { sha256HexSync } from './policy';
 
+export const PENDING_ANSWER_ID_MIGRATION = 222;
+
 /** The one attestation type this reads (R-BTN-116, R-BTN-191); the rest arrive with B-146/B-120
  *  and are recorded unapplied. */
 export const DECISION_TYPE = DECISION_TYPE_NAME;

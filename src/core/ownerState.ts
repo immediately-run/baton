@@ -1,4 +1,5 @@
 import { DEPENDENCY_NOTICE_BACKFILL } from './dependencyNotices';
+import { PENDING_ANSWER_ID_MIGRATION } from './questions';
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
@@ -492,7 +493,7 @@ export class OwnerState {
 
   private schemaVersion(): number {
     // Arena notices, the live boards from which they are derived, and deferred person answers aren't exported.
-    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, 222)', DEPENDENCY_NOTICE_BACKFILL)[0].n;
+    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, ?)', DEPENDENCY_NOTICE_BACKFILL, PENDING_ANSWER_ID_MIGRATION)[0].n;
   }
 
   /** Step 4 (§4.8): the import — one transaction, into an empty Baton of the same schema, every

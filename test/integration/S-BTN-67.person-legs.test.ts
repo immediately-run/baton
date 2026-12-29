@@ -16,6 +16,7 @@ import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, pl
 import { readLegInputs } from '../../src/runner/contracts';
 import { stdSchema } from '../../src/shared/std.mjs';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
+import { rewindPendingAnswerIdMigration } from '../lib/pendingAnswerIdMigration';
 
 const T0 = Date.parse('2026-11-04T09:00:00Z');
 const REVIEWED: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
@@ -192,10 +193,7 @@ it.each([
     .toMatchObject({ status: 200, json: { reached: 'adjudicated', deferred: true } });
   if (legacy) {
     await withCore((core) => {
-      core.store.transaction(() => {
-        core.store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_id');
-        core.store.exec('DELETE FROM _baton_migrations WHERE id = 222');
-      });
+      rewindPendingAnswerIdMigration(core.store);
       core.migrate();
     });
   }
