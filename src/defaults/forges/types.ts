@@ -63,7 +63,7 @@ export interface ForgeClient {
   verifyRepository(entry: CodeRepoEntry): Promise<void>;
   listPrs(head?: string): Promise<OpenPrRef[]>;
   listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
-  readPr(number: number): Promise<OpenPrRef>;
+  readPr(number: number, details?: boolean): Promise<OpenPrRef>;
   defaultBranch(): Promise<string>;
   comment(number: number, body: string): Promise<string>;
   reviewConversation?(number: number, pusherIds: string[]): Promise<ReviewConversation>;
