@@ -4561,7 +4561,7 @@ describe('baton repo init --workflow, the standard courses (R-BTN-131)', () => {
 
       // Declaring {inference} alone would leave gpu-jobs' `gpu` undeclared: every later sync refused.
       const init = () => baton(home, 'repo', 'init', '--workflow', 'create-pr');
-      expect(init).toThrow(/course gpu-jobs would then be refused at sync \(capability_types\.gpu: "gpu" differs from the arena declaration/);
+      expect(init).toThrow(/workflow gpu-jobs would then be refused at sync \(capability_types\.gpu: "gpu" differs from the arena declaration/);
       expect(readFileSync(settingsFile, 'utf8')).toBe(settings);
       expect(existsSync(join(home, '.baton', 'courses', 'create-pr'))).toBe(false);
 

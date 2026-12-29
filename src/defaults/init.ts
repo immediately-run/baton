@@ -261,9 +261,9 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     return 0;
   }
   if (eject === 'stations') {
-    if (!standard) throw new Error(`--eject stages: ${course} is not a standard course, so there is no default to copy`);
+    if (!standard) throw new Error(`--eject stages: ${course} is not a standard workflow, so there is no default to copy`);
     if (existing?.courses?.some((c) => c.id === course && c.source)) {
-      throw new Error(`--eject stages: workflow ${course} names a source, whose station function places its tickets — remove its \`source\` from .baton/baton.json to own the course`);
+      throw new Error(`--eject stages: workflow ${course} names a source, which determines each ticket’s stage — remove its \`source\` from .baton/baton.json to own the workflow`);
     }
     const to = join(root, '.baton', 'courses', course, 'sync.mjs');
     if (existsSync(to) && !force) throw new Error(`${relative(root, to)} already exists — it may hold your edits; --force overwrites it`);
@@ -351,7 +351,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       const was = new Set(validateCourse(graph, before).map((v) => `${v.path}\0${v.message}`));
       const refused = validateCourse(graph, arena).find((v) => !was.has(`${v.path}\0${v.message}`));
       if (refused) {
-        throw new Error(`cannot declare the inference capability type in .baton/baton.json: course ${c.id} would then be refused at sync (${refused.path}: ${refused.message}) — declare its types in .baton/baton.json's capability_types, then run repo init again`);
+        throw new Error(`cannot declare the inference capability type in .baton/baton.json: workflow ${c.id} would then be refused at sync (${refused.path}: ${refused.message}) — declare its types in .baton/baton.json's capability_types, then run repo init again`);
       }
     }
     return { ...settings, capability_types };
@@ -366,7 +366,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       try {
         return JSON.parse((await resolveSource(c.id, c.source, scratch, undefined, log)).graph);
       } catch (error) {
-        throw new Error(`cannot declare the inference capability type in .baton/baton.json: course ${c.id}'s source ${c.source} did not resolve to check it against the declaration (${(error as Error).message}) — run repo init where it resolves, or declare the arena's capability_types by hand`, { cause: error });
+        throw new Error(`cannot declare the inference capability type in .baton/baton.json: workflow ${c.id}'s source ${c.source} did not resolve to check it against the declaration (${(error as Error).message}) — run repo init where it resolves, or declare the arena's capability_types by hand`, { cause: error });
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }

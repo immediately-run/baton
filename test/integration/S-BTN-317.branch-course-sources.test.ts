@@ -176,7 +176,7 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     } finally {
       dropCourse(recorded.scratch);
     }
-    const pinError = 'course create-pr has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)';
+    const pinError = 'workflow create-pr has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)';
     await expect(loadCourse(home, homeSha, 'create-pr', homeSha, claim.json.course_source, homeSha)).rejects.toThrow(pinError);
     for (const name of ['BATON_PARENT', 'BATON_KEY', 'BATON_KEY_FILE']) vi.stubEnv(name, undefined);
     vi.stubEnv('BATON_TOKEN', TOKENS['vm-a']);

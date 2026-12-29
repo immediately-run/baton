@@ -736,14 +736,14 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
   [the proposal page](../proposals/checks-and-executors.md).
 - **R-BTN-202 (a runner's local queue; local orders while Baton is unreachable).** `status: built B-248` A runner keeps a
   local work queue for its config repository checkout, on its host and outside every leg session,
-  so no leg can write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
+  so no leg can write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@step]` (`baton queue list`,
   `baton queue remove`). Baton is **unreachable** when a call does not reach it or it answers 5xx.
   - **While Baton answers, an order is a claim attempt.** The runner claims its oldest order
      by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
      drops the order. `runner-backing-off` (R-BTN-122) is about the key, so the order or saved
      offline result stays queued for another try.
   - **While Baton is unreachable every order waits**, even one naming a leg. Only a
-    successful claim allocates a slot (R-BTN-79). The optional `@leg` is displayed in
+    successful claim allocates a slot (R-BTN-79). The optional `@step` (stored as `leg`) is displayed in
     the local list; the claim selects the leg. Upgrade all runners before relying on
     limits; earlier clients could start offline.
   - **Results saved by earlier runners** are reported through a claim. When Baton answers again the

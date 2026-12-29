@@ -15,7 +15,7 @@ import { hostname, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
 
-/** Legacy @leg annotations are display-only. The claim determines the leg. */
+/** The optional @step annotation is stored as `leg` for display. Only the claim selects a step. */
 export interface LocalOrder {
   ticket_id: string;
   leg: string | null;
@@ -97,7 +97,7 @@ export class LocalQueue {
   /** `baton queue add`: an order at the back, or the existing order for the ticket replaced. */
   add(ticketId: string, leg: string | null, by: string, now: number): LocalOrder {
     if (!QUALIFIED_ID.test(ticketId)) throw new Error(`${ticketId}: a ticket is <repository>:<id>, e.g. baton:B-248`);
-    if (leg != null && !LEG.test(leg)) throw new Error(`${leg}: not a leg name`);
+    if (leg != null && !LEG.test(leg)) throw new Error(`${leg}: not a step name`);
     const order: LocalOrder = { ticket_id: ticketId, leg, by, added_at: new Date(now).toISOString() };
     this.update((q) => {
       q.orders = [...q.orders.filter((o) => o.ticket_id !== ticketId), order];
@@ -151,12 +151,12 @@ export class LocalQueue {
   }
 }
 
-export const QUEUE_USAGE = `baton queue add <repository>:<id>[@leg] [--home DIR]
+export const QUEUE_USAGE = `baton queue add <repository>:<id>[@step] [--home DIR]
 baton queue list [--home DIR]
 baton queue remove <repository>:<id> [--home DIR]
   — this host's local work queue for the runners on one home checkout (R-BTN-202, B-248). An
   order goes first while Baton answers, through the ordinary claim and every gate; while Baton is
-  unreachable the order waits for a claim. @leg is a note; Baton selects the leg. --home defaults to
+  unreachable the order waits for a claim. @step is a note; Baton selects the step. --home defaults to
   BATON_HOME, else the current directory.`;
 
 /** \`baton queue …\` — the host user's command; it never reaches Baton. */

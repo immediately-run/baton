@@ -276,16 +276,16 @@ function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: (
       if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
       const version = c.version ?? courseVersion?.(c.id, c.source);
       if (version === undefined && fallback === undefined) fallback = versionOf();
-      if (version !== undefined && typeof version !== 'number') throw new Error(`course ${c.id}: version must be a number`);
+      if (version !== undefined && typeof version !== 'number') throw new Error(`workflow ${c.id}: version must be a number`);
       named.push({ course: c.id, version: version ?? fallback ?? null });
     }
     const missing = named.filter((c) => c.version == null).map((c) => c.course);
-    if (missing.length) throw new Error(`the home checkout names no course version for ${missing.join(', ')} (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)`);
+    if (missing.length) throw new Error(`the home checkout names no workflow version for ${missing.join(', ')} (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)`);
     return named.map((c) => ({ course: c.course, version: c.version as number }));
   }
   if (typeof batonJson?.course === 'string') {
     const version = versionOf();
-    if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
+    if (version == null) throw new Error('the home checkout names no workflow version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
     return [{ course: batonJson.course, version }];
   }
   return null;
@@ -308,16 +308,16 @@ export function declareCourses(home: string, batonJson = settingsOf(home, COURSE
     const course = courseOf(home, sha);
     const declared = versionAt(course);
     const version = typeof declared === 'number' ? declared : versionOf();
-    if (version == null) throw new Error(`the home checkout names no course version at ${sha}`);
+    if (version == null) throw new Error(`the home checkout names no workflow version at ${sha}`);
     return [{ course, version }];
   }
   const coursesDir = join(home, '.baton', 'courses');
   if (!existsSync(coursesDir)) throw new Error(`${home} has no .baton/courses`);
   const listed = readdirSync(coursesDir).filter((d) => existsSync(join(coursesDir, d, 'course.json')));
-  if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} courses and .baton/baton.json names none: ${listed.join(', ')}`);
+  if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} workflows and .baton/baton.json names none: ${listed.join(', ')}`);
   const declared = versionAt(listed[0]);
   const version = typeof declared === 'number' ? declared : versionOf();
-  if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
+  if (version == null) throw new Error('the home checkout names no workflow version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
   return [{ course: listed[0], version }];
 }
 
@@ -331,13 +331,13 @@ async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof re
   const sameHome = self && remoteSlug(home)?.toLowerCase() === `${self.namespace}/${self.repository}`.toLowerCase();
   const commit = a.courseCommit ?? (sameHome || cli.commit && ensureSha(home, cli.commit, () => {}) ? cli.commit : null);
   const sha = commit ?? readHead(home);
-  if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`course commit ${sha || '(unknown)'} is not in the home repository; set --workflow-commit`);
+  if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`workflow commit ${sha || '(unknown)'} is not in the home repository; set --workflow-commit`);
   const config = await withCourseDefaults(home, settingsAt(home, sha, COURSE_SETTINGS), a.course, false, log, true);
   const courses = selectCourses(declareCourses(home, config, true, sha), a.course, false);
   const pins = courses.map(({ course }) => {
     const source = courseSourceAt(home, sha, course);
     if (!source) {
-      if (!commit) throw new Error(`course ${course} is local to this home; set --workflow-commit to a commit in the home repository (or --follow-workflow-branch for development)`);
+      if (!commit) throw new Error(`workflow ${course} is local to this home; set --workflow-commit to a commit in the home repository (or --follow-workflow-branch for development)`);
       return `${course} ${sha}`;
     }
     return `${course} ${parseSource(source).ref}`;
@@ -410,7 +410,7 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     const timeoutMs = Math.floor(deadline - performance.now());
     if (timeoutMs <= 0) {
       if (firstBlobError) throw firstBlobError.error;
-      throw new Error('timed out reading course declaration history');
+      throw new Error('timed out reading workflow declaration history');
     }
     return timeoutMs;
   };
@@ -509,7 +509,7 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   const historicalVersion = (tip: string, id: string, source: unknown) => {
     const path = `${coursePath(id)}/course.json`;
     if (source !== undefined) {
-      if (typeof source !== 'string') throw new Error('invalid historical course source');
+      if (typeof source !== 'string') throw new Error('invalid historical workflow source');
       parseSource(source);
       // The declaration, not the remote's current availability/version, is the evidence.
       return 1;
@@ -593,7 +593,7 @@ async function withCourseDefaults(home: string, config: Record<string, unknown> 
     if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
     if (typeof entry?.id === 'string' && typeof entry.source === 'string') {
       if (pinned && !parseSource(entry.source).pinned) {
-        throw new Error(`course ${entry.id} has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)`);
+        throw new Error(`workflow ${entry.id} has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)`);
       }
       if (entry.version === undefined) {
         const cache = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-sources');
@@ -696,7 +696,7 @@ export function refreshHome(home: string, log: (l: string) => void): boolean {
       .match(/^ref: refs\/heads\/(.+)\tHEAD$/m)?.[1];
   } catch { /* log below and keep the last declaration */ }
   if (!branch) {
-    log('baton: keeping the last course declaration: cannot resolve the default branch of origin');
+    log('baton: keeping the last workflow declaration: cannot resolve the default branch of origin');
     return false;
   }
   if (!fetchMain(home, log, branch)) return false;
@@ -706,7 +706,7 @@ export function refreshHome(home: string, log: (l: string) => void): boolean {
   } catch (e) {
     stays = `the fast-forward failed (${e instanceof Error ? e.message : String(e)})`;
   }
-  if (stays) log(`baton: keeping the last course declaration: ${stays}`);
+  if (stays) log(`baton: keeping the last workflow declaration: ${stays}`);
   return stays == null;
 }
 
@@ -771,12 +771,12 @@ type RunMainIO = {
 };
 
 export async function runMain(argv: string[], io: RunMainIO = {}): Promise<number> {
-  // §6.13: a leg session never claims — the runner that started it does. A nested `baton run`
+  // §6.13: a step session never claims — the runner that started it does. A nested `baton run`
   // is exactly that session trying, so it is refused before anything else. BATON_PARENT is the
   // runner's name for it.
   const parent = process.env.BATON_PARENT;
   if (parent) {
-    process.stderr.write(`baton: this session carries BATON_PARENT=${parent}: a leg session never claims (§6.13)\n`);
+    process.stderr.write(`baton: this session carries BATON_PARENT=${parent}: a step session never claims (§6.13)\n`);
     return 1;
   }
   // B-86: `--help` answers the usage and returns before any credential or network work — a
@@ -829,7 +829,7 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   // harness, which declares itself on its heartbeat, may run the stub), naming the fix.
   const named = namedAgentCommand(home);
   if (named === 'echo' && !a.testHarness) {
-    process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton repo init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
+    process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every step takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton repo init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
     return null;
   }
   // B-83: `--harness` drives — the home's settings name no agent_command, so the legs run the

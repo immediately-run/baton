@@ -351,7 +351,7 @@ export class Runner {
     ];
     this.state.set({ ...patch, claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
   }
-  /** Stop taking work, gracefully: the current leg completes, the claim ends at the next leg
+  /** Stop taking work, gracefully: the current step completes, the claim ends at the next leg
    * boundary with its hand-off, and the runner exits cleanly (the owner, 2026-10-24: 'let the
    * runner complete the current leg, then gracefully shut down'). A second signal goes the
    * immediate path — the caller decides what that is. */
@@ -359,7 +359,7 @@ export class Runner {
     if (this.draining) return;
     this.draining = true;
     this.stopClaiming.abort();
-    this.log(`baton: draining (${why}) — the current leg completes, the claim ends at its boundary, then this runner exits without claiming again`);
+    this.log(`baton: draining (${why}) — the current step completes, the claim ends at its boundary, then this runner exits without claiming again`);
   }
 
   /** Whether a drain has been asked (a signal's or a wind-down message's) — B-109's test seam. */
@@ -400,7 +400,7 @@ export class Runner {
     this.stopClaiming.abort();
     if (!this.draining) {
       this.draining = true;
-      this.log('baton: stopping at once (the immediate stop) — the leg in flight is released at its next safe point with its hand-off, the claim ends released, and this runner exits without claiming again');
+      this.log('baton: stopping at once (the immediate stop) — the step in flight is released at its next safe point with its hand-off, the claim ends released, and this runner exits without claiming again');
     }
     // B-188: every leg in flight, each claim ended at its own safe point.
     for (const x of this.slots) x.signalLeg('release', 'released:requested');
@@ -474,15 +474,15 @@ export class Runner {
       for (const { course, version } of next) {
         const was = previous.get(course);
         if (was !== version) {
-          this.log(`baton: course ${course} now version ${version}${was == null ? '' : ` (was ${was})`}`);
+          this.log(`baton: workflow ${course} now version ${version}${was == null ? '' : ` (was ${was})`}`);
           changed = true;
         }
         previous.delete(course);
       }
-      for (const [course, version] of previous) this.log(`baton: course ${course} no longer declared (was ${version})`);
+      for (const [course, version] of previous) this.log(`baton: workflow ${course} no longer declared (was ${version})`);
       if (changed || previous.size) this.o.courses = next;
     } catch (e) {
-      this.log(`baton: keeping the last course declaration (${msg(e)})`);
+      this.log(`baton: keeping the last workflow declaration (${msg(e)})`);
     }
   }
 
@@ -666,7 +666,7 @@ export class Runner {
     // can never take, once, since every idle attempt returns here.
     if (this.sidecar.declaredNothing && !this.saidEmpty) {
       this.saidEmpty = true;
-      this.log(`baton: this runner declared nothing — its key's grant allows no capability on the repositories its courses are in, so every leg requiring one refuses it rule 4 (missing-capability); have the owner grant it (baton owner grant <repository> --key …, R-BTN-58)`);
+      this.log(`baton: this runner declared nothing — its key's grant allows no capability on the repositories its workflows are in, so every step requiring one refuses it rule 4 (missing-capability); have the owner grant it (baton owner grant <repository> --key …, R-BTN-58)`);
     }
     // Recheck at the dispatch boundary: the host can lower the value during any await above,
     // but an increase is usable only once Baton answers a beat carrying it.
@@ -802,7 +802,7 @@ export class Runner {
     const brief = claim.brief as { signed?: boolean; commit?: string } | undefined;
     const wrote = claim.last_written_by;
     const label = provenanceLabel(wrote);
-    this.log(`baton: claimed ${ticket} at ${claim.station}, queued leg ${claim.legs?.[0]}${this.verbose ? ` (claim ${claimId}, nonce ${claim.nonce})` : ''}`
+    this.log(`baton: claimed ${ticket} at ${claim.station}, queued step ${claim.legs?.[0]}${this.verbose ? ` (claim ${claimId}, nonce ${claim.nonce})` : ''}`
       + (brief ? ` — advisory brief mark: ${brief.signed ? 'signed' : 'unsigned'} at ${String(brief.commit).slice(0, 8)} (not independently verified)` : '')
       + (wrote?.pusher ? ` — ticket last written by ${wrote.pusher}${wrote.commit ? ` at ${String(wrote.commit).slice(0, 8)}` : ''}` : '')
       + (label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''));
@@ -1028,7 +1028,7 @@ export class Runner {
       }
       const session = this.state.installed ? '' : ` ${String(p.handle?.session_id ?? '?')}`;
       const reason = this.state.installed ? '' : ` (${reattached.why})`;
-      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session${session} cannot be reattached${reason} — ending it released:cannot-finish:transient (R-BTN-72)`);
+      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its step session${session} cannot be reattached${reason} — ending it released:cannot-finish:transient (R-BTN-72)`);
       if ('cleaned' in reattached) stopped.add(reattached.cleaned);
       await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', ...(p.kept ? { reached: p.kept.at, next: p.kept.leg } : { next: null }) });
       drop();

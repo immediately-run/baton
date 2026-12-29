@@ -42,6 +42,7 @@ export function checkWorkflowCli(bin, preceding = false) {
     ];
     if (!preceding) for (const [args, replacement] of retired) check(args, 2, replacement);
     assert.equal(existsSync(join(root, '.baton')), false);
+    check(['queue', '--help'], 0, preceding ? /@leg is a note/ : /@step is a note; Baton selects the step/);
     for (const prefix of [['run'], ['runner', 'start']]) {
       const bounds = [`--${workflow}`, 'course', `--${step}s`, 'leg', `--max-${step}s`, '2'];
       check([...prefix, ...bounds, `--${workflow}-commit`, commit], 2, missingKey);

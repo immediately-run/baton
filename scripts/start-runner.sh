@@ -50,7 +50,7 @@ SESSION="run-$(date +%Y%m%d-%H%M%S)-$$"
 HARNESS="opencode"
 # What the runner declares (rule 4 checks declared ∩ granted): the runbook's grant names
 # exactly these (step 5), so the default keeps the intersection non-empty; --capabilities
-# overrides — and the grant must name what you name, or every leg refuses rule 4
+# overrides — and the grant must name what you name, or every step refuses rule 4
 # (missing-capability), which is the 2026-10-24 starvation the banner now shows beside them.
 # The key: labels are plain names since B-167 (no ontology derives from them, no route choice
 # advises on them) — declare the ones this machine holds (its checks, R-BTN-121, when they land)
@@ -91,14 +91,14 @@ if [ "${DRAIN:-}" = 1 ]; then
   PID="$(tr -d '[:space:]' <"$GIT_DIR/baton-runner.lock")"
   kill -0 "$PID" 2>/dev/null || die "the lock names pid ${PID:-?}, which is not running — remove $GIT_DIR/baton-runner.lock if no runner is there"
   kill -TERM "$PID"
-  note "draining pid $PID: the current leg completes, the claim ends at its boundary, then the runner exits (a second 'kill -TERM $PID' stops at once)"
+  note "draining pid $PID: the current step completes, the claim ends at its boundary, then the runner exits (a second 'kill -TERM $PID' stops at once)"
   exit 0
 fi
 
 # ---- preflight -------------------------------------------------------------
 # §6.13: a leg session never claims. Run this from your own terminal, not from inside a
 # baton step (an agent shell carries BATON_PARENT) — the runner would refuse itself anyway.
-[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton step session (BATON_PARENT is set): a leg never claims — run the script from your own terminal"
+[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton step session (BATON_PARENT is set): run the script from your own terminal"
 
 # Doctor verifies the credential; the banner prints only its source.
 CRED="BATON_KEY_FILE / BATON_KEY / BATON_TOKEN"
@@ -207,7 +207,7 @@ REPOSITORY="${BATON_REPOSITORY:-baton}"
 
 # Legs run in the working tree: uncommitted changes are the leg's to trip over.
 if [ -n "$(git -C "$HOME_DIR" status --porcelain 2>/dev/null | head -1)" ]; then
-  note "WARNING: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first if you care"
+  note "WARNING: $HOME_DIR has uncommitted changes — steps run in this working tree; commit or stash first if you care"
 fi
 
 [ -n "$LOG" ] || LOG="$GIT_DIR/baton-runner-$SESSION.log"   # inside .git: never dirties the tree
@@ -236,11 +236,11 @@ node "$CLI" doctor --role runner "${DOCTOR_ARGS[@]}" ||
 
 note "credential:   $CRED"
 note "url:          ${URL:-default (https://baton.immediately.run)}"
-note "repository:   $REPOSITORY (course: what .baton/baton.json declares)"
+note "repository:   $REPOSITORY (workflow: what .baton/baton.json declares)"
 note "home:         $HOME_DIR"
 note "cli:          $CLI  ($CLI_WHERE — B-138: never a checkout's cli)"
 note "hostname:     $HOSTNAME_REPORTED  (must match the grant; BATON_HOSTNAME overrides)"
-note "capabilities: $CAPABILITIES  (must be granted to the key, or every leg refuses rule 4; --capabilities overrides)"
+note "capabilities: $CAPABILITIES  (must be granted to the key, or every step refuses rule 4; --capabilities overrides)"
 note "harness:      $HARNESS (fills in only when the settings name no agent_command)"
 note "agent:        $AGENT_COMMAND"
 note "session:      $SESSION"
@@ -321,7 +321,7 @@ watch_leg() {
   [ "$elapsed" -gt $((LEG_STALL_MIN * 60)) ] || return 0
   [ "$(newest_change)" = "quiet" ] || return 0
   if [ "$warned_leg" != "$legpid" ]; then
-    note "WARNING: the leg's agent (pid $legpid) has run $((elapsed / 60)) minutes with no file change anywhere for ${QUIET_MIN}+ minutes — the finished-but-never-exited shape (B-86, 2026-10-22). The stub waits for its exit; the claim cannot advance. Check the agent, or stop the runner and take its PR."
+    note "WARNING: the step's agent (pid $legpid) has run $((elapsed / 60)) minutes with no file change anywhere for ${QUIET_MIN}+ minutes — the finished-but-never-exited shape (B-86, 2026-10-22). The stub waits for its exit; the claim cannot advance. Check the agent, or stop the runner and take its PR."
     warned_leg="$legpid"
   fi
 }

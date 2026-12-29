@@ -246,7 +246,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
   }
   if (source !== undefined) {
     const selected = parseSource(source);
-    if (pin && !selected.pinned) throw new CourseSourceUnavailable(`course ${course} has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)`);
+    if (pin && !selected.pinned) throw new CourseSourceUnavailable(`workflow ${course} has a branch source; pin the source to a commit (or use --follow-workflow-branch for development)`);
     if (!selected.pinned && resolution?.branch !== selected.ref) {
       throw new CourseSourceUnavailable(`course ${course} needs the snapshot resolution of branch ${selected.ref}`);
     }

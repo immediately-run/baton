@@ -13,14 +13,14 @@
 #
 #   --home   the checkout the runner works in (default: the working directory). One runner per
 #            checkout — `baton run` takes the checkout's lock (R-BTN-131) and refuses a second.
-#   --steps   the legs it takes (default: run-tests, the one create-pr leg that starts no agent).
+#   --steps   the steps it takes (default: run-tests, the one create-pr step that starts no agent).
 #            With only run-tests the preflight asks for no model and the runner declares
-#            create-pr alone. With any other leg the runner declares the grant and the preflight
+#            create-pr alone. With any other step the runner declares the grant and the preflight
 #            checks all of it. Only llm-call has a model check built in: an inference:* name with
 #            no check in runner.json is reported as unchecked, which is not a pass.
 #   --exit-when-idle-s   leave once Baton has had nothing to claim for this long (default: 300)
 #   --until  take no new claim from this instant on, an ISO timestamp with a time zone (default:
-#            four hours from now). A leg in flight finishes.
+#            four hours from now). A step in flight finishes.
 #   --check  run the preflight and print what would start; nothing starts, nothing is kept.
 #
 # Environment (the cloud environment's, set by its owner — `baton runner register --token` is
@@ -67,7 +67,7 @@ done
 # ---- preflight: every check names itself when it fails ----------------------------------
 # §6.13: a leg session never claims — this script started from inside a leg (BATON_PARENT set)
 # would be exactly that, and `baton run` refuses it anyway.
-[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton step session (BATON_PARENT is set): a leg never claims — run the script from the session itself, not from inside a leg"
+[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton step session (BATON_PARENT is set): run the script from the parent session, outside the step"
 
 # The identity (§8.1): the credential, the hostname it is registered under, the session's name.
 # The order is the CLI's own (envAuth). A variable is named here, never its value (R-BTN-144).
@@ -112,7 +112,7 @@ fi
 HOME_DIR="$(absolute "$HOME_DIR")"
 [ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "home: $HOME_DIR is not a git checkout"
 STATUS="$(git -C "$HOME_DIR" status --porcelain 2>&1)" || die "home: git cannot read $HOME_DIR ($STATUS)"
-[ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first"
+[ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — steps run in this working tree; commit or stash first"
 ORIGIN="$(git -C "$HOME_DIR" remote get-url origin 2>/dev/null)" || die "home: $HOME_DIR has no origin remote — a cloud runner works a clone of the registered repository"
 REPOSITORY="${ORIGIN%.git}"; REPOSITORY="${REPOSITORY##*/}"
 [ -n "$REPOSITORY" ] || die "home: origin's url ($ORIGIN) names no repository"

@@ -123,7 +123,7 @@
 //                signed with an owner key of the repository or a human-only key; --ref names the
 //                answer for idempotence when it rode a commit (R-BTN-39)
 //
-//   baton queue add <repository>:<id>[@leg] | list | remove <repository>:<id> [--home DIR]
+//   baton queue add <repository>:<id>[@step] | list | remove <repository>:<id> [--home DIR]
 //                — this host's local work queue for the runners on one home checkout (R-BTN-202):
 //                an order goes first through the ordinary claim and waits through outages
 //

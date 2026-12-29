@@ -1366,7 +1366,7 @@ describe('S-BTN-41 the runner', () => {
     expect(await runner.runOnce()).toMatchObject({ end_reason: 'suspended:checked' }); // serving again
   }, 30_000);
 
-  it('a leg session never claims: the runner refuses to nest under BATON_PARENT', async () => {
+  it('a step session never claims: the runner refuses to nest under BATON_PARENT', async () => {
     // Through the real CLI entry (the bundle `baton run` runs), as a leg session would.
     const r = spawnSync(process.execPath, [resolve('cli/baton.mjs'), 'run'], {
       cwd: resolve('.'),
@@ -1374,7 +1374,7 @@ describe('S-BTN-41 the runner', () => {
       encoding: 'utf8',
     });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/BATON_PARENT=7: a leg session never claims/);
+    expect(r.stderr).toMatch(/BATON_PARENT=7: a step session never claims/);
     // B-97: the transition's spelling is not read — a hermetic HOME keeps it from parsing a real
     // settings file, and with no credential it stops there instead of refusing to nest.
     const legacy = spawnSync(process.execPath, [resolve('cli/baton.mjs'), 'run'], {
@@ -1382,7 +1382,7 @@ describe('S-BTN-41 the runner', () => {
       env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('BATON_'))), HOME: mkdtempSync(join(tmpdir(), 'baton-legacy-')), IR_BATON_PARENT: '7' },
       encoding: 'utf8',
     });
-    expect(legacy.stderr).not.toMatch(/a leg session never claims/);
+    expect(legacy.stderr).not.toMatch(/a step session never claims/);
     expect(legacy.stderr).toMatch(/no credential: BATON_KEY_FILE, BATON_KEY or BATON_TOKEN/);
   }, 60_000);
 
@@ -1563,7 +1563,7 @@ describe('S-BTN-41 the runner', () => {
     expect(await runner.runOnce()).toBeNull();
     expect(await rows('SELECT * FROM claims')).toEqual([]);
     expect(lines.join('\n')).toContain('baton: declaring llm-call (--capabilities — it narrows what the grant allows, never enables what the grant does not)');
-    expect(lines.join('\n')).toContain('baton: this runner declared llm-call, which lacks create-pr — a leg requiring it refuses rule 4 (missing-capability), so this runner can never claim one');
+    expect(lines.join('\n')).toContain('baton: this runner declared llm-call, which lacks create-pr — a step requiring it refuses rule 4 (missing-capability), so this runner can never claim one');
     // Said once, not on every beat.
     await runner.tick();
     expect(lines.filter((l) => l.includes('which lacks create-pr'))).toHaveLength(1);
@@ -1642,7 +1642,7 @@ describe('S-BTN-41 the runner', () => {
     const venue: string[] = [];
     asGranted(makeRunner({ capabilities: ['agent-venue'], log: (l: string) => venue.push(l), legNeeds: () => needs }));
     await runners.at(-1)!.tick();
-    expect(venue.join('\n')).toContain('baton: this runner declared agent-venue, which lacks human-operator — a leg requiring it refuses rule 4 (missing-capability), so this runner can never claim one');
+    expect(venue.join('\n')).toContain('baton: this runner declared agent-venue, which lacks human-operator — a step requiring it refuses rule 4 (missing-capability), so this runner can never claim one');
     // One that declares the literal says nothing: it is not told it lacks what it holds.
     const operator: string[] = [];
     const granted = makeRunner({ capabilities: ['human-operator'], log: (l: string) => operator.push(l), legNeeds: () => needs });
@@ -1726,7 +1726,7 @@ describe('S-BTN-41 the runner', () => {
     // Finding 5: an empty declaration still claims — the ticket names no capability, so rule 4
     // passes anything — and the line says what the grant allows, once, not per attempt.
     expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1' });
-    expect(lines.join('\n')).toContain("baton: this runner declared nothing — its key's grant allows no capability on the repositories its courses are in");
+    expect(lines.join('\n')).toContain("baton: this runner declared nothing — its key's grant allows no capability on the repositories its workflows are in");
     await runner.tick();
     expect(lines.filter((l) => l.includes('declared nothing —'))).toHaveLength(1);
   }, 30_000);

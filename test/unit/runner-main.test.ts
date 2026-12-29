@@ -1369,7 +1369,7 @@ describe('declareCourses (rule 9)', () => {
     expect(declareCourses(several)).toEqual([{ course: 'relay', version: 5 }, { course: 'other', version: 5 }]);
     rmSync(several, { recursive: true, force: true });
     const noVersion = home(); // one course, no version anywhere
-    expect(() => declareCourses(noVersion)).toThrow(/no course version/);
+    expect(() => declareCourses(noVersion)).toThrow(/no workflow version/);
     rmSync(noVersion, { recursive: true, force: true });
     const empty = mkdtempSync(join(tmpdir(), 'baton-main-'));
     expect(() => declareCourses(empty)).toThrow(/no .baton\/courses/);
@@ -1386,7 +1386,7 @@ describe('declareCourses (rule 9)', () => {
     // No version anywhere: refused, naming the course — a wrong declaration silences rule 9.
     const bare = home();
     writeFileSync(join(bare, '.baton', 'baton.json'), JSON.stringify({ courses: [{ id: 'relay' }] }));
-    expect(() => declareCourses(bare)).toThrow(/names no course version for relay/);
+    expect(() => declareCourses(bare)).toThrow(/names no workflow version for relay/);
     rmSync(bare, { recursive: true, force: true });
     // A version that is not a number is still malformed.
     const malformed = home();
@@ -1453,9 +1453,9 @@ describe('withTimestamps (verbose logging)', () => {
   it('prefixes every line with one ISO 8601 instant, whatever the line', () => {
     const lines: string[] = [];
     const log = withTimestamps((l) => lines.push(l));
-    log('baton: claimed baton:B-9 at filed, queued leg implement');
+    log('baton: claimed baton:B-9 at filed, queued step implement');
     log('two\nlines');
-    expect(lines[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z baton: claimed baton:B-9 at filed, queued leg implement$/);
+    expect(lines[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z baton: claimed baton:B-9 at filed, queued step implement$/);
     expect(lines[1]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z two\nlines$/);
   });
 });
@@ -2583,7 +2583,7 @@ it.each([
   try {
     // The fixture's snapshot is not in this checkout; release before running any leg.
     expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:off-branch' });
-    expect(log).toHaveBeenCalledWith(`baton: claimed docs:T-1 at filed, queued leg implement — ticket last written by example at abcdef01${suffix}`);
+    expect(log).toHaveBeenCalledWith(`baton: claimed docs:T-1 at filed, queued step implement — ticket last written by example at abcdef01${suffix}`);
   } finally {
     runner.stop();
     rmSync(dir, { recursive: true, force: true });
