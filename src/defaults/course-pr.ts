@@ -107,6 +107,7 @@ const DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, 'review-question': { from: 'revie
 export const WAIVE_TESTS = 'waive-tests';
 export const DECIDE_LEG = {
   kind: 'person', asks: 'owner', answer_source: 'person',
+  max_queue: 6,
   from: ['pr-open', 'reviewed', 'fixed', 'adjudicated'], to: ['reviewed', 'fixed', 'adjudicated'],
   options: [{ id: 'fix', reached: 'reviewed', grants: ['review'] }, { id: 'retest', reached: 'fixed', grants: ['review'] }, { id: 'accept', reached: 'adjudicated' },
     { id: WAIVE_TESTS, reached: 'fixed', grants: ['review'] }],
@@ -155,7 +156,7 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
     fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], reported_outcomes: ['merged'], max_runs: 30, max_queue: 8, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', max_queue: 8, autonomous: true, label: 'The owner answers the last round' },
     merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, max_queue: 6, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
-    decide: { ...DECIDE_LEG, max_queue: 6 },
+    decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, max_queue: 6, label: 'A person confirms it was already delivered' },
