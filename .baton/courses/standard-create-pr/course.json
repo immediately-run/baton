@@ -106,6 +106,9 @@
         "adjudicated",
         "merged"
       ],
+      "reported_outcomes": [
+        "merged"
+      ],
       "drawn_as": "check",
       "max_runs": 30,
       "inputs": {
@@ -187,6 +190,9 @@
       ],
       "to": [
         "fixed",
+        "merged"
+      ],
+      "reported_outcomes": [
         "merged"
       ],
       "max_runs": 30,
