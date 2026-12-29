@@ -289,6 +289,32 @@ const SHOWN = {
 };
 
 describe('one runner’s page (B-211 item 2)', () => {
+  it('S-BTN-287: parallel bars clear nested activities and each opens its own detail', async () => {
+    const parallel = { ...WINDOW.claims[1], started_at: NOW - 11 * H };
+    const short = { ...WINDOW.claims[1], claim_id: 8, ticket_id: 'docs:T-2', started_at: NOW - MIN };
+    const window = { ...WINDOW, claims: [WINDOW.claims[0], parallel, short] };
+    mockFetch({ '/v1/repositories/docs/runners/3': { ...SHOWN, window } });
+    goTo('/repositories/docs/runners/3');
+    renderWithShell(<RunnerScreen {...props('repository/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
+    const chart = await screen.findByRole('group', { name: /^Timeline from/ });
+    const bars = [...chart.querySelectorAll('.tl-bar')];
+    const [first, second, last] = bars.map(b => b.querySelector('rect')!);
+    const nested = chart.querySelector('.tl-seg-failed rect')!;
+    const y = (rect: Element) => Number(rect.getAttribute('y'));
+    expect(y(second)).toBeGreaterThan(y(nested) + Number(nested.getAttribute('height')));
+    expect(y(last)).toBe(y(first));
+    expect(chart.querySelectorAll('.tl-lane')).toHaveLength(2);
+    expect(bars[2].querySelector('title')?.textContent).toContain('docs:T-2, step leg-one');
+    fireEvent.click(bars[1]);
+    const detail = () => screen.getByRole('region', { name: 'The chosen segment' }).textContent;
+    expect(detail()).toContain('docs:T-1');
+    fireEvent.keyDown(bars[2], { key: ' ' });
+    expect(detail()).toContain('docs:T-2');
+    expect(bars[1].getAttribute('aria-pressed')).toBe('false');
+    expect(bars[2].getAttribute('aria-pressed')).toBe('true');
+    expect(within(screen.getByRole('table', { name: 'The window’s claims and activities' })).getAllByRole('row')).toHaveLength(6);
+  });
+
   it('draws the card, the attempts, the profile and the timeline with the same rows as a table', async () => {
     mockFetch({ '/v1/repositories/docs/runners/3': SHOWN });
     goTo('/repositories/docs/runners/3');
@@ -315,7 +341,7 @@ describe('one runner’s page (B-211 item 2)', () => {
     }
     expect(bars[1].getAttribute('aria-label')).toBe('claim on docs:T-1, step leg-one: running, from 2026-11-20 11:30 UTC, still running');
     // The bar's label is its end as a word: a text child.
-    expect(bars[0].querySelector('text')!.textContent).toBe('○ T-9 released');
+    expect(bars[0].querySelector('text')!.textContent).toBe('○ T-9 leg-one · released');
     expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('claim, reaped');
 
     // The table under the drawing lists the same claims and activities.
@@ -355,6 +381,7 @@ describe('one runner’s page (B-211 item 2)', () => {
     const { calls } = mockFetch({
       '/v1/repositories/docs/runners/3?since=7d': { ...SHOWN, window: { ...WINDOW, since: NOW - 7 * 24 * H } },
       '/v1/repositories/docs/runners/3?since=3d': { ...SHOWN, window: { ...WINDOW, since: NOW - 3 * 24 * H } },
+      '/v1/repositories/docs/runners/3?since=1h': { ...SHOWN, window: { ...WINDOW, since: NOW - H, claims: WINDOW.claims.slice(1) } },
     });
     goTo('/repositories/docs/runners/3?since=7d');
     renderWithShell(<RunnerScreen {...props('repository/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
@@ -362,9 +389,15 @@ describe('one runner’s page (B-211 item 2)', () => {
     expect(calls.map((c) => c.path)).toContain('/v1/repositories/docs/runners/3?since=7d');
     const picker = screen.getByRole('navigation', { name: 'Window' });
     expect(within(picker).getByText('7 d').getAttribute('aria-current')).toBe('true');
+    expect(within(picker).getByText('1 h').getAttribute('href')).toBe('/repositories/docs/runners/3?since=1h');
+    expect(within(picker).getByText('6 h').getAttribute('href')).toBe('/repositories/docs/runners/3?since=6h');
     fireEvent.click(within(picker).getByText('3 d'));
     await screen.findByText(/the last 3 d/);
     expect(window.location.search).toBe('?since=3d');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Window' })).getByText('1 h'));
+    await screen.findByText(/the last 1 h/);
+    expect(window.location.search).toBe('?since=1h');
+    expect(document.querySelectorAll('.tl-bar')).toHaveLength(1);
     expect(calls.map((c) => c.path)).toContain('/v1/repositories/docs/runners/3?since=3d');
   });
 

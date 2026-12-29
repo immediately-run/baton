@@ -19,7 +19,13 @@ This proposal adds no authority. The additional designs and thresholds below rem
 
 ## 1. Decision requested
 
-**The operational observer diagnoses execution. Infrastructure manages processes. Baton owns work.** A separate consultation service may answer a discretionary question without interrupting a person. Only the requester can say whether the answer helped it proceed. Neither service gains authority over the work.
+**Baton supplies operational evidence. Infrastructure manages processes. People and their
+agents diagnose execution.** The observer and consultation service proposed here are optional
+external consumers. Neither is required for [read-only MCP investigation](operational-evidence.md).
+The existing private queue model is in maintenance while that workflow is evaluated. A
+consultation service may answer a discretionary question without interrupting a person. Only
+the requester can say whether the answer helped it proceed. Neither service gains authority
+over the work.
 
 Reserve “supervisor” for the existing infrastructure supervisor that manages controller replacement and recovery under [§8](../BATON_SPEC/08-runners.md). The observer has a separate identity and no access to the supervisor’s private state, handles or controls.
 

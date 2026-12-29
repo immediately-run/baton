@@ -314,7 +314,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     const { transport, seen } = recording();
     const logs: string[] = [];
     expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: (line) => logs.push(line) })).toBe(0);
-    expect(logs).toContain('baton: warning: course create-pr: all non-end stations have to_end=1; to_end does not distinguish them in the default order');
+    expect(logs).toContain('baton: warning: workflow create-pr: all non-end stages have to_end=1; to_end does not distinguish them in the default order');
     expect(seen.some((r) => new URL(r.url).pathname === '/v1/sync/board')).toBe(true);
   });
 

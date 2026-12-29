@@ -556,6 +556,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   MCP credential (driver `person`, proposed: [people §2](../proposals/people-and-dashboard.md#2-mcp))
   reaches taking a session claim, its moves and `claim.renew` (R-BTN-372) and `operator-work.list`
   (R-BTN-373) as tools; no delegated key reaches them (B-331).
+  The [read-only investigation proposal](../proposals/operational-evidence.md) describes
+  a narrower grant for either driver and the evidence those tools would return.
 
   - **A person's MCP credential.** The person approves it for themselves under the OAuth
     companion. It is the same credential record as a delegated key, with driver `person` and

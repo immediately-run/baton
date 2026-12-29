@@ -64,6 +64,29 @@ ticket when no holder did.
 **Queue health.** An arena's advisory report of aged ready legs, with wait times, observed
 refusals grouped by leg and runner, and the arena's live runners (R-BTN-79).
 
+**Operational evidence.** The records, measurements and references an operator can use to
+reconstruct how work moved or stopped. This includes reports of varying reliability. It is
+distinct from a course's required evidence and from the sync's **outside-work evidence**.
+
+**Provenance and coverage.** Provenance tells who recorded or reported a fact and from what
+source. Coverage tells which subjects and interval a measurement includes and what gaps,
+sampling or truncation limit the conclusions a reader can draw.
+
+**Operator.** In product discussions, a person or agent investigating the work. Its credential
+supplies its authority. In the deployment rules, the **operator** controls the host and
+is outside Baton's principals ([R-BTN-136](../../spec/BATON_SPEC/02-deployments.md#sec-2-2)).
+An **operator leg** is a course term.
+
+**Detection and investigation.** Detection flags an observed condition by a repeatable check.
+Investigation follows evidence to test possible explanations. The private observer's
+**Investigate** action ranks checks (R-BTN-79); [MCP investigation](../../spec/proposals/operational-evidence.md)
+is a proposed read-only workflow in the operator's agent.
+
+**Intervention and evaluation.** An intervention is an act intended to change the situation.
+Evaluation compares subsequent outcomes with the baseline and considers other explanations.
+An [intervention session](../../spec/proposals/intervention-sessions.md) is a separate proposal
+for coordinating such acts.
+
 **Fact leg.** A leg no runner runs, for a hand act done outside Baton (`merged-by-hand`): it
 arrives when the sync attests its forge fact, along the edge the course file gives it (R-BTN-203).
 

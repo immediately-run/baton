@@ -20,6 +20,7 @@ import { CourseFocus, selection } from './CourseFocus';
 import { RefusedNotice } from './CoursesScreen';
 import { LegTable } from './LegTable';
 import { FactoryHealth } from './FactoryHealth';
+import { StationWaits } from './StationWaits';
 import { RecoveryPlan } from './Recovery';
 import { fileLeg, localOf, seconds, type CourseAnswer, type CourseLeg, type CourseStation, type CourseTicket, type Durations } from './types';
 import './courses.css';
@@ -139,6 +140,7 @@ function Body({ repository, course, first, since }: { repository: string; course
     <>
       <RefusedNotice course={first} />
       <p className="course-line">Activity window {windowWords(first.window.until - first.window.since)}</p>
+      {first.station_waits && <StationWaits report={first.station_waits} />}
       <details className="course-detail" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
       <summary>Workflow map and configuration</summary>
       <dl className="course-tiles">
