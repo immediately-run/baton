@@ -1083,7 +1083,8 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
         || (position.station === 'pr-open' && (hasDraft || home.length > 1) && (gate === 'open' || gate === 'red'))
-        || (position.station === 'pr-open' && queued === 'review' && placed.next_leg === 'run-tests')
+        // S-BTN-439: a head this sync could not read says nothing about the content; keep the review.
+        || (position.station === 'pr-open' && queued === 'review' && placed.next_leg === 'run-tests' && readableHead)
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || (queued === 'run-tests' && placed.next_leg === 'merge')
         // S-BTN-230: after the owner's accept, sibling CI moves the offer between the pre-merge
