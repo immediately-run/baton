@@ -21,7 +21,7 @@ import { git, gitText } from './git.mjs';
 
 const gitRaw = (root: string, ...args: string[]): string => git(root, args);
 import { dibberConfig, dibberPinNote, readDibberConfig, storeSettings } from './dibber';
-import { readSettingsJson, readTicketSettings } from './tickets-config';
+import { readTicketSettings } from './tickets-config';
 import { PAGE_NAME, ticketsPage } from './tickets-page';
 
 export { prebuildDefaults } from './stubs';
@@ -477,11 +477,12 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   // beside `.baton/baton.json`, what is missing added, no value it holds overwritten.
   const dibberPath = join(root, '.dibber', 'config.json');
   const dibberExisting = readDibberConfig(root);
-  const dibber = dibberConfig(dibberExisting, storeSettings(null, settings), cliVersion());
+  const dibber = dibberConfig(dibberExisting, storeSettings(null, settings), cliVersion(), settings);
+  const dibberPin = dibberPinNote(settings, dibber.config);
   if (dibber.changed.length) {
     mkdirSync(dirname(dibberPath), { recursive: true });
     writeFileSync(dibberPath, `${JSON.stringify(dibber.config, null, 2)}\n`);
-    log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files, Baton gives their ids (coordinator)`);
+    log(`baton: .dibber/config.json — ${dibberExisting ? 'added' : 'written with'} ${dibber.changed.join(', ')}: Dibber writes the ticket files, Baton gives their ids (coordinator)`);
   }
   for (const d of dibber.disagrees) log(`baton: .dibber/config.json kept — its ${d}`);
   // B-112: generate the page from the same settings the CLI now reads.
@@ -492,7 +493,6 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     await put(relative(root, pagePath), (abs) => writeFileSync(abs, page), true);
     log(`baton: ${relative(root, pagePath)} — how tickets work in this repository, generated`);
   }
-  const dibberPin = dibberPinNote(readSettingsJson(root));
   if (dibberPin != null) log(`baton: ${dibberPin}`);
   // B-95: the worked example of a leg wrapper, there to be copied and named; a repository already
   // has one once it is.

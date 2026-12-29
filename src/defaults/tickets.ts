@@ -27,7 +27,10 @@ import { defaultBranch } from './request';
 import { ownRepositoryId } from './remote-slug';
 import { builtIn, DEFAULT_COURSE } from './courses';
 import { holderRefusal, readDoneTickets, readTicketPosition, readTicketStatuses, Undetermined, type BatonPosition } from './tickets-baton';
-import { batonCoordinates } from './dibber';
+import { batonCoordinates, coordinatorBatonVersion, dibberConfigNamesBaton } from './dibber';
+import { BATON_SETTINGS_PATH, DIBBER_CONFIG_PATH, dibberPin, readDibberConfig } from './dibber-pin.mjs';
+import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
+import { send } from '../client/send.mjs';
 import { batonTarget, nextMain } from './sequences';
 
 // B-280: every git call goes through the bounded, prompt-free seam (./git.mjs).
@@ -391,20 +394,48 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
   // The settings first: a repository with none has no page to judge, and the check says so.
   const settings = readTicketSettings(root);
   const lines: string[] = [];
-  const target = quiet || offline ? null : batonTarget(root, { identity, url });
+  const config = readDibberConfig(root);
+  const target = offline ? null : batonTarget(root, { identity, url });
   const { keyFile, repository, url: boardUrl } = target ?? {};
+  const coordinated = dibberConfigNamesBaton(config);
+  const coordinator = coordinatorBatonVersion(config);
+  let recommended: string | undefined;
+  const fetchBaton: typeof fetch = async (input, init) => {
+    const res = await (io.fetchImpl ?? fetch)(input, init);
+    recommended = parseClientVersions(res.headers.get('Baton-Client-Versions'))?.recommended ?? recommended;
+    return res;
+  };
   const code = await checkTicketsMain(['--repo', root], {
     log: (l) => lines.push(l),
     filingId,
     stagedAnswers,
-    ...(!batonCoordinates(root) && keyFile && repository && boardUrl ? { boardDone: () => readDoneTickets({ url: boardUrl, keyFile, repository, fetchImpl: io.fetchImpl }) } : {}),
+    ...(!quiet && !coordinated && keyFile && repository && boardUrl ? { boardDone: () => readDoneTickets({ url: boardUrl, keyFile, repository, fetchImpl: fetchBaton }) } : {}),
   });
   const page = pageFinding(root, settings);
   const last = lines.pop() ?? '';
   const tickets = Number(/(\d+) ticket\(s\)/.exec(last)?.[1] ?? 0);
   const before = Number(/(\d+) finding\(s\)/.exec(last)?.[1] ?? 0);
   if (page) lines.push(`${page.path}: ${page.message}`);
-  const findings = before + (page ? 1 : 0) + ticketPrFindings(root, settings, prBase, claimedStatusOnly, forgePath, lines);
+  const priorLines = lines.length;
+  const [legacy, pin] = [() => dibberPin(null, readSettingsJson(root)), () => dibberPin(config, {})].map((read) => {
+    try { return read(); } catch (e) {
+      lines.push((e as Error).message);
+      return null;
+    }
+  });
+  if (pin !== null && legacy !== null && pin !== legacy) {
+    lines.push(`${DIBBER_CONFIG_PATH}: dibber ${pin} disagrees with ${BATON_SETTINGS_PATH}'s dibber ${legacy}`);
+  }
+  if (coordinator !== null && recommended === undefined && keyFile && repository && boardUrl) {
+    try {
+      await send(boardUrl, { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repository)}/tickets?limit=1` }, keyFile, fetchBaton);
+    } catch { /* No answer to compare; the local check still runs. */ }
+  }
+  if (coordinator !== null && recommended !== undefined && compareVersions(coordinator, recommended) < 0) {
+    lines.push(`${DIBBER_CONFIG_PATH}: coordinator.next runs Baton ${coordinator}, below Baton's recommended ${recommended}`);
+  }
+  const dibberFindings = lines.length - priorLines;
+  const findings = before + (page ? 1 : 0) + dibberFindings + ticketPrFindings(root, settings, prBase, claimedStatusOnly, forgePath, lines);
   if (!quiet) {
     for (const l of lines) log(l);
     log(findings ? `baton tickets check: ${tickets} ticket(s), ${findings} finding(s)` : `baton tickets check: ${tickets} ticket(s), ✓ no findings`);

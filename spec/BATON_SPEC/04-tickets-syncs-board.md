@@ -57,7 +57,7 @@ numbers.
 
 ### 4.2 What a sync runs
 
-- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356 B-630 B-631` `baton repo sync`
+- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356 B-630` `baton repo sync`
   builds the board post from two pieces of arena code. `course.json` is always the
   commit's own (or its source's): the sync posts and `baton runner start` loads the same file.
   - **The ticket source**, `.baton/tickets.mjs`, reads one ticket store — a git folder, an

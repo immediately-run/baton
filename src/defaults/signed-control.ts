@@ -21,7 +21,8 @@ export interface SigningKey {
 }
 
 /** The runner-loaded control inputs (B-127 item 4), each a group read from one commit:
- *  `agent_command` and `agent_wrapper` live in `.baton/baton.json`; an override is a course's
+ *  `agent_command` and `agent_wrapper` live in `.baton/baton.json`, read with the Dibber pin in
+ *  `.dibber/config.json`; an override is a course's
  *  `legs/<leg>.run.mjs`; a course's `rank.mjs` (R-BTN-98); and a course's leg scripts
  *  `legs/*.mjs` with their instruction files `legs/*.md` beside them (B-127 item 1; review
  *  round 1: the scripts are the code that *enforces* the gate, so they load at the group's
@@ -37,7 +38,7 @@ export interface SigningKey {
  *  never be signed after its scaffold; a leg a pushed graph adds that the signed `legs/` does
  *  not carry refuses the claim as a missing script, so no pushed code runs either way. */
 export const CONTROL_GROUPS = {
-  agent_command: [':(glob).baton/baton.json'],
+  agent_command: [':(glob).baton/baton.json', ':(glob).dibber/config.json'],
   overrides: [':(glob).baton/courses/**/*.run.*'],
   rank: [':(glob).baton/courses/**/rank.mjs'],
   // Round 2: git parses ONE magic prefix, so the exclude spells its glob inside the prefix —
@@ -57,6 +58,7 @@ export const CONTROL_GROUP_NAMES = Object.keys(CONTROL_GROUPS) as ControlGroup[]
  *  watch; this is the gate's deliberately narrower list. */
 export const SIGNED_CONTROL_PATTERNS = [
   '.baton/**',
+  '.dibber/config.json',
   '**/goals/**',
   '.claude/**',
   '.claude-plugin/**',
@@ -161,7 +163,7 @@ export function controlPattern(pattern: string): RegExp | null {
  *  cannot gate): what a privileged interactive session loads or executes — Claude Code's
  *  `.claude/**` (hooks, settings, skills, memory), every `CLAUDE.md` and `AGENTS.md`, MCP and
  *  opencode configuration, and plugin manifests. */
-export const AGENT_CONFIG_PATTERNS = SIGNED_CONTROL_PATTERNS.filter((p) => !p.startsWith('.baton') && !p.startsWith('**/goals'));
+export const AGENT_CONFIG_PATTERNS = SIGNED_CONTROL_PATTERNS.filter((p) => !p.startsWith('.baton') && p !== '.dibber/config.json' && !p.startsWith('**/goals'));
 
 /** Whether `path` is agent configuration (the verifier's list). */
 export function isAgentConfigPath(path: string): boolean {

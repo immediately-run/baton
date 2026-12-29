@@ -11,6 +11,7 @@ export declare function compareVersions(a: string, b: string): number;
 export declare function maxVersion(a: string, b: string): string;
 export declare const CLIENT_VERSION_MAX: number;
 export declare const DIBBER_VERSION: string;
+export declare const DIBBER_READS: string;
 export declare const DIBBER_MIN: string;
 export declare const DIBBER_CLIENT_HEADER: string;
 export declare const DIBBER_VERSIONS_HEADER: string;

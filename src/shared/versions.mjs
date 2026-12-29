@@ -62,6 +62,7 @@ export const CLIENT_VERSION_MAX = 64;
 
 /** R-BTN-376: the release this Baton pins and its independent compatibility floor. */
 export const DIBBER_VERSION = '0.7.1';
+export const DIBBER_READS = '1.1';
 export const DIBBER_MIN = '0.0.0';
 export const DIBBER_CLIENT_HEADER = 'Dibber-Client';
 export const DIBBER_VERSIONS_HEADER = 'Dibber-Client-Versions';

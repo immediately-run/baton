@@ -13,7 +13,7 @@ import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
 import { createLegMasker, legMaskEnv, secretValues } from '../runner/mask';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
-import { dibberWords } from './dibber';
+import { dibberWords, readDibberConfig } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
@@ -471,7 +471,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // B-326: the `dibber` a leg that files or marks a ticket runs — the host's BATON_DIBBER, else
   // the version the snapshot's settings pin, else this release's; never a command a ticket or a
   // branch names. Handed to the agent as BATON_DIBBER.
-  const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
+  let dibberCommand: string;
+  try {
+    dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings, {}, readDibberConfig(ctx.workdir, settingsSha)).join(' ');
+  } catch (e) {
+    throw new LegError('error.spec', (e as Error).message);
+  }
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => typeof p === 'string' && p !== '');
   const dependencyStart = course === 'create-pr' && leg === 'implement' && verify === 'pr'
     ? dependencyGitState(ctx.workdir, legRun) : null;

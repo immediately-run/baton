@@ -110,19 +110,19 @@ describe('S-BTN-319 board boundary', () => {
     expect(await keyCall(key, RESERVE, {})).toMatchObject({ status: 200, json: { observation: observation + 1 } });
   });
 
-  it('reports delivery paths absent from the board and never treats missing paths as unchanged', async () => {
+  it('S-BTN-444: reports delivery paths absent from the board and never treats missing paths as unchanged', async () => {
     const owner = await policy((doc) => { doc.paths.control = 'human'; });
     const git = new Git();
     expect((await git.post()).status).toBe(200);
     const after = sha(2);
-    await push(git.head, after, { added: ['.github/new.yml'], removed: ['ops/AGENTS.md'], modified: ['.baton/baton.json'] });
+    await push(git.head, after, { added: ['.github/new.yml'], removed: ['ops/AGENTS.md'], modified: ['.baton/baton.json', '.dibber/config.json'] });
     expect((await git.post()).status).toBe(200);
     await setClock(T0 + 60_000);
     expect((await git.post()).status).toBe(200);
     const notices = (await keyCall(owner, '/v1/repositories/docs/sync')).json.diagnostics.sync_control_changes;
     expect(notices).toMatchObject([
       { sha: git.head, changes: [], unrecorded: 'pusher-unknown' },
-      { sha: after, changes: ['.github/new.yml', 'ops/AGENTS.md', '.baton/baton.json'].map((path) => ({ path, pusher: 'worker', pusher_id: 42, commit: after })) },
+      { sha: after, changes: ['.github/new.yml', 'ops/AGENTS.md', '.baton/baton.json', '.dibber/config.json'].map((path) => ({ path, pusher: 'worker', pusher_id: 42, commit: after })) },
     ]);
     expect(notices[1]).not.toHaveProperty('unrecorded');
 

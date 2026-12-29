@@ -1,6 +1,7 @@
 {
   "store": "tickets",
   "prefix": "B",
+  "dibber": "0.7.1",
   "coordinator": {
     "next": [
       "npx",

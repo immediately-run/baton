@@ -5,7 +5,7 @@
 // Dibber 0.6.0 and later take as it is (DIB-41). Two things here:
 //
 // - **The pin.** A leg runs only the `dibber` its stub pins: the `dibber` version in
-//   `.baton/baton.json`, else this release's `DIBBER_VERSION`, run as
+//   `.dibber/config.json`, else `.baton/baton.json`, else this release's `DIBBER_VERSION`, run as
 //   `npx --yes @immediately-run/dibber@<version>` — never a command a ticket or a branch names.
 //   The host's `BATON_DIBBER` (a command, split as `agent_command` is) wins, as
 //   `BATON_AGENT_WRAPPER` does: the runner host's choice, for a host with its own install and for
@@ -13,51 +13,30 @@
 // - **The settings `baton repo init` writes.** `.dibber/config.json` beside `.baton/baton.json`:
 //   `store` from `items`, `prefix` from `ticket_prefix`, and the coordinator from a fixed
 //   template. Over an existing file it adds what is missing and never overwrites a value.
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { splitWords } from './agent-words';
-import { git } from './git.mjs';
-import { DIBBER_VERSION } from '../shared/versions.mjs';
+import { BATON_SETTINGS_PATH, DIBBER_CONFIG_PATH as CONFIG, DIBBER_PACKAGE, dibberPin, readDibberConfig } from './dibber-pin.mjs';
+import { DIBBER_READS, DIBBER_VERSION, parseDibberFormatVersion, parseVersion } from '../shared/versions.mjs';
 export { DIBBER_VERSION } from '../shared/versions.mjs';
 
-const CONFIG = '.dibber/config.json';
-
-/** Read the store's configuration, at the posted commit when called by a sync. Never run its coordinator. */
-export function readDibberConfig(root: string, at?: string): Record<string, unknown> | null {
-  let text: string;
-  if (at !== undefined) {
-    if (!git(root, ['ls-tree', at, '--', CONFIG])) return null;
-    text = git(root, ['show', `${at}:${CONFIG}`]);
-  } else {
-    try { text = readFileSync(join(root, CONFIG), 'utf8'); }
-    catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw e;
-    }
-  }
-  try {
-    const config: unknown = JSON.parse(text);
-    if (config == null || typeof config !== 'object' || Array.isArray(config)) throw new Error('not a JSON object');
-    return config as Record<string, unknown>;
-  } catch (e) {
-    throw new Error(`${CONFIG}: ${(e as Error).message.split('\n')[0]}`);
-  }
-}
+export { readDibberConfig, DIBBER_PACKAGE, DIBBER_CONFIG_PATH } from './dibber-pin.mjs';
 
 /** Translate only the fields Baton needs. Legacy arenas without the file keep their old settings. */
-export function storeSettings(config: Record<string, unknown> | null, legacy: { items?: unknown; ticket_prefix?: unknown }): { items?: string; ticket_prefix?: string } {
+export function storeSettings(config: Record<string, unknown> | null, legacy: { items?: unknown; ticket_prefix?: unknown }): { items?: string; ticket_prefix?: string; spec?: string } {
   if (config === null) return {
     items: typeof legacy.items === 'string' ? legacy.items.trim() || undefined : undefined,
     ticket_prefix: typeof legacy.ticket_prefix === 'string' ? legacy.ticket_prefix.trim() || undefined : undefined,
   };
-  const { store, prefix } = config;
+  const { store, prefix, spec } = config;
   if (store !== undefined && (typeof store !== 'string' || !store || store.startsWith('/') || store.includes('\\') || store.split('/').includes('..'))) {
     throw new Error(`${CONFIG}: store must be a non-empty path relative to the repository root without '..' segments`);
   }
   if (prefix !== undefined && (typeof prefix !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(prefix))) {
     throw new Error(`${CONFIG}: prefix must be letters and digits starting with a letter, without a dash`);
   }
-  return { items: store, ticket_prefix: prefix };
+  if (spec !== undefined && (typeof spec !== 'string' || !parseDibberFormatVersion(spec))) {
+    throw new Error(`${CONFIG}: spec is not a Dibber format version (such as "${DIBBER_READS}")`);
+  }
+  return { items: store, ticket_prefix: prefix, spec };
 }
 
 /** The first Dibber that takes the whole id the coordinator prints (DIB-41, B-512); an older one
@@ -71,17 +50,13 @@ function olderThan(a: string, b: string): boolean {
   return false;
 }
 
-/** What `baton repo init` says when `.baton/baton.json`'s `dibber` pins a Dibber that refuses
- *  the coordinator's whole id (B-512): null when it pins none, or one that takes it. A value
- *  that is not a release version is `dibberVersion`'s to refuse, not this note's. */
-export function dibberPinNote(settings: { dibber?: unknown }): string | null {
-  const v = settings.dibber;
-  if (typeof v !== 'string' || !VERSION.test(v) || !olderThan(v, DIBBER_WHOLE_IDS)) return null;
-  return `.baton/baton.json pins dibber ${v}, which refuses the whole id Baton's coordinator prints — pin ${DIBBER_WHOLE_IDS} or later (or drop the setting for this release's ${DIBBER_VERSION}), or dibber new fails`;
+/** Init warns if the arena pins a Dibber that refuses the coordinator's whole id (B-512). */
+export function dibberPinNote(settings: { dibber?: unknown }, config: { dibber?: unknown } | null = null): string | null {
+  const v = dibberPin(config, settings);
+  if (v === null || !olderThan(v, DIBBER_WHOLE_IDS)) return null;
+  const path = config?.dibber === undefined ? BATON_SETTINGS_PATH : CONFIG;
+  return `${path} pins dibber ${v}, which refuses the whole id Baton's coordinator prints — pin ${DIBBER_WHOLE_IDS} or later (or drop the pin for this release's ${DIBBER_VERSION}), or dibber new fails`;
 }
-
-/** The package the pin names. */
-export const DIBBER_PACKAGE = '@immediately-run/dibber';
 
 /** The package Dibber's coordinator runs Baton from: this CLI's, at its own version. */
 export const BATON_PACKAGE = '@immediately-run/baton';
@@ -89,21 +64,11 @@ export const BATON_PACKAGE = '@immediately-run/baton';
 /** A release version, and nothing a shell or npm would read as more: `1.2.3`, `1.2.3-rc.0`. */
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
 
-/** The Dibber version `.baton/baton.json`'s `dibber` names, else this release's. A value that is
- *  not a release version is refused: the setting pins a version, never names a command. */
-export function dibberVersion(settings: { dibber?: unknown }): string {
-  const v = settings.dibber;
-  if (v == null) return DIBBER_VERSION;
-  if (typeof v !== 'string' || !VERSION.test(v)) throw new Error(`.baton/baton.json's dibber is ${JSON.stringify(v)}, not a release version (such as "${DIBBER_VERSION}") — it pins @immediately-run/dibber, it never names a command`);
-  return v;
-}
-
-/** The words that run the pinned `dibber`: the host's `BATON_DIBBER`, else
- *  `npx --yes @immediately-run/dibber@<version>`. */
-export function dibberWords(settings: { dibber?: unknown }, env: Record<string, string | undefined> = process.env): string[] {
+/** The words that run the arena pin (else the release's), unless the host overrides it. */
+export function dibberWords(settings: { dibber?: unknown }, env: Record<string, string | undefined> = process.env, config: { dibber?: unknown } | null = null): string[] {
   const host = env.BATON_DIBBER?.trim();
   if (host) return splitWords(host);
-  return ['npx', '--yes', `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
+  return ['npx', '--yes', `${DIBBER_PACKAGE}@${dibberPin(config, settings) ?? DIBBER_VERSION}`];
 }
 
 /** The coordinator `baton repo init` writes (R-BTN-199): Baton's `next` for the store's prefix,
@@ -117,22 +82,29 @@ export function coordinatorStatus(batonVersion: string): string[] {
   return [...coordinatorNext(batonVersion).slice(0, 3), 'tickets', 'status', '--coordinator', '<ids>'];
 }
 
-export const DIBBER_CONFIG_PATH = '.dibber/config.json';
+/** Recognize a release in the argv form init writes; local commands have no known release. */
+export function coordinatorBatonVersion(config: Record<string, unknown> | null): string | null {
+  const next = (config?.coordinator as { next?: unknown } | null | undefined)?.next;
+  if (!Array.isArray(next) || next[0] !== 'npx') return null;
+  const i = next.findIndex((word) => typeof word === 'string' && word.startsWith(`${BATON_PACKAGE}@`));
+  if (i < 1 || next[i + 1] !== 'tickets' || next[i + 2] !== 'next' || !next.includes('--coordinator')) return null;
+  const version = next[i].slice(BATON_PACKAGE.length + 1);
+  return parseVersion(version) ? version : null;
+}
 
 /** Local ticket commands read the worktree; sync supplies its own snapshot bytes. */
 export function batonCoordinates(root: string): boolean {
-  const file = join(root, DIBBER_CONFIG_PATH);
-  return existsSync(file) && dibberConfigNamesBaton(readFileSync(file, 'utf8'));
+  return dibberConfigNamesBaton(readDibberConfig(root));
 }
 
 /** Recognize Baton's status command without executing any store configuration. */
-export function dibberConfigNamesBaton(text: string): boolean {
-  const status: unknown = JSON.parse(text)?.coordinator?.status;
+export function dibberConfigNamesBaton(config: Record<string, unknown> | null): boolean {
+  const status = (config?.coordinator as { status?: unknown } | null | undefined)?.status;
   return Array.isArray(status) && status.some((word, i) => word === 'tickets' && status[i + 1] === 'status' && status[i + 2] === '--coordinator');
 }
 
 /** `.dibber/config.json` as `baton repo init` leaves it: `existing` (null when there is none)
- *  with what is missing added — `store`, `prefix`, `coordinator` — never a value it holds
+ *  with what is missing added — `store`, `prefix`, `dibber`, `coordinator` — never a value it holds
  *  overwritten. `changed` names each key added; empty when the file already says it all. A
  *  value that disagrees with Baton's settings is kept and named in `disagrees`, for init to
  *  print. */
@@ -140,11 +112,13 @@ export function dibberConfig(
   existing: Record<string, unknown> | null,
   baton: { items?: string; ticket_prefix?: string },
   batonVersion: string,
+  settings: { dibber?: unknown },
 ): { config: Record<string, unknown>; changed: string[]; disagrees: string[] } {
   const config: Record<string, unknown> = { ...(existing ?? {}) };
   const want: Record<string, unknown> = {
     store: (baton.items ?? 'tickets').replace(/\/$/, ''),
     prefix: (baton.ticket_prefix ?? 'B').replace(/-$/, ''),
+    ...(config.dibber === undefined ? { dibber: dibberPin(null, settings) ?? DIBBER_VERSION } : {}),
     coordinator: { next: coordinatorNext(batonVersion), status: coordinatorStatus(batonVersion) },
   };
   const changed: string[] = [];

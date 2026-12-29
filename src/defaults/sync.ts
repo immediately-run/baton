@@ -1,4 +1,3 @@
-import { batonCoordinates, dibberConfigNamesBaton, DIBBER_CONFIG_PATH } from './dibber';
 // `baton repo sync` (R-BTN-74, R-BTN-93): read, then post one repository observation.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,7 +40,10 @@ import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
 import type { ForgeRepo } from './forges/types';
 import { cliVersion, fromSource, packageRoot, type BatonJson, type CourseEntry } from './repo-source';
-import { readDibberConfig, storeSettings } from './dibber';
+import { batonCoordinates, dibberConfigNamesBaton, readDibberConfig, storeSettings } from './dibber';
+import { BATON_SETTINGS_PATH, DIBBER_CONFIG_PATH, dibberPin } from './dibber-pin.mjs';
+import { DIBBER_READS, DIBBER_VERSIONS_HEADER, parseDibberFormatVersion } from '../shared/versions.mjs';
+import type { DibberSource } from '../core/validate';
 import { graphOf } from '../core/graph';
 import { parseCapabilityTypes } from '../core/capabilityTypes';
 import { COURSE_ID, validateCourse } from '../core/course';
@@ -170,6 +172,7 @@ interface Board {
     attestations?: PostedAttestation[];
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
+  dibber: DibberSource;
   outputEvidence: PostedAttestation[];
   reportUnranked: boolean;
   /** A ticket's status at this reading for §6.7's confirmations: its file's, `live`, or null once closed. */
@@ -190,9 +193,21 @@ export interface ResolvedDep {
  *  input it posts is (§4.3); its doneness joins `done`, so each course's station function gates
  *  on a cross-repository dependency as on a local one (R-BTN-120). */
 async function readBoard(root: string, at: string, batonJson: BatonJson, args: SyncArgs, log: (l: string) => void, record?: BatonRecord, resolveDeps?: (ids: readonly string[]) => Promise<readonly ResolvedDep[]>): Promise<Board> {
-  const batonClosure = !!gitText(root, 'ls-tree', '--name-only', at, '--', DIBBER_CONFIG_PATH)
-    && dibberConfigNamesBaton(gitRaw(root, 'show', `${at}:${DIBBER_CONFIG_PATH}`));
+  const dibberConfig = readDibberConfig(root, at);
+  const batonClosure = dibberConfigNamesBaton(dibberConfig);
   const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos, batonClosure };
+  const dibber: DibberSource = { reads: DIBBER_READS };
+  const useDibberStore = () => {
+    const store = storeSettings(dibberConfig, batonJson);
+    settings.items = store.items;
+    if (store.spec === undefined) return;
+    const { major } = parseDibberFormatVersion(store.spec)!;
+    const reads = parseDibberFormatVersion(DIBBER_READS)!;
+    if (major !== reads.major) {
+      throw new Error(`${DIBBER_CONFIG_PATH}: store spec ${store.spec} is incompatible with this reader (${DIBBER_READS})${major < reads.major ? ' — run dibber migrate' : ''}`);
+    }
+    dibber.spec = store.spec;
+  };
 
   // The ticket source: the repository's own, else the markdown default. B-183 (R-BTN-74): a
   // source declares how it reads a ticket (`versions`: 'pinned' at a version, 'current' as it is
@@ -228,10 +243,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     } else {
       sourceVersions = null;
     }
-    if (mod.default.dibberStore === true) settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
+    if (mod.default.dibberStore === true) useDibberStore();
     result = await mod.default.tickets(ctx);
   } else {
-    settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
+    useDibberStore();
     const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
       if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
     });
@@ -528,11 +543,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const signingKeys = record?.signing_keys ?? [];
   if (signingKeys.length) {
     const gitOf = (...a: string[]): string => gitRaw(root, ...a);
-    const head = gitOf('rev-parse', 'HEAD').trim();
-    const found = signedControlOf(head, signingKeys, gitOf, nodeKeygen);
+    const found = signedControlOf(at, signingKeys, gitOf, nodeKeygen);
     // A ticket a `custom` source keeps in no tree (B-183: no `path`) has no file to mark — its
     // words and its EXPEDITE are the source's, not a commit's.
-    const marks = marksOf(head, signingKeys, result.tickets.flatMap((t) => (t.path == null ? [] : [t.path])), gitOf, nodeKeygen);
+    const marks = marksOf(at, signingKeys, result.tickets.flatMap((t) => (t.path == null ? [] : [t.path])), gitOf, nodeKeygen);
     for (const t of result.tickets) {
       if (t.path == null) continue;
       const mark = marks.briefs.get(t.path);
@@ -548,7 +562,15 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     if (found) controlField = { control: { keys: signingKeys.map((k) => k.fingerprint), groups: found.groups, unsigned: clampUnsignedList(found.unsigned) } };
   }
+  // If there is no signed group in force the runner refuses the leg, so there is no pin to report.
+  const settingsAt = record?.require_signed_control ? controlField.control?.groups.agent_command?.read : at;
+  if (settingsAt != null) {
+    const pin = settingsAt === at ? dibberPin(dibberConfig, batonJson) : dibberPin(readDibberConfig(root, settingsAt),
+      JSON.parse(gitRaw(root, 'show', `${settingsAt}:${BATON_SETTINGS_PATH}`)) as BatonJson);
+    if (pin !== null) dibber.pin = pin;
+  }
   return {
+    dibber,
     // B-183 (§4.4): the source's declaration — `kind`, how it reads (`versions`) and the CLI
     // that posts — beside its tickets, each stamped with its `version` and `key` above.
     payload: {
@@ -798,7 +820,13 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
-  const api = new BatonApi({ url: origin.audience, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
+  let servesDibber = false;
+  const transport: Transport = async (req) => {
+    const response = await (args.transport ? args.transport(req) : fetch(req));
+    servesDibber ||= response.headers.has(DIBBER_VERSIONS_HEADER);
+    return response;
+  };
+  const api = new BatonApi({ url: origin.audience, transport, auth, kind: 'sync' }, log);
   let board: Board | null = null;
   let record: BatonRecord | undefined;
   let rosterSource: RosterSource | undefined;
@@ -926,7 +954,8 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       const metLegReleases = legReleases.length ? await observeLegReleases(legReleases) : [];
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
       const attestations = syncAttestations(board!.payload.attestations ?? [], evidence, outputs, observation);
-      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}),
+      const source = { ...board!.payload.source, ...(servesDibber ? { dibber: board!.dibber } : {}) };
+      return { ...board!.payload, source, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}),
         ...(roster ? { roster_attestation: roster } : {}),
         ...(metLegReleases.length ? { met_leg_releases: metLegReleases } : {}) };
     },

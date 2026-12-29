@@ -8,7 +8,7 @@
 // brief filed unsigned is marked unsigned and the claim answer says so. Node only: it runs git,
 // ssh-keygen and the runner's leg child processes (the S-BTN-157 and S-BTN-26 patterns); the
 // server half of every clause runs on both hosts in S-BTN-218.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,10 +69,10 @@ const write = (path: string, text: string): void => {
 };
 
 /** `baton repo sync` over the real checkout, its exit code and log. */
-async function sync(): Promise<{ code: number; lines: string[] }> {
+async function sync(transport: SyncArgs['transport'] = hostCall): Promise<{ code: number; lines: string[] }> {
   const lines: string[] = [];
   const args: Omit<SyncArgs, 'log'> = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--token', token, '--facts', join(dir, '.baton', 'facts.json')], {});
-  const code = await syncMain({ ...args, transport: (req) => hostCall(req), log: (l) => lines.push(l) });
+  const code = await syncMain({ ...args, transport, log: (l) => lines.push(l) });
   return { code, lines };
 }
 
@@ -138,7 +138,7 @@ async function scaffold(ceremony = true): Promise<{ baseline: string; filed: str
   // count (the walk reads the commit that last changed a group; an empty signature signs
   // nothing), so it is the commit that names the agent.
   expect(await initMain(['--own'], { root: dir, log: () => {} })).toBe(0);
-  write('agent.mjs', "import { appendFileSync } from 'node:fs';\nappendFileSync('ran-agent.txt', process.argv.slice(2).join(' ') + '\\n');\n");
+  write('agent.mjs', "import { appendFileSync } from 'node:fs';\nappendFileSync('ran-agent.txt', process.argv.slice(2).join(' ') + '\\n');\nappendFileSync('ran-dibber.txt', process.env.BATON_DIBBER + '\\n');\n");
   write('evil-agent.mjs', "import { appendFileSync } from 'node:fs';\nappendFileSync('ran-agent.txt', 'THE PUSHED AGENT\\n');\n");
   write('tickets/B-9001.mdx', '---\nid: B-9001\ntitle: Signed control\n---\n\n**Brief:** the owner, 2026-11-06: hold the line.\n\nWork.\n');
   writeFileSync(join(dir, '.baton', 'facts.json'), '[]');
@@ -148,6 +148,8 @@ async function scaffold(ceremony = true): Promise<{ baseline: string; filed: str
   const settings = JSON.parse(readFileSync(join(dir, '.baton', 'baton.json'), 'utf8')) as Record<string, unknown>;
   settings.agent_command = 'node ./agent.mjs';
   write('.baton/baton.json', `${JSON.stringify(settings, null, 2)}\n`);
+  const dibber = JSON.parse(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8'));
+  write('.dibber/config.json', JSON.stringify({ ...dibber, dibber: '0.7.2' }));
   bumpLegs();
   const baseline = commit('owner', 'the owner-signed baseline of the control inputs');
   return { baseline, filed };
@@ -228,6 +230,68 @@ describe('S-BTN-219 require_signed_control', () => {
     expect(paragraphAt(merged)).toContain('use the green heading.');
     expect(paragraphAt(merged)).not.toEqual(paragraphAt(posted.json.brief.commit));
   }, 120_000);
+
+  it('S-BTN-444/446: an unsigned Dibber-only change is reported but neither run nor posted as the pin', async () => {
+    const { baseline } = await scaffold();
+    expect((await keyCall(ownerHttp, '/v1/owner/docs/settings', { require_signed_control: true }, 'PUT')).status).toBe(200);
+    const dibber = JSON.parse(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8'));
+    write('.dibber/config.json', JSON.stringify({ ...dibber, dibber: '0.9.9', spec: '1.9' }));
+    const pushed = commit(null, 'unsigned Dibber config only');
+    expect((await sync()).code).toBe(0);
+    const [post] = await rows<{ source_dibber: string }>('SELECT source_dibber FROM board_head WHERE repository_id = ?', 'docs');
+    expect(JSON.parse(post.source_dibber)).toEqual({ pin: '0.7.2', spec: '1.9', reads: '1.1' });
+    const [saved] = await rows<{ control_json: string }>('SELECT control_json FROM signed_control WHERE repository_id = ?', 'docs');
+    const control = JSON.parse(saved.control_json);
+    expect(control.groups.agent_command).toMatchObject({ read: baseline, key: ownerFp });
+    expect(control.unsigned).toContainEqual({ path: '.dibber/config.json', commits: [pushed] });
+    vi.stubEnv('BATON_DIBBER', undefined);
+    const runner = makeRunner([]);
+    try {
+      expect(await runner.runOnce()).not.toBeNull();
+      expect(readFileSync(join(dir, 'ran-dibber.txt'), 'utf8').trim()).toBe('npx --yes @immediately-run/dibber@0.7.2');
+    } finally {
+      runner.stop();
+      vi.unstubAllEnvs();
+    }
+  }, 120_000);
+
+  it.each([
+    [{ spec: '2.0' }, /\.dibber\/config\.json:.*2\.0.*1\.1/],
+    [{ spec: '0.9' }, /\.dibber\/config\.json:.*0\.9.*1\.1.*dibber migrate/],
+    [{ spec: '1.01' }, /\.dibber\/config\.json:.*not a Dibber format version/],
+    [{ dibber: '0.7.1 && true' }, /\.dibber\/config\.json:.*not a Dibber version/],
+  ] as const)('S-BTN-446: refuses %o before posting', async (override, message) => {
+    await scaffold(false);
+    const dibber = JSON.parse(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8'));
+    write('.dibber/config.json', JSON.stringify({ ...dibber, ...override }));
+    commit(null, 'invalid store settings');
+    await expect(sync()).rejects.toThrow(message);
+    expect(await rows('SELECT snapshot_sha FROM board_head WHERE repository_id = ?', 'docs')).toEqual([]);
+  }, 60_000);
+
+  it.each([true, false])('S-BTN-446: custom source with no Dibber config, header advertised: %s', async (advertised) => {
+    await scaffold(false);
+    execFileSync('git', ['-C', dir, 'rm', '.dibber/config.json']);
+    const settings = JSON.parse(readFileSync(join(dir, '.baton', 'baton.json'), 'utf8'));
+    write('.baton/baton.json', JSON.stringify({ ...settings, dibber: '0.7.2' }));
+    write('.baton/tickets.mjs', 'export default { tickets: () => ({ tickets: [], closed: [] }) };');
+    commit(null, 'custom source and legacy pin');
+    const posts: unknown[] = [];
+    const result = await sync(async (req) => {
+      if (new URL(req.url).pathname.endsWith('/board') && req.method === 'POST') {
+        posts.push(((await req.clone().json()) as { source: unknown }).source);
+      }
+      const res = await hostCall(req);
+      const headers = new Headers(res.headers);
+      if (!advertised || !new URL(req.url).pathname.endsWith('/observation')) headers.delete('Dibber-Client-Versions');
+      return new Response(res.body, { status: res.status, headers });
+    });
+    expect(result.code).toBe(0);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ kind: 'custom' });
+    if (advertised) expect(posts[0]).toHaveProperty('dibber', { pin: '0.7.2', reads: '1.1' });
+    else expect(posts[0]).not.toHaveProperty('dibber');
+  }, 60_000);
 
   it('an unsigned change to agent_command leaves the runner running the signed one, and the notice is raised', async () => {
     const { baseline } = await scaffold();

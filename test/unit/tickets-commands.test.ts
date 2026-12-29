@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { checkTickets } from '../../src/defaults/tickets-check';
 import { accepts, readTicketSettings } from '../../src/defaults/tickets-config';
 import { PAGE_NAME, ticketsPage } from '../../src/defaults/tickets-page';
-import { courseStart, ticketCommitMessage } from '../../src/defaults/tickets';
+import { courseStart, ticketCommitMessage, ticketsCheckMain } from '../../src/defaults/tickets';
 import { unnamedEntries } from '../../scripts/check-spec.mjs';
 import { appendStatus, entryIds, filingDate, firstCommit, firstCommits, historyEntries, missingSections, rereadNote, rereads, ruleIds, rulesConfig, sectionGaps, sectionsDate, staleRules } from '../../src/defaults/tickets-rules';
 import { parseFrontmatter } from '../../src/defaults/tickets-markdown';
@@ -375,7 +375,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
   };
   const config = (dir: string): Record<string, unknown> => JSON.parse(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8')) as Record<string, unknown>;
 
-  it('writes the store, the prefix and the coordinator from .baton/baton.json, and says so', async () => {
+  it('S-BTN-444: writes the store, the prefix, pin and the coordinator from .baton/baton.json, and says so', async () => {
     const dir = initRepo();
     const { initMain } = await CLI_MODULE();
     const said: string[] = [];
@@ -384,12 +384,13 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     expect(config(dir)).toEqual({
       store: 'roadmap',
       prefix: 'FLDH',
+      dibber: '0.7.1',
       coordinator: {
         next: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'],
         status: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'status', '--coordinator', '<ids>'],
       },
     });
-    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their ids (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — written with store, prefix, dibber, coordinator: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     // A second init changes nothing and says nothing of it.
     const again: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => again.push(l) });
@@ -402,7 +403,8 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const { initMain } = await CLI_MODULE();
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
-    expect(said).toContain("baton: .baton/baton.json pins dibber 0.5.0, which refuses the whole id Baton's coordinator prints — pin 0.6.0 or later (or drop the setting for this release's 0.7.1), or dibber new fails");
+    expect(config(dir).dibber).toBe('0.5.0');
+    expect(said).toContainEqual(expect.stringContaining('.dibber/config.json pins dibber 0.5.0'));
   }, 60_000);
 
   it('over an existing file it adds what is missing, keeps every value and names a disagreement', async () => {
@@ -413,11 +415,12 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
     expect(config(dir)).toMatchObject({ store: 'tickets', ids: 'numeric', mine: true, prefix: 'FLDH', coordinator: { next: expect.arrayContaining(['ticket-<prefix>', '--coordinator']) } });
-    expect(said).toContain('baton: .dibber/config.json — added prefix, coordinator: Dibber writes the ticket files, Baton gives their ids (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — added prefix, dibber, coordinator: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     expect(said).toContain('baton: .dibber/config.json kept — its store is "tickets", .baton/baton.json says "roadmap"');
     // A coordinator of the repository's own is kept as written.
-    writeFileSync(join(dir, '.dibber', 'config.json'), JSON.stringify({ store: 'roadmap', prefix: 'FLDH', coordinator: { next: ['node', 'cli/baton.mjs', 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] } }));
+    writeFileSync(join(dir, '.dibber', 'config.json'), JSON.stringify({ store: 'roadmap', prefix: 'FLDH', dibber: '0.8.0', coordinator: { next: ['node', 'cli/baton.mjs', 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] } }));
     await initMain(['--course', 'create-pr'], { root: dir, log: () => {} });
+    expect(config(dir).dibber).toBe('0.8.0');
     expect((config(dir).coordinator as { next: string[] }).next[0]).toBe('node');
     // A file that is not a settings object is refused, never overwritten.
     writeFileSync(join(dir, '.dibber', 'config.json'), '[1]');
@@ -427,14 +430,51 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
 });
 
 describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)', () => {
+  it('S-BTN-444: tickets check names disagreeing pins, either malformed pin, and a stale coordinator', async () => {
+    const config = '.dibber/config.json';
+    const next = ['npx', '--yes', '@immediately-run/baton@0.1.8', 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
+    const key = join(tmp('baton-444-key-'), 'test.key');
+    writeFileSync(key, `bak_${'0'.repeat(16)}_${'a'.repeat(64)}\n`);
+    for (const [legacy, pin, finding] of [
+      ['0.7.1', '0.8.0', 'dibber 0.8.0 disagrees'],
+      ['latest', '0.8.0', '.baton/baton.json: dibber is not a Dibber version'],
+      ['0.7.1', '0.7.1 && true', '.dibber/config.json: dibber is not a Dibber version'],
+    ]) {
+      const { dir } = namedRepo({ settings: { dibber: legacy }, files: { [config]: JSON.stringify({ dibber: pin, coordinator: { next } }) } });
+      const lines: string[] = [];
+      const code = await ticketsCheckMain(['-i', key, '--url', 'https://baton.example.test'], {
+        root: dir, log: (line) => lines.push(line),
+        fetchImpl: async () => Response.json({ tickets: [] }, { headers: { 'Baton-Client-Versions': 'min=0.1.0, recommended=0.1.9' } }),
+      });
+      expect(code).toBe(1);
+      expect(lines).toContainEqual(expect.stringContaining(finding));
+      expect(lines).toContainEqual(expect.stringContaining('coordinator.next runs Baton 0.1.8, below Baton\'s recommended 0.1.9'));
+    }
+  });
+
+  it('S-BTN-444: check:dibber uses the configured pin as argv and refuses shell syntax before execution', () => {
+    const dir = tmp('baton-444-check-');
+    mkdirSync(join(dir, '.dibber'));
+    const config = join(dir, '.dibber', 'config.json');
+    writeFileSync(join(dir, 'npx'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+    const check = () => spawnSync(process.execPath, [join(ROOT, 'scripts', 'check-dibber.mjs')], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+    });
+    writeFileSync(config, JSON.stringify({ dibber: '0.8.0' }));
+    expect(check()).toMatchObject({ status: 0, stdout: '--yes\n--ignore-scripts\n@immediately-run/dibber@0.8.0\ncheck\n' });
+    writeFileSync(config, JSON.stringify({ dibber: '0.7.1 && true' }));
+    expect(check()).toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('.dibber/config.json: dibber is not a Dibber version') });
+  });
+
   it('the setting pins a release version; the host\'s BATON_DIBBER wins; anything else is refused', async () => {
-    const { DIBBER_VERSION, dibberVersion, dibberWords } = await import('../../src/defaults/dibber');
+    const { DIBBER_VERSION, dibberWords } = await import('../../src/defaults/dibber');
     expect(DIBBER_VERSION).toBe('0.7.1');
     expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.7.1']);
     expect(dibberWords({ dibber: '0.5.1-rc.0' }, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.1-rc.0']);
     expect(dibberWords({ dibber: '0.4.0' }, { BATON_DIBBER: "node '/opt/dibber/bin/dibber.mjs'" })).toEqual(['node', '/opt/dibber/bin/dibber.mjs']);
-    for (const bad of ['latest', '0.4.0; rm -rf /', '../dibber', 4, '0.4']) {
-      expect(() => dibberVersion({ dibber: bad })).toThrow("it pins @immediately-run/dibber, it never names a command");
+    expect(dibberWords({ dibber: '0.5.0' }, {}, { dibber: '0.7.2' })).toEqual(['npx', '--yes', '@immediately-run/dibber@0.7.2']);
+    for (const bad of [null, '0.7.1 && true', 'latest', '0.4.0; rm -rf /', '../dibber', 4, '0.4']) {
+      expect(() => dibberWords({ dibber: bad }, {})).toThrow("it pins @immediately-run/dibber, it never names a command");
     }
   });
 
@@ -442,7 +482,7 @@ describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)'
     const { DIBBER_WHOLE_IDS, dibberPinNote } = await import('../../src/defaults/dibber');
     expect(DIBBER_WHOLE_IDS).toBe('0.6.0');
     for (const old of ['0.4.0', '0.5.9', '0.5.0-rc.1']) expect(dibberPinNote({ dibber: old })).toMatch(/^\.baton\/baton\.json pins dibber /);
-    for (const ok of [undefined, '0.6.0', '0.6.1', '1.0.0', '0.6.0-rc.1', 'latest']) expect(dibberPinNote({ dibber: ok })).toBeNull();
+    for (const ok of [undefined, '0.6.0', '0.6.1', '1.0.0', '0.6.0-rc.1']) expect(dibberPinNote({ dibber: ok })).toBeNull();
   });
 });
 

@@ -56,7 +56,7 @@
     "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
     "check:tickets": "npm run check:dibber && node cli/baton.mjs tickets check --repo . && node scripts/check-ticket-moves.mjs",
-    "check:dibber": "npx --yes --ignore-scripts @immediately-run/dibber@0.7.1 check",
+    "check:dibber": "node scripts/check-dibber.mjs",
     "spec:impact": "node scripts/spec-tools.mjs impact",
     "spec:index": "node scripts/spec-files.mjs",
     "spec:frontmatter": "node scripts/spec-files.mjs --write-frontmatter",
