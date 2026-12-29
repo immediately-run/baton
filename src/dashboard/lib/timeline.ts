@@ -1,6 +1,6 @@
 // timeline.ts — the runner timeline's layout (B-211), pure: a window of time mapped to a
 // width, each claim a bar, each activity a segment nested under its claim by its parent chain,
-// and the hour ticks. No DOM, no clock: the window's ends come from the read.
+// and the UTC ticks. No DOM, no clock: the window's ends come from the read.
 
 export interface TimelineActivity {
   id: string;
@@ -17,13 +17,13 @@ export interface TimelineClaim<A extends TimelineActivity = TimelineActivity> {
 }
 
 export interface Segment<A> { activity: A; x: number; width: number; depth: number }
-export interface Bar<C, A> { claim: C; x: number; width: number; segments: Segment<A>[]; depth: number }
+export interface Bar<C, A> { claim: C; x: number; width: number; segments: Segment<A>[]; lane: number }
 export interface Tick { x: number; at: number }
-export interface TimelineLayout<C, A> { bars: Bar<C, A>[]; ticks: Tick[]; depth: number; step: number }
+export interface TimelineLayout<C, A> { bars: Bar<C, A>[]; ticks: Tick[]; laneDepths: number[]; step: number }
 
 const HOUR = 3_600_000;
-/** The tick steps tried, in hours: the first that leaves at most nine ticks. */
-export const TICK_STEPS_H = [1, 2, 3, 6, 12, 24, 48];
+/** The tick steps tried, in hours: the first that leaves at most nine intervals. */
+export const TICK_STEPS_H = [1 / 6, 1, 2, 3, 6, 12, 24, 48];
 
 /** `t` as an x within `width`, clamped to the window. */
 export function timeToX(t: number, since: number, until: number, width: number): number {
@@ -31,7 +31,7 @@ export function timeToX(t: number, since: number, until: number, width: number):
   return Math.min(width, Math.max(0, ((t - since) / (until - since)) * width));
 }
 
-/** The hour ticks of a window, on whole multiples of the step from the epoch (UTC hours). */
+/** UTC ticks on whole multiples of the step from the epoch. */
 export function ticksOf(since: number, until: number, width: number): { ticks: Tick[]; step: number } {
   const span = until - since;
   if (!(span > 0)) return { ticks: [], step: HOUR };
@@ -70,15 +70,33 @@ export function timelineLayout<A extends TimelineActivity, C extends TimelineCla
     const w = Math.max(min, right - x);
     return { x: Math.min(x, width - w), width: w };
   };
-  let deepest = 0;
   const bars = claims.filter((c) => (c.ended_at ?? until) >= since && c.started_at <= until).map((claim) => {
     const acts = claim.activities ?? [];
     const depths = depthsOf(acts);
     const segments = acts.filter((a) => (a.ended_at ?? until) >= since && a.started_at <= until)
       .map((activity) => ({ activity, ...place(activity.started_at, activity.ended_at), depth: depths.get(activity.id) ?? 0 }));
-    const depth = segments.reduce((m, s) => Math.max(m, s.depth + 1), 0);
-    deepest = Math.max(deepest, depth);
-    return { claim, ...place(claim.started_at, claim.ended_at), segments, depth };
+    return { claim, ...place(claim.started_at, claim.ended_at), segments, lane: 0 };
   });
-  return { bars, ...ticksOf(since, until, width), depth: deepest };
+
+  // Pack the painted intervals, including minimum widths and activities whose timestamps
+  // extend past the claim. Sort a copy so keyboard traversal keeps the read's order.
+  const intervals = bars.map((bar) => {
+    let left = bar.x, right = bar.x + bar.width, depth = 0;
+    for (const s of bar.segments) {
+      left = Math.min(left, s.x);
+      right = Math.max(right, s.x + s.width);
+      depth = Math.max(depth, s.depth + 1);
+    }
+    return { bar, left, right, depth };
+  });
+  const ends: number[] = [];
+  const laneDepths: number[] = [];
+  for (const { bar, left, right, depth } of intervals.sort((a, b) => a.left - b.left)) {
+    const free = ends.findIndex(end => end <= left);
+    const lane = free < 0 ? ends.length : free;
+    bar.lane = lane;
+    ends[lane] = right;
+    laneDepths[lane] = Math.max(laneDepths[lane] ?? 0, depth);
+  }
+  return { bars, ...ticksOf(since, until, width), laneDepths };
 }
