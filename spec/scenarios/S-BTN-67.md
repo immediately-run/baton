@@ -9,6 +9,7 @@ next leg reads it as a valid `std:decision@1` input. A direct answer that fails 
 refused `invalid-params`, including when the destination's bounded refinement requires a
 different `reached` value. A direct answer whose destination fails R-BTN-116's structural entry
 checks is refused `not-eligible` (rule `entry`). Neither refusal records an output or moves the
-ticket.
+ticket. A valid direct answer deferred by a claim keeps its supplied id when the hold ends. If the id
+was omitted or the pending row predates id storage, the applied answer gets the default id.
 
-**Rules:** R-BTN-109, R-BTN-116
+**Rules:** R-BTN-109, R-BTN-116, R-BTN-39
