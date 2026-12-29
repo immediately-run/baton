@@ -4,6 +4,7 @@ import { attestationPins } from './fido';
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
+import { settleStationWaits } from './stationWaits';
 import { versionedStore, type VersionedStore } from './stateVersion';
 import { BatonError, isV1, servedClientVersions, servedDibberVersions, withClientVersions } from './http';
 import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
@@ -646,9 +647,10 @@ export class BatonCore {
     }
     // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
     // on, when its tables exist.
-    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure', 'course_intake'], () => {
+    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure', 'course_intake', 'leg_queue_members', 'ticket_next_legs', 'courses'], () => {
       this.waits.settle();
       this.queues.settle();
+      settleStationWaits(this.store, this.now());
     });
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();

@@ -14,6 +14,7 @@ import type { SessionLinkView } from './links';
 // course's tickets (id, station, queued leg and what holds it) feeds them and the page's order;
 // the page's own detail is then read for its 100 ids alone.
 import { courseMetrics } from './courseMetrics';
+import { stationWaitReport } from './stationWaits';
 import { liveRunnerSql } from './runnerLiveness';
 import { incident, queueEvidence, stalledRuns, watchedIncident } from './recovery';
 import { detection } from './recoveryEvidence';
@@ -372,6 +373,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   const last = page[page.length - 1];
   return {
     ...head,
+    ...(!opts.after && row ? { station_waits: stationWaitReport(c.core.store, repo, course, opts.since, opts.until, now) } : {}),
     ...(measure ? { metrics: courseMetrics(c, repo, course, now, legs, ready, stalls.length, !pressure.size, new Set(legNames.filter(l => graph?.legs.get(l)?.person))) } : {}),
     ...(runsTruncated ? { runs_truncated: true as const } : {}),
     tickets,
