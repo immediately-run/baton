@@ -201,7 +201,7 @@ it.each([
   }
 });
 
-it.each(['merge', 'run-tests', 'claimed', 'changes', 'moved', 'owner', 'no-head-proof'] as const)(
+it.each(['merge', 'run-tests', 'claimed', 'changes', 'moved', 'owner-decide', 'no-head-proof'] as const)(
   'S-BTN-230: a green CI retry at reviewed preserves the path (%s)', async (mode) => {
     const url = 'https://github.com/org/code/pull/7';
     const otherUrl = 'https://github.com/org/code/pull/8';
@@ -218,8 +218,8 @@ it.each(['merge', 'run-tests', 'claimed', 'changes', 'moved', 'owner', 'no-head-
     const changes: PrFact['reviews'] = mode === 'changes'
       ? [{ url: changesRef, author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0 + 1 }] : [];
     const claim = await start('review');
-    const initial = mode === 'owner' ? 'decide' : mode === 'changes' ? 'fix' : 'merge';
-    if (mode === 'owner') {
+    const initial = mode === 'owner-decide' ? 'decide' : mode === 'changes' ? 'fix' : 'merge';
+    if (mode === 'owner-decide') {
       expect(await move(claim, { reached: 'reviewed', next: initial, evidence: approvalRef, outputs: [reviewQuestion] })).toMatchObject({ status: 200 });
       expect(await end(claim, 'reviewed')).toMatchObject({ status: 200 });
     } else {
@@ -233,7 +233,8 @@ it.each(['merge', 'run-tests', 'claimed', 'changes', 'moved', 'owner', 'no-head-
       ...home, { ...sibling, checks, reviews: [...sibling.reviews, ...changes] },
       moved ? { ...other, headOid: 'b'.repeat(40), pushedAt: T0 + 1000 } : other,
     ], 3);
-    if (mode === 'owner') {
+    if (mode === 'owner-decide') {
+      // This is a regression for the explicit decide route, not a recovery candidate.
       expect(await git.refresh()).toMatchObject({ status: 200 });
       expect(await answer('fix-1')).toMatchObject({ status: 200 });
     }

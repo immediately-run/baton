@@ -1085,7 +1085,12 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       && isReviewRound(latest.leg) && latest.evidence === approval.url
       && open.length > 0 && open.every((f) => {
         const head = f.headSha ?? f.headOid;
-        return f.url && head && recordedHead(approval, f.url) === head;
+        const reviewed = f.url && recordedHead(approval, f.url);
+        if (!head || !reviewed) return false;
+        // The review itself may have seen the first gate's marker. Only Baton-recorded
+        // empty markers are transparent, on either side of the comparison.
+        const content = contentHeads(f.commits ?? [], counted.get(f)!);
+        return content(reviewed) === content(head);
       });
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued

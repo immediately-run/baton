@@ -1556,6 +1556,7 @@ describe('merge preflight against a fake home forge', () => {
     const recovery = await run('review-resolution');
     expect(recovery.outcome, recovery.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
     expect(forge!.comments).toHaveLength(4);
+    expect(forge!.comments.at(-1)!.body).toContain(`baton: reviewed-heads ${JSON.stringify([{ pr: PR_URL, head: resolved }])}`);
     await confirmEvidence(forge!.comments.at(-1)!.html_url);
     if (verdict === 'changes') {
       expect(await station()).toEqual({ station: 'reviewed', next_leg: 'adjudicate' });
@@ -1565,6 +1566,13 @@ describe('merge preflight against a fake home forge', () => {
     }
     await testHead();
     await confirmEvidence(forge!.pr.head.sha);
+    const checks = [{ conclusion: 'failure' }];
+    forge!.routes[`/repos/${CODE_REPO}/commits/${forge!.pr.head.sha}/check-runs`] = { check_runs: checks };
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    checks[0].conclusion = 'success';
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
     const landed = await run('merge');
     expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
     expect(forge!.merge.attempts).toBe(0);
@@ -1919,6 +1927,24 @@ describe('merge retries and verification against a fake forge', () => {
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
     expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
     expect(forge!.merge.attempts).toBe(0);
+  });
+
+  it('S-BTN-230: a green CI retry restores merge on the approved home PR with a pre-merge marker', async () => {
+    const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
+    await approveAndGate(checks);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+    const path = () => rows('SELECT path FROM ticket_stations WHERE ticket_id = ?', ticket);
+    const before = await path();
+    checks[0].conclusion = 'failure';
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    checks[0].conclusion = null;
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    checks[0].conclusion = 'success';
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+    expect(await path()).toEqual(before);
   });
   it('S-BTN-439: an exact-head waiver admits first review but cannot authorize a home merge', async () => {
     const f = forge!;

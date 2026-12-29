@@ -1011,6 +1011,8 @@ Designs for this section that are not built are on the proposal page
     Other repositories use their own CI. At `reviewed`, if a queued `fix` has not started
     and no person queued it, a green CI retry restores `merge` or the outstanding home
     `run-tests` gate when the latest recorded verdict approves the current open PR heads.
+    Both review legs record those heads; a verified empty gate marker does not change the
+    approved content head.
     The station and path do not change. A merge outside Baton is not gated by Baton.
   - **Repository test command.** The standard create-pr gate reads `test_command` from
     the pinned repository’s `.baton/baton.json`, using the verified `agent_command` revision

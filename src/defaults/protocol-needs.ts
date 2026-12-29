@@ -14,6 +14,7 @@ const reconcile = optional(['fetched_course', 'graph']);
 const rows: Readonly<Record<string, readonly string[]>> = {
   'create-pr/implement': ['?ctx:can_interact@1', 'std:ticket-dependency@1', 'result:needs@1'],
   'create-pr/review': ['?ctx:replay@1', '?ctx:has_decide@1', '?ctx:fetched_course@1', '?ctx:graph@1', 'std:review-question@1'],
+  'create-pr/review-resolution': ['?ctx:replay@1'],
   'create-pr/fix': ['?ctx:can_interact@1', 'ctx:claim.offered_leg@1', 'std:git.commit@1', 'std:review-question@1', ...decision],
   'create-pr/merge': ['result:finished_self_loop@1', ...decision, 'std:owner-question@1'],
   'create-pr/run-tests': ['result:finished_self_loop@1', 'ctx:signal@1', ...optional(['deadline_at', 'runner_host']), 'std:host-flaky@1', ...decision, 'std:owner-question@1', 'std:head-question@1'],

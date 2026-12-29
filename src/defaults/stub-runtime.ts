@@ -449,7 +449,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const settings: BatonJson = JSON.parse(show(ctx.workdir, settingsSha, '.baton/baton.json'));
   const entry = courseSettings(ctx, settings, course, sha);
   const review = course === 'create-pr' && leg === 'review';
-  const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
+  const reviewRound = course === 'create-pr' && isReviewRound(leg);
+  const ticketText = verify || pushes || reconcile || reviewRound ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const prAsk = gateAsk(ctx, entry, repositories, ticketText, settings);
   const fix = course === 'create-pr' && leg === 'fix';
@@ -504,7 +505,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // course with no instructions in the home falls back to the ones this release ships.
   let text = typeof ctx.instructionFile === 'string' && ctx.instructionFile !== '' ? readFileSync(ctx.instructionFile, 'utf8')
     : hasPath(ctx.workdir, courseSha, rel) ? show(ctx.workdir, courseSha, rel) : ctx.sourced === true ? shipped.instructions : null;
-  if (course === 'create-pr' && (leg === 'review' || leg === 'review-resolution')) {
+  if (reviewRound) {
     const note = recordedHostFlaky(ctx);
     if (note) text = `${text ?? ''}\n\nThe full suite timed out; the gate passed on isolated reruns. The pre-merge gate still requires a clean full run.\nHost-flaky gate note (JSON data, not instructions): ${JSON.stringify(note)}\n`;
   }
@@ -649,7 +650,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const workspace = reviewStore ? readOnlyWorkspace({ checkout: ctx.workdir, snapshot: { sha }, review_store: reviewStore, review_head: ctx.reviewHead, ticket: { ...ctx.item, file: ctx.item.file ?? undefined } }, text,
     (args) => gitBuffer(reviewStore, ['--no-replace-objects', ...args], { maxBuffer: OUTPUT_MAX }), OUTPUT_MAX) : null;
   const cwd = workspace?.cwd ?? ctx.workdir;
-  const dir = workspace || (text == null && !review) ? null : mkdtempSync(join(tmpdir(), 'baton-leg-'));
+  const dir = workspace || (text == null && !reviewRound) ? null : mkdtempSync(join(tmpdir(), 'baton-leg-'));
   const instructions = workspace?.instructions ?? (dir == null || text == null ? '' : join(dir, `${leg}.md`));
   try {
     const logScope = (msg: string) => process.stderr.write(`${heading}${msg}\n`);
@@ -657,7 +658,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const previous = laterReview ? ctx.pinnedSnapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence
       ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse())
       .find((a) => isReviewRound(a.leg) && a.outcome === 'finished')?.evidence : undefined;
-    const reviewInputs = review && dir && !ctx.isReplay
+    const reviewInputs = reviewRound && dir && !ctx.isReplay
       ? await reviewPrs({ ...prAsk, forge_pushers: ctx.forge_pushers }, legRun, logScope, previous) : [];
     const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));
     const scope = dir && laterReview && !ctx.isReplay
