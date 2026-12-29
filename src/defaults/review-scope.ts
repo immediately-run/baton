@@ -17,7 +17,7 @@ export function reviewedHeadsLine(heads?: ReviewedHead[]): string | null {
   return heads?.length ? HEADS_PREFIX + JSON.stringify(heads) : null;
 }
 
-function recordedHead(verdict: PrFact['reviews'][number], pr: string): string | undefined {
+export function recordedHead(verdict: PrFact['reviews'][number], pr: string): string | undefined {
   const line = verdict.body?.split('\n').find((l) => l.startsWith(HEADS_PREFIX));
   if (!line) return undefined;
   try {

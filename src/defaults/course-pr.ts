@@ -16,6 +16,7 @@ import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, record
 import { DEPENDENCY_OUTPUT, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
 import { HOST_FLAKY_SCHEMA } from './host-flaky';
+import { recordedHead } from './review-scope';
 
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
  * mapped to the same fields. */
@@ -1079,6 +1080,24 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       placed = at(station, path, [{ leg: 'run-tests', state: ready ? 'ready' : 'waiting', waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;
+    // S-BTN-230: only the latest recorded approval of every open head can undo a
+    // CI-driven fix. Reuse normal placement so any outstanding home gate still runs.
+    const approval = reviews.current.at(-1);
+    const latest = journal[phaseEnd];
+    const recoveredReview = position?.station === 'reviewed' && queued === 'fix' && ci === 'green'
+      && (placed.next_leg === 'run-tests' && mergeGate === 'open' || placed.next_leg === 'merge' && mergeGate === 'green')
+      && placed.next.some((n) => n.leg === placed.next_leg && n.state === 'ready')
+      && approval && verdictOf(approval) === 'approve' && latest?.reached === 'reviewed'
+      && isReviewRound(latest.leg) && latest.evidence === approval.url
+      && open.length > 0 && open.every((f) => {
+        const head = f.headSha ?? f.headOid;
+        const reviewed = f.url && recordedHead(approval, f.url);
+        if (!head || !reviewed) return false;
+        // The review itself may have seen the first gate's marker. Only Baton-recorded
+        // empty markers are transparent, on either side of the comparison.
+        const content = contentHeads(f.commits ?? [], counted.get(f)!);
+        return content(reviewed) === content(head);
+      });
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
@@ -1087,6 +1106,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         || (position.station === 'pr-open' && queued === 'review' && placed.next_leg === 'run-tests' && readableHead)
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || (queued === 'run-tests' && placed.next_leg === 'merge')
+        || recoveredReview
         // S-BTN-230: after the owner's accept, sibling CI moves the offer between the pre-merge
         // gate, a CI-waited merge and fix; a later CI retry replaces a fix that has not run.
         || (position.station === 'adjudicated' && position.path.at(-1)?.leg === 'decide'

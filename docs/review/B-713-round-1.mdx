@@ -1,0 +1,12 @@
+---
+title: B-713 review round 1
+description: Findings and disposition for restoring the pre-merge offer when CI recovers.
+---
+
+- **Reviewed head:** `b4c73e88a2f5dd2c8b3bfff21cfe17b2f692d206`
+- **Forge review:** [PR #1099, round 1](https://github.com/immediately-run/baton/pull/1099#pullrequestreview-6539606294)
+- **Verdict:** Changes requested.
+
+1. **Blocking (fixed):** The post-review test marker changes the raw home head. Recovery now compares content heads through Baton-verified markers. A forge regression covers red, pending and green CI on the marker.
+2. **Should-fix (fixed):** `review-resolution` emitted no reviewed-head manifest. It now snapshots and records heads like `review`; the existing conflict-resolution forge test exercises recovery using the actual verdict comment.
+3. **Nit (answered):** The new marker and resolution coverage lives in `create-pr-forge.test.ts`. The sync guard cases stay with the owner-routing fixture, and the owner case is labeled as an explicit `decide` regression rather than coverage of the retry guard.

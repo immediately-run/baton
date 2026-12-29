@@ -2,12 +2,13 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
+import { reviewedHeadsLine } from '../../src/defaults/review-scope';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -199,6 +200,71 @@ it.each([
     expect(await savedPath()).toBe(path);
   }
 });
+
+it.each(['merge', 'run-tests', 'claimed', 'changes', 'moved', 'owner-decide', 'no-head-proof'] as const)(
+  'S-BTN-230: a green CI retry at reviewed preserves the path (%s)', async (mode) => {
+    const url = 'https://github.com/org/code/pull/7';
+    const otherUrl = 'https://github.com/org/code/pull/8';
+    const homeUrl = 'https://github.com/org/home/pull/1';
+    const approvalRef = `${url}#issuecomment-1`;
+    const changesRef = `${url}#issuecomment-2`;
+    const headOid = 'a'.repeat(40);
+    const heads = [url, otherUrl, ...(mode === 'run-tests' ? [homeUrl] : [])].map((pr) => ({ pr, head: headOid }));
+    const sibling: PrFact = { number: 7, url, headOid, repository: 'org/code', head: 'claude/P-code', state: 'open',
+      pushedAt: T0 - 1000, checks: ['success'], reviews: [{ url: approvalRef, author: 'reviewer', state: 'COMMENTED', submittedAt: T0,
+        body: ['<!-- baton:verdict approve -->', mode === 'no-head-proof' ? null : reviewedHeadsLine(heads)].filter(Boolean).join('\n') }] };
+    const other: PrFact = { ...sibling, number: 8, url: otherUrl, reviews: [] };
+    const home = mode === 'run-tests' ? [{ ...other, number: 1, repository: 'org/home', url: homeUrl }] : [];
+    const changes: PrFact['reviews'] = mode === 'changes'
+      ? [{ url: changesRef, author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0 + 1 }] : [];
+    const claim = await start('review');
+    const initial = mode === 'owner-decide' ? 'decide' : mode === 'changes' ? 'fix' : 'merge';
+    if (mode === 'owner-decide') {
+      expect(await move(claim, { reached: 'reviewed', next: initial, evidence: approvalRef, outputs: [reviewQuestion] })).toMatchObject({ status: 200 });
+      expect(await end(claim, 'reviewed')).toMatchObject({ status: 200 });
+    } else {
+      const evidence = mode === 'changes' ? changesRef : approvalRef;
+      const ended = await endClaim('vm-a', runner.secret, claim, { end_reason: 'suspended:reviewed', reached: 'reviewed', next: initial,
+        ended_at_sha: evidence });
+      expect(ended, JSON.stringify(ended.json)).toMatchObject({ status: 200 });
+      expect(await git.refresh(evidenceFound(claim, evidence, 'P'))).toMatchObject({ status: 200, confirmed: 1 });
+    }
+    const sync = (checks: PrFact['checks'], moved = false) => postStandardPlacement([
+      ...home, { ...sibling, checks, reviews: [...sibling.reviews, ...changes] },
+      moved ? { ...other, headOid: 'b'.repeat(40), pushedAt: T0 + 1000 } : other,
+    ], 3);
+    if (mode === 'owner-decide') {
+      // This is a regression for the explicit decide route, not a recovery candidate.
+      expect(await git.refresh()).toMatchObject({ status: 200 });
+      expect(await answer('fix-1')).toMatchObject({ status: 200 });
+    }
+    await tick();
+    if (mode === 'merge') {
+      await sync(['success']);
+      expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    }
+    await sync(['failure']);
+    expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+    const savedPath = async () => (await rows<{ path: string }>('SELECT path FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0].path;
+    const path = await savedPath();
+    if (mode === 'claimed') {
+      const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
+      expect(fix, JSON.stringify(fix.json)).toMatchObject({ status: 200 });
+      expect(await move(fix.json.claim_id, { leg: 'fix' })).toMatchObject({ status: 200 });
+    }
+    const next = mode === 'merge' || mode === 'run-tests' ? mode : 'fix';
+    await sync([null]);
+    expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+    await sync(['success'], mode === 'moved');
+    expect(await position()).toMatchObject({ station: 'reviewed', next_leg: next });
+    expect(await savedPath()).toBe(path);
+    expect(JSON.parse(path).filter((step: { leg: string }) => step.leg === 'review')).toHaveLength(1);
+    if (next !== 'fix') {
+      const offered = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P', leg: next });
+      expect(offered, JSON.stringify(offered.json)).toMatchObject({ status: 200 });
+    }
+  },
+);
 
 it.each([
   [{ ...gateQuestion, name: 'other' }],
