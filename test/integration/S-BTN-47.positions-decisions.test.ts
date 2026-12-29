@@ -2,7 +2,7 @@
 // A snapshot can report work but cannot move a ticket. It still supplies readiness for the
 // queued leg. The owner can settle a spent retry, and only a source closure settles a hold here.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Git, adminSession, course, cutover, keyCall, observe, placed, rows, seedPosition, seedPreUpgradeExhaustion, setAdminKeys, setClock, tick } from '../helpers';
+import { Git, adminSession, course, cutover, keyCall, observe, placed, rows, seedPosition, seedPreUpgradeExhaustion, setAdminKeys, setClock, tick, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { grantedRunner, signed } from '../lib/fleet';
 import { postSession } from '../lib/needsYouFixture';
@@ -126,6 +126,9 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     }
     const preview = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton.retries', answer: 'retry', dry_run: true });
     expect(preview.json.tickets).toEqual([{ ticket_id: ticket, station: 'filed', opened_at: T0 + MIN }]);
+    const [{ id: condition_id }] = await rows<{ id: number }>("SELECT id FROM conditions WHERE type = 'baton.retries' AND ticket_id = ? AND outcome = 'open'", ticket);
+    expect(await withCore(core => core.previewHold(ticket, { condition_id, restart: 'retry' }, { read: ['docs'], answer: ['docs'] })))
+      .toMatchObject({ timer: { state: 'scheduled', at: T0 + 3 * MIN, due: false }, hold: { age_ms: MIN } });
     const alarm = async () => {
       await setClock(T0 + 3 * MIN - 1);
       await tick();

@@ -58,6 +58,7 @@ import { dispatchRoute } from './routes';
 import { readGitHubRelease } from './githubRelease';
 import type { ReadRelease } from './repoReleaseNeeds';
 import { humanBreakGlass } from './routes/principal';
+import type { HoldPreviewScope } from './holdPreview';
 
 const ALARM_EVERY_MS = 60_000; // §3: one alarm, every 60 seconds
 type ServiceSample = { at: number; exact: boolean };
@@ -67,6 +68,20 @@ export class BatonCore {
   now: () => number;
   /** The random source (B-185: a run id's random half). Tests replace it, as the clock. */
   random: (n: number) => Uint8Array;
+
+  /** S-BTN-309: all synchronous readers (including ordinary gates) see the same instant. */
+  previewHold(ticket: string, answer: Parameters<Claims['previewHold']>[1], scope: HoldPreviewScope) {
+    return this.store.transaction(() => {
+      const clock = this.now;
+      const at = this.now();
+      this.now = () => at;
+      try {
+        return this.claims.previewHold(ticket, answer, scope);
+      } finally {
+        this.now = clock;
+      }
+    });
+  }
 
   readonly runners: RunnerApi;
   readonly claims: Claims;

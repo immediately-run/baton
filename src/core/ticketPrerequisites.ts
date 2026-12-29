@@ -14,7 +14,7 @@ function suffix(r: TicketRequirement): string {
   return 'done' in r ? 'done' : 'withdrawn' in r ? 'withdrawn' : 'closed';
 }
 
-function answer(edge: Edge, target: Target | undefined): string | null {
+export function prerequisiteAnswer(edge: Pick<Edge, 'allow_empty' | 'on_ticket' | 'ref' | 'target_course' | 'predicate'>, target: Target | undefined): string | null {
   const empty = edge.allow_empty ? null : 'empty-selection';
   if (!edge.on_ticket) return edge.ref.startsWith('parent@') ? 'no-parent' : empty;
   if (!target) return 'unknown-ticket';
@@ -165,7 +165,7 @@ export class TicketPrerequisites {
       const cycle = targetId ? e.cycle : Number(component != null && component === components.get(e.on_ticket));
       if (cycle && !e.cycle && component) newCycles.add(component);
       const key = group(e);
-      let why = cycle ? 'prerequisite-cycle' : skipped ? null : answer(e, target);
+      let why = cycle ? 'prerequisite-cycle' : skipped ? null : prerequisiteAnswer(e, target);
       if (skipped && !e.allow_empty && !remaining.has(key) && !emptyReported.has(key)) {
         why = 'empty-selection';
         emptyReported.add(key);

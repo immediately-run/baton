@@ -438,6 +438,11 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     A ready leg waiting on the snapshot clause is shown as `awaiting-sync` rather than `ready`,
     below the other ticket-local impediments. Needs you shows the last sync time and its failure
     when reported (R-BTN-62).
+  - The hold preview (R-BTN-203) distinguishes the projected ready leg from an offer through
+    the ordinary gates and offer filters. For a visible prerequisite it shows the accepted
+    predicate and its witness, where one exists. Unavailable proof, a target outside the
+    reader's visibility or consent, and verdicts core cannot run are not evidence of
+    completion. Removing a dependency does not witness completion.
 
   Rules `chain` (R-BTN-106), `isolation` (R-BTN-107), `entry` (R-BTN-109), `not-selected`
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision

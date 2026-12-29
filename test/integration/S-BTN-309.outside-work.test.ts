@@ -20,6 +20,8 @@ import { MAX_SIGNED_BODY } from '../../src/core/auth';
 import { syncMain } from '../../src/defaults/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
+import { seedCapabilityCapacity, seedExhaustedRetryDelay, setAdminKeys } from '../helpers';
+import { COOPERATIVE } from '../../src/core/policy';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
 const currentProtocol = { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) };
@@ -40,6 +42,146 @@ const setup = async (graph = CREATE_PR_COURSE as object) => {
   await cutover();
   return git;
 };
+
+const previewId = 'docs:B-166';
+const previewScope = { read: ['docs'], answer: ['docs'] };
+const previewTime = Date.parse('2026-12-01T10:00:00Z');
+const retryAnswer = async (ticket = previewId) => ({ condition_id: (await rows<{ id: number }>(
+  "SELECT id FROM conditions WHERE ticket_id = ? AND type = 'baton.retries' AND outcome = 'open'", ticket))[0].id, restart: 'retry' as const });
+
+async function previewExhaustion(graph = CREATE_PR_COURSE as object) {
+  await setClock(previewTime);
+  const git = await setup(graph);
+  await setRepositoryRetry('docs', { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
+  await seedExhaustedRetryDelay(120);
+  const runner = await register('vm-a', { ...INFERS, protocol: currentProtocol, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const fail = async (ticket = previewId) => {
+    const claim = await claimItem('vm-a', runner.secret, { ticket_id: ticket });
+    expect(claim, JSON.stringify(claim.json)).toMatchObject({ status: 200 });
+    expect(await advance('vm-a', runner.secret, claim.json.claim_id, { leg: 'implement' })).toMatchObject({ status: 200 });
+    expect(await endClaim('vm-a', runner.secret, claim.json.claim_id, { end_reason: 'released:cannot-finish:transient' })).toMatchObject({ status: 200 });
+  };
+  await fail();
+  return { git, runner, fail };
+}
+
+it.each(['displacement', 'run cap'])('projects ordered pending facts and %s exactly as an ordinary retry', async (mode) => {
+  const graph = structuredClone(CREATE_PR_COURSE);
+  graph.legs.reconcile.max_runs = 1;
+  const { git } = await previewExhaustion(graph);
+  const service = SSH_KEYS['vm-ed'];
+  const revoked = SSH_KEYS['vm-p256'];
+  const policy = (keys: string[]) => JSON.stringify({ ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations,
+    'std:arrival@1': ['sync', ...keys.map(k => `service:${k}`)] } });
+  const rotate = (keys: string[]) => withCore(core => {
+    const previous = core.sql<{ version: number; hash: string }>("SELECT version, hash FROM repository_policies WHERE repository_id = 'docs' ORDER BY version DESC LIMIT 1")[0];
+    seedRepositoryPolicyIn(core.store, { repository_id: 'docs', version: previous.version + 1, policy_json: policy(keys), hash: sha(previous.version),
+      previous_hash: previous.hash, changed_by: 'fixture', at: core.now(), approver: null, preset: null });
+  });
+  await rotate([service.fingerprint, revoked.fingerprint]);
+  const ref = pr(1).url!;
+  const opened = { leg: 'opened-by-hand', reached: 'pr-open' };
+  const merged = { leg: 'merged-by-hand', reached: 'merged' };
+  const arrival = (key: typeof service, ref: string, value: typeof opened, nonce: string, lapses_at?: number) => keyCall(key, '/v1/repositories/docs/attestations',
+    { type: 'std:arrival@1', subject: { ticket: 'B-166', ref }, value: { ...value, ref }, nonce, lapses_at });
+  expect(await git.refresh({ attestations: [
+    { type: 'std:arrival@1', ticket: 'B-166', ref, value: { ...opened, next: 'run-tests' } },
+    { type: 'std:arrival@1', ticket: 'B-166', ref: pr(3).url, value: { ...opened, next: 'run-tests' } },
+    ...classify(facts166).filter(a => a.type === 'std:evidence@1'),
+  ] })).toMatchObject({ status: 200 });
+  expect(await arrival(revoked, ref, merged, 'revoked')).toMatchObject({ status: 200 });
+  const admitted = await arrival(service, ref, opened, 'admitted');
+  expect(admitted).toMatchObject({ status: 200 });
+  expect(await arrival(service, pr(2).url!, merged, 'expired', previewTime + 1)).toMatchObject({ status: 200 });
+  await rotate([service.fingerprint]);
+  if (mode === 'run cap') await withCore(core => core.history.record(previewId, { kind: 'leg-started', leg: 'reconcile', run: 1 }));
+  await setClock(previewTime + 1);
+  const answer = await retryAnswer();
+  const snapshot = () => withCore(core => Object.fromEntries(['events', 'ticket_history', 'ticket_stations', 'ticket_overrides', 'conditions',
+    'pending_fact_arrivals', 'ticket_evidence', 'attestations', 'reconcile_displaced', 'ticket_next_legs', 'claims', 'messages', 'state_version', 'board_head']
+    .map(table => [table, core.sql(`SELECT * FROM ${table}`)])));
+  const before = await snapshot();
+  const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(await withCore(core => core.previewHold(previewId, answer, previewScope))).toEqual(prediction);
+  expect(await snapshot()).toEqual(before);
+  expect(prediction.hold).toMatchObject({ failed_leg: 'implement', age_ms: 1, event: expect.any(Number) });
+  expect(prediction.projected.pending.map(p => [p.ref, p.decision.kind])).toEqual([
+    [ref, 'inactive-service-attestation'], [ref, 'apply'], [ref, 'duplicate'],
+    [pr(2).url, 'inactive-service-attestation'], [pr(3).url, 'refused'],
+  ]);
+  const next = mode === 'run cap' ? 'run-tests' : 'reconcile';
+  expect(prediction.projected).toMatchObject({ station: 'pr-open', leg: next,
+    fallback: mode === 'run cap' ? null : { station: 'pr-open', leg: 'run-tests' }, evidence: expect.any(Array) });
+  expect(await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)))).toEqual({ ok: true });
+  expect(await placement()).toEqual([{ station: prediction.projected.station, next_leg: prediction.projected.leg }]);
+  expect(await withCore(core => core.outsideWork.evidence(previewId))).toEqual(prediction.projected.evidence);
+  expect(await rows("SELECT detail_json->>'$.attestation_id' AS id FROM ticket_history WHERE kind = 'fact-arrival'")).toEqual([{ id: admitted.json.id }]);
+});
+
+it('projects the ordinary retry deadline before and at equality, then shows the spent allowance', async () => {
+  const { git, fail } = await previewExhaustion();
+  const answer = await retryAnswer();
+  const preview = () => withCore(core => core.previewHold(previewId, answer, previewScope));
+  const due = previewTime + 120_000;
+  await setClock(due - 1);
+  expect(await preview()).toMatchObject({ timer: { state: 'scheduled', at: due, due: false, unguarded: true, restrains_alarm: false } });
+  await tick();
+  await setClock(due);
+  expect(await preview()).toMatchObject({ timer: { state: 'scheduled', at: due, due: true } });
+  await tick();
+  expect(await preview()).toMatchObject({ timer: { state: 'spent', due: false } });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  await fail();
+  expect(await preview()).toMatchObject({ hold: { reason: 'attempts-exhausted' }, timer: { state: 'spent', due: false } });
+});
+
+it('separates a ready leg from an offer when another claim uses the only seat', async () => {
+  const [capability] = CREATE_PR_COURSE.legs.implement.requires.capabilities;
+  const { git, runner } = await previewExhaustion();
+  await seedCapabilityCapacity(capability, 1);
+  expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
+  const other = await register('vm-b', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const claim = await claimItem('vm-b', other.secret, { ticket_id: 'docs:B-167' });
+  expect(claim).toMatchObject({ status: 200 });
+  expect(await advance('vm-b', other.secret, claim.json.claim_id, { leg: 'implement' })).toMatchObject({ status: 200 });
+  const answer = await retryAnswer();
+  const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(prediction.projected).toMatchObject({ ready: true, offer: 'unavailable', barriers: expect.arrayContaining(['capacity-full']) });
+  expect(await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)))).toEqual({ ok: true });
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: previewId })).toMatchObject({ code: 'capacity-full' });
+});
+
+it('answers an exhausted retry without lifting an independent owner hold', async () => {
+  await previewExhaustion();
+  const answer = await retryAnswer();
+  await withCore(core => core.store.transaction(() => core.claims.setOverride('fixture', previewId, { hold: true })));
+  const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(prediction).toMatchObject({ hold: { reason: 'owner' }, answer: { lifts_hold: false },
+    projected: { leg: 'implement', offer: 'unavailable', barriers: expect.arrayContaining(['held']) } });
+  expect(await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)))).toEqual({ ok: true });
+  expect(await rows('SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = ?', previewId)).toEqual([{ hold: 1, hold_reason: 'owner' }]);
+});
+
+it('withholds a hidden target and reports only an accepted visible predicate witness', async () => {
+  const { git } = await previewExhaustion();
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  const owner = await makeKey('ssh-ed25519', 'ops-owner');
+  await setAdminKeys(admin);
+  const path = 'immediately-run/ops';
+  expect(await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: path, forge: 'github',
+    remote: `ssh://git@github.com/${path}`, default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.publicKey] })).toMatchObject({ status: 200 });
+  expect(await keyCall(owner, '/v1/owner/ops/dependency-consents', { repository: 'docs', confirm: true })).toMatchObject({ status: 200 });
+  const target = new Git(await syncToken({ repository: path, job_workflow_ref: `${path}/.github/workflows/baton-sync.yml@refs/heads/main` }));
+  expect(await target.add('SECRET').post()).toMatchObject({ status: 200 });
+  expect(await target.close('SECRET', 'done').post()).toMatchObject({ status: 200 });
+  expect(await git.add('B-166', { depends_at: [{ ticket: 'ops:SECRET', done: true, leg: 'implement' }] }).post()).toMatchObject({ status: 200 });
+  const answer = await retryAnswer();
+  const hidden = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(hidden.prerequisites).toEqual({ checks: [], unknown: true });
+  expect(JSON.stringify(hidden)).not.toContain('SECRET');
+  const visible = await withCore(core => core.previewHold(previewId, answer, { ...previewScope, read: ['ops', 'docs'] }));
+  expect(visible.prerequisites).toMatchObject({ checks: [{ target: 'ops:SECRET', leg: 'implement', predicate: { done: true }, result: 'met', witness: 'done' }], unknown: false });
+});
 
 it('B-421: a merged dependency-only proposal is not evidence of outside implementation', () => {
   const proposal = pr(1, { head: 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001', title: 'Declare the missing prerequisite' });

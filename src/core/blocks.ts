@@ -339,14 +339,23 @@ export class Blocks {
     this.evaluate(ticketId, [], silent);
   }
 
+  /** Mechanical prerequisites at a proposed queued leg, without materializing blocks. */
+  previewGateBlocks(id: string, repo: string, course: string, leg: string | null) {
+    if (leg === null) return [];
+    const posted = this.rows<{ blocked_by: string }>('SELECT blocked_by FROM tickets WHERE id = ?', id)[0];
+    return (['ticket', 'condition', 'need', 'decision'] as const)
+      .flatMap(kind => this.desired(id, repo, posted?.blocked_by ?? '[]', kind, course, leg))
+      .filter(block => !block.leg || block.leg === leg);
+  }
+
   /** The rows one kind of cause asks for, from what is stored. */
-  private desired(id: string, repo: string, blockedBy: string, kind: BlockKind, course: string): BlockRow[] {
+  private desired(id: string, repo: string, blockedBy: string, kind: BlockKind, course: string, projectedLeg?: string): BlockRow[] {
     if (kind === 'attestation') return (this.c.attestationBlocks?.(id, repo, course) ?? []).map((r) => ({ ...r, until: null }));
     // R-BTN-163: the question about a leg without runs left blocks only while that leg is queued.
     if (kind === 'condition') return this.rows<{ id: number }>(`SELECT id FROM conditions c WHERE ticket_id = ? AND outcome = 'open'
       AND type IN ('baton.no-progress', 'baton.dependency')
       AND NOT (type = 'baton.no-progress' AND json_type(restarts_json, '$.grant') IS NOT NULL
-        AND EXISTS (SELECT 1 FROM ticket_stations s WHERE s.ticket_id = c.ticket_id AND s.next_leg <> c.detail_json->>'$.leg'))`, id).map(({ id }) => ({ kind, ref: String(id), leg: '', until: null }));
+        AND COALESCE(COALESCE(?, (SELECT next_leg FROM ticket_stations WHERE ticket_id = c.ticket_id)) <> c.detail_json->>'$.leg', 0))`, id, projectedLeg ?? null).map(({ id }) => ({ kind, ref: String(id), leg: '', until: null }));
     if (kind === 'need') return this.outsideNeeds(id).filter((n) => !n.met)
       .map((n) => ({ kind, ref: n.ref, leg: '', until: null }));
     if (kind === 'ticket') {

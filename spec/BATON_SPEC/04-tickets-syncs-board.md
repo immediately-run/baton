@@ -352,6 +352,14 @@ numbers.
     piece and hands it to the course's reconcile leg (R-BTN-39). A course models the ways its
     tickets move outside Baton as edges of its own graph: fact legs for the hand acts it
     recognises, a reconcile leg for the rest.
+  - **Preview of an authorized hold answer (S-BTN-309).** Core reads the named restart, live
+    course revision, position and accepted evidence from one snapshot at one clock reading.
+    It uses the ordinary pending-arrival order, writer admission, run limits and reconciliation
+    rules to show the next position and any displaced continuation that unchanged or exhausted
+    reconciliation would restore. Other holds and decisions are not implicitly answered.
+    A refusal is not an applied fact. Forge completeness and outstanding external operations
+    are unknown without coverage; the projection neither queries the forge nor runs course
+    code. It writes no domain state and grants no permission to proceed.
   - **What the sync reads.** The adapter's PR facts (R-BTN-96) and the config repository's first-parent
     commits in the window above. A first snapshot has no window and reads no `mention`; outside
     work merged before it is found only by `baton repo sync --backfill-mentions <since>`, which

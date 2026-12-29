@@ -564,8 +564,8 @@ export class Conditions {
                         WHERE s.ticket_id = conditions.ticket_id AND n.state = 'waiting')`, this.c.now(), repo);
   }
 
-  /** Resolve exactly one open condition that takes a restart, checking its choices before any write. */
-  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string, batch?: number) {
+  /** Validate exactly the same named restart for the preview and the command. */
+  restartChoice(ticket: string | null, id: number | undefined, restart: string) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
        WHERE (disposition = 'suspend' OR type IN ('baton.dependents-on-hold', '${MISSING_NEXT}')) AND outcome = 'open' AND ticket_id IS NOT NULL
@@ -583,6 +583,11 @@ export class Conditions {
         throw new BatonError('conflict', `land and sync ${localOf(row.ref!)} in depends_on before answering depend`);
       }
     }
+    return { ...row, missingNext };
+  }
+
+  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string, batch?: number) {
+    const row = this.restartChoice(ticket, id, restart);
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'resolved', restart = ?, answered_by = ? WHERE id = ?`,
       this.c.now(), restart, actor, row.id);
     const boundary = row.type === NO_PROGRESS && restart === 'grant' ? this.rows<{ path_len: number; last_claim: number }>(`SELECT
@@ -599,7 +604,7 @@ export class Conditions {
       LEFT JOIN ticket_overrides o USING (ticket_id)`,
       row.ticket_id, row.ticket_id, row.ticket_id)[0] : {};
     this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, batch, ...boundary, ...retry } });
-    return { ...row, missingNext };
+    return row;
   }
 
   // ── the reads (R-BTN-163: Needs you, and the list a delivery runner polls) ───────────────
