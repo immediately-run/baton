@@ -127,6 +127,12 @@ function bumpLegs(): void {
   }
 }
 
+/** The agent-command group's ceremony must cover the Dibber pin as well as baton.json. */
+function signableDibberConfig(): void {
+  const dibber = JSON.parse(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8'));
+  write('.dibber/config.json', JSON.stringify({ ...dibber, dibber: '0.7.2' }));
+}
+
 /** The scaffolded home: one ticket with an unsigned-filed brief, a stub-written agent that
  *  records its own argv, an evil agent, and — with `ceremony` — the owner-signed baseline of
  *  every control group: the settings (the commit that names the agent, so the walk sees a real
@@ -148,8 +154,7 @@ async function scaffold(ceremony = true): Promise<{ baseline: string; filed: str
   const settings = JSON.parse(readFileSync(join(dir, '.baton', 'baton.json'), 'utf8')) as Record<string, unknown>;
   settings.agent_command = 'node ./agent.mjs';
   write('.baton/baton.json', `${JSON.stringify(settings, null, 2)}\n`);
-  const dibber = JSON.parse(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8'));
-  write('.dibber/config.json', JSON.stringify({ ...dibber, dibber: '0.7.2' }));
+  signableDibberConfig();
   bumpLegs();
   const baseline = commit('owner', 'the owner-signed baseline of the control inputs');
   return { baseline, filed };
@@ -266,7 +271,7 @@ describe('S-BTN-219 require_signed_control', () => {
     write('.dibber/config.json', JSON.stringify({ ...dibber, ...override }));
     commit(null, 'invalid store settings');
     await expect(sync()).rejects.toThrow(message);
-    expect(await rows('SELECT snapshot_sha FROM board_head WHERE repository_id = ?', 'docs')).toEqual([]);
+    expect(await rows('SELECT sha FROM board_head WHERE repository_id = ?', 'docs')).toEqual([]);
   }, 60_000);
 
   it.each([true, false])('S-BTN-446: custom source with no Dibber config, header advertised: %s', async (advertised) => {
@@ -727,6 +732,7 @@ describe('S-BTN-219 require_signed_control', () => {
     const settings = JSON.parse(readFileSync(join(dir, '.baton', 'baton.json'), 'utf8')) as Record<string, unknown>;
     settings.agent_command = 'node ./agent.mjs';
     write('.baton/baton.json', `${JSON.stringify(settings, null, 2)}\n`);
+    signableDibberConfig();
     bumpLegs();
     commit('owner', 'the ceremony: the owner signs the state once');
     await tick();
