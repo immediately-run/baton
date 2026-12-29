@@ -1,0 +1,16 @@
+---
+title: B-596 review round 1
+description: Findings and fixes for the create-pr owner-question routing regression.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/926#pullrequestreview-6364381356)
+of `39755bc8fbc07878c00439f69796f0bf64ec74ae`. Verdict: changes (two blockers).
+
+- [Blocking: an unchanged fix reopens the answered question](https://github.com/immediately-run/baton/pull/926#discussion_r4940387694).
+  Fixed. Placement recognizes the person arrival after the relevant review in Baton's path.
+  S-BTN-440 now confirms the no-push fix and checks that the next review is claimable without a second question.
+- [Blocking: merging a sibling PR replaces the person decision](https://github.com/immediately-run/baton/pull/926#discussion_r4940387700).
+  Fixed. Sync keeps `decide` while any PR is open and still proposes terminal placement when all are merged.
+  S-BTN-440 covers both readings.
+- [Should-fix: §9.4 contradicts the finishing-suspension rule](https://github.com/immediately-run/baton/pull/926#discussion_r4940387709).
+  Fixed. §9.4 refers to R-BTN-116 for the person continuation and its precedence.

@@ -835,7 +835,7 @@ var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { requires: { capabilities: [] }, version: 1, from: ["pr-open", "reviewed", "adjudicated"], to: ["pr-open", "reviewed", "adjudicated", "merged"], drawn_as: "check", max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    "run-tests": { requires: { capabilities: [] }, version: 1, from: ["pr-open", "reviewed", "adjudicated"], to: ["pr-open", "reviewed", "adjudicated", "merged"], reported_outcomes: ["merged"], drawn_as: "check", max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       "gate-question": { schema: HEAD_QUESTION_SCHEMA, required: false },
       "gate-unavailable": { schema: OWNER_QUESTION_SCHEMA, required: false },
       "host-flaky": { schema: HOST_FLAKY_SCHEMA, required: false }
@@ -847,7 +847,7 @@ var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { "review-question": { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], reported_outcomes: ["merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
     merge: { version: 1, from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     decide: DECIDE_LEG,
@@ -1377,7 +1377,12 @@ function stationsPr(ctx2) {
     const conflicts = new Set(home.flatMap((f) => counted.get(f).filter((m) => m.mergeConflict).map((m) => m.sha)));
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
     const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
-    const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0]), ctx2.defaultHead, preparations.get(home[0])) : "open";
+    const pr = home[0];
+    const head = pr?.commits?.at(-1)?.sha;
+    const observedHead = pr?.headSha ?? pr?.headOid;
+    const readableHead = head && (!observedHead || observedHead === head);
+    let homeGate = !pr ? "green" : !readableHead ? "open" : gateOfBranch(pr.commits, counted.get(pr), ctx2.defaultHead, preparations.get(pr));
+    if (homeGate === "open" && readableHead && gateOfBranch(pr.commits, counted.get(pr), void 0, preparations.get(pr)) === "green") homeGate = "green";
     const hasDraft = open.some((f) => f.draft);
     const combine = (homeGate2) => homeGate2 === "red" && home.length === 1 || ci === "red" ? "red" : home.length > 1 ? ci === "running" ? "ci" : "open" : homeGate2 === "open" ? "open" : ci === "running" ? "ci" : hasDraft ? "open" : "green";
     const gate = combine(homeGate);
@@ -1388,9 +1393,7 @@ function stationsPr(ctx2) {
     const phaseEnd = journal.findIndex((r) => isReviewRound(r.leg) || r.leg === "fix" || r.leg === "adjudicate");
     const phase = phaseEnd < 0 ? journal : journal.slice(0, phaseEnd);
     const mergeRuns = new Set(phase.filter((r) => (r.leg === "run-tests" || r.leg === "merge") && (r.reached === "reviewed" || r.reached === "adjudicated")).map((r) => r.evidence));
-    const pr = home[0];
-    const head = pr?.commits?.at(-1)?.sha;
-    const testedMergeGate = !pr ? "green" : !head || (pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head ? "open" : gateOfBranch(
+    const testedMergeGate = !pr ? "green" : !readableHead ? "open" : gateOfBranch(
       pr.commits,
       counted.get(pr),
       ctx2.defaultHead,
@@ -1427,7 +1430,7 @@ function stationsPr(ctx2) {
       placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" && readableHead || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;
