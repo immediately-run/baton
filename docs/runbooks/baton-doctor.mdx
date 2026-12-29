@@ -59,10 +59,13 @@ The builtin executor has a check of its own for two names, used when `runner.jso
   without creating the scratch ref, because reading a repository does not show that the runner can
   push to it.
 
-By default the checkout's `agent_command` wins over `--harness`. The `runner config` row reports
-when they differ. If the runner starts with `--host-harness --harness codex` (or another harness),
-pass both flags to `baton doctor` to probe the same harness. The runner needs compatible course
-launchers for the override; Codex does not run `reads_only` legs.
+Without `--host-harness`, doctor probes the working tree's `agent_command` (or the selected
+fallback). The `runner config` row reports when the working tree and an explicit `--harness`
+differ. The probe does not verify the command at a claim's snapshot or signed-control revision.
+If the runner starts with `--host-harness --harness codex` (or another harness), pass both flags
+to `baton doctor` to probe the selected host harness. Check custom run overrides before opting
+in: a launcher marker does not verify the override. A Codex host override does not offer
+courses with `reads_only` runner legs.
 
 The owner's freshness limit defaults to 900 seconds; set `--sync-interval-s` to the actual
 schedule. The unsigned webhook probe checks Baton's route, not end-to-end forge delivery.

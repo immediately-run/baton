@@ -1,0 +1,19 @@
+---
+title: B-715 review round 1
+description: Findings and disposition for the first review of host harness selection and Codex support.
+---
+
+Two blind passes reviewed [Baton #1101](https://github.com/immediately-run/baton/pull/1101)
+at `7fd3db290ef3599f9604c00afba9cc97a368f90b`. The
+[combined review](https://github.com/immediately-run/baton/pull/1101#pullrequestreview-6551246527)
+returned **changes** with one blocker. CI passed on the reviewed head.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: no runner-to-stub or claim-time coverage](https://github.com/immediately-run/baton/pull/1101#discussion_r5090999578) | S-BTN-468 drives real claims and records the agent spawned with and without the host option, refusal before starting an incompatible first leg, and suspension before chaining to an incompatible leg. |
+| [Should-fix: a launcher marker does not cover custom overrides](https://github.com/immediately-run/baton/pull/1101#discussion_r5090999589) | Documented the trust boundary in R-BTN-131 and the operator guide. The stub test exercises a snapshot override delegating to `standard`. A custom override must honor the setting; the runner does not infer that it does from the marker. |
+| [Should-fix: reporting mistakes working-tree settings for claim settings](https://github.com/immediately-run/baton/pull/1101#discussion_r5090999594) | The runner reports `snapshot-dependent` without the override and labels the checkout hint. Doctor labels its working-tree probe; the claim fixture exercises different snapshot and working-tree agents. |
+| [Should-fix: shared Codex store can keep an unrelated leg alive](https://github.com/immediately-run/baton/pull/1101#discussion_r5090999604) | Omitted the unattributed store signal. Kept output and wrapper activity and rollout usage parsing; tested with two rollouts. |
+| [Should-fix: Codex host offers read-only work it cannot run](https://github.com/immediately-run/baton/pull/1101#discussion_r5090999615) | Withheld courses with `reads_only` runner legs when overriding with Codex, with a claim-time and chaining recheck. |
+| [Nit: repeated binary-to-adapter lookup](https://github.com/immediately-run/baton/pull/1101#discussion_r5090999628) | Shared the lookup across reporting, built-in activity and doctor. |
+| [Nit: B-714 comment heads the wrong test](https://github.com/immediately-run/baton/pull/1101#discussion_r5090999638) | Moved the comment back to the forge-login test. |

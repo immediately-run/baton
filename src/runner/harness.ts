@@ -87,9 +87,9 @@ export const HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
     name: 'codex',
     // Codex exec accepts one prompt positional. Leave stdout in its plain final-answer mode.
     agentCommand: `codex exec --sandbox danger-full-access -c 'approval_policy="never"' -- ${codexBriefing}`,
-    activityPaths(_checkout, { homedir, join, env }) {
-      return [join(env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')];
-    },
+    // A rollout path is not known at spawn. Another session's writes must not reset
+    // this leg's idle timer; use the stub's output and wrapper signals instead.
+    activityPaths: [],
     usage: (transcript, scope) => ({ records: codexRecords(transcript, scope), children: [] }),
   },
   {
@@ -122,11 +122,13 @@ export function selectHarness(name: string, adapters = HARNESS_ADAPTERS): Harnes
   return adapters.find((adapter) => adapter.name === name);
 }
 
+function binaryHarness(file: string, adapters: readonly HarnessAdapter[]): HarnessAdapter | undefined {
+  return adapters.find((adapter) => basename(splitWords(adapter.agentCommand)[0]) === basename(file));
+}
+
 export function harnessName(command: string, adapters = HARNESS_ADAPTERS): string | undefined {
-  try {
-    const bin = basename(splitWords(command)[0]);
-    return adapters.find((adapter) => basename(splitWords(adapter.agentCommand)[0]) === bin)?.name;
-  } catch { return undefined; }
+  try { return binaryHarness(splitWords(command)[0], adapters)?.name; }
+  catch { return undefined; }
 }
 
 export function codexExec(words: readonly string[]): boolean {
@@ -162,7 +164,7 @@ export function runtimeAgentActivityPaths(activity: { command?: unknown; paths?:
 
 /** Bundled into standard stubs so built-in paths resolve in the executor's environment. */
 export function builtinAgentActivityPaths(command: string, checkout: string): string[] {
-  const adapter = HARNESS_ADAPTERS.find((entry) => basename(splitWords(entry.agentCommand)[0]) === basename(command));
+  const adapter = binaryHarness(command, HARNESS_ADAPTERS);
   return adapter ? harnessActivityPaths(checkout, [adapter]) : [];
 }
 

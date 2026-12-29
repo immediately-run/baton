@@ -4,11 +4,15 @@ description: "A runner host can replace the arena's agent command with Codex wit
 section: "§5"
 order: 468
 ---
-An arena names OpenCode and a runner selects Codex. By default the stub starts OpenCode,
-even if the checkout claims to enable the override. With `--host-harness` the stub starts
-Codex with a single prompt and leg context in the environment. The runner reports the
-selected harness in its banner and heartbeat, withholds courses with incompatible stubs,
-and doctor probes the selected harness. Codex activity comes from its session store and
-usage from its rollout records. A Codex `reads_only` leg refuses before spawning the agent.
+An arena's snapshot names OpenCode and a runner selects Codex. By default a claim starts
+OpenCode, even if the snapshot claims to enable the override or the working tree names a
+different agent. With `--host-harness` the stub starts Codex with a single prompt and leg
+context in the environment. The runner reports the host choice or `snapshot-dependent`
+in its banner and heartbeat. It withholds courses with incompatible launchers, refuses a
+claim whose first launcher is incompatible, and suspends before chaining to an incompatible
+launcher. Doctor probes the host selection or labels its probe as a working-tree check.
+Codex usage comes from rollout records, but unrelated sessions cannot keep a leg active.
+A Codex host override withholds courses with `reads_only` legs; a standard stub refuses
+Codex on `reads_only` before spawning it.
 
 **Rules:** R-BTN-131, R-BTN-107, R-BTN-183

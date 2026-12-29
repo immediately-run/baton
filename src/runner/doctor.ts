@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { parseArgs as parseDoctorArgs, stripVTControlCharacters } from 'node:util';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { clientVersion, workingTreeOf } from '../client/version.mjs';
@@ -23,6 +23,7 @@ import { homeScope } from './home';
 import { startObserved } from './lifecycle';
 import { effectiveAgentCommand, hostRunnerConfig, hostMaskEnv, namedAgentCommand, parseRunArgs, runnerExecutorSource } from './main';
 import { maskLegOutput, namesASecret, runnerConfigPath, secretValues } from './mask';
+import { HARNESS_ADAPTERS, harnessName } from './harness';
 
 const GUIDE = 'docs/runbooks/baton-doctor.mdx';
 const USAGE = 'Usage: baton doctor [--role admin|owner|runner|sync] [--json] [-i KEY] [--url URL] [--home DIR] [--repository ID] [--harness NAME] [--host-harness]\n';
@@ -77,31 +78,21 @@ async function probe<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   } finally { clearTimeout(timer); }
 }
 
-/** The harness program a command names, by path or bare name. Any other is a custom command,
- *  never named in the report. */
-function knownAgent(configured: string): 'claude' | 'opencode' | 'codex' | undefined {
-  try {
-    const name = basename(splitWords(configured)[0] ?? '');
-    return name === 'claude' || name === 'opencode' || name === 'codex' ? name : undefined;
-  } catch { return undefined; }
-}
-
-/** The checkout's `agent_command` wins over `--harness` (B-83). Said when the operator named a
- *  harness and a leg would run another program. */
+/** Report a working-tree mismatch without claiming to have verified a leg's revision. */
 function replacedHarness(options: ReturnType<typeof parseRunArgs>, home: string): string | undefined {
   if (options.hostHarness) return undefined;
   const named = namedAgentCommand(home);
-  const runs = knownAgent(named);
-  if (!named || runs === knownAgent(options.harness.agentCommand)) return undefined;
-  return `a leg runs ${runs ?? 'a custom command'}, from the checkout's agent_command, not --harness ${options.harness.name}`;
+  const runs = harnessName(named);
+  if (!named || runs === options.harness.name) return undefined;
+  return `the working tree names ${runs ?? 'a custom command'}, not --harness ${options.harness.name}; legs use the claim's revision`;
 }
 
 function promptProbeArgs(configured: string) {
-  const agent = knownAgent(configured);
+  const agent = HARNESS_ADAPTERS.find((adapter) => adapter.name === harnessName(configured));
   if (!agent) return undefined;
   const [file, ...args] = splitWords(configured);
   // Never run an arbitrary checkout command with the operator's environment.
-  if (file !== agent) return undefined;
+  if (file !== splitWords(agent.agentCommand)[0]) return undefined;
   const expected = 'ready';
   const modelFlag = args.findIndex((arg) => arg === '--model' || arg.startsWith('--model=') || (file !== 'claude' && arg === '-m'));
   const model = modelFlag < 0 ? undefined : args[modelFlag].startsWith('--model=') ? args[modelFlag].slice(8) : args[modelFlag + 1];
@@ -170,6 +161,7 @@ async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, 
           const failed = await failure(invocation.file, invocation.args, scratch, env, invocation.expected, agentTimeoutMs);
           ok = failed === null;
           if (failed) detail = `${invocation.file} ${failed}`;
+          if (!options.hostHarness) detail = `${detail ?? invocation.file} (working-tree probe only; legs use the claim's revision)`;
         } else detail = 'Configure a runner.json check for this agent command';
         fix = `Check that the agent is installed, its login and its model; see ${GUIDE}`;
       }

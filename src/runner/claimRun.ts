@@ -40,6 +40,7 @@ import { checkLegOutputs, readLegInputs } from './contracts';
 import type { ResolvedInput } from '../core/contracts';
 import type { PointerReach } from '../core/contractPointers';
 import { checkJoinTarget } from '../core/legJoin';
+import { harnessName } from './harness';
 
 const NO_REACH: PointerReach = { git: [], web: [], buckets: [] };
 
@@ -1140,6 +1141,13 @@ export class ClaimRun {
     return { course, scratch, signedControl, ticketFile, read: versionCheck.read };
   }
 
+  private hostHarnessRefusal(course: CourseLoad, leg: string): string | undefined {
+    const command = this.o.hostAgentCommand;
+    if (!command) return;
+    if (!supportsHostHarness(course.scripts.get(leg))) return `${leg} has no host-harness-compatible launcher at the claim's snapshot`;
+    if (course.graph.legs.get(leg)?.readsOnly && harnessName(command) === 'codex') return `${leg}: Codex cannot run reads_only legs`;
+  }
+
   private async legLoop(claim: ClaimAnswer, prepared: PreparedClaim, reattached?: Resume): Promise<ClaimOutcome> {
     const claimId = claim.claim_id;
     const ticket = claim.ticket_id;
@@ -1158,8 +1166,8 @@ export class ClaimRun {
     let at = (kept?.at ?? reattached?.at ?? claim.station) as string;
     let nextLegs = claim.next ?? [];
     if (legName == null) return await this.finish(claimId, { end_reason: 'done', reached: at }, null);
-    if (this.o.hostAgentCommand && !supportsHostHarness(course.scripts.get(legName))) {
-      const detail = `${legName} has no host-harness-compatible launcher at the claim's snapshot`;
+    const detail = this.hostHarnessRefusal(course, legName);
+    if (detail) {
       this.o.log(`baton: ${ticket}: ${detail}`);
       return await this.finish(claimId, { end_reason: 'released:host-check', detail }, handoffUrl);
     }
@@ -1554,7 +1562,7 @@ export class ClaimRun {
     const bounds = this.o.bounds;
     if (this.pastRunDeadline() || (bounds?.legs && !bounds.legs.includes(verdict.leg))
       || state.starts >= (bounds?.maxLegs ?? 8)) return await suspendHere();
-    if (this.o.hostAgentCommand && !supportsHostHarness(course.scripts.get(verdict.leg))) return await suspendHere();
+    if (this.hostHarnessRefusal(course, verdict.leg)) return await suspendHere();
     const unsupported = unsupportedScript(course.scripts.get(verdict.leg), 'claim');
     if (unsupported != null) {
       // Starting the next leg and finishing this one would be a single advance. Suspend with
