@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { initializeMailboxStore, MailboxStoreError, openMailboxStore } from '../../mailboxes/store/store.mjs';
+import { corruptMailboxMessageText, removeMailboxMessage } from '../fixtures/mailboxStoreDamage.mjs';
 
 const allow = () => true;
 const msg = (key = 'retry', text = 'hello', principal = 'alice') => ({ principal, key, text });
@@ -158,7 +159,7 @@ test('invalid input, future positions and denied or asynchronous authorization d
   assert.throws(() => store.append(msg(), () => false), error('denied'));
 });
 
-test('missing files, incompatible identity and middle or tail loss fail closed', (t) => {
+test('missing files, incompatible identity and middle loss fail closed', (t) => {
   const f = fixture(t);
   assert.throws(() => f.open(), error('unavailable'));
   assert.equal(existsSync(f.path), false);
@@ -167,11 +168,9 @@ test('missing files, incompatible identity and middle or tail loss fail closed',
   assert.throws(() => f.open({ mailbox: 'different' }), error('unavailable'));
   const store = f.open();
   for (let n = 1; n <= 3; n++) store.append(msg(`${n}`), allow);
-  f.sql((db) => db.exec(`DELETE FROM message WHERE position = 2`));
+  removeMailboxMessage(f.path, 2);
   assert.throws(() => store.read({ after: 3, limit: 1 }, allow), error('unavailable'));
   assert.throws(() => store.append(msg('2'), allow), error('unavailable'));
-  f.sql((db) => db.exec(`INSERT INTO message VALUES (2, 'alice', '2', 100, x'68656c6c6f', 75);
-    DELETE FROM message WHERE position = 3`));
   assert.throws(() => f.open(), error('unavailable'));
   unlinkSync(f.path);
   assert.throws(() => store.read({ after: 0, limit: 1 }, allow), error('unavailable'));
@@ -185,12 +184,22 @@ test('missing files, incompatible identity and middle or tail loss fail closed',
   assert.throws(() => f.init(), error('unavailable'));
 });
 
+test('restart refuses a mailbox that lost its tail even when the remaining positions are contiguous', (t) => {
+  const f = fixture(t);
+  f.init();
+  const store = f.open();
+  for (let n = 1; n <= 3; n++) store.append(msg(`${n}`), allow);
+  store.close();
+  removeMailboxMessage(f.path, 3);
+  assert.throws(() => f.open(), error('unavailable'));
+});
+
 test('malformed stored UTF-8 is never served with replacement characters', (t) => {
   const f = fixture(t);
   f.init();
   const store = f.open();
   store.append(msg('key', 'a'), allow);
-  f.sql((db) => db.exec(`UPDATE message SET text = x'ff' WHERE position = 1`));
+  corruptMailboxMessageText(f.path, 1);
   assert.throws(() => store.read({ after: 0, limit: 1 }, allow), error('unavailable'));
   assert.throws(() => f.open(), error('unavailable'));
 });
