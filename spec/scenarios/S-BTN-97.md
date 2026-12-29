@@ -19,7 +19,8 @@ combines `repo init --check` with `--override`, or names an invalid request forg
 Keep the request fixture local even if help adds `--repo .`: intercept the first Git
 lookup and fail if it targets another checkout. Require both `workflow show` forms
 and each step move with and without `--next` independently.
-Check the files created by `repo init --override STEP` and `repo init --instructions STEP`.
+Through the installed CLI, check that `repo init --override STEP` creates an override
+without an instructions file and `repo init --instructions STEP` creates that instructions file.
 Removing either of those examples or either `ticket expedite` form fails the check.
 The planned priority request sets `expedite` to `true` by default and `false` with `--clear`.
 Run the preceding pinned CLI and the new package against separate local fixtures.
@@ -31,5 +32,7 @@ arguments after `--` and a GitHub workflow path unchanged. Check two required ba
 including `--required-bar '*' --except leg,review`. Reject misplaced group options.
 Obsolete and mixed spellings exit 2 with the replacement and no sensitive arguments,
 key access, network call or checkout change.
+Require the same refusal with `--help` or `-h` in runner start and request. A retired
+spelling consumed as a flag value or as request text after `--` is not a retired flag.
 
 **Rules:** R-BTN-127

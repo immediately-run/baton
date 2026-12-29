@@ -2,9 +2,9 @@
 // source checkout. The preceding release can run the same isolated fixtures.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { git } from '../src/defaults/git.mjs';
 
 export function checkWorkflowCli(bin, preceding = false) {
@@ -41,6 +41,16 @@ export function checkWorkflowCli(bin, preceding = false) {
       [['owner', 'settings', 'docs', '--required-bar', '*', '--course', 'course'], /--workflow/],
     ];
     if (!preceding) for (const [args, replacement] of retired) check(args, 2, replacement);
+    if (!preceding) {
+      const runnerRename = /--course was renamed to --workflow/;
+      check(['run', '--course', 'private-fixture', '--help'], 2, runnerRename);
+      check(['runner', 'start', '-h', '--workflow', 'course', '--course', 'private-fixture'], 2, runnerRename);
+      check(['request', '--help', '--course', 'private-fixture'], 2, runnerRename);
+      check(['request', '--course', 'private-fixture', '-h'], 2, runnerRename);
+      check(['run', '--home', '--course', '--help'], 0, /usage: baton runner start/);
+      check(['request', '--help', '--repo', '--course', '--', '--course', 'private-fixture'], 0, /baton request .*--workflow/);
+      check(['request', '--workflow', 'course', '--', '--help', '--course', 'private-fixture'], 2, /git checkout/);
+    }
     assert.equal(existsSync(join(root, '.baton')), false);
     check(['queue', '--help'], 0, preceding ? /@leg is a note/ : /@step is a note; Baton selects the step/);
     for (const prefix of [['run'], ['runner', 'start']]) {
@@ -88,5 +98,20 @@ export function checkWorkflowCli(bin, preceding = false) {
     }
     check(['repo', 'init', `--${workflow}`, 'create-pr', '--eject', `${stage}s`], 0, /sync\.mjs/);
     assert.ok(existsSync(join(root, '.baton/courses/create-pr/sync.mjs')));
+    // Scaffolding needs a clean build for its source pin. Check the dirty-build
+    // refusal in check-package.mjs; CI exercises these writes on a clean build.
+    const build = JSON.parse(readFileSync(join(dirname(realpathSync(bin)), 'build.json'), 'utf8'));
+    if (!build.dirty) {
+      const init = ['repo', 'init', `--${workflow}`, 'create-pr'];
+      const legs = join(root, '.baton/courses/create-pr/legs');
+      const override = join(legs, 'review.run.mjs');
+      const instructions = join(legs, 'review.md');
+      assert.ok(!existsSync(override) && !existsSync(instructions));
+      check([...init, '--override', 'review'], 0, /legs\/review\.run\.mjs/);
+      assert.ok(readFileSync(override, 'utf8').trim());
+      assert.ok(!existsSync(instructions));
+      check([...init, '--instructions', 'review'], 0, /scaffolded/);
+      assert.ok(readFileSync(instructions, 'utf8').trim());
+    }
   } finally { rmSync(root, { force: true, recursive: true }); }
 }

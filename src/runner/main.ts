@@ -92,8 +92,11 @@ export interface RunArgs {
  * runner declares what the grant allows (B-86). `--home` keeps R-BTN-131's meaning for a
  * checkout path; a name resolves to its home's `checkout` (B-121). `--help` prints this,
  * before any credential. */
-export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.env, adapters = HARNESS_ADAPTERS): RunArgs {
+export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, adapters: readonly HarnessAdapter[] | undefined, allowHelp: true): RunArgs | null;
+export function parseRunArgs(argv: string[], env?: NodeJS.ProcessEnv, adapters?: readonly HarnessAdapter[]): RunArgs;
+export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.env, adapters = HARNESS_ADAPTERS, allowHelp = false): RunArgs | null {
   let harness = 'opencode';
+  let help = false;
   const out: Omit<RunArgs, 'harness'> = {
     home: env.BATON_HOME ?? process.cwd(), url: env.BATON_URL ?? DEFAULT_URL,
     session: env.BATON_SESSION ?? `run-${Math.random().toString(16).slice(2, 10)}`,
@@ -109,7 +112,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       if (v === undefined) throw new Error(`${a} needs a value`);
       return v;
     };
-    if (a === '--harness') harness = value();
+    if (allowHelp && (a === '--help' || a === '-h')) help = true;
+    else if (a === '--harness') harness = value();
     else if (a === '--test-harness') out.testHarness = true;
     else if (a === '--verbose') out.verbose = true;
     else if (a === '--restart-when-behind') out.restartWhenBehind = true;
@@ -182,6 +186,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       throw new Error(`${a}: not a flag of baton run`);
     }
   }
+  // Help is handled only after reading all flag positions, before resolving runner settings.
+  if (help) return null;
   const adapter = selectHarness(harness, adapters);
   if (!adapter) throw new Error(`--harness: ${adapters.map((entry) => entry.name).join(' or ')}`);
   out.courseCommit ??= env.BATON_COURSE_COMMIT;
@@ -206,39 +212,36 @@ export const RUN_USAGE = [
   'declares and runs each claim\'s steps one at a time. --home names a checkout, or a home of',
   '~/.config/baton/homes.json, whose checkout it works (B-121).',
   '',
-  '  --capabilities a,b  narrows what the grant allows; it never enables what the grant does not.',
-  '                      Absent, the runner declares what the grant allows — no flag is needed to',
-  '                      serve the grant. A machine without a browser narrows, e.g. llm-call,create-pr.',
-  '  --workflow <id>       narrows the workflows served to this one, of those the home declares.',
-  '                      Absent, the runner serves and declares every workflow the home declares.',
-  '  --workflow-commit SHA pins workflow files and declarations in the home repository. Also',
-  '                      BATON_COURSE_COMMIT; defaults to the CLI commit for its own repository.',
+  '  --capabilities a,b        narrows what the grant allows; it never enables what the grant does not.',
+  '                            Absent, the runner declares what the grant allows — no flag is needed to',
+  '                            serve the grant. A machine without a browser narrows, e.g. llm-call,create-pr.',
+  '  --workflow <id>           narrows the workflows served to this one, of those the home declares.',
+  '                            Absent, the runner serves and declares every workflow the home declares.',
+  '  --workflow-commit SHA     pins workflow files and declarations in the home repository. Also',
+  '                            BATON_COURSE_COMMIT; defaults to the CLI commit for its own repository.',
   '  --follow-workflow-branch  development only: follow home snapshots and allow branch sources,',
-  '                          warning at every claim that uses an unpinned workflow.',
-  '  --steps a,b         claims and chains into only these named steps.',
-  '  --max-steps <n>     suspends before running more than n steps in one claim (default 8).',
-  '  --until <instant>  stops starting steps at this timestamp (ISO with time zone).',
-  '  --exit-when-idle-s <s>  exits 0 once Baton has had nothing to claim for this long, 0 to 86400;',
-  '                          0 leaves at the first such answer. Absent, the runner keeps asking.',
-  '  --beat-every-ms <ms>  heartbeat cadence in milliseconds (minimum 50; default 120000).',
-  '  --lease-timeout-s <s>  requested lease in seconds, 900 to 86400. Longer leases delay recovery after host loss.',
-  '  --executor <source> how steps run (R-BTN-107): builtin (the default — child processes) or',
-  '                      pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
-  '                      matches. Also BATON_EXECUTOR; never read from the repository.',
-  '  --concurrency <k>   starting claim limit, 1 to 32 (default 1; R-BTN-4):',
-  '                      each claim\'s steps run one at a time, claims side by side, each beside',
-  '                      another in a clone of the home of its own. The owner\'s grant bounds it',
-  '                      (--max-claims). Change it until exit with',
-  '                      baton runner concurrency [<n>] [--session <name>] (0 to 32 live).',
-  '  --restart-when-behind  exit 75 between claims if this CLI is behind its local tracking ref.',
-  '  --lock cap=path     one machine\'s singleton (R-BTN-178), repeatable: the capability is declared',
-  '                      only while this runner holds an exclusive lock on the file, and it takes',
-  '                      the lock before a claim for, or the advance into, a step requiring it.',
-  '                      Needs util-linux `flock` on PATH (macOS: `brew install flock`).',
+  '                            warning at every claim that uses an unpinned workflow.',
+  '  --steps a,b               claims and chains into only these named steps.',
+  '  --max-steps <n>           suspends before running more than n steps in one claim (default 8).',
+  '  --until <instant>         stops starting steps at this timestamp (ISO with time zone).',
+  '  --exit-when-idle-s <s>    exits 0 once Baton has had nothing to claim for this long, 0 to 86400;',
+  '                            0 leaves at the first such answer. Absent, the runner keeps asking.',
+  '  --beat-every-ms <ms>      heartbeat cadence in milliseconds (minimum 50; default 120000).',
+  '  --lease-timeout-s <s>     requested lease in seconds, 900 to 86400. Longer leases delay recovery after host loss.',
+  '  --executor <source>       how steps run (R-BTN-107): builtin (the default — child processes) or',
+  '                            pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
+  '                            matches. Also BATON_EXECUTOR; never read from the repository.',
+  '  --concurrency <k>         starting claim limit, 1 to 32 (default 1; R-BTN-4):',
+  '                            each claim\'s steps run one at a time, claims side by side, each beside',
+  '                            another in a clone of the home of its own. The owner\'s grant bounds it',
+  '                            (--max-claims). Change it until exit with',
+  '                            baton runner concurrency [<n>] [--session <name>] (0 to 32 live).',
+  '  --restart-when-behind     exit 75 between claims if this CLI is behind its local tracking ref.',
+  '  --lock cap=path           one machine\'s singleton (R-BTN-178), repeatable: the capability is declared',
+  '                            only while this runner holds an exclusive lock on the file, and it takes',
+  '                            the lock before a claim for, or the advance into, a step requiring it.',
+  '                            Needs util-linux `flock` on PATH (macOS: `brew install flock`).',
 ].join('\n');
-
-/** B-86: whether the arguments ask for the usage — `--help` or `-h`, anywhere in them. */
-export const asksHelp = (argv: string[]): boolean => argv.includes('--help') || argv.includes('-h');
 
 const COURSE_SETTINGS = '.baton/baton.json';
 const INTERIM_SETTINGS = 'scripts/data/baton.json';
@@ -781,11 +784,11 @@ export async function runMain(argv: string[], io: RunMainIO = {}): Promise<numbe
   }
   // B-86: `--help` answers the usage and returns before any credential or network work — a
   // machine asking what the flags mean needs no key and no Baton.
-  if (asksHelp(argv)) {
+  const a = parseRunArgs(argv, process.env, io.harnesses, true);
+  if (!a) {
     (io.log ?? ((l: string) => process.stdout.write(`${l}\n`)))(RUN_USAGE);
     return 0;
   }
-  const a = parseRunArgs(argv, process.env, io.harnesses);
   if (a.importSession && (!a.instance || !argv.includes('--session'))) throw new Error('--import-session requires --instance and an explicit --session');
   // Direct callers have no CLI bootstrap; capture before their first child too.
   const credentials = io.credentials ?? takeRunnerCredentials();

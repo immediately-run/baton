@@ -35,6 +35,10 @@ becomes `baton step why docs:T leg`. Keep `--run`, `--run-id`, `--reached`, `--n
   required bundle refresh, updated pins and a coordinated deployment. Keep the
   existing pair in service until then. Check the server's client floor and follow
   [the version policy](../../spec/BATON_SPEC/11-people.md#sec-11-3) for any separate change.
+- [ ] For `runner supervise`, plan downtime in both directions. `runner upgrade`
+  cannot hand off across 0.1.17 and 0.1.18: the supervisor checks both builds' pin
+  arguments using its own spelling, but each controller accepts only its version's
+  spelling. Keep the old build, service configuration and approvals for rollback.
 - [ ] In a clean checkout run `npm run check:operator-release` and `npm run check:package`.
   The package check exercises local workflow files, a real board post and refusals
   without credentials. Compare with the previous installed executable from outside
@@ -50,7 +54,17 @@ becomes `baton step why docs:T leg`. Keep `--run`, `--run-id`, `--reached`, `--n
 - [ ] Let existing runs finish. Switch dashboard, CLI pins, launchers and arguments
   together. Check the Workflows link, stage and step names, the local vocabulary
   and runner startup before resuming the queue. Old syntax exits 2 with a replacement.
+- [ ] For a supervised runner, use the service manager to send SIGTERM and wait
+  for the normal drain and supervisor exit. Start the new supervisor under a fresh
+  installation name and session, with a matching `approvals.json`: set `initial`
+  to the new packaged CLI and use `--workflow-commit` in each approved build's
+  `argv`. Keep the executor and retained commit pins verified as usual. Changing
+  `initial` alone does not replace a persisted controller target in the old
+  installation. Do not edit or delete the installation database, sockets or locks.
 - [ ] If any caller fails, pause new starts, preserve active runs and restore the
   recorded package, dashboard build, pins and original arguments together. Recheck
   the old read commands and runner startup. No ticket, stage, schema or queue data
   needs rewriting. Check history before retrying any operation with side effects.
+  For supervision, drain and stop the new instance first, then restart the original
+  drained instance with its matching supervisor, builds and `--course-commit`
+  approvals. Never run both instances against the same checkout at once.

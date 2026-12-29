@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { STD } from '../../src/shared/std.mjs';
-import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
+import { declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { HARNESS_ADAPTERS, AGENT_PROMPT, runtimeAgentActivityPaths, selectHarness } from '../../src/runner/harness';
@@ -889,8 +889,10 @@ describe('the agent_command a runner runs (B-83)', () => {
       expect(await runMain(['-h'], { log: (l) => lines.push(l) })).toBe(0);
       expect(lines.join('\n')).toBe(said);
       // Nothing else ran: a help run with no credential would otherwise throw past the usage.
-      expect(asksHelp(['--home', '/x', '--help'])).toBe(true);
-      expect(asksHelp(['--home', '/x'])).toBe(false);
+      lines.length = 0;
+      await expect(runMain(['--home', '--help', '--course', 'fixture'], { log: (l) => lines.push(l) }))
+        .rejects.toThrow('--course was renamed to --workflow');
+      expect(lines).toEqual([]);
     } finally {
       restoreLegEnv(saved);
     }

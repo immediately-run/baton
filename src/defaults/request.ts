@@ -492,6 +492,7 @@ export async function requestMain(
   let branch: string | undefined;
   let remote: string | undefined;
   let forge: string | undefined;
+  let help = false;
   const sentence: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -506,22 +507,9 @@ export async function requestMain(
       sentence.push(...argv.slice(i + 1));
       break;
     }
-    if (a === '--help' || a === '-h') {
-      log('baton request "<one sentence>" --workflow <id> [--repo DIR] [--branch B] [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]');
-      log('  files one request ticket on a workflow whose course.json says starts_from: request, commits');
-      log('  it to the default branch and pushes it: the push starts the sync, the board places the');
-      log('  ticket, the next claim starts the workflow. -- ends the flags: a sentence may start with -.');
-      log('  Where the forge refuses the push as protected (B-174), the commit lands on');
-      log('  baton-request/<ID> and a PR opens from it with the caller’s forge credential');
-      log('  (GITHUB_TOKEN, GITLAB_TOKEN, GITEA_TOKEN) — the adapter is the forge --forge names,');
-      log('  else github on github.com. Without a credential the branch is printed and the exit is');
-      log('  non-zero. --forge git, and any refusal that is not protection, stay git’s own words.');
-      log("  The id is Baton's to give (R-BTN-199); with --offline, or a Baton that does not answer,");
-      log("  it is today's next-free scan and the output says so.");
-      return 0;
-    }
     if (a === '--course') throw new Error('--course was renamed to --workflow');
-    if (a === '--workflow') course = value();
+    if (a === '--help' || a === '-h') help = true;
+    else if (a === '--workflow') course = value();
     else if (a === '--repo') root = value();
     else if (a === '--branch') branch = value();
     else if (a === '--remote') remote = value();
@@ -531,6 +519,20 @@ export async function requestMain(
     else if (a === '--offline') io.offline = true;
     else if (a.startsWith('-')) throw new Error(`${a}: not a flag of baton request`);
     else sentence.push(a);
+  }
+  if (help) {
+    log('baton request "<one sentence>" --workflow <id> [--repo DIR] [--branch B] [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]');
+    log('  files one request ticket on a workflow whose course.json says starts_from: request, commits');
+    log('  it to the default branch and pushes it: the push starts the sync, the board places the');
+    log('  ticket, the next claim starts the workflow. -- ends the flags: a sentence may start with -.');
+    log('  Where the forge refuses the push as protected (B-174), the commit lands on');
+    log('  baton-request/<ID> and a PR opens from it with the caller’s forge credential');
+    log('  (GITHUB_TOKEN, GITLAB_TOKEN, GITEA_TOKEN) — the adapter is the forge --forge names,');
+    log('  else github on github.com. Without a credential the branch is printed and the exit is');
+    log('  non-zero. --forge git, and any refusal that is not protection, stay git’s own words.');
+    log("  The id is Baton's to give (R-BTN-199); with --offline, or a Baton that does not answer,");
+    log("  it is today's next-free scan and the output says so.");
+    return 0;
   }
   if (course == null || course === '') throw new Error('--workflow is required: the workflow the request starts (a workflow whose course.json says starts_from: request)');
   if (!/^[a-z][a-z0-9-]{0,39}$/.test(course)) throw new Error(`--workflow ${course}: not a workflow id`);

@@ -364,6 +364,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     below. The old nouns `course`, `leg` and `test-course` and the replaced flags
     in the [migration checklist](../../docs/runbooks/workflow-cli.mdx) exit 2 with
     their successor before a key file is read, a request sent or a checkout changed.
+    In runner start and request, asking for help does not bypass this refusal.
     Parse only grammar positions. Preserve paths, input after `--`, step names,
     signed data, `--unblocked-workflow` and every `--required-bar` group's own
     `--except` list. Keep the existing action IDs, permissions and release guard.

@@ -117,7 +117,7 @@ path. Its `builds` array contains one entry per approved CLI:
 - Set `cli: true`, `protocol: 1`, `schema: 2`, `format: 1`. Use the same
   `executor` value (`pinned:/absolute/directory@sha256:DIGEST`) for each entry.
 - `argv` is an array of runner arguments including explicit `--home`, `--session`,
-  `--url`, `--hostname`, `--repository` and `--course-commit` with their values.
+  `--url`, `--hostname`, `--repository` and `--workflow-commit` with their values.
   Supply credentials through the normal host environment. `retained` lists the
   full approved course commit ids, including those still in use.
 
@@ -138,6 +138,9 @@ passed recovery and admission for N slots. `rolled-back N` exits nonzero and
 means the previous build recovered the current records. On refusal, inspect
 the runner and its lease before retrying. Never delete the database, sockets
 or locks to force activation. SIGTERM requests the normal drain.
+For the 0.1.17 / 0.1.18 grammar boundary, follow the
+[drain-and-restart checklist](../../docs/runbooks/workflow-cli.mdx#switch-and-roll-back)
+instead of requesting a live upgrade or rollback.
 
 ## Failure and migration (§9.2, R-BTN-6, R-BTN-26)
 
