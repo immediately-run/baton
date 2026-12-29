@@ -285,10 +285,14 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
       for (const [name, value] of hidden) process.env[name] = value;
       hidden.clear();
     });
-    it.each(['intact', 'wrapped', 'final prefix'])('%s', async (mode) => {
+    it.each(['intact', 'truncated detail', 'wrapped', 'final prefix'])('%s', async (mode) => {
       const first = 'fixture-vendor-credential';
       const second = '-crossing-the-line-limit';
       const secret = first + second;
+      const finding = 'the agent exited with code 1 | ';
+      const wrapped = mode === 'wrapped';
+      // The intact answer fits exactly once masked, but an unmasked cut would split the secret.
+      const padding = mode === 'intact' ? 200 - finding.length - ' answer *** refused'.length : 177;
       const name = 'BATON_TEST_VENDOR';
       const prev = process.env[name];
       process.env[name] = secret;
@@ -299,9 +303,9 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
         const stub = (await stubBytes(builtIn('create-pr')!, 'implement')).toString('utf8');
         home.write('.baton/courses/chore/legs/do.mjs', stub);
         home.write('.baton/failing-agent.cjs', `const secret = process.env.${name};
-const render = (frame) => ${mode !== 'intact'} ? secret.slice(0, ${first.length}) + frame + secret.slice(${first.length}) : secret;
+const render = (frame) => ${wrapped || mode === 'final prefix'} ? secret.slice(0, ${first.length}) + frame + secret.slice(${first.length}) : secret;
 if (${mode === 'final prefix'}) process.stdout.write('merge refused: ' + secret.slice(0, ${first.length}) + '\\r\\n\\r\\n');
-else console.log('x'.repeat(177) + ' answer ' + render('\\r\\n') + ' refused');
+else console.log('x'.repeat(${padding}) + ' answer ' + render('\\r\\n') + ' refused');
 for (let i = 1; i <= 30; i++) console.error('harness-line-' + i);
 console.error(render('\\n') + ' on stderr');
 process.exitCode = 1;
@@ -314,12 +318,14 @@ process.exitCode = 1;
         const lines: string[] = [];
         const runner = makeRunner(servedCourses(home.dir), { log: (l: string) => lines.push(l), maskEnv: [name] });
         expect(await runner.runOnce(), lines.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
-        const expected = mode === 'final prefix' ? 'merge refused: ***' :
-          mode === 'wrapped' ? '*** refused' : `${'x'.repeat(177)} answer *** refused`;
+        const stdout = mode === 'final prefix' ? 'merge refused: ***' :
+          mode === 'wrapped' ? '*** refused' : `${'x'.repeat(padding)} answer *** refused`;
+        const detail = mode === 'truncated detail' ? `${finding}${'x'.repeat(199 - finding.length)}\u2026` : finding + stdout;
         const [end] = await rows<{ end_detail: string | null }>('SELECT end_detail FROM claims ORDER BY id DESC LIMIT 1');
-        expect(end.end_detail).toBe(expected);
+        expect(end.end_detail).toBe(detail);
         const log = lines.join('\n');
-        expect(log).toContain(expected);
+        const stdoutTail = wrapped ? `${'x'.repeat(padding)} answer\n  ${stdout}` : stdout;
+        expect(log).toContain(`last stdout:\n  ${stdoutTail}\n${detail}`);
         expect(log).toContain('harness-line-30');
         expect(log).toContain('*** on stderr');
         expect(log).not.toContain('fixture-vendor');
