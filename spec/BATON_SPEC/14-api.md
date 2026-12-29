@@ -291,6 +291,15 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `POST /v1/ui/claims/{id}/confirm`, `…/release` | session (an administrator's) | `{confirm: true}` | `{ok: true}`; `not-found` for a claim that is no unconfirmed completion. Each acts at once, as `…/reap` does: the confirmation code of R-BTN-155 is not built (B-76) | R-BTN-10 |
 | `POST /v1/admin/claims/{id}/confirm`, `…/release` | administrator | `{confirm: true}` | `{ok: true}`; `not-found` for a claim that is no unconfirmed completion. Each acts at once, as `…/reap` does: the confirmation code of R-BTN-155 is not built (B-76) | R-BTN-10 |
 
+On `course.show`, the first full page of an accepted course also carries
+`station_waits: {observed_since, deliveries, routes[]}` (R-BTN-79) for the selected
+window. `observed_since` starts queue coverage; null means none, even if runs exist.
+`deliveries` counts course tickets closed as done. Each route gives `station`, `leg`,
+`queued` and `ticket_ms` by `held`, `person`, `blocked`, `backing_off`, `ready` and
+`waiting`, `ready_halves_ms` in chronological order, `arrivals`, `departures`,
+`oldest_ms`, `peak_age_ms`, `completed_waits`, `median_ms`, `p90_ms`, `starts`, `repeat_starts`,
+`running`, `abandoned` and `run_ms`. Missing ages and percentiles are null.
+
 In visibility-changing replies, `unconsented` (R-BTN-47) is
 `[{dependent, target, tickets: {count, ids}}]`, with each pair's distinct dependent ticket count
 and up to 50 qualified dependent ticket ids. No newly unconsented pairs means an empty list.

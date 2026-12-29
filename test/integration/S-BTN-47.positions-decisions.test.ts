@@ -60,6 +60,50 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect((await w.call(`${path}/end`, { end_reason: `released:cannot-finish:${kind}` })).status).toBe(200);
   }
 
+  it('S-BTN-45: ordinary retry waits for backoff and reaches past 200 paused filings', async () => {
+    for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
+    git.registry = [course(3, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
+      implement: { ...roadmapPr.legs.implement, max_queue: 1 } } } })];
+    git.tickets.get('R')!.rank = 300;
+    for (let i = 0; i < 201; i++) git.add(`NEW-${i}`, { rank: i + 1 });
+    expect((await git.post()).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 2 } }, 'PUT')).status).toBe(200);
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    await fail(w, 'R', 'implement', 'initial-failure');
+    expect((await git.refresh()).status).toBe(200);
+    expect((await w.call('/v1/runner/claim', { request_id: 'during-backoff' })).json.code).toBe('no-eligible-ticket');
+    await setClock(T0 + 2 * MIN);
+    const path = await start(w, 'R', 'implement', 'after-backoff', false);
+    expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
+    expect((await git.refresh()).status).toBe(200);
+    await setClock(T0 + 5 * MIN);
+    expect((await w.call('/v1/runner/claim', { request_id: 'exhausted' })).json.code).toBe('no-eligible-ticket');
+    expect(await rows(`SELECT hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold_reason: 'attempts-exhausted' }]);
+  });
+
+  it('S-BTN-45: closed intake allows exactly the timed continuation through the normal claim path', async () => {
+    for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
+    expect((await git.post()).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    await fail(w, 'R', 'implement', 'initial-failure');
+    git.registry = [course(3, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
+      implement: { ...roadmapPr.legs.implement, max_queue: 1 } } } })];
+    expect((await git.add('NEW').post()).status).toBe(200);
+    await setClock(T0 + MIN);
+    await tick();
+    expect((await w.call('/v1/runner/claim', { request_id: 'too-soon' })).json.code).toBe('no-eligible-ticket');
+    await setClock(T0 + 2 * MIN);
+    await tick();
+    const path = await start(w, 'R', 'implement', 'automatic-retry', false);
+    expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
+    expect((await git.refresh()).status).toBe(200);
+    await setClock(T0 + 5 * MIN);
+    await tick();
+    expect((await w.call('/v1/runner/claim', { request_id: 'no-second-retry' })).json.code).toBe('no-eligible-ticket');
+    expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1 }]);
+  });
+
   it.each(['new hold', 'pre-upgrade hold with pruned events'])('an exhausted leg retries once at the configured age: %s', async (hold) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
