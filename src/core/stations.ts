@@ -139,10 +139,12 @@ export class Stations {
       const next_leg = runnerLeg && (resume || switchExhausted || deferred)
         && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length ? proposed : queued;
       const old = t.next.find((n) => n.leg === next_leg);
-      const readiness = posted.filter((n) => n.leg === next_leg ? matches || next_leg !== queued
+      const readiness = posted.filter((n) => n.leg === next_leg ? (matches || next_leg !== queued)
+        && !(waiting?.reconciles && n.waiting_on === 'exhausted')
         : matches && n.waiting_on !== 'exhausted');
       if (next_leg != null && !readiness.some((n) => n.leg === next_leg)) {
-        readiness.push({ leg: next_leg, state: old?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: old?.waiting_on ?? null });
+        const keep = waiting?.reconciles && old?.waiting_on === 'exhausted' ? undefined : old;
+        readiness.push({ leg: next_leg, state: keep?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: keep?.waiting_on ?? null });
       }
       const bars = given?.bars ?? {};
       this.write(id, g, {

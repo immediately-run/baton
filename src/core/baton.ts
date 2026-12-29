@@ -236,6 +236,7 @@ export class BatonCore {
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
     this.questions = new Questions({ store, restartRuns: (ticket, leg) => this.claims.restartRuns(ticket, leg), now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
       queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => {
+        this.conditions.reconcileNotice(ticket);
         if (this.conditions.dependencyEnded(ticket)) this.conditions.settleDependencies(repositoryOf(ticket), ticket);
         this.noProgress.settle(ticket);
         this.blocks.positionChanged(ticket);
@@ -252,6 +253,7 @@ export class BatonCore {
         this.blocks.positionChanged(id);
       },
       settleDeferredTerminal: (id) => this.claims.clearAutomaticRetry(id),
+      reconcileNotice: (id, issue) => this.conditions.reconcileNotice(id, issue),
       admitsServiceArrival: (repo, key) => Boolean(this.runners.publicKey(key) && !this.admin.humanKeyLine(key)
         && !this.policies.serviceWriterConflict(key) && this.policies.current(repo)?.policy.attestations[ARRIVAL_TYPE]?.includes(`service:${key}`)),
       admits: (repo, type) => this.policies.current(repo)?.policy.attestations[type]?.includes('sync') ?? (type === EVIDENCE_TYPE) });

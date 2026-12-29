@@ -71,7 +71,7 @@ if (leg === 'implement') {
   git('push', 'origin', 'HEAD');
   if (process.env.TEST_FIX_SWITCH_BACK) git('switch', 'main');
 } else if (leg === 'reconcile') {
-  console.log(`delivered ${process.env.TEST_DELIVERED_SHA} fixture change verified`);
+  console.log(process.env.TEST_RECONCILE_UNCHANGED ? 'unchanged fixture evidence weighed' : `delivered ${process.env.TEST_DELIVERED_SHA} fixture change verified`);
 } else if (leg === 'merge') {
   if (process.env.TEST_MERGE_NOT_RUN) { console.error('the merge agent ran'); process.exit(3); }
   if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('The stub owns the home write')) {
