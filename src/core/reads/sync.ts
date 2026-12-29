@@ -103,6 +103,8 @@ export const SYNC_READS: ReadRoute[] = [
 
       // R-BTN-73, R-BTN-94: what Baton sent — the webhook path's last sync dispatch and its
       // 30-second window, and the forge's last refusal of a dispatch inside the window read.
+      // adapter_configured reports registration only, not credential or forge availability.
+      const adapterConfigured = cx.sql<{ present: number }>('SELECT dispatch IS NOT NULL AS present FROM repositories WHERE id = ?', repository)[0]?.present === 1;
       const stamp = cx.sql<{ last_dispatch_at: number }>('SELECT last_dispatch_at FROM webhook_syncs WHERE repository_id = ?', repository)[0] ?? null;
       const window = cx.sql<{ last_dispatch_at: number; trailing_at: number | null }>('SELECT last_dispatch_at, trailing_at FROM webhook_dispatch WHERE repository_id = ?', repository)[0] ?? null;
       // A session's resync is an `admin` event (`act: resync`, B-201); the last one inside the window read.
@@ -149,6 +151,7 @@ export const SYNC_READS: ReadRoute[] = [
           unsigned_control: cx.core.unsignedControlView(now).filter((u) => u.repository_id === repository) },
         dispatch: {
           sync_workflow: repo.sync_workflow || null,
+          adapter_configured: adapterConfigured,
           last_sync_dispatch_at: stamp?.last_dispatch_at ?? null,
           window: window ? { last_dispatch_at: window.last_dispatch_at, trailing_at: window.trailing_at } : null,
           last_resync_request_at: asked?.at ?? null,

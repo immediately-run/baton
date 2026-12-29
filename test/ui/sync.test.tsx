@@ -36,7 +36,7 @@ const view = (over: Partial<SyncView> = {}): SyncView => ({
   head: { sha: SHA, parent_sha: null, received_at: NOW - 120_000, ticket_count: 241, observation: 7, source: { kind: 'markdown', versions: null } },
   observation: { last: 7, last_handed_out: 7, outstanding: null },
   last_post: { at: NOW - 120_000, sha: SHA, accepted: true },
-  dispatch: { sync_workflow: '.github/workflows/baton-sync.yml', last_sync_dispatch_at: NOW - 300_000, window: null, last_resync_request_at: null, last_refusal: null },
+  dispatch: { sync_workflow: '.github/workflows/baton-sync.yml', adapter_configured: true, last_sync_dispatch_at: NOW - 300_000, window: null, last_resync_request_at: null, last_refusal: null },
   held: [], mode: { mode: 'cut-over', cutover_at: NOW - 86_400_000 },
   adoptions: [], discrepancies: { since: NOW - 7 * 86_400_000, by_kind: {}, rows: [], truncated: false },
   allowed: ['repo.resync'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, ...over,
@@ -65,7 +65,8 @@ describe('the Sync screen (B-220)', () => {
     expect(summary.textContent).toContain('already underway');
     expect(summary.textContent).toContain(`refused to start a sync 1 min ago · ${HOSTILE}`);
     expect(summary.querySelector('img')).toBeNull();
-    expect(summary.textContent).toContain('Resync asks the forge to start');
+    expect(summary.textContent).toContain('Resync records a request for a fresh update');
+    expect(summary.textContent).toContain('Baton also tries to start the workflow through the forge when dispatch is available');
     fireEvent.click(within(summary).getByText('Snapshot details'));
     expect(within(summary).getByText(SHA)).toBeDefined();
     routes[PATH] = view({ sync_wanted_at: NOW - 3 * 60_000, allowed: [] });
@@ -87,8 +88,54 @@ describe('the Sync screen (B-220)', () => {
     }));
     const summary = await screen.findByRole('region', { name: 'Sync status' });
     expect(summary.textContent).toContain('refused to start the unblocked workflow 1 min ago');
-    expect(summary.textContent).toContain('Resync records a request');
+    expect(summary.textContent).toContain('Baton needs a forge credential to start the workflow');
     expect(summary.textContent).not.toContain('refused to start a sync');
+  });
+
+  it.each([
+    [false, 'Baton has no dispatch adapter configured to start the workflow.'],
+    [undefined, 'This read does not report whether Baton is configured to start the workflow.'],
+  ])('S-BTN-281: explains Resync when adapter registration is %s', async (adapter_configured, message) => {
+    draw(view({ dispatch: { ...view().dispatch, adapter_configured } }));
+    const summary = await screen.findByRole('region', { name: 'Sync status' });
+    expect(summary.textContent).toContain('Resync records a request for a fresh update');
+    expect(summary.textContent).toContain(message);
+    expect(summary.textContent).not.toContain('Baton also tries to start');
+    expect(within(summary).getByRole('button', { name: 'Resync' })).toBeDefined();
+  });
+
+  it('S-BTN-281: keeps the last successful Sync read on refresh failure, but not on a scope refusal', async () => {
+    const { routes, store } = draw(view({ held, allowed: ['repo.resync', 'repo.accept-post'] }));
+    await screen.findByRole('button', { name: 'Resync' });
+    routes[PATH] = () => refuse('internal', 'Temporary failure', 503);
+    await act(() => store.refresh());
+    expect(screen.getByText(/Sync could not be refreshed \(last successful read\)/)).toBeDefined();
+    expect(screen.getByRole('region', { name: 'Sync status' }).textContent).toContain('Source updateAccepted 2 min ago');
+    expect(screen.getByRole('button', { name: 'Resync' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Accept held post · feedbeef' })).toBeDefined();
+    routes[PATH] = view({ head: null });
+    await act(() => store.refresh());
+    expect(screen.queryByText(/Sync could not be refreshed/)).toBeNull();
+    expect(screen.getByRole('region', { name: 'Sync status' }).textContent).toContain('No source update accepted yet');
+    routes[PATH] = () => refuse('forbidden');
+    await act(() => store.refresh());
+    expect(screen.getByText('This repository is not yours or does not exist')).toBeDefined();
+    expect(screen.queryByRole('region', { name: 'Sync status' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Resync' })).toBeNull();
+  });
+
+  it('S-BTN-281: does not infer a pending hold or a refusal from omitted post statuses', async () => {
+    const { accepted_at: _omitted, ...partial } = held[0];
+    draw(view({ held: [partial], allowed: ['repo.accept-post'], last_post: { at: NOW, sha: HELD, code: 'snapshot-rejected' } }));
+    const lastPost = await screen.findByRole('region', { name: 'Last post' });
+    expect(within(lastPost).getByText('Post status unknown')).toBeDefined();
+    expect(lastPost.textContent).not.toContain('refused and held');
+    expect(lastPost.textContent).not.toContain('a rewritten history is held');
+    expect(within(lastPost).getByText('Full post commit').closest('details')?.closest('p')).toBeNull();
+    const heldPosts = screen.getByRole('region', { name: 'Held posts' });
+    expect(within(heldPosts).getByText('Acceptance unknown')).toBeDefined();
+    expect(heldPosts.textContent).not.toContain('automatic acceptance');
+    expect(within(heldPosts).queryByRole('button')).toBeNull();
   });
 
   it('S-BTN-281: distinguishes two pending commits with the same prefix and sends the selected one', async () => {

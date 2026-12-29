@@ -11,6 +11,10 @@ after refresh. A refused `unblocked` workflow does not imply a failed sync.
 Explain what Resync requests, keep full commits available and distinguish pending
 and accepted histories even with identical short commit prefixes. Show an unclassified
 discrepancy with its event id and age. Preserve missing values on partial or older reads.
+With a workflow but no dispatch adapter, Resync still records the request and does
+not start the workflow. Omitted post statuses remain unknown, with no acceptance
+control or timing for an unknown hold. A transient refresh failure labels the last
+successful read without removing it; a scope refusal still hides it.
 An observed CLI `0.1.17` exceeds advice `0.1.5` and needs no downgrade. Compare
 prereleases and build metadata by semver, distinguish advisory and required updates
 and withhold comparisons that lack a valid version on either side.

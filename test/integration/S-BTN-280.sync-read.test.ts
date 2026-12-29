@@ -19,8 +19,8 @@
 import { describe, it, expect, expectTypeOf, beforeEach } from 'vitest';
 import { logEvent } from '../../src/core/db';
 import type { History } from '../../src/core/history';
-import { rows, setClock, syncCall, withCore } from '../helpers';
-import { fixture, MIN, readAs, readSession, T0, type Fixture, type Json } from '../lib/needsYouFixture';
+import { keyCall, rows, setClock, syncCall, withCore } from '../helpers';
+import { fixture, MIN, postSession, readAs, readSession, T0, type Fixture, type Json } from '../lib/needsYouFixture';
 
 let f: Fixture;
 const PATH = '/v1/repositories/docs/sync';
@@ -39,7 +39,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     expect(res.json.mode).toEqual({ mode: 'cut-over', cutover_at: T0 });
     expect(res.json.observation).toEqual({ last: res.json.head.observation, last_handed_out: res.json.head.observation, outstanding: null });
     expect(res.json.last_post).toEqual({ at: T0, sha: f.git.head, accepted: true });
-    expect(res.json.dispatch).toMatchObject({ sync_workflow: expect.any(String), last_resync_request_at: null, last_refusal: null });
+    expect(res.json.dispatch).toMatchObject({ sync_workflow: expect.any(String), adapter_configured: true, last_resync_request_at: null, last_refusal: null });
     expect(res.json.not_built).toMatchObject({ force_resync: 'R-BTN-11' });
     // Both hosts exercise the enforced TEST_MIN_CLIENT from vitest.config.ts.
     expect(res.json.sync_client).toMatchObject({ min: '0.1.4', recommended: '0.1.5' });
@@ -54,6 +54,23 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     // ops has never posted, and has not cut over.
     const ops = (await readSession(f.cookie, '/v1/repositories/ops/sync')).json;
     expect([ops.head, ops.mode, ops.last_post, ops.held]).toEqual([null, { mode: 'shadow', cutover_at: null }, null, []]);
+  });
+
+  it('S-BTN-281: Resync records a request even with a workflow but no dispatch adapter', async () => {
+    expect((await keyCall(f.admin, '/v1/admin/repositories', { id: 'ops', dispatch: null })).status).toBe(200);
+    const path = '/v1/repositories/ops/sync';
+    const before = (await readSession(f.cookie, path)).json;
+    expect(before.dispatch).toMatchObject({ adapter_configured: false, sync_workflow: '.github/workflows/baton-sync.yml' });
+    expect(before.diagnostics.forge_secret_missing).not.toContainEqual(expect.objectContaining({ use: 'dispatch' }));
+    expect(before.allowed).toContain('repo.resync');
+    expect(before.sync_wanted_at).toBeNull();
+    await setClock(T0 + MIN);
+    expect((await postSession(f.cookie, '/v1/repositories/ops/resync', { repository: 'ops' })).status).toBe(200);
+    const after = (await readSession(f.cookie, path)).json;
+    expect(after.sync_wanted_at).toBe(T0 + MIN);
+    expect(after.head).toBeNull();
+    expect(after.dispatch).toMatchObject({ last_sync_dispatch_at: null, window: null, last_refusal: null });
+    expect((await readSession(f.cookie, PATH)).json.dispatch.adapter_configured).toBe(true);
   });
 
   it('S-BTN-281: the first outstanding request is scoped to its repository and independent of the snapshot time', async () => {

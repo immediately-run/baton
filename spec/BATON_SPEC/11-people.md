@@ -838,10 +838,13 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   Sync (S-BTN-281) separates that update from the first outstanding request
   (`sync_wanted_at`, R-BTN-94), a delay (`diagnostics.sync_late`), the outstanding
   observation number (R-BTN-62) and the last dispatch refusal in the selected window.
-  Name the refused workflow when known. Resync (`repo.resync`) requests the sync
-  workflow; it cannot force acceptance. Explain held history, distinguish accepted
-  posts from pending ones and retain exact commits and counters. Identify discrepancies
-  without a known kind or comparison by event and time. Missing evidence stays unknown.
+  Name the refused workflow when known. Explain that Resync (`repo.resync`) records a
+  request (R-BTN-94), can ask the forge to start the workflow when dispatch is available,
+  and cannot force acceptance. Distinguish an absent adapter (`dispatch.adapter_configured`
+  is false), missing credentials and unknown dispatch configuration. Explain held history,
+  distinguish accepted posts from pending ones and retain exact commits and counters.
+  Identify discrepancies without a known kind or comparison by event and time. Missing
+  evidence stays unknown.
   Compare the observed sync CLI (`sync_client.version`) independently with the enforced
   minimum (`min`) and advisory `recommended` using R-BTN-197. A higher observed version
   needs no downgrade to match a recommendation.

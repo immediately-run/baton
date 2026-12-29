@@ -21,7 +21,7 @@ import { ExtLink } from '../../lib/links';
 import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
 import type { RepoRow } from '../../lib/types';
-import { Badge, Band, Empty, KeyValues, Mono, PageHeader, RelTime, Section, StatusMark, Tabs, UtcTime, useClock } from '../../lib/ui';
+import { Badge, Band, Empty, ErrorNote, KeyValues, Mono, PageHeader, RelTime, Section, StatusMark, Tabs, UtcTime, useClock } from '../../lib/ui';
 import { Allocation, SyncClient, SyncSummary } from './SyncStatus';
 import type { ScreenProps } from '../contract';
 import { CardTable, queryOf, withQuery } from '../conditions/kit';
@@ -35,15 +35,16 @@ export interface SyncView {
   sync_wanted_at?: number | null;
   head: { sha: string; parent_sha: string | null; received_at: number | null; ticket_count: number | null; observation: number; source: { kind: string; versions: string | null } | null } | null;
   observation: { last: number; last_handed_out: number; outstanding: { number: number; handed_out_at: number; age_s: number; void: boolean } | null };
-  last_post: { at: number; sha: string | null; accepted: boolean; code?: string } | null;
+  last_post: { at: number; sha: string | null; accepted?: boolean; code?: string } | null;
   dispatch: {
     sync_workflow: string | null;
+    adapter_configured?: boolean;
     last_sync_dispatch_at: number | null;
     window: { last_dispatch_at: number; trailing_at: number | null } | null;
     last_resync_request_at: number | null;
     last_refusal: { at: number; workflow: unknown; reason: unknown } | null;
   };
-  held: { sha: string; parent_sha: string | null; head_sha: string | null; ticket_count: number; received_at: number; auto_accept_at: number; accepted_at: number | null }[];
+  held: { sha: string; parent_sha: string | null; head_sha: string | null; ticket_count: number; received_at: number; auto_accept_at: number; accepted_at?: number | null }[];
   mode?: { mode: string; cutover_at: number | null };
   adoptions?: Record<string, unknown>[];
   discrepancies: { since: number; by_kind: Record<string, number>; rows: Discrepancy[]; truncated: boolean };
@@ -140,6 +141,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
   const kinds = Object.entries(disc.by_kind ?? {});
   const d = data.dispatch ?? ({} as SyncView['dispatch']);
   const dispatchBlocked = data.diagnostics?.forge_secret_missing?.some(issue => issue.use === 'dispatch');
+  const postAccepted = data.last_post?.accepted;
   const diagnostics = Object.entries(data.diagnostics ?? {}).filter(([kind, items]) =>
     kind !== 'sync_late' && Array.isArray(items) && items.length);
   return (
@@ -172,10 +174,13 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
           </details>
         </>}
         <div className="sync-line">
-          <p className="sync-grow">{d.sync_workflow === undefined ? 'Sync workflow information unavailable.'
+          <p className="sync-grow">Resync records a request for a fresh update. Only an accepted snapshot updates the source shown here.{' '}
+            {d.sync_workflow === undefined ? 'Sync workflow information unavailable.'
             : d.sync_workflow === null ? 'No sync workflow is registered for Baton to start.'
-            : dispatchBlocked ? 'Resync records a request. Baton needs a forge credential to start the workflow.'
-            : 'Resync asks the forge to start the sync workflow. Only an accepted snapshot updates the source shown here.'}</p>
+            : d.adapter_configured === false ? 'Baton has no dispatch adapter configured to start the workflow.'
+            : dispatchBlocked ? 'Baton needs a forge credential to start the workflow.'
+            : d.adapter_configured === true ? 'Baton also tries to start the workflow through the forge when dispatch is available.'
+            : 'This read does not report whether Baton is configured to start the workflow.'}</p>
           <Controls view="repository/sync" allowed={only(data.allowed, 'repo.resync')} target={{ repository }} label="Resync" />
         </div>
       </Section>
@@ -219,15 +224,18 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
 
       <Section title="Last post" hint="The most recent snapshot submission Baton judged.">
         {data.last_post ? (
-          <p className="sync-line">
-            <StatusMark tone={data.last_post.accepted ? 'ok' : 'warn'} label={data.last_post.accepted ? 'accepted' : 'refused and held'} />
+          <div className="sync-line">
+            <StatusMark tone={postAccepted === true ? 'ok' : postAccepted === false ? 'warn' : 'mut'}
+              label={postAccepted === true ? 'accepted' : postAccepted === false ? 'refused and held' : 'Post status unknown'} />
             <Sha sha={data.last_post.sha} row={row} />
             {data.last_post.sha && <details className="sync-details">
               <summary>Full post commit</summary><Text mono value={data.last_post.sha} />
             </details>}
             <RelTime at={data.last_post.at} />
-            {data.last_post.code ? <span><Text mono value={data.last_post.code} /> — a rewritten history is held until it is accepted, or for 24 hours</span> : null}
-          </p>
+            {data.last_post.code ? <span><Text mono value={data.last_post.code} />
+              {postAccepted === false && data.last_post.code === 'snapshot-rejected' ? ' — a rewritten history is held until it is accepted, or for 24 hours' : null}
+            </span> : null}
+          </div>
         ) : <Empty>{data.last_post === null ? 'No post is recorded.' : 'Last post unavailable.'}</Empty>}
         <p className="mut">A post refused before it was judged — a lost race, a stale observation — leaves no record here.</p>
       </Section>
@@ -242,13 +250,16 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
         ]} />
       </Section>
 
-      <Section title="Held posts" count={Array.isArray(data.held) ? held.length : undefined} tone={held.some(h => h.accepted_at == null) ? 'warn' : 'mut'} hint="Baton keeps the current snapshot while rewritten history awaits acceptance.">
+      <Section title="Held posts" count={Array.isArray(data.held) ? held.length : undefined} tone={held.some(h => h.accepted_at === null) ? 'warn' : 'mut'} hint="Baton keeps the current snapshot while rewritten history awaits acceptance.">
         <p>Resync cannot force a history change (<Mono>{data.not_built?.force_resync ?? 'R-BTN-11'}</Mono>). Accepting a held post lets the next sync use that history.</p>
         {held.length === 0 ? <Empty>{Array.isArray(data.held) ? 'No post is held.' : 'Held posts unavailable.'}</Empty> : (
           <ul className="needs-list">
             {held.map((h) => (
               <li className="needs-row" key={textOf(h.sha)}>
-                <span className="needs-kind tone-warn"><span className="needs-glyph" aria-hidden="true">‖</span><span>{h.accepted_at != null ? 'Accepted' : 'Held'}</span></span>
+                <span className={`needs-kind ${h.accepted_at === undefined ? 'tone-mut' : 'tone-warn'}`}>
+                  <span className="needs-glyph" aria-hidden="true">{h.accepted_at === undefined ? '?' : '‖'}</span>
+                  <span>{h.accepted_at === undefined ? 'Acceptance unknown' : h.accepted_at === null ? 'Held' : 'Accepted'}</span>
+                </span>
                 <div className="needs-main">
                   <div className="needs-title"><Sha sha={h.sha} row={row} /> over <Sha sha={h.head_sha} row={row} /> · <Text value={h.ticket_count} /> tickets</div>
                   <details className="sync-details"><summary>Commits for <Text mono value={heldName(h.sha)} /></summary>
@@ -256,9 +267,9 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
                   </details>
                   <div className="needs-detail">
                     <span>received <RelTime at={h.received_at} /></span>
-                    {h.accepted_at != null
-                      ? <span>accepted <RelTime at={h.accepted_at} /> — the sync’s next post of it becomes the head</span>
-                      : <span>automatic acceptance <RelTime at={h.auto_accept_at} /> (<UtcTime at={h.auto_accept_at} />)</span>}
+                    {h.accepted_at === null
+                      ? <span>automatic acceptance <RelTime at={h.auto_accept_at} /> (<UtcTime at={h.auto_accept_at} />)</span>
+                      : h.accepted_at !== undefined ? <span>accepted <RelTime at={h.accepted_at} /> — the sync’s next post of it becomes the head</span> : null}
                   </div>
                 </div>
                 <div className="needs-act sync-accept">
@@ -326,8 +337,11 @@ export function SyncScreen({ params, repository: row }: ScreenProps) {
     <>
       <PageHeader title="Sync" sub="What Baton received from the ticket source and what is still waiting." />
       <ReadGate read={read} entity="repository" id={repository}>
-        {(data) => data.repository === repository && !read.error
-          ? <Body data={data} repository={repository} row={row} window={window} onWindow={onWindow} />
+        {(data) => data.repository === repository
+          ? <>
+            {read.error && <ErrorNote error={read.error} what="Sync could not be refreshed (last successful read)" />}
+            <Body data={data} repository={repository} row={row} window={window} onWindow={onWindow} />
+          </>
           : <p role="alert">Sync status unavailable for this repository.</p>}
       </ReadGate>
     </>
