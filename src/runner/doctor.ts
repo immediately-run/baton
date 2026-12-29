@@ -121,8 +121,10 @@ async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, 
     authenticationFailure: (file, status) => { failures.push({ file, status }); },
   })).catch(() => undefined);
   add('executor pin', !!executor, undefined, `Verify the bundle and its sha256 pin; see ${GUIDE}`);
-  const selected = new Set(capabilities);
-  const hostNames = new Set(capabilities.filter((name) => !executor?.provides.includes(name)));
+  // `--capabilities` narrows what the runner will declare, so a granted name outside it is not this
+  // run's to prove. What the executor provides is stated beside the declaration, never narrowed.
+  const selected = new Set(capabilities.filter((name) => !options.capabilities || options.capabilities.includes(name) || executor?.provides.includes(name)));
+  const hostNames = new Set([...selected].filter((name) => !executor?.provides.includes(name)));
   await checks?.refresh(() => performance.now(), true, hostNames);
   for (const name of selected) {
     let ok: boolean | undefined;

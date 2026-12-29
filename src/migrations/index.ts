@@ -11,6 +11,10 @@ import dibberVersions from './0220_dibber_versions.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
 import courseMetrics from './0218_course_metrics.sql';
 import recovery from './0221_recovery.sql';
+import pendingAnswerId from './0222_pending_answer_id.sql';
+import stationWaits from './0224_station_waits.sql';
+import { settleStationWaits, STATION_WAITS_MIGRATION } from '../core/stationWaits';
+import { PENDING_ANSWER_ID_MIGRATION } from '../core/questions';
 import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import { DIBBER_VERSIONS_MIGRATION } from '../core/instanceSettings';
@@ -445,4 +449,6 @@ export const MIGRATIONS: Migration[] = [
   { id: CLEAR_HELD_POSITIONS_MIGRATION, sql: clearHeldPositions },
   { id: DIBBER_VERSIONS_MIGRATION, sql: dibberVersions },
   { id: 221, sql: recovery },
+  { id: PENDING_ANSWER_ID_MIGRATION, sql: pendingAnswerId },
+  { id: STATION_WAITS_MIGRATION, sql: stationWaits, backfill: (store, _random, now) => settleStationWaits(store, now(), true) },
 ];

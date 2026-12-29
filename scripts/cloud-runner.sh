@@ -1,46 +1,63 @@
 #!/usr/bin/env bash
-# cloud-runner.sh — make this Claude Code cloud session the host of a Baton process-mode runner
-# (B-115; BATON_SPEC §8.1: a host of kind `cloud` is a Claude Code cloud container, its key the
-# environment secret BATON_KEY, every container heartbeating under BATON_HOSTNAME). A cloud
-# container holds everything a process-mode runner needs (§8.3 R-BTN-107: a leg is a child
-# process; the leg's agent is a headless `claude -p`) except the means to stay up — only the
-# model in the session can keep the session alive. So the work splits by who can do it: this
-# script is the deterministic half, whose checks pass or fail — preflight, then start
-# `baton run --harness claude-code` detached and return. The hosting half — re-arming a watcher
-# under the harness's 2-hour background-task cap, never doing a leg, stopping on request — is
-# the skill that runs this script: skills/baton-cloud-runner/SKILL.md, linked into a consuming
-# repository's .claude/skills/ from node_modules/@immediately-run/baton/skills/.
+# cloud-runner.sh — make this Claude Code cloud session the host of one short run of a Baton
+# process-mode runner (B-115, B-716; BATON_SPEC §8.1: a host of kind `cloud`, every container
+# heartbeating under BATON_HOSTNAME). This script is the deterministic half: preflight, then
+# start `baton run` detached and return. The runner ends by itself, when Baton has had nothing
+# for it for a while or at its end time. The hosting half — watching until it exits and
+# reporting what it did — is the skill that runs this script:
+# skills/baton-cloud-runner/SKILL.md, linked into a consuming repository's .claude/skills/ from
+# node_modules/@immediately-run/baton/skills/.
 #
-# Usage: scripts/cloud-runner.sh [--home <checkout>] [--check]
+# Usage: scripts/cloud-runner.sh [--home <checkout>] [--legs a,b] [--exit-when-idle-s <seconds>]
+#                                [--until <instant>] [--check]
 #
 #   --home   the checkout the runner works in (default: the working directory). One runner per
 #            checkout — `baton run` takes the checkout's lock (R-BTN-131) and refuses a second.
-#   --check  run the preflight and print what would start; nothing runs, nothing is written.
+#   --legs   the legs it takes (default: run-tests, the one create-pr leg that starts no agent).
+#            With only run-tests the preflight asks for no model and the runner declares
+#            create-pr alone. With any other leg the runner declares the grant and the preflight
+#            checks all of it. Only llm-call has a model check built in: an inference:* name with
+#            no check in runner.json is reported as unchecked, which is not a pass.
+#   --exit-when-idle-s   leave once Baton has had nothing to claim for this long (default: 300)
+#   --until  take no new claim from this instant on, an ISO timestamp with a time zone (default:
+#            four hours from now). A leg in flight finishes.
+#   --check  run the preflight and print what would start; nothing starts, nothing is kept.
 #
-# Environment (the cloud environment's secrets, §8.1; the owner registers the machine key and
-# adds them — `baton runner register --token` is never run here: the container is reclaimed, and
-# a key generated inside it with it, the ticket's Do not):
-#   BATON_KEY or BATON_KEY_FILE   the registered machine key (BATON_KEY is the cloud spelling)
+# Environment (the cloud environment's, set by its owner — `baton runner register --token` is
+# never run here: the container is reclaimed, and a key generated inside it with it):
+#   BATON_KEY_FILE, BATON_KEY or BATON_TOKEN   the runner's credential, the first one set. Where
+#                                the environment's proxy adds the real one to requests to Baton,
+#                                BATON_TOKEN is a placeholder and the session never holds a key.
+#                                Make it no ordinary word: its value is masked in leg output.
 #   BATON_HOSTNAME               the name the key is registered under, shared by every container
 #   CLAUDE_CODE_SESSION_ID       this session's id — the runner's session_name (R-BTN-3)
-#   GH_TOKEN                     the GitHub write identity a leg's PRs and comments need
-#                                (R-BTN-144 keeps forge credentials in a leg's environment)
+#   GH_TOKEN                     the GitHub identity a leg reads and writes with (R-BTN-144 keeps
+#                                forge credentials in a leg's environment)
 #   BATON_URL                    the Baton instance (default: production)
-#
-# The cloud runner is configured for llm-call and create-pr; doctor checks its grant.
+#   BATON_CONFIG                 this host's runner.json, if it keeps one elsewhere than
+#                                ~/.config/baton/runner.json. A host that has a runner.json runs
+#                                with it as it stands; otherwise this script writes its own.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HOME_DIR="$PWD"
+LEGS="run-tests"
+IDLE_S=300
+UNTIL=""
 CHECK_ONLY=0
 
 die() { echo "cloud-runner: $*" >&2; exit 2; }
 note() { echo "cloud-runner: $*"; }
+# The runner starts in the home checkout, so a path given relative to this directory is resolved here.
+absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$PWD/$1" ;; esac; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --home) HOME_DIR="${2:?--home needs a path}"; shift 2 ;;
+    --legs) LEGS="${2:?--legs needs a list}"; shift 2 ;;
+    --exit-when-idle-s) IDLE_S="${2:?--exit-when-idle-s needs a number of seconds}"; shift 2 ;;
+    --until) UNTIL="${2:?--until needs an instant}"; shift 2 ;;
     --check) CHECK_ONLY=1; shift ;;
     *) die "unknown flag: $1 (see the header of this script)" ;;
   esac
@@ -52,6 +69,12 @@ done
 [ -z "${BATON_PARENT:-}" ] || die "this shell is a baton leg session (BATON_PARENT is set): a leg never claims — run the script from the session itself, not from inside a leg"
 
 # The identity (§8.1): the credential, the hostname it is registered under, the session's name.
+# The order is the CLI's own (envAuth). A variable is named here, never its value (R-BTN-144).
+if [ -n "${BATON_KEY_FILE:-}" ]; then BATON_KEY_FILE="$(absolute "$BATON_KEY_FILE")"; export BATON_KEY_FILE; CRED="BATON_KEY_FILE ($BATON_KEY_FILE)"
+elif [ -n "${BATON_KEY:-}" ]; then CRED="BATON_KEY (the cloud environment's secret)"
+elif [ -n "${BATON_TOKEN:-}" ]; then CRED="BATON_TOKEN (it may be a placeholder: a cloud environment's proxy can add the real credential to requests to Baton)"
+else die "no credential: BATON_KEY_FILE, BATON_KEY and BATON_TOKEN are all unset — the environment's owner sets one; where its proxy adds the credential, BATON_TOKEN set to any distinctive placeholder will do"
+fi
 [ -n "${BATON_HOSTNAME:-}" ] || die "BATON_HOSTNAME is not set — the name the key is registered under, shared by every container of this cloud environment (§8.1)"
 SESSION="${CLAUDE_CODE_SESSION_ID:-}"
 [ -n "$SESSION" ] || die "CLAUDE_CODE_SESSION_ID is not set — it is the runner's session_name (R-BTN-3: the harness's session id)"
@@ -61,10 +84,21 @@ case "$SESSION" in
 esac
 [ "${#SESSION}" -le 128 ] || die "CLAUDE_CODE_SESSION_ID is longer than a session_name's 128 characters (R-BTN-3)"
 
-# The tools the preflight and the launch need (claude and gh are checked by their own probes).
+# The tools the preflight and the launch need (the agent and gh are checked by the doctor).
 for tool in git node setsid; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH — the cloud container needs it"
 done
+
+# The run's bounds, checked here so --check finds a bad one too (baton run checks the rest).
+[[ "$IDLE_S" =~ ^[0-9]{1,5}$ && $((10#$IDLE_S)) -le 86400 ]] || die "--exit-when-idle-s: an integer from 0 to 86400 (got: $IDLE_S)"
+LEGS="${LEGS//[[:space:]]/}"
+[[ "$LEGS" =~ ^[a-z][a-z0-9-]{0,39}(,[a-z][a-z0-9-]{0,39}){0,49}$ ]] || die "--legs: 1 to 50 comma-separated leg names (got: $LEGS)"
+UNTIL="$(node -e '
+  const given = process.argv[1];
+  const at = given === "" ? Date.now() + 4 * 3600_000 : /(?:Z|[+-]\d\d:\d\d)$/i.test(given) ? Date.parse(given) : NaN;
+  if (!(at > Date.now())) process.exit(1);
+  process.stdout.write(given || new Date(at).toISOString());
+' "$UNTIL")" || die "--until: an ISO timestamp with a time zone, still ahead (got: $UNTIL)"
 
 # The CLI this script starts: a checkout runs cli/baton.mjs, the installed package dist/baton.mjs.
 if [ -f "$ROOT/cli/baton.mjs" ]; then CLI="$ROOT/cli/baton.mjs"
@@ -74,6 +108,7 @@ fi
 
 # The home checkout: a clean clone of the registered repository — legs run in its working tree
 # (R-BTN-131), so uncommitted changes are the next leg's to trip over.
+HOME_DIR="$(absolute "$HOME_DIR")"
 [ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "home: $HOME_DIR is not a git checkout"
 STATUS="$(git -C "$HOME_DIR" status --porcelain 2>&1)" || die "home: git cannot read $HOME_DIR ($STATUS)"
 [ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first"
@@ -84,11 +119,7 @@ if [ -n "${BATON_REPOSITORY:-}" ] && [ "$BATON_REPOSITORY" != "$REPOSITORY" ]; t
   die "home: origin ($ORIGIN) is a clone of $REPOSITORY, but BATON_REPOSITORY names $BATON_REPOSITORY — the checkout and the registered repository differ"
 fi
 
-CAPS="llm-call,create-pr"
-node "$CLI" doctor --role runner --harness claude-code --home "$HOME_DIR" --repository "$REPOSITORY" \
-  --hostname "$BATON_HOSTNAME" --capabilities "$CAPS" || die "runner preflight failed — see the doctor report"
-
-# ---- the pid and log this run owns (the skill's watcher reads both) ---------------------------
+# ---- the pid, log and runner.json this run owns (the skill's watcher reads the first two) ------
 CACHE="$HOME/.cache/immediately-run/baton/cloud-runner"
 LOG="$CACHE/runner.log"
 PIDFILE="$CACHE/runner.pid"
@@ -100,34 +131,70 @@ if [ -f "$PIDFILE" ]; then
   note "replacing a stale pid file (pid ${OLD_PID:-?} is not running)"
 fi
 
+# The host's configuration (R-BTN-144). A runner.json the host already has is its owner's: this
+# run uses it as it stands, and the doctor names what its mask_env lacks. Without one, the script
+# writes its own, naming every variable of this session the CLI takes for a secret (the endings
+# are mask.ts's namesASecret; a test holds the two together). It is written outside the cache
+# first, so --check leaves nothing behind.
+CONFIG="$(absolute "${BATON_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/baton/runner.json}")"
+OWN_CONFIG=""
+if [ -z "${BATON_CONFIG:-}" ] && [ ! -e "$CONFIG" ]; then
+  OWN_CONFIG="$CACHE/runner.json"
+  DRAFT_DIR="$(mktemp -d)"
+  trap 'rm -rf "$DRAFT_DIR"' EXIT
+  CONFIG="$DRAFT_DIR/runner.json"
+  node -e '
+    const secret = (name) => name === "PGPASSWORD" || /_(?:KEY|TOKEN|SECRET|PASSWORD|PAT)$/.test(name);
+    const mask_env = Object.keys(process.env).filter((name) => process.env[name] && secret(name)).sort();
+    process.stdout.write(JSON.stringify({ mask_env }, null, 2) + "\n");
+  ' >"$CONFIG" || die "could not write this run's runner.json"
+fi
+
+# What the runner declares, and so what the doctor proves. run-tests is the one leg of create-pr
+# that starts no agent. The course cannot say so: reconcile starts one and requires no model.
+CAPS=(--capabilities create-pr)
+DECLARES="create-pr (run-tests starts no agent, so no model is required)"
+for leg in ${LEGS//,/ }; do
+  if [ "$leg" != run-tests ]; then CAPS=(); DECLARES="what the key is granted ($leg may start an agent)"; fi
+done
+
+node "$CLI" doctor --role runner --harness claude-code --home "$HOME_DIR" --repository "$REPOSITORY" \
+  --hostname "$BATON_HOSTNAME" --config "$CONFIG" ${CAPS[@]+"${CAPS[@]}"} || die "runner preflight failed — see the doctor report"
+
+RUN=(run --harness claude-code --home "$HOME_DIR" --repository "$REPOSITORY" --hostname "$BATON_HOSTNAME"
+  --session "$SESSION" --config "${OWN_CONFIG:-$CONFIG}" --legs "$LEGS" --exit-when-idle-s "$IDLE_S" --until "$UNTIL"
+  ${CAPS[@]+"${CAPS[@]}"})
+
 note "home:         $HOME_DIR (a clean clone of $ORIGIN)"
-CRED="BATON_KEY (the cloud environment's secret)"
-[ -z "${BATON_KEY_FILE:-}" ] || CRED="BATON_KEY_FILE ($BATON_KEY_FILE)"
 note "credential:   $CRED"
 note "hostname:     $BATON_HOSTNAME (must match the grant; every container of this environment shares it)"
 note "session:      $SESSION (CLAUDE_CODE_SESSION_ID — the runner's session_name, R-BTN-3)"
 note "repository:   $REPOSITORY"
-note "capabilities: $CAPS (cloud runner declaration)"
+note "legs:         $LEGS"
+note "ends:         after $IDLE_S s with nothing to claim, or at $UNTIL; a leg in flight finishes first"
+note "declares:     $DECLARES"
+if [ -n "$OWN_CONFIG" ]; then note "runner.json:  $OWN_CONFIG (this script's own: the names of the session's secret variables, no values)"
+else note "runner.json:  $CONFIG (this host's, used as it stands)"
+fi
 note "pid and log:  $PIDFILE / $LOG"
 
 if [ "$CHECK_ONLY" = 1 ]; then
-  note "--check: preflight passed; would run: node $CLI run --harness claude-code --home $HOME_DIR --repository $REPOSITORY --hostname $BATON_HOSTNAME --session $SESSION --capabilities $CAPS"
+  note "--check: preflight passed; would run: node $CLI ${RUN[*]}"
   exit 0
 fi
 
 # ---- start, detached (§8.3's runner as its own session; the skill's watcher keeps it company) --
-# The runner is NOT the harness's background task — the 2-hour cap must never kill a leg in
-# flight (the ticket's Do not) — so it leaves this process's session and outlives this script.
+# The runner is NOT the harness's background task — a limit on those must never kill a leg in
+# flight — so it leaves this process's session and outlives this script.
 mkdir -p "$CACHE"
+[ -z "$OWN_CONFIG" ] || mv -f "$CONFIG" "$OWN_CONFIG"
 cd "$HOME_DIR"
 # A shell launched from a leg would carry its BATON_* leg environment down to the runner; only
 # the credential, the endpoints and the identity pass through (start-runner.sh's scrub).
 setsid nohup env -u BATON_COURSE -u BATON_LEG -u BATON_INSTRUCTIONS -u BATON_TICKET_FILE \
     -u BATON_ANSWER -u BATON_VERDICT -u BATON_AGENT_COMMAND -u BATON_TAKEN \
     -u BATON_ADVICE -u BATON_STATE \
-    node "$CLI" run --harness claude-code --home "$HOME_DIR" --repository "$REPOSITORY" \
-    --hostname "$BATON_HOSTNAME" --session "$SESSION" --capabilities "$CAPS" \
-    >"$LOG" 2>&1 </dev/null &
+    node "$CLI" "${RUN[@]}" >"$LOG" 2>&1 </dev/null &
 RUNNER=$!
 echo "$RUNNER" >"$PIDFILE"
 
@@ -135,9 +202,11 @@ echo "$RUNNER" >"$PIDFILE"
 # here, with the log's last lines, rather than leaving a watcher to find a pid that never lived.
 sleep 1
 if ! kill -0 "$RUNNER" 2>/dev/null; then
-  tail -n 20 "$LOG" >&2 || true
   rm -f "$PIDFILE"
+  # With a short idle limit a runner can be done already: exit 0 is an end, not a death.
+  if wait "$RUNNER"; then note "the runner has already finished; its log is $LOG"; exit 0; fi
+  tail -n 20 "$LOG" >&2 || true
   die "the runner died at once (pid $RUNNER) — its last log lines are above"
 fi
 note "the runner is pid $RUNNER, detached; the log's first lines show the heartbeat — 'forbidden' there means the key, the hostname or the grant does not match (runbook step 5)"
-note "the session's skill (baton-cloud-runner) watches the pid and stops the runner on request"
+note "it ends by itself; the session's skill (baton-cloud-runner) watches the pid and reports what the run did"

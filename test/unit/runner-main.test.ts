@@ -2759,6 +2759,12 @@ describe('S-BTN-435 role preflight', () => {
         expect.objectContaining({ check: 'capability host-ok', status: 'pass' }),
         expect.objectContaining({ check: 'capability executor-ok', status: 'pass' }),
       ]) });
+      // S-BTN-475: a narrower declaration drops the host's other names, never what the executor provides.
+      output.length = 0;
+      await doctorMain(['--json', '--home', checkout, '--config', config, '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`, '--capabilities', 'host-ok'],
+        baton, runnerEnv, (line) => output.push(line));
+      const names = (JSON.parse(output[0]) as { checks: { check: string }[] }).checks.map((c) => c.check).filter((c) => c.startsWith('capability '));
+      expect(names.sort()).toEqual(['agent-venue', 'executor-ok', 'gateway:models', 'host-ok', 'sandbox'].map((n) => `capability ${n}`));
     } finally { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -2838,7 +2844,7 @@ describe('S-BTN-435 role preflight', () => {
   });
 
   /** Doctor on a checkout whose tools are the shell scripts given; a missing one is not on PATH. */
-  const preflight = async (capability: string, tools: Record<string, string>, o: { args?: string[]; agentCommand?: string; origin?: string | null;
+  const preflight = async (capability: string | string[], tools: Record<string, string>, o: { args?: string[]; agentCommand?: string; origin?: string | null;
     env?: Record<string, string>; config?: Record<string, unknown>; timeoutMs?: number } = {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-474-'));
     try {
@@ -2854,7 +2860,7 @@ describe('S-BTN-435 role preflight', () => {
       if (o.agentCommand) writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: o.agentCommand }));
       writeFileSync(config, JSON.stringify({ mask_env: ['BATON_TOKEN'], ...o.config }));
       for (const [name, body] of Object.entries(tools)) writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${body}\n`, { mode: 0o700 });
-      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: [capability] }, { headers: versions }));
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: [capability].flat() }, { headers: versions }));
       const text: string[] = [];
       const json: string[] = [];
       const args = ['--home', checkout, '--config', config, ...o.args ?? []];
@@ -2954,6 +2960,22 @@ describe('S-BTN-435 role preflight', () => {
     const t = await preflight('llm-call', tools, { timeoutMs: 300 });
     expect(t.code).toBe(1);
     expect(t.row('capability llm-call')).toMatchObject({ status: 'fail', detail });
+  });
+
+  it('S-BTN-475: --capabilities narrows the preflight to the granted names it lists', async () => {
+    const granted = ['llm-call', 'create-pr'];
+    const tools = { gh: apiOnly, git: 'exit 0' };
+    const whole = await preflight(granted, tools);
+    expect(whole.code).toBe(1);
+    expect(whole.row('capability llm-call')?.status).toBe('fail');
+    const narrowed = await preflight(granted, tools, { args: ['--capabilities', 'create-pr'] });
+    expect(narrowed.code).toBe(0);
+    expect(narrowed.row('capability llm-call')).toBeUndefined();
+    expect(narrowed.row('capability create-pr')?.status).toBe('pass');
+    // It never enables: a name the grant lacks is refused, not proved.
+    const wider = await preflight(granted, tools, { args: ['--capabilities', 'create-pr,agent-venue'] });
+    expect(wider.row('runner declaration')).toMatchObject({ status: 'fail', detail: 'agent-venue' });
+    expect(wider.row('capability agent-venue')).toBeUndefined();
   });
 
   it("S-BTN-474: says that a leg runs the checkout's agent, not the harness the operator named", async () => {

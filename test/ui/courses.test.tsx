@@ -511,6 +511,24 @@ describe('the course page (B-223)', () => {
     expect(document.querySelector('[data-faded="true"]')).toBeNull();
   });
 
+  it('S-BTN-289: distinguishes unfinished waits, hours, sample size and execution by route', async () => {
+    const empty = { ready: 0, blocked: 0, held: 0, person: 0, waiting: 0, backing_off: 0 };
+    mockFetch({ [base]: course({ station_waits: { observed_since: NOW - 2 * H, deliveries: 3, routes: [{
+      station: HOSTILE, leg: 'review', arrivals: 6, departures: 2, queued: { ...empty, ready: 3, held: 1 },
+      ticket_ms: { ...empty, ready: 4 * H, held: H }, ready_halves_ms: [H, 3 * H], oldest_ms: 2 * H, peak_age_ms: 3 * H,
+      completed_waits: 2, median_ms: H / 2, p90_ms: H, starts: 2, repeat_starts: 1, abandoned: 1, running: 1, run_ms: H,
+    }] } }) });
+    goTo('/repositories/docs/courses/course-a');
+    renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    fireEvent.click(await screen.findByText(/Station waits and execution · 3 tickets finished/));
+    const table = screen.getByRole('table', { name: 'Queue pressure by station and next leg' });
+    expect(table.querySelector('img')).toBeNull();
+    expect([...within(table).getAllByRole('row')[1].children].map(c => c.textContent)).toEqual([
+      `${HOSTILE} → review`, '4.0', '1.0 → 3.0', '1.0 held', '6 / 2', '4 · 2 h / 3 h', '30 min / 1 h (n 2)', '1 h',
+      '2 started · 1 repeated · 1 abandoned · 1 running',
+    ]);
+  });
+
   it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {
     const { calls } = mockFetch({
       [base]: course({ tickets: PAGE1, next_cursor: 'cur-2' }),

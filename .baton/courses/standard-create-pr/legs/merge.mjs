@@ -4426,6 +4426,7 @@ function graphOf(json) {
       ...l.suspend_output ? { suspendOutput: l.suspend_output } : {},
       ...l.arrives ? { arrives: l.arrives } : {},
       ...l.reconciles ? { reconciles: l.reconciles.to } : {},
+      ...l.reported_outcomes ? { reportedOutcomes: l.reported_outcomes } : {},
       noChainFrom: [...new Set(l.no_chain_from ?? [])],
       isolation: l.isolation ?? null,
       requires: legCapabilities(l.requires, f.capability_roles),
@@ -4458,23 +4459,39 @@ function graphOf(json) {
   }
   const stations = new Set(Object.keys(f.stations));
   const ends = new Set(f.end);
-  const toEnd = new Map([...ends].map((e) => [e, 0]));
-  let frontier = [...ends];
-  while (frontier.length) {
-    const next = [];
-    for (const s of frontier) {
-      for (const l of legs.values()) {
-        if (!l.to.includes(s)) continue;
-        for (const from of l.from) {
-          if (toEnd.has(from)) continue;
-          toEnd.set(from, toEnd.get(s) + 1);
-          next.push(from);
-        }
-      }
+  const toEnd = distancesToEnd(ends, legs, true);
+  if (toEnd.size < stations.size) {
+    for (const [station, distance] of distancesToEnd(ends, legs, false)) {
+      if (!toEnd.has(station)) toEnd.set(station, distance);
     }
-    frontier = next;
   }
   return { start: f.start, startLeg: f.start_leg, ends, shortWaits: f.short_waits ?? [], stations, thresholds, legs, legRenames, stationRenames, toEnd, entry: entry2, conditionTypes: declaredConditions(json), operatorLegs: new Set(operatorLegsOf(json)) };
+}
+function distancesToEnd(ends, legs, runnerOnly) {
+  const incoming = /* @__PURE__ */ new Map();
+  for (const leg of legs.values()) {
+    if (runnerOnly && (leg.person || leg.arrives || leg.reconciles)) continue;
+    for (const to of leg.to) {
+      if (runnerOnly && leg.reportedOutcomes?.includes(to)) continue;
+      const prior = incoming.get(to);
+      if (prior) prior.push(leg);
+      else incoming.set(to, [leg]);
+    }
+  }
+  const toEnd = new Map([...ends].map((e) => [e, 0]));
+  const queue = [...ends];
+  for (let i = 0; i < queue.length; i++) {
+    const station = queue[i];
+    const distance = toEnd.get(station) + 1;
+    for (const leg of incoming.get(station) ?? []) {
+      for (const from of leg.from) {
+        if (toEnd.has(from)) continue;
+        toEnd.set(from, distance);
+        queue.push(from);
+      }
+    }
+  }
+  return toEnd;
 }
 function operatorLegFault(json, leg) {
   const legs = typeof json === "object" && json !== null ? json.legs : null;
@@ -4614,7 +4631,8 @@ var LEG_KEYS = /* @__PURE__ */ new Set([
   "question_from",
   "needs_person",
   "drawn_as",
-  "sessions"
+  "sessions",
+  "reported_outcomes"
 ]);
 var FACT_KINDS = ["pr-opened", "pr-verdict", "pr-pushed", "pr-merged"];
 var LEG_KINDS = /* @__PURE__ */ new Set(["person"]);
@@ -4805,6 +4823,13 @@ function validateCourse(json, arena) {
       }
     } else {
       to = typeof l.to === "string" ? stationList([l.to], `${at}.to`, true) : stationList(l.to, `${at}.to`, false);
+    }
+    if ("reported_outcomes" in l) {
+      const path = `${at}.reported_outcomes`;
+      if ("arrives" in l || "reconciles" in l || "kind" in l) add("shape", path, "only an ordinary runner leg can declare reported outcomes");
+      for (const station of stationList(l.reported_outcomes, path, false, `must be a list of 1\u2013${COURSE_STATIONS_MAX} station ids`)) {
+        if (!to.includes(station)) add("shape", path, `"${station}" is not one of the leg's outcomes`);
+      }
     }
     if ("arrives" in l) {
       special.add(id);
@@ -5057,9 +5082,9 @@ function validateCourse(json, arena) {
       }
     }
   }
-  function stationList(v, path, single) {
+  function stationList(v, path, single, shapeMessage) {
     if (!Array.isArray(v) || v.length === 0 || v.length > COURSE_STATIONS_MAX || !v.every((x) => typeof x === "string")) {
-      add("shape", path, single ? "must name a station" : `must be a station id or a list of 1\u2013${COURSE_STATIONS_MAX} of them`);
+      add("shape", path, shapeMessage ?? (single ? "must name a station" : `must be a station id or a list of 1\u2013${COURSE_STATIONS_MAX} of them`));
       return [];
     }
     for (const [i, s] of v.entries()) {
@@ -7951,12 +7976,21 @@ function fetchPrHead(checkout, branch, oid2) {
   if (oid2 && head !== oid2) throw new LegError("error.blocked", `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
   return head;
 }
+function testedCandidateTree(checkout, { base, tested, tree }) {
+  let candidate;
+  try {
+    candidate = checkoutGit(checkout, "merge-tree", "--write-tree", tested, base);
+  } catch (e) {
+    throw new LegError("error.transient", e.status === 1 ? "the recorded candidate no longer merges cleanly; retest before merging" : `cannot reconstruct the tested merge tree: ${verificationCause(e)}`);
+  }
+  if (candidate !== tree) throw new LegError("error.transient", "the reconstructed merge tree differs from the green gate; retest before merging");
+  return candidate;
+}
 async function landTestedCandidate(checkout, branch, gate, signal) {
-  const { base, head, tested, tree } = gate;
+  const { base, head } = gate;
   const git3 = (...args) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
-  const candidateTree = git3("merge-tree", "--write-tree", tested, base);
-  if (candidateTree !== tree) throw new LegError("error.transient", "the reconstructed merge tree differs from the green gate; retest before merging");
+  const tree = testedCandidateTree(checkout, gate);
   const candidate = git3("commit-tree", tree, "-p", base, "-p", head, "-m", "Merge tested PR candidate");
   try {
     await retryPush(() => git3("push", "--no-follow-tags", "--recurse-submodules=no", `--force-with-lease=${ref}:${base}`, "origin", `${candidate}:${ref}`), signal);
@@ -8929,7 +8963,8 @@ The stub owns the home write for ${selected.branch} at ${gate.head}. Do not merg
     }
     if (selected && homeLanding) {
       const { gate, branch } = homeLanding;
-      await handOffControlChange(ctx2.workdir, { base: gate.base, head: gate.head, candidate: gate.tree, branch }, selected.comment);
+      const candidate = testedCandidateTree(ctx2.workdir, gate);
+      await handOffControlChange(ctx2.workdir, { base: gate.base, head: gate.head, candidate, branch }, selected.comment);
     }
   }
   if (reconcile2) text = `${text ?? ""}
