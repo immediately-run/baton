@@ -1,14 +1,14 @@
 ---
 title: What Baton is
-description: Baton's product definition and value proposition — combining people, deterministic tools and AI agents into one explicit process for their work, software first, what Baton owns, and what it deliberately is not.
+description: How Baton coordinates people, tools and agents and gives operators the evidence to investigate delays and evaluate changes.
 nav: Product
 order: 1
 tags: [context]
 ---
 
-<Lede>Work is now done by people, deterministic tools and AI agents together, building software
-first among it. Baton combines them into one explicit process, with each trusted for what it is,
-so a team can change how it works and know whether the change worked.</Lede>
+<Lede>Baton coordinates people, deterministic tools and AI agents in one explicit process.
+It gives operators the evidence to reconstruct what happened, investigate why work stopped
+and check whether a change helped.</Lede>
 
 ## The problem
 
@@ -84,6 +84,29 @@ holds each ticket's file and body, and git the work's evidence (R-BTN-35). An ar
 trusted runners decide what lands, and the forge lets only them and a human land it
 ([BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8)). The policy can declare this today;
 the trusted runners that enforce it are [proposed, not built](../../spec/proposals/security.md).
+
+## Investigating the work
+
+An operator joining mid-incident should be able to pick up the investigation without finding
+the person who was on duty. Design the record and its reads around five questions:
+
+| Question | What the operator needs |
+|---|---|
+| What is happening? | Current claims, queue movement, capacity and the age of the observations. |
+| How did we get here? | A path from the affected tickets to attempts, decisions and outside events. |
+| Why isn't work moving? | The gate that refused an offer, a reported failure, or a clear account of what remains unknown. |
+| What changed? | The revisions, rules and runner declarations in force then and now, where recorded. |
+| Did the intervention help? | What was tried, which tickets it affected, and what happened to them afterwards. |
+
+For example, a retry can lift a hold while the ticket still waits for an eligible runner.
+Check for an offer, a claim, a leg start, a finish and another hold separately. The operator
+can then decide what to try next and how much credit to give the retry.
+
+The dashboard supports visual exploration and decisions. The CLI supports direct operation
+and scripts. The [planned Model Context Protocol (MCP) interface](../../spec/proposals/operational-evidence.md)
+lets the operator's own agent follow the same evidence and consult other sources it can
+access. A team can choose its agent, model and forge independently. Monitoring and ordinary
+operation must continue when no agent is connected.
 
 ## From one machine to a factory
 
