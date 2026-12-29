@@ -101,6 +101,8 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await setClock(T0 + MIN);
     expect((await git.refresh()).status).toBe(200);
     await fail(w, 'R', 'implement', 'exhaustion');
+    const [{ seq: heldEvent }] = await rows<{ seq: number }>(
+      "SELECT seq FROM events WHERE ticket_id = 'docs:R' AND kind = 'held' ORDER BY seq DESC LIMIT 1");
     const { implement, ...legs } = roadmapPr.legs;
     const renameToBuild = async (id: string) => {
       git.registry = [course(4, 3, { course: { ...roadmapPr, start_leg: 'build', legs: { ...legs, build: { ...implement, renamed_from: 'implement' } } } })];
@@ -127,8 +129,9 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     const preview = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton.retries', answer: 'retry', dry_run: true });
     expect(preview.json.tickets).toEqual([{ ticket_id: ticket, station: 'filed', opened_at: T0 + MIN }]);
     const [{ id: condition_id }] = await rows<{ id: number }>("SELECT id FROM conditions WHERE type = 'baton.retries' AND ticket_id = ? AND outcome = 'open'", ticket);
-    expect(await withCore(core => core.previewHold(ticket, { condition_id, restart: 'retry' }, { read: ['docs'], answer: ['docs'] })))
-      .toMatchObject({ timer: { state: 'scheduled', at: T0 + 3 * MIN, due: false }, hold: { age_ms: MIN } });
+    const projection = await withCore(core => core.previewHold(ticket, { condition_id, restart: 'retry' }, { read: ['docs'], answer: ['docs'] }));
+    expect(projection).toMatchObject({ timer: { state: 'scheduled', at: T0 + 3 * MIN, due: false }, hold: { age_ms: MIN } });
+    if (hold === 'new hold') expect(projection).toMatchObject({ hold: { event: heldEvent, failed_leg: 'implement' } });
     const alarm = async () => {
       await setClock(T0 + 3 * MIN - 1);
       await tick();

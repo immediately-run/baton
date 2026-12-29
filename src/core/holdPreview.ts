@@ -1,5 +1,5 @@
 // S-BTN-309: evidence for an advisory projection, never proof that a release is safe.
-import { lineageOf, LINEAGE } from './attempts';
+import { lineageOf } from './attempts';
 import { lacksDependencyConsent, prerequisitePosition, type Sql } from './dependencies';
 import type { Step } from './graph';
 import type { Store } from './ports';
@@ -10,13 +10,21 @@ import { qualify, repositoryOf } from './validate';
 /** Derived by the caller from the authenticated reader, never taken from request fields. */
 export type HoldPreviewScope = { read: readonly string[]; answer: readonly string[] };
 
+type HoldEvent = { seq: number; at: number; failed_leg: string | null };
+
 export function holdOrigin(store: Store, ticket: string, reason: string | null, held: boolean, now: number) {
   if (!held) return null;
-  const event = store.exec<{ seq: number; at: number; failed_leg: string | null }>(`
-    SELECT e.seq, e.at, COALESCE((SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id ORDER BY l.seq DESC LIMIT 1), c.offered_leg) AS failed_leg
-    FROM events e ${LINEAGE} LEFT JOIN claims c ON c.id = e.claim_id
-    WHERE e.kind = 'held' AND e.detail_json->>'$.hold_reason' IS ? ORDER BY e.seq DESC LIMIT 1`,
-  JSON.stringify(lineageOf(store, ticket)), reason).toArray()[0];
+  let event: HoldEvent | undefined;
+  // Lineage windows are ordered by sequence; the newest matching window wins.
+  for (const { id, from, to } of lineageOf(store, ticket).reverse()) {
+    event = store.exec<HoldEvent>(`
+      SELECT e.seq, e.at, COALESCE((SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id ORDER BY l.seq DESC LIMIT 1), c.offered_leg) AS failed_leg
+      FROM events e LEFT JOIN claims c ON c.id = e.claim_id
+      WHERE e.ticket_id = ? AND e.seq > ? AND e.seq <= ? AND e.kind = 'held'
+        AND e.detail_json ->> 'hold_reason' IS NOT DISTINCT FROM CAST(? AS TEXT)
+      ORDER BY e.seq DESC LIMIT 1`, id, from, to, reason).toArray()[0];
+    if (event) break;
+  }
   const since = store.exec<{ hold_since: number | null }>('SELECT hold_since FROM ticket_overrides WHERE ticket_id = ?', ticket).toArray()[0]?.hold_since ?? event?.at ?? null;
   return { reason, event: event?.seq ?? null, since, age_ms: since == null ? null : Math.max(0, now - since), failed_leg: event?.failed_leg ?? null };
 }
