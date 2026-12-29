@@ -26,6 +26,8 @@ for bearer credentials. The OIDC audience preserves the configured spelling, inc
 explicit port, and removes only a trailing slash so it matches `BATON_ORIGIN`.
 
 Doctor checks the runner's arena grant, not the capabilities of an already running session.
+`--capabilities a,b` narrows the check to the names the runner will declare, plus those its executor
+provides. Use it when the runner will not take the legs the other names are for.
 List the names of all secret-shaped environment variables in the host's `runner.json` `mask_env`
 (not their values). Both runner launch scripts use this preflight; `--check` does not start a runner.
 Doctor and runner startup select the executor in this order: `--executor`, `BATON_EXECUTOR`,
