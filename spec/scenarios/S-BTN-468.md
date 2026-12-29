@@ -9,7 +9,8 @@ compete: one receives permission and the other sees the same outstanding record.
 or expiry that wins first retires a preparation; expiry, cancellation and revocation after
 dispatch cannot retire an outstanding write. Missing or changed authority cannot dispatch.
 Overlapping targets across arenas and overlapping ticket lineages cannot dispatch together,
-but unrelated work and another tenant can proceed. Drop a dispatch reply before commit and
+but unrelated work can proceed. Dispatch inside an enclosing transaction is refused, so a
+later rollback cannot undo a grant. Drop a dispatch reply before commit and
 after commit and restart Baton. On both stores the
 other host can recover the exact candidate. Repeating a prepare only returns state, and a
 changed request under the same ID is refused. The rolled-back dispatch can still acquire its

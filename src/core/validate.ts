@@ -768,9 +768,8 @@ function publicationInteger(value: unknown, field: string) {
 }
 
 /** These IDs come from the authenticated adapter, never from a publication request. */
-export function checkPublicationScope(scope: { tenant: string; arena: string; lineage: string }) {
+export function checkPublicationScope(scope: { arena: string; lineage: string }) {
   return {
-    tenant: matches(PUBLICATION_ID, 'tenant')(scope.tenant),
     arena: matches(PUBLICATION_ID, 'arena')(scope.arena),
     lineage: matches(PUBLICATION_ID, 'lineage')(scope.lineage),
   };

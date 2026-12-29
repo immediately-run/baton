@@ -1,0 +1,17 @@
+---
+title: "B-679 review round 1"
+description: "Disposition of the publisher operation receipt review."
+---
+
+Reviewed head: `c0d2da823b770729e0ce3b92047338e1968ba89e`.
+[Forge review](https://github.com/immediately-run/baton/pull/1104#pullrequestreview-6543547929).
+Verdict: changes requested.
+
+1. Blocking: the core receipt used a tenant ID. Removed it from the API, schema and queries;
+   each Baton's own store provides tenant isolation (R-BTN-135).
+2. Blocking: the scenario wrote raw SQL fixtures. Moved reservation setup and mutation into a
+   named fixture helper. Neither boundary check needed a change.
+3. Should-fix: a nested transaction could return dispatch permission before commit. Both stores
+   now refuse nested dispatch, and S-BTN-468 covers rollback and retry.
+4. Should-fix: only outstanding receipts were indexed by resource. Added an index covering all
+   states and kept the partial unique index for outstanding writes.

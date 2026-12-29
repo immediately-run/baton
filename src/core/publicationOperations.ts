@@ -21,9 +21,9 @@ type Action = 'read' | 'prepare' | 'dispatch' | 'cancel';
 type Authority = (store: Store, action: Action, context: { actor: string; operation: Operation; now: number }) => boolean;
 
 function identity(key: Key) {
-  return [key.tenant, key.arena, key.lineage, key.operation_id] as const;
+  return [key.arena, key.lineage, key.operation_id] as const;
 }
-const KEY = 'tenant = ? AND arena = ? AND lineage = ? AND operation_id = ?';
+const KEY = 'arena = ? AND lineage = ? AND operation_id = ?';
 
 function target(c: Omit<Candidate, 'digest'>) {
   return [c.forge, c.host, c.repository, c.ref];
@@ -39,7 +39,7 @@ function view(key: Key, row: Row): Operation {
 }
 
 /** The operation key is also suitable for a later outbox entry. Scope comes from authenticated
- * state: arena is an incarnation, and lineage is tenant-unique and survives renumbering. Neither
+ * state: arena is an incarnation, and lineage is unique in this Baton and survives renumbering. Neither
  * is a display ID. Dispatch must own the outer transaction; never send inside a Store transaction. */
 export class PublicationOperations {
   constructor(private store: Store, private now: Clock, private authority?: Authority) {}
@@ -66,12 +66,12 @@ export class PublicationOperations {
       const row = { resource, request_json, state: 'prepared', revision: 1, prepared_at: now, changed_at: now } as const;
       this.require('prepare', actor, view(key, row), now);
       if (now >= b.expires_at) throw new BatonError('conflict', 'publication turn expired');
-      this.requireUnoccupied(key.tenant, resource, affected);
+      this.requireUnoccupied(resource, affected);
       this.store.exec(`INSERT INTO publication_operations
-        (tenant, arena, lineage, operation_id, resource, request_json, state, revision, prepared_at, changed_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'prepared', 1, ?, ?)`, ...identity(key), resource, request_json, now, now);
+        (arena, lineage, operation_id, resource, request_json, state, revision, prepared_at, changed_at)
+        VALUES (?, ?, ?, ?, ?, 'prepared', 1, ?, ?)`, ...identity(key), resource, request_json, now, now);
       for (const lineage of affected) this.store.exec(`INSERT INTO publication_lineages
-        (tenant, arena, lineage, operation_id, affected) VALUES (?, ?, ?, ?, ?)`, ...identity(key), lineage);
+        (arena, lineage, operation_id, affected) VALUES (?, ?, ?, ?)`, ...identity(key), lineage);
       return view(key, row);
     });
   }
@@ -91,9 +91,9 @@ export class PublicationOperations {
       }
       if (actor !== operation.request.actor) throw new BatonError('forbidden', 'publication actor changed');
       this.require('dispatch', actor, operation, now);
-      this.requireUnoccupied(operation.tenant, row.resource, operation.request.affected);
+      this.requireUnoccupied(row.resource, operation.request.affected);
       return { granted: true, operation: this.transition(operation, 'outstanding', now) };
-    });
+    }, { outermost: true });
   }
 
   cancel(caller: Caller, id: unknown): Operation {
@@ -112,14 +112,15 @@ export class PublicationOperations {
       FROM publication_operations WHERE ${KEY}`, ...identity(key)).toArray()[0];
   }
 
-  private access<T>(caller: Caller, id: unknown, fn: (op: Operation, row: Row, actor: string, now: number) => T): T {
+  private access<T>(caller: Caller, id: unknown, fn: (op: Operation, row: Row, actor: string, now: number) => T,
+    options?: { outermost?: boolean }): T {
     const key = this.key(caller, id);
     const actor = checkPublicationActor(caller.actor);
     return this.store.transaction(() => {
       const row = this.find(key);
       if (!row) throw new BatonError('not-found', 'publication operation not found');
       return fn(view(key, row), row, actor, this.now());
-    });
+    }, options);
   }
 
   private require(action: Action, actor: string, operation: Operation, now: number) {
@@ -127,12 +128,12 @@ export class PublicationOperations {
       throw new BatonError('forbidden', 'publication operation not authorized');
   }
 
-  private requireUnoccupied(tenant: string, resource: string, affected: string[]) {
-    if (this.store.exec(`SELECT 1 FROM publication_operations WHERE tenant = ? AND resource = ? AND state = 'outstanding'
+  private requireUnoccupied(resource: string, affected: string[]) {
+    if (this.store.exec(`SELECT 1 FROM publication_operations WHERE resource = ? AND state = 'outstanding'
       UNION ALL
-      SELECT 1 FROM publication_lineages l JOIN publication_operations p USING (tenant, arena, lineage, operation_id)
-      WHERE l.tenant = ? AND l.affected IN (SELECT value FROM json_each(?)) AND p.state = 'outstanding' LIMIT 1`,
-    tenant, resource, tenant, JSON.stringify(affected)).toArray().length) {
+      SELECT 1 FROM publication_lineages l JOIN publication_operations p USING (arena, lineage, operation_id)
+      WHERE l.affected IN (SELECT value FROM json_each(?)) AND p.state = 'outstanding' LIMIT 1`,
+    resource, JSON.stringify(affected)).toArray().length) {
       throw new BatonError('conflict', 'an overlapping publication is outstanding');
     }
   }

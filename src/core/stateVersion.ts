@@ -129,7 +129,7 @@ export function versionedStore(inner: Store): VersionedStore {
       inner.script(sql);
       wrote(1);
     },
-    transaction<T>(fn: () => T): T {
+    transaction<T>(fn: () => T, options?: { outermost?: boolean }): T {
       const before = { dirty, schedulingDirty, boardDirty, activityDirty, written, settlePending };
       try {
         return inner.transaction(() => {
@@ -141,7 +141,7 @@ export function versionedStore(inner: Store): VersionedStore {
             if (outer) reset();
             return out;
           } finally { depth--; }
-        });
+        }, options);
       } catch (e) {
         // A rolled-back savepoint must not dirty its parent or leave a cache at a future version.
         ({ dirty, schedulingDirty, boardDirty, activityDirty, written, settlePending } = before);

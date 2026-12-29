@@ -584,10 +584,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 ### 7.8 The outbox
 
 - **R-BTN-377 (publisher operation receipt).** `status: built` Baton has an internal store for
-  publisher-initiated writes. It queues nothing and makes no forge calls. The operation key is
-  tenant, arena incarnation, originating ticket lineage and operation ID, independent of display
-  numbers and reusable as an outbox identity. Within a tenant, a target is the canonical forge,
-  host, stable repository ID and full ref supplied by the course. The receipt is indexed by
+  publisher-initiated writes. It queues nothing and makes no forge calls. Within one Baton's
+  store (R-BTN-135), the operation key is arena incarnation, originating ticket lineage and
+  operation ID, independent of display numbers and reusable as an outbox identity. A target is
+  the canonical forge, host, stable repository ID and full ref supplied by the course. The receipt is indexed by
   that resource and by every affected ticket lineage.
 
   Prepare checks live authority and records the immutable actor, run and claim or manual turn,
@@ -599,8 +599,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   Prepare and dispatch check for overlapping outstanding writes in their transactions; several
   preparations can coexist. From `prepared` (revision 1), only a live dispatch or retirement can
   win. Dispatch rechecks current authority through the transactional reservation check and
-  commits `outstanding` (revision 2) before granting permission. If cancellation, preemption
-  through cancellation, or expiry wins first, the state is `cancelled` (revision 2). If
+  commits `outstanding` (revision 2) before granting permission; it refuses to run in an enclosing
+  transaction. If cancellation, preemption through cancellation, or expiry wins first, the state
+  is `cancelled` (revision 2). If
   dispatch wins first, none of them clears the outstanding write. A lost reply before commit
   leaves the preparation; a lost reply after commit leaves an outstanding write without
   reusable permission. Repeating an identical preparation returns state only; changed inputs

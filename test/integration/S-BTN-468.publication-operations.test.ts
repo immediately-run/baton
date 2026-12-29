@@ -2,8 +2,9 @@ import { expect, it } from 'vitest';
 import { HOST, config, restartForTenantAlarm, withCore } from '#host';
 import { PublicationOperations, publicationDigest } from '../../src/core/publicationOperations';
 import type { Store } from '../../src/core/ports';
+import { matchesPublicationAuthority, revokePublicationAuthority, seedPublicationAuthority, setPublicationAuthority } from '../lib/publicationAuthorityFixture';
 
-const publisher = { actor: 'runner:publisher', tenant: 'tenant', arena: 'arena-1', lineage: 'ticket-1' };
+const publisher = { actor: 'runner:publisher', arena: 'arena-1', lineage: 'ticket-1' };
 const reader = { ...publisher, actor: 'owner:reader' };
 const candidate = (ref = 'refs/heads/main', commit = 'c'.repeat(40)) => {
   const c = { forge: 'github', host: 'github.com', repository: '450', ref, base: 'a'.repeat(40),
@@ -15,24 +16,14 @@ const binding = { turn: { kind: 'run', claim: 15, run: 'r_fixture' }, reservatio
   generation: 1, expires_at: now + 100, policy_revision: 20, evidence_revision: 42, affected: ['child-1'] };
 
 function seed(store: Store) {
-  store.exec('CREATE TABLE test_publication_authority (reservation TEXT PRIMARY KEY, actor TEXT, binding TEXT)');
-  setAuthority(store, binding);
-}
-
-function setAuthority(store: Store, input: { reservation: string; turn: object; generation: number; expires_at: number; policy_revision: number; evidence_revision: number }) {
-  const { turn, generation, expires_at, policy_revision, evidence_revision } = input;
-  store.exec('INSERT OR REPLACE INTO test_publication_authority VALUES (?, ?, ?)', input.reservation, publisher.actor,
-    JSON.stringify([turn, generation, expires_at, policy_revision, evidence_revision]));
+  seedPublicationAuthority(store, publisher.actor, binding);
 }
 
 function operations(store: Store, clock = () => now) {
   return new PublicationOperations(store, clock, (tx, action, { actor, operation, now }) => {
     if (action === 'read') return actor === reader.actor || actor === publisher.actor;
     if (action === 'cancel') return actor === reader.actor;
-    const r = operation.request;
-    return now < r.expires_at && tx.exec(`SELECT 1 FROM test_publication_authority
-      WHERE reservation = ? AND actor = ? AND binding = ?`, r.reservation, actor,
-    JSON.stringify([r.turn, r.generation, r.expires_at, r.policy_revision, r.evidence_revision])).toArray().length === 1;
+    return matchesPublicationAuthority(tx, actor, operation.request, now);
   });
 }
 
@@ -45,7 +36,7 @@ it('gives two dispatchers one permission and keeps cancellation and expiry from 
   expect(replies.filter(r => r.granted)).toHaveLength(1);
   expect(replies[0].operation).toEqual(replies[1].operation);
   await withCore(({ store }) => {
-    store.exec('DELETE FROM test_publication_authority');
+    revokePublicationAuthority(store, binding.reservation);
     const late = operations(store, () => binding.expires_at);
     expect(late.cancel(reader, 'sample')).toMatchObject({ state: 'outstanding', revision: 2 });
     expect(late.dispatch(reader, 'sample')).toMatchObject({ granted: false, operation: { state: 'outstanding', revision: 2 } });
@@ -62,10 +53,10 @@ it('serializes cancellation, expiry and authority changes before dispatch; absen
     expect(() => closed.dispatch(publisher, 'revoke')).toThrow('not authorized');
     expect(() => api.dispatch(reader, 'revoke')).toThrow('actor changed');
     for (const changed of [{ generation: 2 }, { policy_revision: 21 }, { evidence_revision: 43 }]) {
-      setAuthority(store, { ...binding, ...changed });
+      setPublicationAuthority(store, publisher.actor, { ...binding, ...changed });
       expect(() => api.dispatch(publisher, 'revoke')).toThrow('not authorized');
     }
-    store.exec('DELETE FROM test_publication_authority');
+    revokePublicationAuthority(store, binding.reservation);
     expect(() => api.dispatch(publisher, 'revoke')).toThrow('not authorized');
     expect(api.read(reader, 'revoke').revision).toBe(1);
     expect(api.cancel(reader, 'cancel')).toMatchObject({ state: 'cancelled', revision: 2 });
@@ -76,12 +67,27 @@ it('serializes cancellation, expiry and authority changes before dispatch; absen
   });
 });
 
+it('refuses to grant permission inside an enclosing transaction that could roll back', async () => {
+  await withCore(({ store }) => {
+    seed(store);
+    const api = operations(store);
+    api.prepare(publisher, 'nested', candidate(), binding);
+    expect(() => store.transaction(() => {
+      expect(() => api.dispatch(publisher, 'nested')).toThrow('outermost transaction');
+      throw new Error('rolling back outer transaction');
+    })).toThrow('rolling back outer transaction');
+    expect(api.read(reader, 'nested')).toMatchObject({ state: 'prepared', revision: 1 });
+    expect(api.dispatch(publisher, 'nested')).toMatchObject({ granted: true, operation: { state: 'outstanding', revision: 2 } });
+    expect(api.dispatch(publisher, 'nested').granted).toBe(false);
+  });
+});
+
 function dropped(store: Store, phase: 'before' | 'after'): Store {
-  return { ...store, transaction<T>(fn: () => T): T {
+  return { ...store, transaction<T>(fn: () => T, options?: { outermost?: boolean }): T {
     store.transaction(() => {
       fn();
       if (phase === 'before') throw new Error('dropped before commit');
-    });
+    }, options);
     throw new Error('dropped after commit');
   } };
 }
@@ -140,24 +146,21 @@ it('recovers a lost reply on the other side of a host restart without returning 
   }
 });
 
-it('serializes competing preparations and dispatches across arenas without conflating tenant, arena or lineage IDs', async () => {
+it('serializes competing preparations and dispatches across arenas without conflating arena or lineage IDs', async () => {
   await withCore(({ store }) => {
     seed(store);
     const api = operations(store);
     const otherArena = { ...publisher, arena: 'arena-2', lineage: 'ticket-2' };
     const reusedNumber = { ...publisher, lineage: 'ticket-3' };
-    const newTenant = { ...publisher, tenant: 'another-tenant' };
     const b = { ...binding, affected: [] };
     api.prepare(publisher, 'same-id', candidate(), binding);
     api.prepare(otherArena, 'same-id', candidate(), b);
-    api.prepare(newTenant, 'same-id', candidate(), b);
     expect(api.dispatch(publisher, 'same-id').granted).toBe(true);
     expect(() => api.dispatch(otherArena, 'same-id')).toThrow('overlapping publication');
     expect(() => api.prepare(otherArena, 'late', candidate(), b)).toThrow('overlapping publication');
     expect(() => api.prepare(otherArena, 'late', candidate('refs/heads/other'), binding)).toThrow('overlapping publication');
-    expect(api.dispatch(newTenant, 'same-id').granted).toBe(true);
     const manual = { ...b, turn: { kind: 'manual', id: 'window-2' }, reservation: 'manual-seat' };
-    setAuthority(store, manual);
+    setPublicationAuthority(store, publisher.actor, manual);
     api.prepare(reusedNumber, 'same-id', candidate('refs/heads/other'), manual);
     expect(api.dispatch(reusedNumber, 'same-id').granted).toBe(true);
   });
