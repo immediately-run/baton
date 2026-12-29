@@ -839,7 +839,7 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   | Resources | `admin.resource.list`, `external_resources` | Optional external services and probe keys (R-BTN-76). |
   | Instances | `admin.instance.list`, `resource_instances` | Specific accounts or endpoints that serve resources and their availability reports (R-BTN-76), not global settings. |
   | Capacities | `admin.capacity.list`, `capability_capacity` | Enforced seats shared across repositories (R-BTN-178), not runner concurrency or its key's claim ceiling (R-BTN-375, R-BTN-4). |
-  | Instance settings | `admin.settings.show`, `instance_settings` | System-wide effective host allowlists and recommended client version (R-BTN-112, R-BTN-113, R-BTN-197), with exact fields in details. |
+  | Instance settings | `admin.settings.show`, `instance_settings` | System-wide effective host allowlists and separate recommended client and Dibber versions (R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376), with exact fields and flags in details, including `recommended_dibber` and `--recommended-dibber`. |
   | State | `admin.tenant`, `envelope`, `day`, `frozen_at`, `sealed_at` | System targets (R-BTN-87), measured daily usage (R-BTN-2) and the effects of freeze and seal (R-BTN-88). No export from a browser session. |
   | Sessions | `admin.session.list`, `key_fingerprint` | Active dashboard sign-ins, their associated key fingerprints and times (R-BTN-155), not runner sessions or leg pages. |
 

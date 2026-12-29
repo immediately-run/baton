@@ -54,7 +54,7 @@ export function RegistryScreen(_props: ScreenProps) {
   const read = useRead<RegistryAnswer>('/v1/admin/repositories?retired=1');
   return (
     <>
-      <PageHeader title="Registry" sub="The administrator’s inventory for this Baton, not the repository picker. It includes retired records for reference: Baton neither offers nor accepts work for them, and their IDs cannot be reused." />
+      <PageHeader title="Registry" sub="The administrator’s inventory for this Baton, not the repository picker. Baton neither offers nor accepts work for retired repositories. Their IDs stay reserved until the retired records are purged." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<RegistryRow>(data.repositories);
@@ -106,7 +106,7 @@ function RegistryId({ row, seeded }: { row: RegistryRow; seeded: boolean }) {
   return (
     <>
       <div>{board ? <Link to={board}><Text mono value={row.id} /></Link> : <Text mono value={row.id} />}</div>
-      {retired ? <div className="sub-line nw"><Badge tone="bad" title="Retired: nothing is offered or accepted for it, and its id is never registered again.">RETIRED</Badge> <RelTime at={row.retired_at} /></div> : null}
+      {retired ? <div className="sub-line nw"><Badge tone="bad">RETIRED</Badge> <RelTime at={row.retired_at} /></div> : null}
       {seeded ? <div className="sub-line nw"><Badge tone="warn" title="Owned only by the keys the deployment seeded.">SEED OWNERS</Badge></div> : null}
     </>
   );
@@ -180,7 +180,7 @@ export function InstancesScreen(_props: ScreenProps) {
           const rows = listOf<InstanceRow>(data.instances);
           return (
             <>
-              <p>Availability comes from the newest report still in force. Reports can come from an administrator, a probe or a runner. See <TenantLink page="resources">Resources</TenantLink> for service definitions and probe keys, or <TenantLink page="capacities">Capacities</TenantLink> for seat limits.</p>
+              <p>The newest availability report (<code>state</code>) still in force sets availability. Measurements can appear as the newest reading but do not change availability. Without an availability report in force, the state is unknown. Reports can come from an administrator, a probe or a runner. See <TenantLink page="resources">Resources</TenantLink> for service definitions and probe keys, or <TenantLink page="capacities">Capacities</TenantLink> for seat limits.</p>
               <Section title="Resource instances" count={rows.length}>
                 <Table<InstanceRow>
                   keyboardScroll
@@ -343,6 +343,7 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
                   ['Dashboard link hosts', Array.isArray(data.link_hosts) ? <Chips values={data.link_hosts} none="No additional hosts" /> : 'Not reported', 'Additional hosts allowed in dashboard links. Links to the same origin or the repository’s configured forge base have their own checks.'],
                   ['Runner session link hosts', Array.isArray(data.session_hosts) ? <Chips values={data.session_hosts} none="No allowed runner session hosts" /> : 'Not reported', 'A runner’s reported session link is dropped and logged if its host is not allowed. This does not control dashboard sign-ins.'],
                   ['Recommended client version', <Text mono value={data.recommended_client ?? 'Not reported'} />, 'Older runner clients are reported on State. A recommendation alone does not refuse a request.'],
+                  ['Recommended Dibber version', <Text mono value={data.recommended_dibber ?? 'Not reported'} />, 'The recommended Dibber version for ticket stores using Baton’s coordinator. The minimum supported version is a separate limit.'],
                 ]}
                 rowKey={(r) => r[0]}
                 columns={[
@@ -353,7 +354,7 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
               />
             </Section>
             <TenantCommands ids={['instanceSettingsSet']}>
-              <p>Read fields: <code>link_hosts</code>, <code>session_hosts</code>, <code>recommended_client</code>. Each list flag replaces its whole list; <code>none</code> clears its override.</p>
+              <p>Read fields: <code>link_hosts</code>, <code>session_hosts</code>, <code>recommended_client</code>, <code>recommended_dibber</code>. Each list flag replaces its whole list; <code>none</code> clears its override.</p>
             </TenantCommands>
           </>
         )}

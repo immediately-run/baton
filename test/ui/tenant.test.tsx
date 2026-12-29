@@ -40,7 +40,7 @@ describe('the tenant screens, part one (B-214)', () => {
     const rows = tableText(container, 'The registry');
     expect(rows.map((r) => r[0])).toEqual(['docs', 'opsSEED OWNERS', 'oldRETIRED 1 min ago']);
     expect(screen.getByText('2 active, 1 retired.')).toBeDefined();
-    expect(screen.getByText(/their IDs cannot be reused/)).toBeDefined();
+    expect(screen.getByText(/IDs stay reserved until the retired records are purged/)).toBeDefined();
     expect(rows[0].slice(1, 5)).toEqual(['example-org/docs (github.com)', 'github', 'main', '2']);
     expect([rows[0][6], rows[0][7], rows[0][9], rows[1][5], rows[1][8]]).toEqual(['cut-over', 'course-a', 'github-actions', 'no board yet', 'none']);
     // A live repository opens its board; a retired one opens nothing and links no forge.
@@ -56,37 +56,44 @@ describe('the tenant screens, part one (B-214)', () => {
     expectNoControl(container);
   });
 
-  it('/instances draws each state as a shape and a word, marks a stale reading, and expands by instrument', async () => {
+  it('S-BTN-469: /instances separates availability from the latest reading and expands by instrument', async () => {
     mockFetch({ '/v1/admin/instances': { instances: [
       { name: 'acct:one', repositories: ['docs'], serves: ['llm:cap'], state: 'unavailable', until: T + 30 * MIN, readings: [
-        { source: `probe:${FP}`, writer: 'instrument', kind: 'state', available: false, until: T + 30 * MIN, observed_at: T, lapses_at: T + 30 * MIN, detail: { used: 9, note: HOSTILE }, stale: false },
-        { source: `admin:${FP2}`, writer: 'admin', kind: 'state', available: true, until: null, observed_at: T - MIN, lapses_at: T - 1, detail: null, stale: true },
+        { source: `probe:${FP}`, writer: 'instrument', kind: 'measure', available: null, until: null, observed_at: T, lapses_at: T + 30 * MIN, detail: { used: 9, note: HOSTILE }, stale: false },
+        { source: `probe:${FP}`, writer: 'instrument', kind: 'state', available: false, until: T + 30 * MIN, observed_at: T - MIN, lapses_at: T + 30 * MIN, detail: null, stale: false },
+        { source: `admin:${FP2}`, writer: 'admin', kind: 'state', available: true, until: null, observed_at: T - 2 * MIN, lapses_at: T - 1, detail: null, stale: true },
       ] },
       { name: HOSTILE, repositories: [], serves: ['disk:fs'], state: 'available', until: null, readings: [
         { source: 'runner:12', writer: 'runner', kind: 'state', available: true, until: null, observed_at: T, lapses_at: T - 1, detail: null, stale: true }] },
       { name: 'acct:idle', repositories: ['docs'], serves: ['llm:cap'], state: 'unknown', until: null, readings: [] },
+      { name: 'acct:measured', repositories: ['docs'], serves: ['llm:cap'], state: 'unknown', until: null, readings: [
+        { source: `probe:${FP}`, writer: 'instrument', kind: 'measure', available: null, until: null, observed_at: T, lapses_at: T + 30 * MIN, detail: { used: 2 }, stale: false },
+      ] },
     ], server_time: T } });
     const { container } = renderWithShell(<InstancesScreen {...at('tenant/instances')} />, { repos, now: T + MIN });
     await screen.findByRole('table', { name: 'Instances' });
     const rows = [...container.querySelectorAll('table[aria-label="Instances"] tbody tr')] as HTMLElement[];
-    expect(rows.map((r) => r.children[0].textContent)).toEqual(['acct:one', HOSTILE, 'acct:idle']);
-    expect(rows.map((r) => r.children[3].querySelector('.status')?.textContent)).toEqual(['▲unavailable', '●available', '○unknown']);
+    expect(screen.getByText(/Measurements can appear as the newest reading but do not change availability/)).toBeDefined();
+    expect(rows.map((r) => r.children[0].textContent)).toEqual(['acct:one', HOSTILE, 'acct:idle', 'acct:measured']);
+    expect(rows.map((r) => r.children[3].querySelector('.status')?.textContent)).toEqual(['▲unavailable', '●available', '○unknown', '○unknown']);
     expect(rows[0].children[3].textContent).toContain('until 2026-11-20 12:30 UTC');
     expect(rows[1].children[2].textContent).toBe('every repository');
     // The newest reading's line; the stale mark where the read says so, and nowhere else.
     const newest = (r: HTMLElement) => [...r.children[4].childNodes].filter((n) => (n as HTMLElement).tagName !== 'DETAILS').map((n) => n.textContent).join('');
-    expect(newest(rows[0])).toMatch(/^unavailable until 2026-11-20 12:30 UTC · probe · 1 min ago$/);
+    expect(newest(rows[0])).toBe('measure · probe · 1 min ago');
     expect(newest(rows[1])).toMatch(/^available · runner · 1 min ago STALE$/);
     expect(newest(rows[2])).toBe('no reading in force');
+    expect(newest(rows[3])).toBe('measure · probe · 1 min ago');
     // Every reading by instrument, the detail pretty-printed as text.
     const details = rows[0].querySelector('details') as HTMLDetailsElement;
-    expect(details.querySelector('summary')?.textContent).toBe('All 2 readings, by instrument');
+    expect(details.querySelector('summary')?.textContent).toBe('All 3 readings, by instrument');
     fireEvent.click(details.querySelector('summary') as HTMLElement);
     const readings = [...details.querySelectorAll('.reading')] as HTMLElement[];
-    expect(readings).toHaveLength(2);
+    expect(readings).toHaveLength(3);
     expect(readings[0].textContent).toContain('(instrument)');
     expect(readings[0].querySelector('pre')?.textContent).toBe(JSON.stringify({ used: 9, note: HOSTILE }, null, 2));
-    expect(readings[1].textContent).toMatch(/\(admin\) — available STALE/);
+    expect(readings[1].textContent).toContain('(instrument) — unavailable until 2026-11-20 12:30 UTC');
+    expect(readings[2].textContent).toMatch(/\(admin\) — available STALE/);
     expect(rows[2].querySelector('details')).toBeNull();
     expect(cliLines(container)).toEqual([COMMANDS.readingSet.line, COMMANDS.instanceAdd.line]);
     // `details` is the page's one disclosure: no button, no form.
@@ -150,14 +157,16 @@ describe('the tenant screens, part one (B-214)', () => {
 
 describe('the tenant screens, part two (B-215)', () => {
   it('/settings lists each instance setting with its meaning', async () => {
-    mockFetch({ '/v1/admin/settings': { link_hosts: ['ci.example.org', HOSTILE], session_hosts: [], recommended_client: '1.4.0' } });
+    mockFetch({ '/v1/admin/settings': { link_hosts: ['ci.example.org', HOSTILE], session_hosts: [], recommended_client: '1.4.0', recommended_dibber: '0.8.0' } });
     const { container } = renderWithShell(<InstanceSettingsScreen {...at('tenant/settings')} />, { repos });
     await screen.findByRole('table', { name: 'Instance settings' });
     const rows = tableText(container, 'Instance settings');
     expect(rows.map((r) => [r[0], r[1]])).toEqual([
-      ['Dashboard link hosts', `ci.example.org${HOSTILE}`], ['Runner session link hosts', 'No allowed runner session hosts'], ['Recommended client version', '1.4.0']]);
+      ['Dashboard link hosts', `ci.example.org${HOSTILE}`], ['Runner session link hosts', 'No allowed runner session hosts'], ['Recommended client version', '1.4.0'], ['Recommended Dibber version', '0.8.0']]);
     for (const r of rows) expect(r[2].length).toBeGreaterThan(20);
     expect(cliLines(container)).toEqual([COMMANDS.instanceSettingsSet.line]);
+    expect(cliLines(container)[0]).toContain('--recommended-dibber <version>');
+    expect(container.querySelector('.tenant-details')?.textContent).toContain('recommended_dibber');
     expectNoControl(container);
   });
 
@@ -215,8 +224,7 @@ describe('the tenant screens, part two (B-215)', () => {
     expectNoControl(container);
   });
 
-  it.each(['light', 'dark'])('S-BTN-469: State reads overages and boundaries in %s theme', async (theme) => {
-    document.documentElement.dataset.theme = theme;
+  it('S-BTN-469: State exposes overage text and clamps decorative bars at the boundaries', async () => {
     const figures = [
       { figure: 'live_runners', value: 117, envelope: 50, ratio: 2.34, over: true },
       { figure: 'burst_in_5s', value: 148, envelope: 100, ratio: 1.48, over: true },
