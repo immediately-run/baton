@@ -771,8 +771,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     come from the claim's source and control snapshot, not the review head. For a versioned
     ticket this requires the verified source text, even when the ticket also has a path. The stub removes
     the workspace when the agent call ends.
-  - **The launch.** The stub takes the harness and model from the snapshot's agent command
-    (or the host fallback in R-BTN-131) and builds the command itself. Native settings come
+  - **The launch.** The stub takes the harness and model from the selected agent command
+    (R-BTN-131) and builds the command itself. Native settings come
     from the same settings commit: OpenCode's root and `.opencode/` JSON/JSONC supply model,
     default agent, declarative agents and providers; Claude's `.claude/settings.json` supplies
     model and language. The explicit command's model wins. The stub does not forward native
@@ -780,7 +780,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     configuration from the review head, auto-approval or bypass is passed on. It allows file
     reads and searches only: OpenCode 2.2.3 or newer in the 2.x series uses a standalone
     invocation and a deny-by-default tool policy; Claude Code uses a bare invocation with only
-    `Read`, `Glob` and `Grep`. Unsupported agent commands fail. This is a harness restriction,
+    `Read`, `Glob` and `Grep`. Unsupported agent commands, including Codex, fail without
+    starting the agent. This is a harness restriction,
     not an OS sandbox: the deployment must trust the installed harness, host configuration
     and snapshot course code, and must not grant higher-precedence tool policy overrides.
 - **R-BTN-184 (protected paths).** `status: partly B-140 B-189` The policy's `paths.protected`, beside a floor Baton computes

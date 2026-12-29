@@ -16,6 +16,7 @@ interface ItemCost { inputTokens: number; cachedInputTokens: number; outputToken
 interface Commit { at: string; subject: string; added?: string }
 
 export function claudeRecords(text: string, scope?: string): UsageRecord[];
+export function codexRecords(text: string, scope?: string): UsageRecord[];
 export function claudeSubagentScope(metaText: string): string;
 export function opencodeRecords(exported: { messages?: readonly unknown[] } | null | undefined, scope?: string): { records: UsageRecord[]; children: { sessionId: string; scope: string }[] };
 export function inWindow<T extends { at: string | null | undefined }>(records: readonly T[], since: string | null, through: string): T[];

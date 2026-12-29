@@ -98,6 +98,8 @@ export interface RunnerOptions {
   /** B-83: the harness command `--harness` chose, handed to the legs as BATON_AGENT_COMMAND —
    * what runs an agent leg when the snapshot's settings name no `agent_command`. */
   agentCommand?: string;
+  /** Host opt-in, sent only to compatible stubs. */
+  hostAgentCommand?: string;
   /** R-BTN-107 (B-184): the executor the runner's host chose — `builtin` when absent. */
   executor?: Executor;
   /** Host-only seam until the recoverable executor adapter is available. */
@@ -692,6 +694,7 @@ export class Runner {
   }
 
   private async requestClaim(registering: boolean, filling: boolean): Promise<{ claim: ClaimAnswer; slot: ClaimRun } | null> {
+    if (this.o.hostAgentCommand && this.o.courses.length === 0) return null;
     // R-BTN-202 (B-248): the local queue first — a leg run offline whose result waits for Baton,
     // then the host user's oldest order, each claimed by name: Baton's claim decides, every gate
     // in force. Otherwise R-BTN-72 / B-287: an unnamed claim selects and claims atomically.

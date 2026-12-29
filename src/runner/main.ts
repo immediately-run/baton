@@ -15,8 +15,9 @@ import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses, clampLease, GIT_SHA } from '../core/validate';
 import { BatonApi, envAuth, withoutRunnerCredentials } from './api';
 import { RUNNER_CREDENTIAL_NAMES, takeRunnerCredentials } from './credentials.mjs';
-import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
-import { advanceHome, courseOf, courseSourceAt, ensureSha, FETCH_TIMEOUT_MS, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
+import { HARNESS_ADAPTERS, harnessActivityPaths, harnessName, selectHarness, type HarnessAdapter } from './harness';
+import { advanceHome, courseOf, courseSourceAt, dropCourse, ensureSha, FETCH_TIMEOUT_MS, holdHome, inferenceNeeds, legNeeds, loadCourse, readAt, readHead } from './home';
+import { supportsHostHarness } from './protocolStamp.mjs';
 import { parseSource } from '../defaults/course-source';
 import { remoteSlug } from '../defaults/remote-slug';
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
@@ -43,6 +44,7 @@ import { runnerCachePath, serveConcurrency, validConcurrency } from './concurren
 export interface RunArgs {
   config?: string;
   harness: HarnessAdapter;
+  hostHarness?: boolean;
   home: string;
   url: string;
   session: string;
@@ -110,6 +112,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       return v;
     };
     if (a === '--harness') harness = value();
+    else if (a === '--host-harness') out.hostHarness = true;
     else if (a === '--test-harness') out.testHarness = true;
     else if (a === '--verbose') out.verbose = true;
     else if (a === '--restart-when-behind') out.restartWhenBehind = true;
@@ -186,7 +189,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
  * the courses served, and absent it the runner serves every course its home declares (B-103).
  * Printed before any credential or network work, and the exit is 0. */
 export const RUN_USAGE = [
-  'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
+  'usage: baton runner start (or baton run) [--harness opencode|claude-code|codex] [--host-harness] [--home <checkout|home name>] [--url <url>] [--session <id>]',
   '                      [--instance <name>] [--import-session --session <legacy-id>]',
   '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
   '                 [--beat-every-ms <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
@@ -200,6 +203,7 @@ export const RUN_USAGE = [
   '                      Absent, the runner declares what the grant allows — no flag is needed to',
   '                      serve the grant. A machine without a browser narrows, e.g. llm-call,create-pr.',
   '  --course <id>       narrows the courses served to this one, of those the home declares.',
+  '  --host-harness      use the selected --harness over the arena command; requires compatible stubs.',
   '                      Absent, the runner serves and declares every course the home declares.',
   '  --course-commit SHA pins course files and declarations in the home repository. Also',
   '                      BATON_COURSE_COMMIT; defaults to the CLI commit for its own repository.',
@@ -711,6 +715,36 @@ export function namedAgentCommand(home: string): string {
   }
 }
 
+/** Host override is opt-in. The stub resolves the arena command again at the actual snapshot. */
+export function effectiveAgentCommand(home: string, a: Pick<RunArgs, 'hostHarness' | 'harness'>): string {
+  return (!a.hostHarness && namedAgentCommand(home)) || a.harness.agentCommand;
+}
+
+function hostHarnessCourses(home: string, sha: string, log: (line: string) => void) {
+  const checked = new Map<string, boolean>();
+  let lastSha = '';
+  return async (courses: RunnerOptions['courses']) => {
+    const tip = sha || readHead(home);
+    if (tip !== lastSha) { checked.clear(); lastSha = tip; }
+    const compatible = [];
+    for (const entry of courses) {
+      if (!checked.has(entry.course)) {
+        let ok = false;
+        try {
+          const course = await loadCourse(home, tip, entry.course, tip, undefined, sha || undefined);
+          try {
+            ok = [...course.graph.legs].every(([leg, def]) => def.person || def.arrives || supportsHostHarness(course.scripts.get(leg)));
+          } finally { dropCourse(course.scratch); }
+        } catch { /* Without a verified launcher, don't declare this course. */ }
+        if (!ok) log(`baton: --host-harness: not offering ${entry.course}; its runner legs need host-harness-compatible launchers`);
+        checked.set(entry.course, ok);
+      }
+      if (checked.get(entry.course)) compatible.push(entry);
+    }
+    return compatible;
+  };
+}
+
 /** B-94: the line a runner leaves when it stops — the signal and the runner's last state. A
  * runner that has not been built yet (the signal came before its first claim) still leaves a
  * line. Exported so the shutdown hook is tested without a process signal. */
@@ -776,6 +810,7 @@ export async function runMain(argv: string[], io: RunMainIO = {}): Promise<numbe
     return 0;
   }
   const a = parseRunArgs(argv, process.env, io.harnesses);
+  if (a.hostHarness && a.testHarness) throw new Error('--host-harness and --test-harness are mutually exclusive');
   if (a.importSession && (!a.instance || !argv.includes('--session'))) throw new Error('--import-session requires --instance and an explicit --session');
   // Direct callers have no CLI bootstrap; capture before their first child too.
   const credentials = io.credentials ?? takeRunnerCredentials();
@@ -818,15 +853,16 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   // whose every leg "succeeds" while nothing happens. The runner refuses it (only a test
   // harness, which declares itself on its heartbeat, may run the stub), naming the fix.
   const named = namedAgentCommand(home);
-  if (named === 'echo' && !a.testHarness) {
+  if (named === 'echo' && !a.testHarness && !a.hostHarness) {
     process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton repo init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
     return null;
   }
   // B-83: `--harness` drives — the home's settings name no agent_command, so the legs run the
   // harness the flag names (the snapshot's settings stay authoritative when they name one: the
   // stub prefers them, and BATON_AGENT_COMMAND only ever fills an absence).
-  const agentCommand = named === '' && !a.testHarness ? a.harness.agentCommand : undefined;
+  const agentCommand = named === '' && !a.testHarness && !a.hostHarness ? a.harness.agentCommand : undefined;
   const adapter = a.harness;
+  const harness = a.hostHarness || !named ? adapter.name : harnessName(named, io.harnesses) ?? 'custom';
   const runtimeAdapter = !HARNESS_ADAPTERS.includes(adapter);
   const paths = typeof adapter.activityPaths === 'function' ? undefined : adapter.activityPaths;
   if (runtimeAdapter && paths === undefined && executorSource !== 'builtin') {
@@ -859,8 +895,10 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
   const pin = a.followCourseBranch ? null : await pinnedCourses(home, a, cli, () => (io.fetch ?? ((home) => fetchMain(home, say)))(home), say);
-  const readCourses = pin ? undefined : courseReader(home, a.repository, a.course, say);
-  const courses = pin?.courses ?? await readCourses!();
+  const filter = a.hostHarness ? hostHarnessCourses(home, pin?.sha ?? '', say) : undefined;
+  const declaration = pin ? undefined : courseReader(home, a.repository, a.course, say);
+  const readCourses = declaration && (filter ? async () => filter(await declaration()) : declaration);
+  const courses = pin ? (filter ? await filter(pin.courses) : pin.courses) : await readCourses!();
   checkDeclaredCourses(courses.map((course) => ({ ...course, repository: a.repository })));
   say(`baton: course ${pin ? `pin: ${pin.pins.join(', ') || '(none)'}` : 'follows the home branch (development only)'}; CLI ${cli.commit ?? '(unknown)'}`);
   // R-BTN-144 class 7 (B-170): the names this host's `runner.json` `mask_env` lists are masked
@@ -880,7 +918,7 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   // field names every course the heartbeat declares (`--course` narrowed it, or the home's list).
   try {
     const head = gitText(home, 'rev-parse', '--short', 'HEAD');
-    say(`baton: runner starting: home ${home} @ ${head}, capabilities ${declared}, course${courses.length === 1 ? '' : 's'} ${courses.map((c) => `${c.course}@${c.version}`).join(', ')}, host ${a.hostname}, session ${a.session}`);
+    say(`baton: runner starting: home ${home} @ ${head}, capabilities ${declared}, course${courses.length === 1 ? '' : 's'} ${courses.map((c) => `${c.course}@${c.version}`).join(', ')}, host ${a.hostname}, session ${a.session}, harness ${harness}${a.hostHarness ? ' (--host-harness)' : ''}`);
   } catch { /* a home with no git yet: the rest of the banner still names the run */ }
   // B-464: the host's raise of the test gate's bound, said once at start beside the banner — the
   // value every leg this runner starts inherits, or why a value set is ignored.
@@ -917,12 +955,12 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
     throw e;
   }
   return { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
-    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release, installation };
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release, installation, harness };
 }
 
 async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaited<ReturnType<typeof prepareRunner>>>): Promise<number> {
   const { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
-    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, installation } = startup;
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, installation, harness } = startup;
   let runner: Runner | null = null;
   let draining = false;
   let exitCode = 0;
@@ -1012,7 +1050,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     ...(a.restartWhenBehind ? { restartReason: () => cliBehind(cliFile, cli) } : {}),
     // B-253 (R-BTN-72): the runner's own statement about its CLI — the start line's subject,
     // carried on every heartbeat as `profile.cli`.
-    profile: cliProfile(cli),
+    profile: { ...cliProfile(cli), harness },
     // B-106 (R-BTN-178): one machine's singleton — the lock files this runner was configured
     // with, empty when none.
     ...(Object.keys(a.locks).length ? { locks: a.locks } : {}),
@@ -1029,6 +1067,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     leaseTimeoutSeconds: a.leaseTimeoutSeconds,
     fetch: io.fetch ?? ((home) => fetchMain(home, say)),
     ...(agentCommand ? { agentCommand } : {}),
+    ...(a.hostHarness ? { hostAgentCommand: adapter.agentCommand } : {}),
     ...(a.testHarness ? { testHarness: true } : {}),
     ...(maskEnv ? { maskEnv } : {}),
     credentialSecrets: () => [...startupSecrets, ...keyFileValues()],

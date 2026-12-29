@@ -21,7 +21,8 @@ import { STD } from '../../src/shared/std.mjs';
 import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
-import { HARNESS_ADAPTERS, AGENT_PROMPT, runtimeAgentActivityPaths, selectHarness } from '../../src/runner/harness';
+import { HARNESS_ADAPTERS, AGENT_PROMPT, harnessActivityPaths, runtimeAgentActivityPaths, selectHarness } from '../../src/runner/harness';
+import { makeLeg } from '../../src/defaults/stub-runtime';
 import { splitWords } from '../../src/defaults/agent-words';
 import { parseSyncArgs, syncMain } from '../../src/defaults/sync';
 import { envAuth } from '../../src/runner/api';
@@ -919,7 +920,9 @@ describe('the agent_command a runner runs (B-83)', () => {
     expect(AGENT_PROMPT).not.toContain('never waiting for further input');
     // The briefing rides inside the command's double quotes and now carries double quotes of
     // its own: escaped in the adapter commands, the no-shell split (B-84) spawns it whole.
-    for (const adapter of HARNESS_ADAPTERS) expect(splitWords(adapter.agentCommand).at(-1)).toBe(AGENT_PROMPT);
+    for (const adapter of HARNESS_ADAPTERS.filter(({ name }) => name !== 'codex')) {
+      expect(splitWords(adapter.agentCommand).at(-1)).toBe(AGENT_PROMPT);
+    }
   });
 
   it('built-in adapters normalize usage from their respective transcript formats (B-284)', () => {
@@ -1219,7 +1222,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     for (const [n] of saved) delete process.env[n];
     process.env.BATON_TOKEN = 'tok-vm-a'; // a credential, so the run gets as far as its beats
     try {
-      const running = runMain(['--home', dir, '--follow-course-branch', '--test-harness', '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
+      const running = runMain(['--home', dir, '--follow-course-branch', ...(argv.includes('--host-harness') ? [] : ['--test-harness']), '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
         log: (l) => lines.push(l),
         fetch: () => {}, // the home's snapshot is never needed: no ticket is claimable
         env, // B-170: the host configuration this run reads, pinned by the test
@@ -1307,11 +1310,31 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' }).trim();
     const commit = g('rev-parse', 'HEAD');
     const branch = (() => { try { return g('symbolic-ref', '--short', '-q', 'HEAD'); } catch { return ''; } })();
-    expect(seen.heartbeats[0].profile).toEqual({ cli: { commit, ref: branch || commit, pinned: !branch } });
+    expect(seen.heartbeats[0].profile).toEqual({ cli: { commit, ref: branch || commit, pinned: !branch }, harness: 'custom' });
     // The start line names the commit, and a branch adds the owner's warning verbatim
     // (R-BTN-72); before the credential, so a refused start still says what the code is.
     expect(lines.join('\n')).toContain(`baton: cli at ${commit.slice(0, 10)}`);
     if (branch) expect(lines.join('\n')).toContain(`baton: running from branch ${branch} at ${commit} — not a pinned commit`);
+  }, 30_000);
+
+  it('S-BTN-468: advertises the host harness but not a course with legacy launchers', async () => {
+    const settings = { courses: [{ id: 'relay', version: 1 }], agent_command: 'opencode run prompt', host_harness: true };
+    const off = await probe(declaring(settings), ['--harness', 'codex']);
+    expect(off.seen.heartbeats[0].profile).toMatchObject({ harness: 'opencode' });
+    expect(off.seen.heartbeats[0].courses).toHaveLength(1);
+    const dir = declaring(settings);
+    const base = join(dir, '.baton/courses/relay');
+    mkdirSync(join(base, 'legs'));
+    writeFileSync(join(base, 'course.json'), JSON.stringify({ start: 'a', start_leg: 'go', end: ['b'], stations: { a: {}, b: {} }, legs: { go: { from: ['a'], to: 'b' } } }));
+    writeFileSync(join(base, 'legs/go.mjs'), 'export async function run() {}\n');
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
+    git('add', '.baton');
+    git('commit', '--no-gpg-sign', '-qm', 'legacy launcher');
+    const on = await probe(dir, ['--harness', 'codex', '--host-harness']);
+    expect(on.seen.heartbeats[0].profile).toMatchObject({ harness: 'codex' });
+    expect(on.seen.heartbeats[0].courses).toEqual([]);
+    expect(on.lines.join('\n')).toContain('harness codex (--host-harness)');
+    expect(on.lines.join('\n')).toContain('not offering relay');
   }, 30_000);
 });
 
@@ -2845,6 +2868,16 @@ describe('S-BTN-435 role preflight', () => {
   };
 
   // B-714: a proxy adds the real credential, so the stored token says nothing about access.
+  it('S-BTN-468: doctor probes the selected host Codex only when opted in', async () => {
+    const tools = { codex: '[ "$#" -eq 7 ] && [ "$1" = exec ] && echo ready', opencode: 'echo ready' };
+    const opts = { args: ['--harness', 'codex'], agentCommand: 'opencode run prompt' };
+    const arena = await preflight('llm-call', tools, opts);
+    expect(arena.called).toEqual([expect.stringMatching(/^opencode run /)]);
+    const host = await preflight('llm-call', tools, { ...opts, args: [...opts.args, '--host-harness'] });
+    expect(host.called).toEqual([expect.stringMatching(/^codex exec /)]);
+    expect(host.row('capability llm-call')?.status).toBe('pass');
+  });
+
   const apiOnly = '[ "$1" = api ]';
   const login = '[ "$1 $2" != "auth status" ]';
 
@@ -3497,4 +3530,61 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       expect(sidecar.parkEnd).not.toHaveBeenCalled();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+});
+
+const codex = selectHarness('codex')!;
+
+it('S-BTN-468: reads Codex rollout usage and resolves the activity store under CODEX_HOME', () => {
+  // Recorded using Codex exec 0.180.0 against a local mock Responses endpoint; non-usage fields removed.
+  const rollout = readFileSync(new URL('../fixtures/codex-rollout.jsonl', import.meta.url), 'utf8');
+  const repeated = rollout + rollout.trimEnd().split('\n').at(-1) + '\n{partial';
+  expect(codex.usage(repeated, 'main')).toEqual({ records: [{
+    id: '01a2bff0-5807-7e71-be27-a9e182e478d2:1', at: '2026-12-29T03:55:29.282Z',
+    model: 'fixture-model', scope: 'main', input: 80, cacheRead: 20, cacheWrite5m: 0, cacheWrite1h: 0, output: 10,
+  }], children: [] });
+  try {
+    vi.stubEnv('CODEX_HOME', '/host/codex');
+    expect(harnessActivityPaths('/checkout', [codex])).toEqual(['/host/codex/sessions']);
+    vi.stubEnv('CODEX_HOME', undefined);
+    expect(harnessActivityPaths('/checkout', [codex])).toEqual([join(homedir(), '.codex', 'sessions')]);
+  } finally { vi.unstubAllEnvs(); }
+});
+
+it('S-BTN-468: the stub launches the snapshot agent or the opted-in host agent, but never Codex on reads_only', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'baton-host-harness-'));
+  try {
+    const checkout = join(tmp, 'checkout');
+    const bin = join(tmp, 'bin');
+    mkdirSync(join(checkout, '.baton'), { recursive: true });
+    mkdirSync(bin);
+    const log = join(tmp, 'spawn.json');
+    for (const name of ['opencode', 'codex']) {
+      writeFileSync(join(bin, name), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify({name:${JSON.stringify(name)}, args:process.argv.slice(2), id:process.env.BATON_TICKET_ID}));\n`, { mode: 0o700 });
+    }
+    const git = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'opencode run repo-prompt', host_harness: true }));
+    git('add', '.baton/baton.json');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'settings');
+    const stub = makeLeg({ course: 'test', leg: 'review', reads: 'markers', spec: { position: { reached: 'done', next: null } },
+      overridePath: '.baton/courses/test/legs/review.run.mjs', shipped: { instructions: null } });
+    const ctx = { checkout, ticket: { id: 'T-1' }, leg: 'review', snapshot: { sha: git('rev-parse', 'HEAD') }, claim: { station: 'start' } };
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    vi.stubEnv('BATON_AGENT_COMMAND', codex.agentCommand);
+    vi.stubEnv('BATON_HOST_AGENT_COMMAND', undefined);
+    await stub.run(ctx);
+    expect(JSON.parse(readFileSync(log, 'utf8'))).toEqual({ name: 'opencode', args: ['run', 'repo-prompt', 'T-1', 'review', checkout] });
+    vi.stubEnv('BATON_HOST_AGENT_COMMAND', codex.agentCommand);
+    await stub.run(ctx);
+    const args = splitWords(codex.agentCommand).slice(1);
+    expect(args.slice(0, -1)).toEqual(['exec', '--sandbox', 'danger-full-access', '-c', 'approval_policy="never"', '--']);
+    expect(args.at(-1)).toContain('BATON_TICKET_ID identifies the ticket');
+    expect(JSON.parse(readFileSync(log, 'utf8'))).toEqual({ name: 'codex', args, id: 'T-1' });
+    writeFileSync(log, 'not launched');
+    await expect(stub.run({ ...ctx, reads_only: true, review_store: checkout })).rejects.toThrow('reads_only refuses Codex');
+    expect(readFileSync(log, 'utf8')).toBe('not launched');
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

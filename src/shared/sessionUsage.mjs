@@ -87,6 +87,32 @@ export function claudeSubagentScope(metaText) {
   }
 }
 
+/** Codex rollout JSONL (sessions/.../rollout-*.jsonl). The cumulative totals also appear
+ * on events that didn't incur a call; count a last-call usage only when the total moved. */
+export function codexRecords(text, scope = "main") {
+  const records = [];
+  let session = "codex";
+  let model = "unknown";
+  let previousTotal;
+  for (const line of text.split("\n")) {
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    const p = e?.payload;
+    if (e?.type === "session_meta" && typeof p?.id === "string") session = p.id;
+    if (e?.type === "turn_context" && typeof p?.model === "string") model = p.model;
+    if (e?.type !== "event_msg" || p?.type !== "token_count") continue;
+    const u = p.info?.last_token_usage;
+    const total = p.info?.total_token_usage?.total_tokens;
+    if (!u || !Number.isSafeInteger(total) || total <= 0 || total === previousTotal) continue;
+    if (![u.input_tokens, u.cached_input_tokens, u.output_tokens].every((n) => Number.isSafeInteger(n) && n >= 0)) continue;
+    previousTotal = total;
+    const cacheRead = Math.min(u.input_tokens, u.cached_input_tokens);
+    records.push({ id: `${session}:${records.length + 1}`, at: e.timestamp, model, scope,
+      input: u.input_tokens - cacheRead, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead, output: u.output_tokens });
+  }
+  return records;
+}
+
 /**
  * Usage records from one `opencode export` document, plus the child sessions it spawned.
  * @returns {{records: object[], children: {sessionId: string, scope: string}[]}}

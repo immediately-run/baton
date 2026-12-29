@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-29T03:55:29.185Z","ordinal":0,"type":"session_meta","payload":{"id":"01a2bff0-5807-7e71-be27-a9e182e478d2"}}
+{"timestamp":"2026-12-29T03:55:29.223Z","ordinal":5,"type":"turn_context","payload":{"model":"fixture-model"}}
+{"timestamp":"2026-12-29T03:55:29.282Z","ordinal":12,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"cache_write_input_tokens":0,"output_tokens":10,"reasoning_output_tokens":3,"total_tokens":110},"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"cache_write_input_tokens":0,"output_tokens":10,"reasoning_output_tokens":3,"total_tokens":110},"last_usage_includes_reasoning":false,"model_context_window":258400}}}

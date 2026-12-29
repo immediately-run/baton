@@ -865,6 +865,7 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     | `BATON_RUN_ID` | the run's `run_id` (R-BTN-63) |
     | `BATON_SESSION_ID` | the run's session id (R-BTN-123) |
     | `BATON_AGENT_COMMAND` | command from `--harness`, a fallback when snapshot settings name no agent command |
+    | `BATON_HOST_AGENT_COMMAND` | host selection for compatible stubs (R-BTN-131) |
     | `BATON_VERBOSE` | `1` when the runner is verbose |
     | `BATON_DEFAULT_BRANCH` | the claim's default branch, when supplied |
 

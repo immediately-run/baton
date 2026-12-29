@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { claudeRecords, opencodeRecords } from '../shared/sessionUsage.mjs';
+import { claudeRecords, codexRecords, opencodeRecords } from '../shared/sessionUsage.mjs';
 import { splitWords } from '../defaults/agent-words';
 
 const activityIO = { createHash, readdirSync, realpathSync, homedir, join };
@@ -59,6 +59,8 @@ export const AGENT_PROMPT =
  * reads a double quote inside them only when a backslash escapes it (B-84), so every `"` the
  * briefing carries is escaped here — the agent still receives the literal character. */
 const quotedBriefing = `"${AGENT_PROMPT.replaceAll('"', '\\"')}"`;
+const codexBriefing = quotedBriefing.replace('the arguments after this message are the ticket id, your leg and the repository checkout',
+  'BATON_TICKET_ID identifies the ticket, and BATON_CHECKOUT names the repository checkout');
 
 /** Each harness's `agent_command` (B-83): what `baton repo init --agent <harness>` writes and
  * `baton run --harness <harness>` runs when `.baton/baton.json` names none. `--auto` and
@@ -80,6 +82,15 @@ export const HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
       return paths;
     },
     usage: (transcript, scope) => opencodeRecords(JSON.parse(transcript), scope),
+  },
+  {
+    name: 'codex',
+    // Codex exec accepts one prompt positional. Leave stdout in its plain final-answer mode.
+    agentCommand: `codex exec --sandbox danger-full-access -c 'approval_policy="never"' -- ${codexBriefing}`,
+    activityPaths(_checkout, { homedir, join, env }) {
+      return [join(env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')];
+    },
+    usage: (transcript, scope) => ({ records: codexRecords(transcript, scope), children: [] }),
   },
   {
     name: 'claude-code',
@@ -109,6 +120,17 @@ export const HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
 
 export function selectHarness(name: string, adapters = HARNESS_ADAPTERS): HarnessAdapter | undefined {
   return adapters.find((adapter) => adapter.name === name);
+}
+
+export function harnessName(command: string, adapters = HARNESS_ADAPTERS): string | undefined {
+  try {
+    const bin = basename(splitWords(command)[0]);
+    return adapters.find((adapter) => basename(splitWords(adapter.agentCommand)[0]) === bin)?.name;
+  } catch { return undefined; }
+}
+
+export function codexExec(words: readonly string[]): boolean {
+  return words.length >= 2 && basename(words[0]) === 'codex' && words[1] === 'exec';
 }
 
 export function harnessActivityPaths(checkout: string, adapters = HARNESS_ADAPTERS): string[] {
@@ -148,6 +170,7 @@ export function builtinAgentActivityPaths(command: string, checkout: string): st
  * connect to another session, load plugins, or bypass the tool policy. */
 export function readOnlyHarness(words: string[], prompt: string, readConfig: (path: string) => string | null = () => null): { argv: string[]; env: NodeJS.ProcessEnv } {
   const [bin, mode, ...options] = words;
+  if (codexExec(words)) throw new Error('reads_only refuses Codex: no file-read-only tool policy is supported (R-BTN-183)');
   const opencode = bin === 'opencode' && mode === 'run';
   if (!opencode && !(bin === 'claude' && (mode === '-p' || mode === '--print'))) {
     throw new Error('reads_only supports only opencode run and claude --print agent commands (R-BTN-183)');

@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
 import { createLegMasker, legMaskEnv, secretValues } from '../runner/mask';
-import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
+import { builtinAgentActivityPaths, codexExec, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
@@ -458,9 +458,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
     if (merged) return merged;
   }
-  // B-83: the snapshot's settings stay authoritative; BATON_AGENT_COMMAND — the harness command
-  // `baton run --harness` chose — fills their absence, never overrides their choice.
-  const settingsCommand = typeof settings.agent_command === 'string' && settings.agent_command !== '' ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? '';
+  const hostCommand = process.env.BATON_HOST_AGENT_COMMAND;
+  const arenaCommand = typeof settings.agent_command === 'string' ? settings.agent_command : '';
+  const settingsCommand = hostCommand || arenaCommand || process.env.BATON_AGENT_COMMAND || '';
   if (settingsCommand === '') throw new LegError('error.spec', '.baton/baton.json names no agent_command — run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none');
   // R-BTN-131 (B-429): `agent_command` names the harness and its arguments, run exactly as
   // written; a leg's model is its course's inference need, which the runner's executor resolves
@@ -678,12 +678,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // snapshot's setting — is one more command, split the same way, whose words go in front of the
     // agent's argv. Baton only composes it; what it does with stdio, time or the log is its own.
     const envWrapper = process.env.BATON_AGENT_WRAPPER;
-    const wrapper = ctx.readOnly ? null : typeof envWrapper === 'string' && envWrapper.trim() !== '' ? envWrapper : settings.agent_wrapper;
+    const wrapper = ctx.readOnly ? null : typeof envWrapper === 'string' && envWrapper.trim() !== '' ? envWrapper : hostCommand ? null : settings.agent_wrapper;
     if (wrapper != null && (typeof wrapper !== 'string' || wrapper.trim() === '')) throw new LegError('error.spec', '.baton/baton.json\'s agent_wrapper is not a command');
     const [wrapped, ...wrapping] = wrapper == null ? [] : splitWords(wrapper);
-    const argv = (restricted ? restricted.argv : null) ?? (wrapped === undefined
-      ? [command, ...words, ctx.item.id, leg, ctx.workdir]
-      : [wrapped, ...wrapping, command, ...words, ctx.item.id, leg, ctx.workdir]);
+    const codex = codexExec(agentWords);
+    const argv = restricted ? restricted.argv : [
+      ...(wrapped === undefined ? [] : [wrapped, ...wrapping]), command, ...words,
+      ...(codex ? [] : [ctx.item.id, leg, ctx.workdir]),
+    ];
     if (restricted && command === 'opencode') {
       const version = execFileSync(command, ['--version'], { cwd, env: restricted.env, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
       if (!readOnlyVersionSupported(version)) throw new LegError('error.spec', 'reads_only requires OpenCode v2.2.3 or newer in the v2 series (R-BTN-183)');
@@ -748,6 +750,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           ...Object.fromEntries(Object.entries(restricted ? restricted.env : process.env)
             .filter(([name]) => !/^BATON_REVIEW_(?:SINCE(?:_\d+)?|DELTA|OPEN)$/.test(name))),
           ...(workspace ? { PWD: cwd } : {}), BATON_COURSE: course, BATON_LEG: leg,
+          ...(codex ? { BATON_TICKET_ID: ctx.item.id, BATON_CHECKOUT: ctx.workdir } : {}),
           BATON_INSTRUCTIONS: instructions, BATON_TICKET_FILE: workspace?.ticket ?? ctx.item.file ?? ctx.item.path ?? '', BATON_DIBBER: dibberCommand,
           ...(answerRule ? { BATON_ANSWER: answerRule, ...(ask?.name === 'verdict' ? { BATON_VERDICT: answerRule } : {}) } : {}),
           ...extra,

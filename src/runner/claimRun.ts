@@ -1,5 +1,5 @@
 // One claim's checkout, executor session, verification and course progression.
-import { unsupportedScript } from './protocolStamp.mjs';
+import { supportsHostHarness, unsupportedScript } from './protocolStamp.mjs';
 import { git } from '../defaults/git.mjs';
 import { forgeFileSecrets } from '../defaults/forges/connection.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -168,7 +168,7 @@ interface LegExecution {
 }
 
 type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
-  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs' | 'readExecutorReceipt'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
+  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'hostAgentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs' | 'readExecutorReceipt'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
   verbose: boolean;
@@ -600,7 +600,7 @@ export class ClaimRun {
 
   /** The environment every session starts from: the runner's, with the parent markers (R-BTN-144). */
   private baseEnv(): Record<string, string> {
-    const { BATON_SOCKET: _socket, ...host } = withoutRunnerCredentials(process.env);
+    const { BATON_SOCKET: _socket, BATON_HOST_AGENT_COMMAND: _agent, ...host } = withoutRunnerCredentials(process.env);
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
     return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isHostForgeVariable(e[0])));
   }
@@ -1158,6 +1158,11 @@ export class ClaimRun {
     let at = (kept?.at ?? reattached?.at ?? claim.station) as string;
     let nextLegs = claim.next ?? [];
     if (legName == null) return await this.finish(claimId, { end_reason: 'done', reached: at }, null);
+    if (this.o.hostAgentCommand && !supportsHostHarness(course.scripts.get(legName))) {
+      const detail = `${legName} has no host-harness-compatible launcher at the claim's snapshot`;
+      this.o.log(`baton: ${ticket}: ${detail}`);
+      return await this.finish(claimId, { end_reason: 'released:host-check', detail }, handoffUrl);
+    }
     if (!reattached) {
       const unsupported = unsupportedScript(course.scripts.get(legName), 'claim');
       if (unsupported != null) {
@@ -1549,6 +1554,7 @@ export class ClaimRun {
     const bounds = this.o.bounds;
     if (this.pastRunDeadline() || (bounds?.legs && !bounds.legs.includes(verdict.leg))
       || state.starts >= (bounds?.maxLegs ?? 8)) return await suspendHere();
+    if (this.o.hostAgentCommand && !supportsHostHarness(course.scripts.get(verdict.leg))) return await suspendHere();
     const unsupported = unsupportedScript(course.scripts.get(verdict.leg), 'claim');
     if (unsupported != null) {
       // Starting the next leg and finishing this one would be a single advance. Suspend with
@@ -1777,6 +1783,7 @@ export class ClaimRun {
       // B-83: the harness command of `--harness`, for a stub whose snapshot's settings name no
       // agent_command — a fill for an absence, never an override.
       ...(this.o.agentCommand ? { BATON_AGENT_COMMAND: this.o.agentCommand } : {}),
+      ...(this.o.hostAgentCommand ? { BATON_HOST_AGENT_COMMAND: this.o.hostAgentCommand } : {}),
       // Verbose: the stub reports the agent_command it resolved on stderr, which the runner
       // then drains below — the one place the actual local command completing the leg is
       // known (it is resolved at the claim's snapshot, not here).

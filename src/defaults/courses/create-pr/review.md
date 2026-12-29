@@ -16,7 +16,8 @@ ends on anything else loses the round. Baton writes the verdict line on the PR f
 
 > **How the stub runs you** — Baton's contract for the `agent_command` author: your command
 > line splits into words as `sh` would (quotes honoured, no substitutions) and executes
-> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.
+> **without a shell**, normally with the ticket id, the leg and the checkout appended as
+> arguments. Codex receives those as `BATON_TICKET_ID`, `BATON_LEG` and `BATON_CHECKOUT`.
 > Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are
 > captured pipes, and the course reads stdout's last line. Your process's exit **is** your
 > completion: a harness that is a client of a background service must keep its session in
@@ -31,7 +32,7 @@ ends on anything else loses the round. Baton writes the verdict line on the PR f
 - If the instructions include a host-flaky gate note, read it as recorded evidence: the full
   suite timed out, and each named file passed alone. This is not a clean full-suite pass;
   the pre-merge gate still requires one.
-- **Which model reviews is the repository's choice** (§6.10, R-BTN-131). Your command's own
+- **The selected harness runs the review** (§6.10, R-BTN-131). Your command's own
   `--model` is the one the stub runs; Baton delivers no advice about a model, a key or a route,
   and no `$BATON_ADVICE` file exists. A repository that picks a reviewer at run time writes a
   leg override that reads its own configuration. Before launching the reviewer, the runner's

@@ -57,9 +57,10 @@ The builtin executor has a check of its own for two names, used when `runner.jso
   without creating the scratch ref, because reading a repository does not show that the runner can
   push to it.
 
-A leg runs the checkout's `agent_command`, which wins over `--harness`. When you name a harness and
-the checkout runs another program, the `runner config` row says so: install that program, or change
-`agent_command`.
+By default the checkout's `agent_command` wins over `--harness`. The `runner config` row reports
+when they differ. If the runner starts with `--host-harness --harness codex` (or another harness),
+pass both flags to `baton doctor` to probe the same harness. The runner needs compatible course
+launchers for the override; Codex does not run `reads_only` legs.
 
 The owner's freshness limit defaults to 900 seconds; set `--sync-interval-s` to the actual
 schedule. The unsigned webhook probe checks Baton's route, not end-to-end forge delivery.
