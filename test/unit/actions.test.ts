@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { ACTIONS, actionsFor, admitsSession, bodyMatches, checkActions, keyReadable, listsSession, matchAction, matchActions, sessionReadable, type Action } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { authorize } from '../../src/core/reads/kit';
+import type { BatonCore } from '../../src/core/baton';
+import { validate } from '../../src/shared/schema.mjs';
 
 const SCREEN_IDS = SCREENS.map((s) => s.id);
 const byId = (id: string) => ACTIONS.find((a) => a.id === id)!;
@@ -104,12 +106,29 @@ describe('matching a request', () => {
 
 describe('what a session may call', () => {
   it('S-BTN-100: an action listing a caller still refuses an inaccessible target', () => {
-    const owner = { kind: 'key', role: 'owner' } as const;
-    const admin = { kind: 'key', role: 'admin' } as const;
-    expect(authorize(owner, byId('repo.board'), 'repository')).toMatchObject({ scope: 'repository' });
+    const owner = { kind: 'key', role: 'owner', cred: 'owner-of-docs' } as const;
+    const admin = { kind: 'key', role: 'admin', cred: 'admin' } as const;
+    const access = {
+      core: {
+        registry: { live: (id: string) => ['docs', 'foreign'].includes(id) ? { id } : null },
+        admin: { owns: (fp: string, id: string) => fp === owner.cred && id === 'docs' },
+      },
+      store: null,
+    } as unknown as Pick<BatonCore, 'store'> & { core: Pick<BatonCore, 'admin' | 'registry'> };
+    const target = (repository: string) => ({ repository, access });
+    expect(authorize(owner, byId('repo.board'), target('docs'))).toMatchObject({ scope: 'repository' });
     expect(() => authorize(owner, byId('repo.board'), 'instance')).toThrow();
-    expect(() => authorize(admin, byId('repo.board'), 'inaccessible')).toThrow(/not yours or does not exist/);
-    expect(() => authorize(owner, byId('admin.freeze'), 'repository')).toThrow(/not this caller's/);
+    expect(() => authorize(owner, byId('owner.bar.add'), target('foreign'))).toThrow(/not yours or does not exist/);
+    expect(() => authorize(admin, byId('repo.board'), target('missing'))).toThrow(/not yours or does not exist/);
+    expect(() => authorize(owner, byId('admin.freeze'), target('docs'))).toThrow(/not this caller's/);
+  });
+
+  it('S-BTN-100: the owner bar schema permits explicit null expiry', () => {
+    const schema = byId('owner.bar.add').input;
+    const body = { course: 'test', tag: 'family:agent', applies: 'claim', reason: 'maintenance' };
+    expect(validate({ ...body, ends_at: null }, 'fixture', () => schema)).toEqual([]);
+    expect(validate({ ...body, ends_at: 123 }, 'fixture', () => schema)).toEqual([]);
+    expect(validate({ ...body, ends_at: 'never' }, 'fixture', () => schema)).not.toEqual([]);
   });
 
   it('an administrator’s session: every entry listing its role; an owner’s: its own, never an administrator’s', () => {

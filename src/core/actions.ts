@@ -35,7 +35,7 @@ export type ActionHttp = {
 
 /** A property of an action's input: a small JSON-schema-like subset, enough to draw a form. */
 export type InputProperty = {
-  type: 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array';
+  type: SchemaType | SchemaType[];
   /** Supplied by a screen's selection, never a free-form input. */
   contextOnly?: boolean;
   description?: string;
@@ -45,7 +45,10 @@ export type InputProperty = {
   properties?: Record<string, InputProperty>;
   required?: string[];
   items?: InputProperty;
+  additionalProperties?: boolean | InputProperty;
 };
+
+type SchemaType = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array' | 'null';
 
 /** An action's input: the JSON body of a write, the query parameters of a read (each a string
  *  on the wire). Path parameters are `http.path`'s and are not repeated here. */

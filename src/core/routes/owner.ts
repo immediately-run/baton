@@ -41,12 +41,15 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   const { id: repo, forge } = liveRepoParam(core.registry, seg(o[1]), (id) => ['not-found', `${id} is not registered`]);
   // An administrator's key is no owner's, even one added as an owner before it was listed (R-BTN-57).
   if (administrator) throw new BatonError('forbidden', 'an administrator key is never an owner key (R-BTN-57)');
-  // Owning one repository confers nothing on another (R-BTN-58).
-  if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
-  const actor = `owner:${fp}`;
-  const rest = o[2];
   const hit = matchAction(m, p);
   const action = hit?.action;
+  // Owning one repository confers nothing on another (R-BTN-58).
+  const refuse = () => new BatonError('forbidden', `this key does not own ${repo}`);
+  if (action && ['owner.bar.add', 'owner.bar.lift', 'ticket.resolve'].includes(action.id)) {
+    authorize({ kind: 'key', role: 'owner', cred: fp }, action, { repository: repo, access: { core, store: core.store }, refuse });
+  } else if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw refuse();
+  const actor = `owner:${fp}`;
+  const rest = o[2];
   if (m === 'GET' && rest === 'runner-credential-cutover') {
     return json(new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).inventory(repo));
   }
@@ -150,11 +153,9 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     refreshDependencyNotices(core.store, core.now(), { dependent });
   }));
   if (action?.id === 'owner.bar.add') {
-    authorize({ kind: 'key', role: 'owner' }, action, 'repository');
     return json(core.admin.setBar(actor, repo, await body()));
   }
   if (action?.id === 'owner.bar.lift') {
-    authorize({ kind: 'key', role: 'owner' }, action, 'repository');
     const raw = hit!.params.bar;
     if (!/^\d+$/.test(raw)) throw new BatonError('not-found', `no route ${m} ${p}`);
     return json(core.admin.liftBar(actor, repo, Number(raw)));
@@ -193,7 +194,6 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     }));
   }
   if (action?.id === 'ticket.resolve') {
-    authorize({ kind: 'key', role: 'owner' }, action, 'repository');
     const ticket = ticketOf(repo, hit!.params.ticket);
     const b = await body();
     return json(core.store.transaction(() => b && typeof b === 'object' && 'decision' in b && !('restart' in b)

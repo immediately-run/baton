@@ -32,7 +32,7 @@ import { matchActions } from '../actions';
 import { cursorKeyGeneration } from '../cursor';
 import { clockBucket, ifNoneMatch, stateEtag } from '../stateVersion';
 import { checkRepositoryId } from '../validate';
-import { authorize, canRead, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
+import { authorize, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { REPOSITORY_READS } from './repository';
 import { SHELL_READS } from './repositories';
 import { INSTANCE_READS } from './tenant';
@@ -112,8 +112,8 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   const runner = principal.kind === 'key' && principal.role === 'runner'
     ? await reportingRunner(cx, principal.cred, who.req) : null;
   // A grant or repository can change while the runner proof is being hashed.
-  const target = repository === null ? 'instance' : canRead(cx, principal, repository) ? 'repository' : 'inaccessible';
-  const caller = authorize(principal, hit.action, target);
+  const caller = repository === null ? authorize(principal, hit.action, 'instance')
+    : authorize(principal, hit.action, { repository, access: cx });
   const sessionLink: SessionLinkView = (link, holder, incarnation, join) =>
     link !== null && (principal.kind === 'session' || (runner?.id === holder && runner.incarnation === incarnation))
       ? { session_url: link, session_link: true, ...(join === undefined ? {} : { session_join: principal.kind === 'session' && join }) }

@@ -22,6 +22,8 @@ import { DROP_PROTECTION_MIGRATION } from '../../src/core/deprecated';
 import { canonicalJson, COOPERATIVE, sha256HexSync } from '../../src/core/policy';
 import { DAY_MS } from '../../src/core/validate';
 import { seedCutoverCollectionStart } from '../lib/runnerCredentialCutoverFixture';
+import { ACTIONS } from '../../src/core/actions';
+import { validate } from '../../src/shared/schema.mjs';
 
 const T0 = Date.parse('2026-11-18T12:00:00Z');
 
@@ -64,6 +66,26 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('S-BTN-100: registers owner-state transfer without giving owners or sessions access', async () => {
+    const exportPath = '/v1/admin/export';
+    const importPath = '/v1/admin/import';
+    const session = await adminSession(admin);
+    expect((await keyCall(owner, exportPath)).status).toBe(403);
+    expect((await keyCall(owner, importPath, {})).status).toBe(403);
+    for (const [path, body] of [[exportPath, undefined], [importPath, {}]] as const) {
+      expect((await sessionCall(session, path, body)).status).toBe(401);
+    }
+    const discovery = (await keyCall(admin, '/v1/actions')).json.actions;
+    expect(discovery.map(({ id }: { id: string }) => id)).toEqual(expect.arrayContaining(['admin.export', 'admin.import']));
+
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, exportPath);
+    expect(exported.status).toBe(200);
+    expect(validate(exported.json, 'export', () => ACTIONS.find(({ id }) => id === 'admin.export')?.output ?? null)).toEqual([]);
+    expect(validate(exported.json, 'import', () => ACTIONS.find(({ id }) => id === 'admin.import')!.input)).toEqual([]);
+  });
+
   it('restores open migrated-grant notices but not completed reviews (S-BTN-450)', async () => {
     const path = '/v1/admin/runner-credential-cutover';
     const action = (action: string, fields = {}) => adminPost(path, { action, confirm: true, ...fields });

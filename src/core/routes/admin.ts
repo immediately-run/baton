@@ -37,7 +37,11 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   const body = () => readJson(req);
   const optionalBody = async () => req.body ? body() : null;
   const seg = pathSegment;
-  if (!administrator) throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
+  // Only the read-table dispatcher expands GET to HEAD.
+  const hit = m === 'HEAD' ? null : matchAction(m, p);
+  const action = hit?.action;
+  if (action) authorize({ kind: 'key', role: administrator ? 'admin' : 'owner' }, action, 'instance');
+  else if (!administrator) throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
   const actor = `admin:${fp}`;
   if (m === 'GET' && p === '/v1/admin/runner-credential-cutover') {
     core.runners.refreshLegacyCredentials();
@@ -87,22 +91,17 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // R-BTN-88 (§4.8, R3-1258): the move — freeze, unfreeze, seal, export, import. An
   // administrator's alone, and the writes a freeze refuses do not touch them: the
   // administrator drives the move through it.
-  const hit = matchAction(m, p);
-  const action = hit?.action;
   if (action?.id === 'admin.freeze') {
-    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(core.store.transaction(() => core.ownerState.freeze(actor)));
   }
   if (action?.id === 'admin.unfreeze') {
-    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
   }
   if (action?.id === 'admin.seal') {
-    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(core.store.transaction(() => core.ownerState.seal(actor)));
   }
-  if (m === 'GET' && p === '/v1/admin/export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
-  if (m === 'POST' && p === '/v1/admin/import') {
+  if (action?.id === 'admin.export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
+  if (action?.id === 'admin.import') {
     const b = await body();
     return json(await core.ownerState.import(actor, b, new Set((await core.admin.adminFingerprints()).keys())));
   }
@@ -112,11 +111,9 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
     return json(await core.admin.grant(actor, repo, b, 'admin'));
   }
   if (action?.id === 'admin.key.revoke') {
-    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(await core.admin.revokeKey(actor, seg(hit!.params.fingerprint), await optionalBody()));
   }
   if (action?.id === 'admin.open') {
-    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(await core.admin.loginLink(fp));
   }
   return null;

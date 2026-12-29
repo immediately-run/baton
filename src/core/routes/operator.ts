@@ -29,19 +29,18 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (matched.length !== 1 && !combinedOverride) throw new BatonError('invalid-params', 'the body must select exactly one action');
   const hit = matched[0];
   const { action, params } = hit;
+  const principal = role === 'session' ? { kind: 'session', role: 'administrator', id: owner, repositories: null } as const
+    : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner', cred: owner } as const;
   // Only the dashboard's route: the signed one is ownerRoute's own branch, which check:actions
   // counts apart (B-25).
   if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/')) {
-    const principal = role === 'session' ? { kind: 'session', role: 'administrator' } as const
-      : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner' } as const;
-    authorize(principal, action, 'instance');
+    authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
     const input = checkConditionResolve(body, Number(params.condition));
     return json(core.store.transaction(() => core.claims.resolveCondition(`admin:${owner}`, null, input)));
   }
   // A posted decision, answered from the dashboard: the body names the option alone.
   if (action.id === 'ticket.answer-decision') {
-    if (role !== 'session') throw new BatonError('forbidden', 'a dashboard session is required');
-    authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
+    authorize(principal, action, 'instance');
     const { id: ticket, repository } = qualifiedTicket(params.ticket);
     const { answer, ...rest } = body as Record<string, unknown>;
     const unknown = Object.keys(rest)[0];
@@ -62,12 +61,12 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   const tx = <T>(f: (repo?: string) => T): T => core.store.transaction(() => {
     const repo = scoped ? liveRepoParam(core.registry, pathSegment(params.repository), shared && action.id === 'repo.resync' && role !== 'owner'
       ? () => ['forbidden', 'this repository is not yours or does not exist'] : undefined).id : undefined;
-    if (repo !== undefined && role === 'owner' && !core.admin.owns(owner, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
-    const principal = role === 'session' ? { kind: 'session', role: 'administrator' } as const
-      : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner' } as const;
-    // Unscoped shared routes validate targets in their handlers (runner messages and scope findings).
-    const target = scoped || role === 'session' || (shared && role === 'owner') ? 'repository' : 'instance';
-    for (const { action } of matched) authorize(principal, action, target);
+    for (const { action } of matched) {
+      if (repo !== undefined) authorize(principal, action, { repository: repo, access: { core, store: core.store },
+        refuse: () => new BatonError('forbidden', `this key does not own ${repo}`) });
+      // Unscoped shared routes still resolve targets in their handlers.
+      else authorize(principal, action, role === 'session' || (shared && role === 'owner') ? 'legacy-operator' : 'instance');
+    }
     if (matched.some(({ action }) => action.effect === 'destructive')) checkConfirm(body);
     return f(repo);
   });
@@ -76,9 +75,8 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     return Number(raw);
   };
   if (action.id === 'course.investigate') {
-    if (role !== 'session') throw new BatonError('forbidden', 'An administrator dashboard session is required.');
-    const input = checkInvestigation(pathSegment(params.course), body);
     const repo = tx(id => id!);
+    const input = checkInvestigation(pathSegment(params.course), body);
     return json(await core.recovery.investigate(core, repo, input, core.now()));
   }
   if (action.id === 'owner.resolve-all') {

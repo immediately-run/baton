@@ -44,6 +44,17 @@ const OK = { type: 'object', properties: { ok: { type: 'boolean', const: true } 
 /** @type {InputProperty} */
 const RUNNER_ID = { type: 'integer', description: 'The runner the message goes to.' };
 
+/** @type {InputSchema} */
+const OWNER_STATE = {
+  type: 'object', required: ['format', 'schema_version', 'exported_at', 'origin', 'events_seq', 'sections', 'digest'],
+  properties: {
+    format: { type: 'string', const: 'baton.owner-state/v1' }, schema_version: { type: 'integer' },
+    exported_at: { type: 'integer' }, origin: { type: 'string' }, events_seq: { type: 'integer' },
+    sections: { type: 'object', additionalProperties: { type: 'array', items: { type: 'object' } } },
+    digest: { type: 'string' },
+  },
+};
+
 // ── the table ────────────────────────────────────────────────────────────────────────────
 
 /** @type {Action[]} */
@@ -76,6 +87,17 @@ export const ACTIONS = [
     id: 'admin.seal', summary: 'Seal a drained instance before moving it.',
     delegated: false,
     effect: 'write', http: { method: 'POST', path: '/v1/admin/seal' }, callers: [ADMIN], input: NONE, output: OK,
+  },
+  {
+    id: 'admin.export', summary: 'Export a sealed instance for a move.',
+    delegated: false,
+    effect: 'read', http: { method: 'GET', path: '/v1/admin/export' }, callers: [ADMIN],
+    input: { type: 'object', properties: { with_history: { type: 'string', description: 'Set to 1 to include history.' } } }, output: OWNER_STATE,
+  },
+  {
+    id: 'admin.import', summary: 'Import owner state into the target instance of a move.',
+    delegated: false,
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/import' }, callers: [ADMIN], input: OWNER_STATE, output: OK,
   },
   {
     id: 'admin.repo.purge', summary: 'Permanently remove a retired arena and its records.',
@@ -225,7 +247,7 @@ export const ACTIONS = [
     input: { type: 'object', required: ['course', 'tag', 'applies', 'reason'], properties: {
       course: { type: 'string' }, tag: { type: 'string' }, legs: { type: 'array', items: { type: 'string' } },
       applies: { type: 'string', enum: ['claim', 'claim+advance'] }, starts_at: { type: 'integer' },
-      ends_at: { type: 'integer', description: 'Omit or pass null for no expiry.' },
+      ends_at: { type: ['integer', 'null'], description: 'Omit or pass null for no expiry.' },
       release_holders: { type: 'boolean' }, reason: { type: 'string' },
     } },
     output: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } },

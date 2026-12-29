@@ -37,27 +37,24 @@ export function checkDispatch(table, readIds, writes, guarded = new Set()) {
   }
   for (const dispatch of writes) {
     const action = byId.get(dispatch.id);
-    if (action === undefined || kindOf(action) !== 'write') {
-      errors.push(`${dispatch.id}: write handler has no matching action`);
+    if (action === undefined) {
+      errors.push(`${dispatch.id}: route handler has no matching action`);
       continue;
     }
     const routes = servedRoutes(action, dispatch);
     if (!routes.length) errors.push(`${dispatch.id}: a handler serves none of its routes`);
     const mine = served.get(dispatch.id) ?? new Set();
     for (const route of routes) {
-      if (mine.has(route) || guarded.has(route)) errors.push(`${dispatch.id}: multiple handlers for ${route}`);
+      if (seen.has(dispatch.id) || mine.has(route) || guarded.has(route)) errors.push(`${dispatch.id}: multiple handlers for ${route}`);
       mine.add(route);
     }
     served.set(dispatch.id, mine);
   }
   for (const action of table) {
-    if (kindOf(action) === 'read') {
-      if (!seen.has(action.id)) errors.push(`${action.id}: action has no handler`);
-      continue;
-    }
+    if (kindOf(action) === 'read' && seen.has(action.id)) continue;
     const mine = served.get(action.id) ?? new Set();
     const routes = [...new Set(declaredRoutes(action).map(({ method, path }) => routeKey(method, path)))];
-    const missing = routes.filter((route) => !mine.has(route) && !guarded.has(route));
+    const missing = routes.filter((route) => !mine.has(route) && (kindOf(action) === 'read' || !guarded.has(route)));
     if (missing.length === routes.length) errors.push(`${action.id}: action has no handler`);
     else for (const route of missing) errors.push(`${action.id}: ${route} has no handler`);
   }

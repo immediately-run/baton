@@ -1,0 +1,18 @@
+---
+title: B-422 review round 1
+description: Findings and disposition for the first review of the action registry migration.
+---
+
+[Baton #1032](https://github.com/immediately-run/baton/pull/1032) was reviewed at
+`b0563bc8fbed82126e1ab5c058e6d775402d1545`. The
+[review](https://github.com/immediately-run/baton/pull/1032#pullrequestreview-6542809138)
+returned changes: five blockers and one should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Registry and output contracts incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5084134699) | Partial: registered admin export and import with a shared transfer contract; `owner.bar.add` now describes explicit null expiry. Other routes and output schemas remain. |
+| [Dispatch and inventory incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5084134711) | Partial: export and import use registry matching; removing either handler fails `check:actions`. Unregistered routes and CLI commands are not yet rejected by that check. |
+| [Authorization and caller parity incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5084134717) | Partial: `authorize` checks concrete repository reach for reads and migrated owner/scoped operator writes. Legacy and unscoped compatibility handlers and full caller parity remain. |
+| [CLI generation and grammar](https://github.com/immediately-run/baton/pull/1032#discussion_r5084134725) | Open: no grammar cut or floor bump. R-BTN-197 requires notice before a floor increase. |
+| [Gate and rule promotion](https://github.com/immediately-run/baton/pull/1032#discussion_r5084134728) | Open: added targeted S-BTN-100 coverage, but left G-BTN-120 and the vocabulary unchanged while the migration is incomplete. |
+| [Dead key principal on dashboard Resolve](https://github.com/immediately-run/baton/pull/1032#discussion_r5084134741) | Fixed: the dashboard branch uses only the authenticated session role. |

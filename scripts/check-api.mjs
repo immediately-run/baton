@@ -115,7 +115,7 @@ export function registeredWriteRoutes(actions, dispatches) {
   const byId = new Map(actions.map((action) => [action.id, action]));
   return [...dispatches].flatMap((dispatch) => {
     const action = byId.get(dispatch.id);
-    if (action?.http.method !== 'POST') throw new Error(`no registered POST route for write handler ${dispatch.id}`);
+    if (!action) throw new Error(`no registered route for handler ${dispatch.id}`);
     return servedRoutes(action, dispatch);
   });
 }
