@@ -85,6 +85,14 @@ const GRANT_INPUT = {
 };
 const GRANT_RESULT = object({ ...FINGERPRINT.properties, before: GRANT_SNAPSHOT,
   after: { ...GRANT_SNAPSHOT, type: 'object' }, unconsented: UNCONSENTED }, ['ok', 'fingerprint', 'before', 'after', 'unconsented']);
+const MESSAGE_RESULT = object({ id: INT }, ['id']);
+const OK_WITH_CONSENTS = object({ ...OK.properties, unconsented: UNCONSENTED }, ['ok']);
+/** @type {InputProperty} */
+const RECORD = { type: 'object' };
+/** @type {InputProperty} */
+const ROWS = { type: 'array', items: RECORD };
+/** @type {InputProperty} */
+const SYNC_KEYS = { type: 'array', items: object({ public_key: STR, role: { type: 'string', const: 'sync' } }, ['public_key', 'role']) };
 const CUTOVER_INVENTORY = object({ collect_at: INT, frozen_at: NULLABLE_INT, retired_at: NULLABLE_INT,
   credentials: { type: 'array', items: { type: 'object', properties: {
     id: STR, hostname: STR, revoked_at: NULLABLE_INT, successor_id: NULLABLE_TEXT, retired_at: NULLABLE_INT,
@@ -216,6 +224,96 @@ export const ACTIONS = [
     callers: [ADMIN, OWNER_INSTANCE, RUNNER_INSTANCE, SESSION_ANY], input: NONE,
   },
   {
+    id: 'admin.runner-credential-cutover.show', summary: 'Inspect the instance-wide legacy runner credential migration.',
+    delegated: false,
+    effect: 'read', http: { method: 'GET', path: '/v1/admin/runner-credential-cutover' },
+    callers: [ADMIN], input: NONE, output: CUTOVER_INVENTORY,
+  },
+  {
+    id: 'admin.runner-credential-cutover.apply', summary: 'Apply a confirmed legacy runner credential migration step.',
+    delegated: false,
+    effect: 'destructive', http: { method: 'POST', path: '/v1/admin/runner-credential-cutover' }, callers: [ADMIN],
+    input: object({ action: { type: 'string', enum: ['freeze', 'provision', 'retire', 'finish'] },
+      confirm: CONFIRM, legacy_id: STR, repository: STR, hostname: STR, public_key: STR }, ['action', 'confirm']),
+    output: CUTOVER_INVENTORY,
+  },
+  {
+    id: 'admin.state.show', summary: 'Read the complete administrator state for a terminal.',
+    delegated: false,
+    effect: 'read', http: { method: 'GET', path: '/v1/admin/state' }, callers: [ADMIN], input: NONE,
+    output: object({ server_time: INT, repositories: ROWS, ready: ROWS, held: ROWS, runners: ROWS,
+      running: ROWS, timeline: object({ from: INT, to: INT, lanes: ROWS }, ['from', 'to', 'lanes']),
+      limits: RECORD, instance: RECORD, diagnostics: RECORD,
+      needs_you: object({ conditions: ROWS, questions: ROWS }, ['conditions', 'questions']),
+      blocked: ROWS, discrepancies: RECORD, resources: RECORD, capacity: RECORD },
+    ['server_time', 'repositories', 'ready', 'held', 'runners', 'running', 'timeline', 'limits', 'instance',
+      'diagnostics', 'needs_you', 'blocked', 'discrepancies', 'resources', 'capacity']),
+  },
+  {
+    id: 'admin.doctor', summary: 'Read configuration presence and active owner fingerprints.',
+    delegated: false,
+    effect: 'read', http: { method: 'GET', path: '/v1/admin/doctor' }, callers: [ADMIN], input: NONE,
+    output: object({ settings: { type: 'object', additionalProperties: BOOL },
+      owners: { type: 'array', items: object({ repository_id: STR, fingerprint: STR }, ['repository_id', 'fingerprint']) } }, ['settings', 'owners']),
+  },
+  {
+    id: 'admin.repo.set', summary: 'Register, update, or retire an arena. Retirement or removing sync keys requires confirmation.',
+    delegated: false,
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/repositories' }, callers: [ADMIN],
+    input: object({ id: STR, github: STR, forge: STR, remote: STR, web_base: NULLABLE_TEXT,
+      ci_identity: { type: ['object', 'null'] }, dispatch: { type: ['object', 'null'] },
+      sync_keys: SYNC_KEYS, default_branch: STR, sync_workflow: NULLABLE_TEXT, weight: INT,
+      cut_over: BOOL, owner_keys: STRINGS, forge_repo_id: { type: ['string', 'integer'] }, transcript_repos: STRINGS,
+      sync_keys_add: SYNC_KEYS, sync_keys_remove: STRINGS, owner_keys_add: STRINGS, retire: BOOL, confirm: CONFIRM }, ['id']),
+    output: OK_WITH_CONSENTS,
+  },
+  {
+    id: 'admin.probe.add', summary: 'Register a probe key.',
+    delegated: false,
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/probes' }, callers: [ADMIN],
+    input: object({ public_key: STR, label: STR, instances: STRINGS }, ['public_key', 'label']), output: OK,
+  },
+  {
+    id: 'admin.resource.set', summary: 'Set an external resource and its detail schema.',
+    delegated: false,
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/resources' }, callers: [ADMIN],
+    input: object({ name: STR, scope: { type: 'string', enum: ['account', 'service'] }, detail_schema: RECORD }, ['name', 'scope', 'detail_schema']), output: OK,
+  },
+  {
+    id: 'admin.instance.set', summary: 'Set the resources and arenas served by an account instance.',
+    delegated: false,
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/instances' }, callers: [ADMIN],
+    input: object({ name: STR, serves: STRINGS, repositories: STRINGS }, ['name', 'serves', 'repositories']), output: OK,
+  },
+  {
+    id: 'admin.reading.set', summary: 'Post readings by hand or clear readings on an instance.',
+    delegated: false,
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/readings' }, callers: [ADMIN],
+    input: object({ instance: STR, clear: object({ source: STR }), readings: { type: 'array', items: object({ instance: STR,
+      kind: { type: 'string', enum: ['state', 'measure'] }, available: BOOL, until: INT, valid_for_s: INT,
+      detail: { type: ['object', 'array', 'string', 'number', 'boolean', 'null'] } }, ['instance']) } }),
+    output: object({ ...OK.properties, refused: { type: 'array', items: object({ instance: STR, code: STR }, ['instance', 'code']) } }, ['ok']),
+  },
+  {
+    id: 'admin.capacity.set', summary: 'Set or clear a capability capacity.',
+    delegated: false,
+    effect: 'write', http: { method: 'PUT', path: '/v1/admin/capacities' }, callers: [ADMIN],
+    input: object({ capability: STR, capacity: NULLABLE_INT }, ['capability', 'capacity']), output: OK,
+  },
+  {
+    id: 'admin.settings.set', summary: 'Set instance link hosts and recommended client versions.',
+    delegated: false,
+    effect: 'write', http: { method: 'PUT', path: '/v1/admin/settings' }, callers: [ADMIN],
+    input: object({ link_hosts: { ...STRINGS, type: ['array', 'null'] }, session_hosts: { ...STRINGS, type: ['array', 'null'] },
+      recommended_client: NULLABLE_TEXT, recommended_dibber: NULLABLE_TEXT }), output: OK,
+  },
+  {
+    id: 'admin.grant.add', summary: 'Grant a public key access to an arena as a runner.',
+    delegated: false,
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/grants' }, callers: [ADMIN],
+    input: object({ repository: STR, ...GRANT_INPUT }, ['repository', 'public_key']), output: GRANT_RESULT,
+  },
+  {
     id: 'admin.freeze', summary: 'Freeze new claims and owner writes before moving the instance.',
     delegated: false,
     effect: 'write', http: { method: 'POST', path: '/v1/admin/freeze' }, callers: [ADMIN], input: NONE, output: OK,
@@ -259,6 +357,7 @@ export const ACTIONS = [
     delegated: false,
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/keys/{fingerprint}/revoke' },
     callers: [ADMIN], input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
+    output: object({ ...OK.properties, unconsented: UNCONSENTED }, ['ok', 'unconsented']),
   },
 
   // ── the repository reads a session shares with the keys (B-192, B-217) ──
@@ -381,6 +480,10 @@ export const ACTIONS = [
     delegated: true,
     effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/grants' },
     callers: [OWNER, SESSION_REPO], input: NONE,
+    output: object({ repository: STR, owners: ROWS, grants: ROWS, settings: { type: ['object', 'null'] },
+      roster: object({ state: STR, expires_at: INT }, ['state']), bars: ROWS, sync_keys: ROWS,
+      dependency_consents: ROWS, not_built: { type: 'object', additionalProperties: STR }, server_time: INT },
+    ['repository', 'owners', 'grants', 'settings', 'roster', 'bars', 'sync_keys', 'dependency_consents', 'not_built', 'server_time']),
   },
   {
     id: 'owner.bar.add', summary: 'Bar a runner tag from claiming or advancing work in the arena.',
@@ -406,6 +509,9 @@ export const ACTIONS = [
     effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/policy/log' },
     callers: [OWNER, SESSION_REPO],
     input: { type: 'object', properties: { after: { type: 'string', description: 'A version number: the versions after it.' } } },
+    output: object({ versions: { type: 'array', items: object({ version: INT, hash: STR, previous_hash: NULLABLE_TEXT,
+      changed_by: STR, approver: NULLABLE_TEXT, preset: NULLABLE_TEXT, at: INT, changed: STRINGS },
+    ['version', 'hash', 'previous_hash', 'changed_by', 'approver', 'preset', 'at', 'changed']) } }, ['versions']),
   },
 
   // ── the session's own read under /v1/ui/* (B-203 retired V1's whole-state read, and V1's two
@@ -436,6 +542,7 @@ export const ACTIONS = [
         reason: { type: 'string', enum: ['requested', 'provider-suspended'] },
       } },
     } },
+    output: MESSAGE_RESULT,
     ui: { view: ['repository/tickets/{ticket}', 'repository/runners/{runner}'] },
   },
   {
@@ -449,6 +556,7 @@ export const ACTIONS = [
     ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'status_request' } } },
+    output: MESSAGE_RESULT,
     ui: { view: ['repository/runners/{runner}'] },
   },
   {
@@ -462,6 +570,7 @@ export const ACTIONS = [
     ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'wind-down' } } },
+    output: MESSAGE_RESULT,
     ui: { view: ['repository/runners/{runner}'] },
   },
   {
@@ -479,6 +588,7 @@ export const ACTIONS = [
       stop_holder: { type: 'boolean', description: 'Also ask the current holder, if any, to release the running leg.' },
       confirm: CONFIRM,
     } },
+    output: OK,
     ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
@@ -492,6 +602,7 @@ export const ACTIONS = [
     ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: false } } },
+    output: OK,
     ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
@@ -505,6 +616,7 @@ export const ACTIONS = [
     ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['expedite'], properties: { expedite: { type: 'boolean', description: 'true sets it, false clears it.' } } },
+    output: OK,
     ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
@@ -515,6 +627,7 @@ export const ACTIONS = [
     callers: [OWNER, { principal: 'human', scope: 'instance' }],
     breakGlass: true,
     input: { type: 'object', required: ['index', 'text'], properties: { index: { type: 'integer' }, text: { type: 'string' } } },
+    output: OK,
   },
   {
     id: 'ticket.resolve', summary: 'Resolve one open condition with a restart it offers.',
@@ -523,7 +636,9 @@ export const ACTIONS = [
     callers: [OWNER, SESSION_ADMIN],
     input: { type: 'object', required: ['restart'], properties: {
       restart: { type: 'string' },
+      condition_id: { type: 'integer', contextOnly: true, description: 'Signed route only; required when several conditions can take a restart.' },
     } },
+    output: OK,
     ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' }, view: ['repository/conditions/{condition}'] },
   },
   {
@@ -735,6 +850,8 @@ export const ACTIONS = [
     ],
     callers: [ADMIN, OWNER, SESSION_REPO],
     input: { type: 'object', required: ['repository'], properties: { repository: { type: 'string', description: 'The repository’s id.' } } },
+    output: object({ ...OK.properties, dispatched: { type: 'boolean', const: false },
+      reason: { type: 'string', const: 'forge-secret-missing' } }, ['ok']),
     ui: { view: ['repository/sync'] },
   },
   // tenant: the tenant screens' reads

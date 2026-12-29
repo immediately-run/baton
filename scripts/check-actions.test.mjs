@@ -84,7 +84,7 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
   const sources = routeSources();
   for (const [file, ids] of [
     ['index.ts', ['admin.repo.purge']],
-    ['admin.ts', ['admin.freeze', 'admin.unfreeze', 'admin.seal', 'admin.open', 'admin.key.revoke', 'admin.export', 'admin.import']],
+    ['admin.ts', writeDispatches(sources['admin.ts']).map(({ id }) => id)],
     ['owner.ts', writeDispatches(sources['owner.ts']).filter(({ prefixes }) => prefixes.includes('/v1/owner/'))
       .map(({ id }) => id).filter((id) => id !== 'ticket.resolve')],
   ]) {
@@ -97,11 +97,15 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
   }
 });
 
-test('S-BTN-100: a literal owner dispatch cannot bypass the registry', () => {
+test('S-BTN-100: a literal owner or admin dispatch cannot bypass the registry', () => {
   const source = `function ownerRoute() {
     if (m === 'POST' && rest === 'surprise') return run();
   }`;
-  assert.deepEqual(checkDispatchSources([], [], [source]), [
+  const admin = `function adminRoute() {
+    if (m === 'GET' && p === '/v1/admin/surprise') return run();
+  }`;
+  assert.deepEqual(checkDispatchSources([], [], [source, admin]), [
     'POST /v1/owner/{}/surprise: owner route must dispatch through the registry',
+    'GET /v1/admin/surprise: admin route must dispatch through the registry',
   ]);
 });

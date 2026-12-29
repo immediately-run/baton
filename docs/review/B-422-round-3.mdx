@@ -1,0 +1,18 @@
+---
+title: B-422 review round 3
+description: Findings and disposition for the administrator dispatch migration and tenant caller regression.
+---
+
+[Baton #1032](https://github.com/immediately-run/baton/pull/1032) was reviewed at
+`065a7313eb4561b745c87fbd1aeb3d9f084261e2`. The
+[review](https://github.com/immediately-run/baton/pull/1032#pullrequestreview-6544430962)
+returned changes: five previous blockers and one new blocker.
+
+| Finding | Disposition |
+|---|---|
+| [S-BTN-301 tenant read inventory](https://github.com/immediately-run/baton/pull/1032#discussion_r5085465943) | Fixed. The inventory accounts for the session-listed tenant reads and the separate key-only maintenance and terminal reads. Tests assert the latter never appear in session discovery and reject session and owner requests. |
+| [Registry and output contracts incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5085465954) | Partial. Administrator dispatches have contracts, as do the named owner and shared operator entries. Other entries still need schemas before output can be required. |
+| [Dispatch and inventory incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5085465964) | Partial. Converted the remaining administrator paths and added branch-removal and literal-dispatch coverage. Other surfaces remain and the API check still guards them. |
+| [Authorization and caller parity incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5085465972) | Open. The shared operator target and the global caller parity test are not changed. |
+| [CLI generation and grammar](https://github.com/immediately-run/baton/pull/1032#discussion_r5085465977) | Open. No CLI grammar or version-floor change. |
+| [Gate and rule promotion](https://github.com/immediately-run/baton/pull/1032#discussion_r5085465984) | Open. The gate and rule promotion would overstate what the current change verifies. |
