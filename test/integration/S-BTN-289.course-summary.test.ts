@@ -9,13 +9,14 @@
 //   5. an unchanged poll is `304` by its ETag (B-205).
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ORIGIN, advance, claimItem, course, endClaim, keyCall, tick, register, rows, setClock, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
+import { ORIGIN, advance, claimItem, course, endClaim, keyCall, placed, tick, register, rows, setClock, setMigrationAppliedAt, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { courseFixture, FILE, type CourseFixture } from '../lib/courseFixture';
 import { call as hostCall, HOST } from '#host';
 import { postSession } from '../lib/needsYouFixture';
 import { project } from '../../scripts/watch/signals.mjs';
 import { drainEstimate } from '../../src/core/courseMetrics';
+import { settleStationWaits, STATION_WAITS_MIGRATION } from '../../src/core/stationWaits';
 import { capacitySignals, movementSignals } from '../../src/core/recoverySignals';
 import { recoveryObserver } from '../../src/shell/recoveryObserver';
 import { incident, queueEvidence, Recovery, stalledRuns } from '../../src/core/recovery';
@@ -36,6 +37,63 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-289 the course summary and the course read’s refusals (B-197)', () => {
+  it('separates person time and excludes pre-installation arrivals from completed waits', async () => {
+    f.git.registry = [course(5, 3, { course: { ...FILE, legs: { ...FILE.legs,
+      decide: { kind: 'person', asks: 'owner', from: ['reviewed'], to: 'merged' },
+    } } })];
+    f.git.add('P', { question: { id: 'q-1', severity: 'high', options: [{ id: 'ship', reached: 'merged' }] } },
+      placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]));
+    expect((await f.git.postWithHistory(['P'])).status).toBe(200);
+    await setMigrationAppliedAt(STATION_WAITS_MIGRATION, T0);
+    await withCore(({ store }) => store.transaction(() => {
+      store.exec('DELETE FROM station_waits');
+      store.exec('INSERT INTO station_wait_changes SELECT ticket_id FROM leg_queue_members');
+      settleStationWaits(store, T0, true);
+    }));
+    await setClock(T0 + 60_000);
+    expect((await f.git.close('A1', 'withdrawn').post()).status).toBe(200);
+    const report = (await get('roadmap-pr')).json.station_waits;
+    expect(report.routes.find((r: Json) => r.leg === 'decide')).toMatchObject({
+      queued: { person: 1, ready: 0 }, arrivals: 0, ticket_ms: { person: 60_000, ready: 0 },
+    });
+    expect(report.routes.find((r: Json) => r.leg === 'implement')).toMatchObject({
+      arrivals: 0, departures: 1, median_ms: null, p90_ms: null, oldest_ms: 60_000,
+    });
+  });
+
+  it('counts queue time once across pages, overlapping gates, clock expiry and unfinished runs', async () => {
+    const h = 3_600_000;
+    await setMigrationAppliedAt(STATION_WAITS_MIGRATION, T0 - 4 * h);
+    await seedTicketOverride({ ticket_id: 'docs:A1', set_by: 'owner', set_at: T0, retry_after: T0 + h });
+    await setClock(T0 + h / 2);
+    await seedTicketOverride({ ticket_id: 'docs:A2', set_by: 'owner', set_at: T0 + h / 2, hold: 1 });
+    await setClock(T0 + 2 * h);
+    const page = (await get('roadmap-pr?since=2h')).json;
+    const report = page.station_waits;
+    expect(report.observed_since).toBe(T0);
+    expect(JSON.stringify(report)).not.toContain('docs:');
+    // postWithHistory files B1 and C1 before moving them at the same clock instant.
+    expect(report.routes[0]).toMatchObject({
+      station: 'filed', leg: 'implement', arrivals: 109, departures: 3,
+      completed_waits: 3, median_ms: 0, p90_ms: 3 * h, oldest_ms: 2 * h, peak_age_ms: 3 * h,
+      queued: { ready: 106, held: 1, blocked: 0, backing_off: 0 },
+      ticket_ms: { ready: 211 * h, held: 1.5 * h, blocked: h / 2, backing_off: h },
+      ready_halves_ms: [105 * h, 106 * h], starts: 1, running: 1, run_ms: 2 * h,
+    });
+    expect(report.routes).toContainEqual(expect.objectContaining({
+      station: 'reviewed', leg: 'fix', ticket_ms: expect.objectContaining({ waiting: 2 * h }),
+    }));
+    expect((await get('roadmap-pr?summary=1')).json.station_waits).toBeUndefined();
+    expect((await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json.station_waits).toBeUndefined();
+    const earlier = (await get(`roadmap-pr?until=${new Date(T0 + h / 4).toISOString()}`)).json.station_waits;
+    expect(earlier.observed_since).toBe(T0 - 4 * h);
+    expect(earlier.routes[0]).toMatchObject({ queued: { blocked: 1, backing_off: 1, ready: 105, held: 0 },
+      starts: 2, run_ms: h / 4, completed_waits: 4, median_ms: 0, p90_ms: 3 * h });
+    expect((await get(`roadmap-pr?until=${new Date(T0 - 5 * h).toISOString()}`)).json.station_waits).toEqual({
+      observed_since: null, deliveries: 0, routes: [],
+    });
+  });
+
   it('projects only leg and course counts to the private supervisor', async () => {
     const scope = { tenant: 'demo', instance: 'local', repository: 'docs', course: 'roadmap-pr', version: 3, leg: 'implement', host: 'west' };
     const envelope = { tenant: 'demo', instance: 'local', repository: 'docs' };

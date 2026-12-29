@@ -389,6 +389,26 @@ it('finds four B-166 mentions without a mapped PR, only within a window or backf
   expect(classify([pr(10, { title: 'B-166 B-1 B-2 B-3' }), pr(11, { title: 'B-16' }), ...facts166]).map((a) => a.value)).toEqual(facts166.map((p) => ({ ref: p.url, kind: 'mention' })));
 });
 
+it('S-BTN-45: closed intake offers reconciliation but never the unchanged filing it restores', async () => {
+  const git = await setup({ ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs,
+    implement: { ...CREATE_PR_COURSE.legs.implement, max_queue: 1 } } });
+  expect(await git.add('B-167').add('B-168').post({ attestations: classify(facts166) })).toMatchObject({ status: 200 });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  expect(await recommended(runner.id)).toEqual(['docs:B-166']);
+  const hold = (value: boolean) => withCore((c) => c.store.transaction(() => c.claims.setOverride('owner', 'docs:B-166', { hold: value })));
+  await hold(true);
+  expect(await recommended(runner.id)).toEqual([]);
+  await hold(false);
+  const claim = await claimItem('vm-a', runner.secret);
+  expect(claim.json).toMatchObject({ ticket_id: 'docs:B-166', legs: ['reconcile'], displaced: 'implement' });
+  const id = claim.json.claim_id;
+  expect((await advance('vm-a', runner.secret, id, { leg: 'reconcile' })).status).toBe(200);
+  expect(await endClaim('vm-a', runner.secret, id, { reached: 'filed', next: 'implement', end_reason: 'done' })).toMatchObject({ status: 200 });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await placement()).toEqual([{ station: 'filed', next_leg: 'implement' }]);
+  expect(await recommended(runner.id)).toEqual([]);
+});
+
 it.each(['unchanged verified no change', 'delivered abcdef0 tests passed'])('queues evidence at filed and settles %s', async (answer) => {
   const git = await setup();
   const attestations = classify(facts166);
