@@ -55,10 +55,152 @@ const OWNER_STATE = {
   },
 };
 
+/** @type {InputProperty} */
+const STR = { type: 'string' };
+/** @type {InputProperty} */
+const INT = { type: 'integer' };
+/** @type {InputProperty} */
+const BOOL = { type: 'boolean' };
+/** @type {InputProperty} */
+const STRINGS = { type: 'array', items: STR };
+/** @type {InputProperty} */
+const NULLABLE_TEXT = { type: ['string', 'null'] };
+/** @type {InputProperty} */
+const NULLABLE_INT = { type: ['integer', 'null'] };
+/** @param {Record<string, InputProperty>} properties @param {string[]} required @returns {InputSchema} */
+const object = (properties, required = []) => ({ type: 'object', properties, required });
+const CONFIRMED = object({ confirm: CONFIRM }, ['confirm']);
+const FINGERPRINT = object({ ...OK.properties, fingerprint: STR }, ['ok', 'fingerprint']);
+/** @type {InputProperty} */
+const UNCONSENTED = { type: 'array', items: object({ dependent: STR, target: STR,
+  tickets: object({ count: INT, ids: STRINGS }, ['count', 'ids']),
+}, ['dependent', 'target', 'tickets']) };
+/** @type {InputProperty} */
+const GRANT_SNAPSHOT = { type: ['object', 'null'], properties: {
+  hostname: NULLABLE_TEXT, label: NULLABLE_TEXT, capabilities: STRINGS, max_claims: INT, deliver_interactions: BOOL,
+}, required: ['hostname', 'label', 'capabilities', 'max_claims', 'deliver_interactions'] };
+const GRANT_INPUT = {
+  public_key: STR, hostname: STR, label: STR, capabilities: STRINGS, add_capabilities: STRINGS,
+  remove_capabilities: STRINGS, max_claims: INT, deliver_interactions: BOOL,
+};
+const GRANT_RESULT = object({ ...FINGERPRINT.properties, before: GRANT_SNAPSHOT,
+  after: { ...GRANT_SNAPSHOT, type: 'object' }, unconsented: UNCONSENTED }, ['ok', 'fingerprint', 'before', 'after', 'unconsented']);
+const CUTOVER_INVENTORY = object({ collect_at: INT, frozen_at: NULLABLE_INT, retired_at: NULLABLE_INT,
+  credentials: { type: 'array', items: { type: 'object', properties: {
+    id: STR, hostname: STR, revoked_at: NULLABLE_INT, successor_id: NULLABLE_TEXT, retired_at: NULLABLE_INT,
+    live_claims: { type: 'array', items: { type: 'object', properties: { id: INT, repository_id: STR } } },
+    observations: { type: 'array', items: { type: 'object', properties: { repository_id: STR, last_seen: INT, api_keys: INT } } },
+    courier_arenas: STRINGS, retirement_only_arenas: STRINGS,
+    arenas: { type: 'array', items: { type: 'object', properties: {
+      legacy_id: STR, repository_id: STR, capabilities: STRINGS, successor_seen_at: NULLABLE_INT, reviewed_at: NULLABLE_INT, retired_at: NULLABLE_INT, status: STR,
+    } } },
+  } } },
+}, ['collect_at', 'frozen_at', 'retired_at', 'credentials']);
+
 // ── the table ────────────────────────────────────────────────────────────────────────────
 
 /** @type {Action[]} */
 export const ACTIONS = [
+  {
+    id: 'owner.runner-credential-cutover.show', summary: 'Inspect the arena’s legacy runner credential migration.',
+    delegated: true, effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/runner-credential-cutover' },
+    callers: [OWNER], input: NONE, output: CUTOVER_INVENTORY,
+  },
+  {
+    id: 'owner.doctor', summary: 'Check the arena’s sync, webhook and policy floors.',
+    delegated: true, effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/doctor' }, callers: [OWNER], input: NONE,
+    output: object({ sync_age_s: { type: ['number', 'null'] }, webhook: NULLABLE_TEXT, broken_floors: STRINGS }, ['sync_age_s', 'webhook', 'broken_floors']),
+  },
+  {
+    id: 'owner.token.mint', summary: 'Mint a runner registration token scoped to this arena.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tokens' }, callers: [OWNER],
+    input: object({ role: { type: 'string', const: 'runner' }, capabilities: STRINGS, ttl_s: INT, uses: INT, grant_ttl_s: INT }, ['role']),
+    output: object({ id: STR, token: STR }, ['id', 'token']),
+  },
+  {
+    id: 'owner.token.revoke', summary: 'Revoke an arena’s registration token and its issued grants.',
+    delegated: false, effect: 'destructive', http: { method: 'POST', path: '/v1/owner/{repository}/tokens/{id}/revoke' },
+    callers: [OWNER], input: CONFIRMED, output: OK,
+  },
+  {
+    id: 'owner.sync-want', summary: 'Record a sync want for this arena.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/sync-want' },
+    callers: [OWNER], input: NONE, output: OK,
+  },
+  {
+    id: 'owner.signing-key.list', summary: 'List public owner signing keys for the arena’s control files.',
+    delegated: true, effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/signing-keys' },
+    callers: [OWNER], input: NONE, output: object({ keys: { type: 'array', items: object({ public_key: STR, fingerprint: STR }, ['public_key', 'fingerprint']) } }, ['keys']),
+  },
+  {
+    id: 'owner.grant.add', summary: 'Add, update or replace an arena’s runner grant.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/grants' }, callers: [OWNER],
+    input: object({ ...GRANT_INPUT, replace: STR }, ['public_key']), output: GRANT_RESULT,
+  },
+  {
+    id: 'owner.grant.revoke', summary: 'Revoke a runner grant for this arena.',
+    delegated: false, effect: 'destructive', http: { method: 'POST', path: '/v1/owner/{repository}/grants/{fingerprint}/revoke' }, callers: [OWNER],
+    input: CONFIRMED, output: object({ ...OK.properties, unconsented: UNCONSENTED }, ['ok', 'unconsented']),
+  },
+  {
+    id: 'owner.grant.confirm-migration', summary: 'Close a migrated runner grant’s review.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/grants/{fingerprint}/confirm-migration' },
+    callers: [OWNER], input: CONFIRMED, output: OK,
+  },
+  {
+    id: 'owner.owner.set', summary: 'Add an arena owner or remove one with confirmation.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/owners' }, callers: [OWNER], breakGlass: true,
+    input: object({ public_key: STR, fingerprint: STR, remove: { type: 'boolean', const: true }, confirm: CONFIRM, seed: { type: 'boolean', const: true } }),
+    output: object({ ...OK.properties, unconsented: UNCONSENTED, owner_keys: STRINGS }, ['ok', 'unconsented']),
+  },
+  {
+    id: 'owner.sync-key.add', summary: 'Add an arena’s sync key with an owner signature.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/sync-keys' }, callers: [OWNER], signedOnly: true,
+    input: object({ public_key: STR, role: { type: 'string', const: 'sync' } }, ['public_key', 'role']), output: FINGERPRINT,
+  },
+  {
+    id: 'owner.sync-key.revoke', summary: 'Revoke an arena’s sync key with an owner signature.',
+    delegated: false, effect: 'destructive', http: { method: 'POST', path: '/v1/owner/{repository}/sync-keys/{fingerprint}/revoke' }, callers: [OWNER], signedOnly: true,
+    input: CONFIRMED, output: OK,
+  },
+  {
+    id: 'owner.dependency-consent.set', summary: 'Give or withdraw consent for another arena’s dependencies on this one.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/dependency-consents' }, callers: [OWNER],
+    input: object({ repository: STR, confirm: CONFIRM, withdraw: { type: 'boolean', const: true } }, ['repository']),
+    output: object({ ...OK.properties, repository: STR, consent: BOOL }, ['ok', 'repository', 'consent']),
+  },
+  {
+    id: 'owner.settings.set', summary: 'Set the arena’s owner settings.',
+    delegated: false, effect: 'write', http: { method: 'PUT', path: '/v1/owner/{repository}/settings' }, callers: [OWNER],
+    input: object({ required_bars: { type: 'array', items: { type: 'object' } }, retry: { type: ['object', 'null'] },
+      runner_faults: { type: ['object', 'null'] }, exhausted_retry_s: INT, transcript_repos: STRINGS, artifact_buckets: STRINGS,
+      unblocked_trigger: { type: ['object', 'null'] }, remind_after_s: INT, scope_policy: { type: 'string', enum: ['report', 'hold'] },
+      runner_pushers: { ...STRINGS, type: ['array', 'null'] },
+      code_repos: { type: 'array', items: object({ path: STR, forge: STR, host: STR, repo_id: STR, owner_id: STR }, ['path', 'repo_id', 'owner_id']) },
+      pushers: { type: ['array', 'null'], items: object({ host: STR, id: STR }, ['id']) },
+      require_signed_control: BOOL, api_keys: BOOL, roster: object({ source: { type: 'string', enum: ['repo-writers', 'org-members'] } }, ['source']),
+    }), output: OK,
+  },
+  {
+    id: 'owner.courier.set', summary: 'Register or revoke an arena’s courier.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/couriers' }, callers: [OWNER],
+    input: object({ public_key: STR, asks: STRINGS, fingerprint: STR, revoke: { type: 'boolean', const: true } }),
+    output: object({ ...FINGERPRINT.properties }, ['ok']),
+  },
+  {
+    id: 'owner.policy.apply', summary: 'Apply or preview an arena policy revision.',
+    delegated: false, effect: 'write', http: { method: 'PUT', path: '/v1/owner/{repository}/policy' }, callers: [OWNER], breakGlass: true,
+    input: object({ base_version: INT, policy: { type: 'object' }, preset: STR, dry_run: BOOL }, ['base_version']),
+    output: object({ version: INT, hash: STR, changed: STRINGS, guarantees: { type: 'object', additionalProperties: BOOL }, trust_cleared: STRINGS,
+      stops: object({ legs: { type: 'array', items: { type: 'object' } }, tickets: STRINGS }, ['legs', 'tickets']), not_evaluated: STRINGS,
+    }, ['changed', 'guarantees']),
+  },
+  {
+    id: 'owner.policy.floor.set', summary: 'Add a policy floor or remove one with confirmation.',
+    delegated: false, effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/policy/floors' }, callers: [OWNER], breakGlass: true,
+    input: object({ name: STR, guarantees: STRINGS, remove_by: { type: 'string', enum: ['human', 'owner'] }, remove: { type: 'boolean', const: true }, confirm: CONFIRM }, ['name']),
+    output: OK,
+  },
   // ── the shell's own reads (B-204) ──
   {
     id: 'repo.list', summary: 'The caller’s repositories, each with its head, mode and the counts the sidebar and the strip draw.',
@@ -371,6 +513,7 @@ export const ACTIONS = [
     effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/needs/met' },
     // Break-glass keys need not own the repository; the route checks policy and proof.
     callers: [OWNER, { principal: 'human', scope: 'instance' }],
+    breakGlass: true,
     input: { type: 'object', required: ['index', 'text'], properties: { index: { type: 'integer' }, text: { type: 'string' } } },
   },
   {

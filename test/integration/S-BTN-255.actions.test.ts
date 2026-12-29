@@ -121,6 +121,21 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(added).toMatchObject({ status: 200, json: { id: expect.any(Number) } });
   });
 
+  it('S-BTN-100: a registered sync-key write still requires an SSH signature from the arena owner', async () => {
+    const api = await makeApiKey();
+    expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: api.line })).status).toBe(200);
+    const listed = (await read(owner, '/v1/actions')).json.actions as ListedAction[];
+    const action = listed.find(({ id }) => id === 'owner.sync-key.add')!;
+    expect(action).toMatchObject({ callers: [{ principal: 'owner', scope: 'repository' }], output: { required: ['ok', 'fingerprint'] } });
+    const sync = await makeKey('ssh-ed25519', 'docs-sync');
+    const body = { public_key: sync.publicKey, role: 'sync' };
+    const path = (repo: string) => action.http.path.replace('{repository}', repo);
+    expect(await apiKeyCall(api.key, path('docs'), body)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+    expect(await keyCall(admin, path('docs'), body)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+    expect(await keyCall(owner, path('baton'), body)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+    expect(await keyCall(owner, path('docs'), body)).toMatchObject({ status: 200, json: { ok: true, fingerprint: sync.fingerprint } });
+  });
+
   it('S-BTN-100: only the administrator key discovers and can call the registered key revocation', async () => {
     const find = (body: { actions: ListedAction[] }) => body.actions.find(({ id }) => id === 'admin.key.revoke');
     const action = find((await read(admin, '/v1/actions')).json as { actions: ListedAction[] });

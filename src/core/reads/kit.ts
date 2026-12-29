@@ -79,20 +79,31 @@ export type ReadRoute = {
 export const callerKey = (p: ReadPrincipal): string => (p.kind === 'session' ? `session:${p.role}:${p.id}` : `key:${p.role}:${p.cred}`);
 
 type RepositoryAccess = { core: Pick<BatonCore, 'admin' | 'registry'>; store: Store };
-type RepositoryTarget = { repository: string; access: RepositoryAccess; refuse?: () => BatonError };
+type RepositoryTarget = {
+  repository: string;
+  access: RepositoryAccess;
+  refuse?: () => BatonError;
+  ownerProof?: { signed: boolean; breakGlass: boolean };
+};
 
 /** R-BTN-129: resolve reach for a concrete repository even if the caller has instance scope.
  *  The legacy operator target is for compatibility handlers still resolving their own targets. */
 export function authorize(principal: ReadPrincipal, action: Action, target: RepositoryTarget): Caller;
 export function authorize(principal: ActionPrincipal, action: Action, target: 'instance' | 'legacy-operator'): Caller;
 export function authorize(principal: ActionPrincipal | ReadPrincipal, action: Action, target: RepositoryTarget | 'instance' | 'legacy-operator'): Caller {
-  if (typeof target === 'object' && (!(('id' in principal) || ('cred' in principal))
-    || !canRead(target.access, principal, target.repository))) throw (target.refuse ?? notYours)();
   const caller = callerFor(action, principal, target !== 'instance');
+  if (!caller) throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
+  if (typeof target === 'object') {
+    const proof = target.ownerProof;
+    const recovery = principal.kind === 'key' && principal.role === 'owner' && proof?.signed && proof.breakGlass && action.breakGlass;
+    if (!recovery && (!(('id' in principal) || ('cred' in principal)) || !canRead(target.access, principal, target.repository))) {
+      throw (target.refuse ?? notYours)();
+    }
+    if (action.signedOnly && !proof?.signed) throw new BatonError('forbidden', 'sync key changes require a signed owner key (R-BTN-93)');
+  }
   if (caller?.scope === 'claim-holder' || caller?.scope === 'own') {
     throw new BatonError('forbidden', `${action.id} requires a holder or own-record check`);
   }
-  if (!caller) throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
   return caller;
 }
 

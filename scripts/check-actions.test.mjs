@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { ACTIONS } from '../src/core/actions';
 import { READS } from '../src/core/reads/index';
 import { checkDispatch, checkDispatchSources } from './check-actions.mjs';
+import { writeDispatches } from './lib/core-routes.mjs';
 
 const ROUTES = new URL('../src/core/routes/', import.meta.url);
 const routeSources = () => Object.fromEntries(readdirSync(ROUTES).filter((f) => f.endsWith('.ts')).sort()
@@ -84,7 +85,8 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
   for (const [file, ids] of [
     ['index.ts', ['admin.repo.purge']],
     ['admin.ts', ['admin.freeze', 'admin.unfreeze', 'admin.seal', 'admin.open', 'admin.key.revoke', 'admin.export', 'admin.import']],
-    ['owner.ts', ['owner.bar.add', 'owner.bar.lift']],
+    ['owner.ts', writeDispatches(sources['owner.ts']).filter(({ prefixes }) => prefixes.includes('/v1/owner/'))
+      .map(({ id }) => id).filter((id) => id !== 'ticket.resolve')],
   ]) {
     for (const id of ids) {
       const branch = `if (action?.id === '${id}')`;
@@ -93,4 +95,13 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
       assert.deepEqual(checkDispatchSources(ACTIONS, readIds, Object.values(modified)), [`${id}: action has no handler`]);
     }
   }
+});
+
+test('S-BTN-100: a literal owner dispatch cannot bypass the registry', () => {
+  const source = `function ownerRoute() {
+    if (m === 'POST' && rest === 'surprise') return run();
+  }`;
+  assert.deepEqual(checkDispatchSources([], [], [source]), [
+    'POST /v1/owner/{}/surprise: owner route must dispatch through the registry',
+  ]);
 });

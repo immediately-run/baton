@@ -69,6 +69,10 @@ export type Action = {
   callers: Caller[];
   input: InputSchema;
   output?: InputSchema;
+  /** File-signed owner routes can also use a configured human break-glass line. */
+  breakGlass?: true;
+  /** This action accepts an SSH signature, not an API key. */
+  signedOnly?: true;
   ui?: ActionUi;
   /** Compatibility routes, not advertised to new clients (B-567, R-BTN-197). */
   legacyHttp?: ActionHttp[];
