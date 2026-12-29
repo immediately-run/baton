@@ -4,6 +4,6 @@ description: "For a create-pr ticket whose PRs are in repos: repositories, the f
 section: "§4"
 order: 220
 ---
-For a `create-pr` ticket whose PRs are in `repos:` repositories, the forge's checks on those heads stand in for the arena's `run-tests`: green queues `review`, any concluded red queues `fix`, running or none waits on `ci`; a ticket with PRs in both waits for both. The config repository waiver in S-BTN-389 does not waive these checks.
+For a `create-pr` ticket whose PRs are in `repos:` repositories, the forge's checks on those heads stand in for the arena's `run-tests`: green queues `review`, any concluded red queues `fix`, running or none waits on `ci`; a ticket with PRs in both waits for both. The config repository waiver in S-BTN-389 does not waive these checks. At `reviewed`, a red check diverts the queued merge to `fix`. When CI on the same approved heads turns green, the next sync restores `merge` (or `run-tests` if the home gate is still due) without spending a review round. A claim holding `fix`, a newer recorded request for changes, a moved head, or a person's decision to queue `fix` keeps that offer. Recovery after `decide` at `adjudicated` still works.
 
 **Rules:** R-BTN-131
