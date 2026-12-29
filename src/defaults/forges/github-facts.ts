@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { verdictOf, type CodeRepoEntry, type PrFact } from '../course-pr';
+import { checkPassed, verdictOf, type CodeRepoEntry, type PrFact } from '../course-pr';
+import { countedChecks } from '../ignored-checks';
 import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
 import { verificationCause } from '../verification-cause';
@@ -43,7 +44,7 @@ export const githubCanHavePushPermission = (association: unknown) => !CANNOT_PUS
 export const githubPushPermission = (permission: unknown) => PUSHERS.has(String(permission));
 type Connection = { host: string; rest: string; graphql: string; token: () => string; fetchImpl: typeof fetch; gitBase?: string | null };
 type GithubActor = { login: string; id?: number };
-type GithubCheck = { status: string; conclusion?: string | null };
+type GithubCheck = { name?: string; status: string; conclusion?: string | null };
 type GithubRef = { ref: string; repo?: { id?: number; node_id?: string } | null };
 type GithubPr = {
   mergeable?: boolean | null;
@@ -433,11 +434,15 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const head = node.head?.nodes?.[0]?.commit;
     const suites = head?.checkSuites;
     const overflow = !!suites?.pageInfo?.hasNextPage || (suites?.nodes ?? []).some((cs) => cs?.checkRuns?.pageInfo?.hasNextPage);
+    // A run not yet completed has no conclusion: null, as the REST list gives it.
+    const listed = (suites?.nodes ?? []).flatMap((cs) => cs?.checkRuns?.nodes ?? []).map((c) => (c?.status === 'COMPLETED' && c.conclusion ? c.conclusion.toLowerCase() : null));
+    // B-735: the shared document reads no names, and a forge gate admits it by its hash, so the
+    // REST list says which check it is. Only a check that holds or fails the PR is worth the read.
+    const named = !!obs.ignoredChecks?.size && !listed.every(checkPassed);
     const checks = pr.state !== 'open' ? []
-      : checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow
+      : checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow || named
       ? await checksOf(conn, repo, pr.head.sha)
-      // A run not yet completed has no conclusion: null, as the REST list gives it.
-      : (suites?.nodes ?? []).flatMap((cs) => cs?.checkRuns?.nodes ?? []).map((c) => (c?.status === 'COMPLETED' && c.conclusion ? c.conclusion.toLowerCase() : null));
+      : listed;
     let commits: BranchCommit[];
     if (node.commits == null || node.commits.pageInfo?.hasNextPage) commits = await restCommits(conn, repo, pr);
     else {
@@ -472,7 +477,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     if (!checksFromActions.has(key)) {
       try {
         const runs = await all<GithubCheck>(conn, `/repos/${repo}/commits/${oid}/check-runs`, (b) => (b as { check_runs: GithubCheck[] }).check_runs);
-        return runs.map((c) => c.conclusion ?? null);
+        return countedChecks(runs, obs.ignoredChecks, (c) => c.name).map((c) => c.conclusion ?? null);
       } catch (e) {
         const { status, limited } = e as { status?: number; limited?: boolean };
         if (status !== 403 || limited) throw e;

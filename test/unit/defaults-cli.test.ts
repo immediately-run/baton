@@ -2000,6 +2000,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     const origin = mkdtempSync(join(tmpdir(), 'baton-gate-origin-'));
     const bin = mkdtempSync(join(tmpdir(), 'baton-gate-bin-'));
+    const clone = mkdtempSync(join(tmpdir(), 'baton-gate-clone-'));
     const courseFile = join(root, '.baton', 'courses', 'create-pr', 'course.json');
     const courseBefore = readFileSync(courseFile, 'utf8');
     const path = process.env.PATH;
@@ -2047,6 +2048,11 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('checkout', '-q', 'main');
       expect(await stub.run(ctx('reviewed'))).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: fixed });
       // S-BTN-447: the merge leg quotes the tested candidate, not its checkout or the PR body.
+      // The default branch moved without conflict, so neither parent has the candidate's tree.
+      g('checkout', '-q', '--detach', main);
+      writeFileSync(join(root, 'base-only.txt'), 'Present only on the default branch\n');
+      const base = commitAll(root);
+      g('push', '-q', 'origin', 'HEAD:refs/heads/main');
       g('checkout', '-q', 'claude/A-1-gate');
       const courseWithChange = JSON.parse(courseBefore);
       const cap = courseWithChange.legs.review.max_runs;
@@ -2061,9 +2067,15 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(marker).toBe(preMerge.marker);
       const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: marker, outcome: 'finished' }] }];
       const courseMerge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
+      // Another host's runner has only what the refs reach, not the gate's scratch merge.
+      const tree = /^Baton-Tested-Tree: (\w+)$/m.exec(g('show', '-s', '--format=%B', marker))![1];
+      execFileSync('git', ['clone', '-q', '--no-local', origin, clone], { stdio: 'ignore' });
+      expect(g('cat-file', '-t', tree)).toBe('tree');
+      expect(spawnSync('git', ['-C', clone, 'cat-file', '-e', tree]).status).not.toBe(0);
+      const refs = g('ls-remote', '--heads', 'origin');
       vi.stubEnv('GH_TOKEN', 'test-token');
       const repo = `${'a'.repeat(39)}/${'b'.repeat(100)}`;
-      for (const [number, anchor] of [[42, '#issuecomment-7745218650'], [123456789, '#issuecomment-9007199254740991']] as const) {
+      for (const [number, anchor, checkout] of [[42, '#issuecomment-7745218650', clone], [123456789, '#issuecomment-9007199254740991', root]] as const) {
         const home = { forge: 'github', path: repo, webBase: `https://github.com/${repo}` };
         const commentUrl = `${home.webBase}/pull/${number}${anchor}`;
         const post = vi.fn(async (_body: string) => Response.json({ html_url: commentUrl }));
@@ -2076,17 +2088,17 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
           if (pathname === `/repos/${repo}/issues/${number}/comments` && init?.method === 'POST') return post(JSON.parse(String(init.body)).body);
           throw new Error(`unexpected forge request: ${url}`);
         }));
-        const handoff = await courseMerge.run({ ...ctx('reviewed'), forge_home: home, previous_attempts }).catch((error: unknown) => error);
+        const handoff = await courseMerge.run({ ...ctx('reviewed'), checkout, forge_home: home, previous_attempts }).catch((error: unknown) => error);
         expect(handoff).toMatchObject({ type: 'error.blocked', message: expect.stringContaining(commentUrl) });
         expect(failureDetail(handoff.message, [])).toBe(number === 42 ? commentUrl :
           `Person must land .baton/ changes. Course diff: open home PR #${number} and append ${anchor}`);
         expect(post).toHaveBeenCalledExactlyOnceWith(
-          `Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${main}\`; PR head: \`${marker}\`\n\n` +
+          `Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${base}\`; PR head: \`${marker}\`\n\n` +
           `## Resolved course diff\n\n\`\`\`text\ncreate-pr.legs.review.max_runs: ${cap} -> ${cap + 1}\n\`\`\``,
         );
-        expect(g('ls-remote', '--heads', 'origin', 'claude/A-1-gate')).toContain(marker);
-        expect(g('ls-remote', '--heads', 'origin', 'main')).toContain(main);
+        expect(g('ls-remote', '--heads', 'origin')).toBe(refs);
       }
+      g('push', '-q', 'origin', `--force-with-lease=refs/heads/main:${base}`, `${main}:refs/heads/main`);
       g('push', '-q', 'origin', `--force-with-lease=refs/heads/claude/A-1-gate:${marker}`, `${fixed}:refs/heads/claude/A-1-gate`);
       // The course file at the snapshot names another script — `test_script`, default `test`.
       writeFileSync(courseFile, `${JSON.stringify({ ...JSON.parse(courseBefore), test_script: 'verify' }, null, 2)}\n`);
@@ -2215,6 +2227,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('remote', 'remove', 'origin');
       rmSync(origin, { recursive: true, force: true });
       rmSync(bin, { recursive: true, force: true });
+      rmSync(clone, { recursive: true, force: true });
       writeFileSync(courseFile, courseBefore);
     }
   }, 120_000);
@@ -3822,6 +3835,33 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     // The author's permission is read once for both PRs; the NONE author's never (R-BTN-139).
     // B-517: both owned PRs' detail in one request of the shared document.
     expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/r/pulls?state=all&page=2', 'graphql o/r 1,3', '/repos/o/r/collaborators/x/permission']);
+  });
+
+  it('S-BTN-473: a check the arena ignores is in no fact, and its name is read only where a check holds or fails the PR', async () => {
+    const checks = (n: number, ...runs: [string, string | null][]) => ({
+      [`/repos/o/r/commits/s${n}/check-runs`]: { check_runs: runs.map(([name, conclusion]) => ({ name, conclusion })) },
+      [`/repos/o/r/pulls/${n}/commits`]: [], [`/repos/o/r/pulls/${n}/reviews`]: [], [`/repos/o/r/issues/${n}/comments`]: [],
+    });
+    serve({
+      '/repos/o/r/pulls?state=all': [1, 2, 3, 4, 5].map((n) => pr(n, `claude/A-1-${n}`, 'open')),
+      ...checks(1, ['test', 'success'], ['review-gate', null]),
+      ...checks(2, ['test', null], ['review-gate', 'failure']),
+      ...checks(3, ['test', 'success'], ['lint', 'skipped']),
+      ...checks(4, ['review-gate', null]),
+      ...checks(5, ['test', 'failure'], ['Review-Gate', null]),
+      [`/repos/o/r/commits/${'a'.repeat(40)}/check-runs`]: { check_runs: [{ name: 'test', conclusion: 'success' }, { name: 'review-gate', conclusion: null }] },
+    });
+    let headChecks: ((oid: string) => Promise<(string | null)[]>) | undefined;
+    const facts = await githubFacts(dir, () => {}, () => true, [], { ignoredChecks: new Set(['review-gate']), homeChecks: (read) => { headChecks ??= read; } });
+    expect(facts.map((f) => f.checks)).toEqual([['success'], [null], ['success', 'skipped'], [], ['failure', null]]);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', 'graphql o/r 1,2,3,4,5',
+      '/repos/o/r/commits/s1/check-runs', '/repos/o/r/commits/s2/check-runs', '/repos/o/r/commits/s4/check-runs', '/repos/o/r/commits/s5/check-runs']);
+    // The default branch's own checks, which a shared red waits for, are read the same way.
+    expect(await headChecks!('a'.repeat(40))).toEqual(['success']);
+    calls.length = 0;
+    const all = await githubFacts(dir, () => {}, () => true);
+    expect(all.map((f) => f.checks)).toEqual([['success', null], [null, 'failure'], ['success', 'skipped'], [null], ['failure', null]]);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', 'graphql o/r 1,2,3,4,5']);
   });
 
   it('reads each other repository a live ticket names, and only those, tagging every fact with its repository (B-29)', async () => {

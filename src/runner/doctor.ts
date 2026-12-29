@@ -2,20 +2,24 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseArgs as parseDoctorArgs, stripVTControlCharacters } from 'node:util';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { clientVersion, workingTreeOf } from '../client/version.mjs';
 import { signingKey } from '../client/sign.mjs';
-import { checkBearerTransport } from '../client/transport.mjs';
+import { checkBearerTransport, loopbackHostname } from '../client/transport.mjs';
 import { parseApiKeyLine } from '../core/auth';
 import { isCapabilityName } from '../core/validate';
 import { compareVersions, parseClientVersions, parseVersion } from '../shared/versions.mjs';
 import { runnerHome } from '../defaults/homes';
 import { splitWords } from '../defaults/agent-words';
+import { inferForge, publicHost } from '../defaults/forges';
+import { hostOf } from '../defaults/forges/remote';
+import { remoteUrl } from '../defaults/remote-slug';
 import { resolveSyncAuth, resolveSyncOrigin } from '../defaults/sync';
 import { envAuth } from './api';
 import { LEG_PROCESS, loadExecutor, type Handle } from './executor';
+import { homeScope } from './home';
 import { startObserved } from './lifecycle';
 import { hostRunnerConfig, hostMaskEnv, namedAgentCommand, parseRunArgs, runnerExecutorSource } from './main';
 import { maskLegOutput, namesASecret, runnerConfigPath, secretValues } from './mask';
@@ -25,11 +29,42 @@ const USAGE = 'Usage: baton doctor [--role admin|owner|runner|sync] [--json] [-i
 type Row = { check: string; status: 'pass' | 'fail' | 'unchecked'; detail?: string; fix?: string };
 type Add = (check: string, ok: boolean | undefined, detail?: string, fix?: string) => void;
 
-function command(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, expected?: string) {
-  return new Promise<boolean>((resolve) => {
-    execFile(file, args, { cwd, env, timeout: 60_000, killSignal: 'SIGKILL' },
-      (error, stdout) => resolve(!error && (expected === undefined || stripVTControlCharacters(stdout).trim() === expected))).stdin?.end();
+/** Null when the child exited 0 (with the expected answer, when one is given), otherwise what
+ *  happened, worded without the child's output, which can carry a credential (R-BTN-144). */
+function failure(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, expected?: string, timeout = 60_000) {
+  return new Promise<string | null>((resolve) => {
+    execFile(file, args, { cwd, env, timeout, killSignal: 'SIGKILL' }, (error, stdout) => {
+      const code: unknown = error?.code;
+      if (!error) resolve(expected === undefined || stripVTControlCharacters(stdout).trim() === expected ? null : 'gave another answer');
+      else if (code === 'ENOENT') resolve('is not installed or not on PATH');
+      else if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') resolve('gave another answer');
+      else if (error.killed) resolve(`timed out after ${timeout / 1000}s`);
+      else if (typeof code === 'number') resolve(`exited with code ${code}`);
+      else resolve(error.signal ? `was stopped by ${error.signal}` : 'could not be started');
+    }).stdin?.end();
   });
+}
+
+const command = async (...args: Parameters<typeof failure>) => await failure(...args) === null;
+
+/** The `gh api` read of the checkout's own repository, from the same `origin` the dry-run push
+ *  uses, or why there is none: no forge path, a forge `gh` does not serve, or a host (an SSH
+ *  alias, a self-hosted forge) `gh` holds no login for. */
+async function originRead(home: string, env: NodeJS.ProcessEnv): Promise<{ args: string[] } | { none: string }> {
+  const none = 'origin names no repository gh can read';
+  const [path] = homeScope(home);
+  const named = path ? hostOf(remoteUrl(home) ?? '') : null;
+  if (!named) return { none };
+  // GitHub's own host for SSH over port 443.
+  const host = named === 'ssh.github.com' ? publicHost('github') : named;
+  const forge = inferForge(host);
+  if (forge && forge !== 'github') return { none };
+  // A git proxy on this machine stands for the forge gh defaults to.
+  const local = loopbackHostname(host.replace(/:\d+$/, ''));
+  if (!forge && !local && (await failure('gh', ['auth', 'token', '--hostname', host], home, env))?.startsWith('exited')) {
+    return { none: "gh has no login for origin's host" };
+  }
+  return { args: ['api', ...(local ? [] : ['--hostname', host]), '--silent', `repos/${path}`] };
 }
 
 async function probe<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -42,11 +77,31 @@ async function probe<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   } finally { clearTimeout(timer); }
 }
 
+/** The harness program a command names, by path or bare name. Any other is a custom command,
+ *  never named in the report. */
+function knownAgent(configured: string): 'claude' | 'opencode' | undefined {
+  try {
+    const name = basename(splitWords(configured)[0] ?? '');
+    return name === 'claude' || name === 'opencode' ? name : undefined;
+  } catch { return undefined; }
+}
+
+/** The checkout's `agent_command` wins over `--harness` (B-83). Said when the operator named a
+ *  harness and a leg would run another program. */
+function replacedHarness(options: ReturnType<typeof parseRunArgs>, home: string): string | undefined {
+  const named = namedAgentCommand(home);
+  const runs = knownAgent(named);
+  if (!named || runs === knownAgent(options.harness.agentCommand)) return undefined;
+  return `a leg runs ${runs ?? 'a custom command'}, from the checkout's agent_command, not --harness ${options.harness.name}`;
+}
+
 function promptProbeArgs(configured: string) {
+  const agent = knownAgent(configured);
+  if (!agent) return undefined;
   const [file, ...args] = splitWords(configured);
-  const expected = 'ready';
   // Never run an arbitrary checkout command with the operator's environment.
-  if (file !== 'claude' && file !== 'opencode') return undefined;
+  if (file !== agent) return undefined;
+  const expected = 'ready';
   const modelFlag = args.findIndex((arg) => arg === '--model' || arg.startsWith('--model=') || (file === 'opencode' && arg === '-m'));
   const model = modelFlag < 0 ? undefined : args[modelFlag].startsWith('--model=') ? args[modelFlag].slice(8) : args[modelFlag + 1];
   if (modelFlag >= 0 && (!model || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(model))) return undefined;
@@ -54,7 +109,8 @@ function promptProbeArgs(configured: string) {
 }
 
 async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, home: string, scratch: string,
-  env: NodeJS.ProcessEnv, hostConfig: ReturnType<typeof hostRunnerConfig>, capabilities: string[]) {
+  env: NodeJS.ProcessEnv, hostConfig: ReturnType<typeof hostRunnerConfig>, capabilities: string[],
+  agentTimeoutMs?: number) {
   const { checks } = hostConfig;
   const failures: { file: string; status: number | null }[] = [];
   const executor = await probe(() => loadExecutor(runnerExecutorSource(options, hostConfig), {
@@ -62,8 +118,10 @@ async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, 
     authenticationFailure: (file, status) => { failures.push({ file, status }); },
   })).catch(() => undefined);
   add('executor pin', !!executor, undefined, `Verify the bundle and its sha256 pin; see ${GUIDE}`);
-  const selected = new Set(capabilities);
-  const hostNames = new Set(capabilities.filter((name) => !executor?.provides.includes(name)));
+  // `--capabilities` narrows what the runner will declare, so a granted name outside it is not this
+  // run's to prove. What the executor provides is stated beside the declaration, never narrowed.
+  const selected = new Set(capabilities.filter((name) => !options.capabilities || options.capabilities.includes(name) || executor?.provides.includes(name)));
+  const hostNames = new Set([...selected].filter((name) => !executor?.provides.includes(name)));
   await checks?.refresh(() => performance.now(), true, hostNames);
   for (const name of selected) {
     let ok: boolean | undefined;
@@ -104,19 +162,23 @@ async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, 
       fix = `Check the command for this name in runner.json; see ${GUIDE}`;
     } else if (ok === undefined && executor?.source === 'builtin') {
       if (name === 'llm-call') {
-        let invocation;
-        try { invocation = promptProbeArgs(namedAgentCommand(home) || options.harness.agentCommand); } catch { /* Custom command. */ }
-        if (invocation) ok = await command(invocation.file, invocation.args, scratch, env, invocation.expected);
-        else detail = 'Configure a runner.json check for this agent command';
-        fix = `Check the harness login and model; see ${GUIDE}`;
+        const invocation = promptProbeArgs(namedAgentCommand(home) || options.harness.agentCommand);
+        if (invocation) {
+          const failed = await failure(invocation.file, invocation.args, scratch, env, invocation.expected, agentTimeoutMs);
+          ok = failed === null;
+          if (failed) detail = `${invocation.file} ${failed}`;
+        } else detail = 'Configure a runner.json check for this agent command';
+        fix = `Check that the agent is installed, its login and its model; see ${GUIDE}`;
       }
       if (name === 'create-pr') {
         const gitEnv = { ...env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' };
-        const forge = await command('gh', ['auth', 'status'], home, gitEnv);
-        add('create-pr: forge login', forge, undefined, 'Run gh auth status and configure the forge credential');
+        const read = await originRead(home, gitEnv);
+        const forge = 'args' in read ? await command('gh', read.args, home, gitEnv) : undefined;
+        add('create-pr: forge login', forge, 'none' in read ? read.none : undefined,
+          `Give gh a credential that can read origin's repository, or check create-pr in runner.json; see ${GUIDE}`);
         const push = await command('git', ['push', '--dry-run', '--no-verify', 'origin', `HEAD:refs/baton/doctor-${randomUUID()}`], home, gitEnv);
         add('create-pr: dry-run push', push, undefined, `Check origin and its Git push credential; see ${GUIDE}`);
-        ok = forge && push;
+        ok = push && forge;
       }
     }
     add(`capability ${name}`, ok, detail, fix);
@@ -146,7 +208,7 @@ function seedMatches(seedFile: string, owners: { repository_id: string; fingerpr
 }
 
 export async function doctorMain(argv: string[], fetchImpl = fetch, env = process.env,
-  out: (line: string) => void = (line) => { process.stdout.write(`${line}\n`); }): Promise<number> {
+  out: (line: string) => void = (line) => { process.stdout.write(`${line}\n`); }, agentTimeoutMs?: number): Promise<number> {
   let flags;
   try {
     flags = parseDoctorArgs({ args: argv, options: {
@@ -176,7 +238,7 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
         home = runnerHome(home, env);
         maskEnv = hostMaskEnv(() => {}, env, config);
         hostConfig = hostRunnerConfig(config, home, env, !!options.config);
-        add('runner config', true);
+        add('runner config', true, flags.harness === undefined ? undefined : replacedHarness(options, home));
         const missing = Object.keys(env).filter((name) => env[name] && namesASecret(name) && !maskEnv.includes(name)).sort();
         add('mask_env', !missing.length, missing.join(', '), `List these names in runner.json mask_env; see ${GUIDE}`);
       } catch { add('runner config', false, undefined, `Check that runner.json is valid and outside the checkout; see ${GUIDE}`); }
@@ -248,7 +310,7 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
         if (ungranted?.length) add('runner declaration', false, ungranted.join(', '), `Narrow --capabilities to the grant or ask the owner to update it; see ${GUIDE}`);
       }
       if (!rows.some((row) => row.check === 'runner config' && row.status === 'fail')) {
-        await runnerChecks(add, options, home, scratch, env, hostConfig, known ? data.capabilities.filter((name: unknown) => typeof name === 'string' && isCapabilityName(name)) : []);
+        await runnerChecks(add, options, home, scratch, env, hostConfig, known ? data.capabilities.filter((name: unknown) => typeof name === 'string' && isCapabilityName(name)) : [], agentTimeoutMs);
       }
     } else if (known && role === 'owner') {
       const interval = Number(flags['sync-interval-s'] ?? env.BATON_SYNC_INTERVAL_S ?? 900);

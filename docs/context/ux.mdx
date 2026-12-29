@@ -1,20 +1,81 @@
 ---
-title: UX rules — the dashboard
-description: What a person must be able to do on Baton's dashboard, the questions it answers in a few clicks, the rules every dashboard change is checked against, and the gaps today.
+title: Dashboard information architecture and UX rules
+description: Where to find work, how Baton explains it to someone familiar with CI, and how public labels map to the terms in core and the CLI.
 nav: UX rules
 order: 5
 tags: [context, design]
 ---
 
-<Lede>The dashboard is finished when a person can run the factory from it: answer their
-questions in a few clicks and clear whatever stops the runners, without a terminal. A screen
-that draws its entity correctly but leaves the task to the CLI is not done.</Lede>
+<Lede>A software engineer familiar with CI should be able to operate Baton without learning
+its vocabulary first. An experienced operator should be able to find the exact identifier,
+evidence and command behind the same explanation.</Lede>
 
-**The owner, 2026-11-21:** "The v2 UI is much nicer visually, but the overall UX is still far
-from usable." The rules below are the owner's response. They sit beside
-[the design brief](design-brief.mdx), which keeps the screens' content, visual language and
-constraints. This page owns the questions the dashboard answers and how a person gets
-through a task.
+This page describes the design target. [BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4)
+defines the dashboard contract. The [design brief](design-brief.mdx) covers visual design and
+implementation constraints. The [first-use proposal](../../spec/proposals/dashboard-first-use.md)
+tracks changes still to ship, including the public names below.
+
+## Where to go
+
+Start by showing which repository the reader is looking at and how fresh the information is.
+Keep five destinations in reach. A link from a notification can be someone's first visit:
+the destination must give them the same context and choices they would have found via Overview.
+
+| Destination | Question | Show first |
+|---|---|---|
+| Overview | Does anything need attention? | Decisions and shared delays, then running work and what can start. Separate routine waits from problems. Link each count to the set it counts. |
+| Inbox | Which decisions can I make? | Separate all open entries from those this session can answer. Show urgency, age, cause, who can act and how many tickets are waiting. Open one decision with its choices. |
+| Tickets | Where is my change? | Distinguish priority, queue position and progress through the workflow. On a ticket, show what was reported, what is verified, what's next and where to find the source and history. |
+| Workflows | How does work move, and where does it slow down? | Start with the possible paths and outcomes, including branches and loops. Separate performance over time from configuration. Provide a text alternative to the graph. |
+| Runners | Who is working on what? | Use the same short identity throughout. Distinguish online, eligible and busy. Show elapsed time, assignment expiry and any deadline separately. Link to the current session when available. |
+
+Group **Monitoring** (Queue health and Sync) separately from **repository Settings** (Access,
+Policy, Rules and Attestations) and **system Administration**. Monitoring distinguishes a
+current problem from past samples and a requested update from an accepted one. Settings
+explain who can do what, where a rule applies and its effective value. Administration
+distinguishes dashboard sign-ins from runner sessions and shared limits from individual ones.
+Label measurements with their time window, units and denominator, including any overage.
+
+Keep the ticket jump distinct from a list filter. Preserve shareable filters and the reader's
+place on Back. A new page starts at its heading or requested section; a refresh leaves focus
+alone. Explain an empty repository's next setup step. Give separate messages for no matches,
+no access, an unavailable read and a quiet repository with past work.
+
+## How to explain a decision
+
+1. **What happened?** Name the ticket and the observed cause. Distinguish a runner's report
+   from verified evidence. If the cause is unknown, say what is missing and where to look.
+2. **What happens if I wait?** Say what Baton will do automatically, who can intervene and
+   what else is waiting. A waiting count measures impact; it cannot predict how many tickets
+   will start after one action.
+3. **What can I do?** Put each permitted button, its target and its consequence together.
+   Use a verb that describes the outcome. Keep essential information visible before activation,
+   including on a phone. Explain how answering differs from leaving the question open.
+4. **How can I check?** Offer the relevant history and evidence beside the decision. Put
+   diagnostic fields, raw codes and exact commands in clearly named details. Keep any ID
+   needed to select an option beside that option.
+
+Use the same order in a short Inbox entry and on its detail page. For an example, see
+[the decision on B-720](../../spec/proposals/dashboard-first-use.md#3-actions-and-inbox).
+
+## Public words and internal concepts
+
+Use familiar words for the task, one sentence for the consequence, and the exact technical
+term for reference. For example, “Baton has paused this ticket” explains a `hold`. “A runner
+can take it again once the other requirements are met” explains why lifting it matters.
+A definition can explain that `backoff` is the delay before another attempt. Nobody should
+have to open a glossary to decide whether to press a button.
+
+The [public vocabulary table](../../spec/proposals/dashboard-first-use.md#1-public-vocabulary)
+maps display terms to core concepts and CLI inputs. For example, a **workflow** (`course`)
+has **stages** (`station`) connected by **steps** (`leg`). An **assignment** (`claim`) can
+cover several steps. A **resolution option** (`restart`) can even keep work paused.
+The [core vocabulary](vocabulary.mdx) defines the underlying concepts.
+
+Follow the [rollout order](../../spec/proposals/dashboard-first-use.md#6-verification-and-delivery):
+use the active name with a short explanation until the corresponding CLI change ships.
+Keep user-supplied names and actual option IDs verbatim. A label explains the action;
+the exact ID identifies it. Show unfamiliar values as text and acknowledge uncertainty.
 
 ## The questions, and how far away each answer is
 
@@ -26,14 +87,13 @@ and the answer is on the page, not behind a CLI line:
 2. **What is waiting on me?** Every item that needs this person, with the control that clears
    it next to it: held tickets, open decisions and conditions, unconfirmed completions,
    tickets nobody can take.
-3. **Which (ticket, leg) pairs are the runners working on now?** Ticket, leg, runner, how long
-   it has run, and whether it is stalled — and for an agentic leg, a link into its live agent
-   session (the opencode session, or the host's leg page that serves it).
-4. **What is the factory's throughput?** Over a window the person picks (a day, a week):
-   tickets finished, PRs merged, legs run and failed, by course and by runner, and the trend.
-5. **What happened to a given ticket so far?** Its whole history in order: every claim, leg,
-   attempt and how it ended (the agent's last words for a failed leg), holds and who lifted
-   them, its PRs. Reached by typing its id from any screen.
+3. **What are the runners working on now?** Ticket, step, runner, elapsed time, whether
+   progress has stalled and, for an agent's work, a link to the live session.
+4. **How much work gets through?** Over a window the person picks (a day, a week):
+   tickets finished, PRs merged, steps run and failed, by workflow and by runner, and the trend.
+5. **What happened to a given ticket so far?** Its history in order: assignments, steps,
+   attempts and how they ended, failure messages, pauses and who lifted them, and available
+   PR evidence. Reach it by typing its ID from any screen.
 
 The design brief's other questions keep their place after these: who is working, the 24-hour
 timeline, the ready queue, how a course performs, where git overruled Baton, whether the
@@ -48,25 +108,21 @@ and walks each rule.
    from the dashboard. A screen may show the CLI line as well, never instead. Signing in
    counts: a person who has passed the instance's identity check (Cloudflare Access today)
    reaches their session without minting a link in a terminal.
-2. **Batch where Baton batches.** Any action Baton can cause on many tickets at once — holds
-   after a run of failures, backoffs, refusals for one reason — has a multi-select and a bulk
-   control. A filter by reason ("held: attempts exhausted") is enough to select them all. One
-   confirmation covers the batch, and the result names each ticket that did not change, and why.
-3. **Every domain word on screen explains itself.** A capability, a station, a leg, a gate code
-   (`awaiting-sync`, `missing-capability`), a condition kind: each carries its one-sentence
-   meaning from [the vocabulary](vocabulary.mdx), inline or on hover, and where it matters, its
-   consequence ("only runners that declare and are granted `credential:DEPLOY_TOKEN` take
-   it"). An internal code is never the only text.
-4. **Every blocked state says why, who can clear it, and offers the control.** "Held — three
-   failed attempts (gateway unreachable). You can lift it: [Lift]", not "held". "Waiting for a
-   sync — the next one runs on a push or at …; [Resync now]", not `awaiting-sync`. When no one
-   in the session's role can clear it, the page says who can.
+2. **Batch where Baton batches.** Preview the exact scope before one confirmation. A list
+   filter only changes what the reader sees. Follow [§11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4)
+   for where repository-wide retry is available. Name each ticket that did not change and why.
+3. **Every domain word on screen explains itself.** Give the meaning in context. Keep the
+   consequence inline. Optional definitions must be reachable by keyboard and touch as well
+   as pointer. An internal code is never the only text.
+4. **Every blocked state says why, who can clear it, and offers the control.** For example:
+   “Baton paused this ticket after three attempts to reach the gateway failed. Allow another
+   attempt.” If the reader cannot act, name the role that can, when known.
 5. **The landing page is what needs you.** It opens on the person's questions 2 and 3, with the
    controls, then links on to the entity screens. The entity tree is how the dashboard is
    organized, not how a person starts.
-6. **A failure names its cause in words a person acts on.** A failed leg shows the reason
-   Baton recorded and the agent's last message. A refusal shows what to change. Raw JSON is
-   available, but not first.
+6. **A failure names its cause in words a person acts on.** Show the recorded reason and
+   the last message from the relevant failed run when available. Attribute each to its source.
+   A refusal shows what to change. Keep raw JSON in details.
 7. **A running agentic leg is one click from its live session, on both sides.** A ticket whose
    leg is running opens the leg's agent session from the ticket's own page and its row on the
    Board. A runner running such a leg opens the same session from the runner's page and its row
@@ -77,9 +133,11 @@ and walks each rule.
    and wait times are drawn as numbers and trends. A person never counts rows to answer a
    question.
 
-## Gaps today (2026-11-21)
+## Historical gaps recorded on 2026-11-21
 
-Each gap needs its own ticket; these rules alone do not close them.
+This list records the original review. See the [subsequent walkthrough](../review/dashboard-first-use-2026-12-27.mdx)
+and [delivery plan](../../spec/proposals/dashboard-first-use.md#6-verification-and-delivery)
+for the usability work covering these screens.
 
 - **Project and goal status (question 1):** goals (B-122) are not built, and projects
   (`tickets/projects/`) are not drawn anywhere.
