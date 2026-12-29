@@ -583,6 +583,31 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.8 The outbox
 
+- **R-BTN-377 (publisher operation receipt).** `status: built` Baton has an internal store for
+  publisher-initiated writes. It queues nothing and makes no forge calls. The operation key is
+  tenant, arena incarnation, originating ticket lineage and operation ID, independent of display
+  numbers and reusable as an outbox identity. Within a tenant, a target is the canonical forge,
+  host, stable repository ID and full ref supplied by the course. The receipt is indexed by
+  that resource and by every affected ticket lineage.
+
+  Prepare checks live authority and records the immutable actor, run and claim or manual turn,
+  reservation, generation, expiry, policy and evidence revisions, and the exact candidate.
+  The candidate digest is SHA-256 over a JSON array of forge, host, repository ID, full ref,
+  expected base, approved head, commit and tree, in that order. Authorized readers can recover
+  those identifiers. Neither the reservation nor the operation ID is proof of authority.
+
+  Prepare and dispatch check for overlapping outstanding writes in their transactions; several
+  preparations can coexist. From `prepared` (revision 1), only a live dispatch or retirement can
+  win. Dispatch rechecks current authority through the transactional reservation check and
+  commits `outstanding` (revision 2) before granting permission. If cancellation, preemption
+  through cancellation, or expiry wins first, the state is `cancelled` (revision 2). If
+  dispatch wins first, none of them clears the outstanding write. A lost reply before commit
+  leaves the preparation; a lost reply after commit leaves an outstanding write without
+  reusable permission. Repeating an identical preparation returns state only; changed inputs
+  under the same key are refused. Terminal keys remain for deduplication.
+
+  Admission guards and resolution are not connected. No public API or sender uses the store.
+
 - **R-BTN-171 (the outbox).** `status: specified B-65 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
   The arena policy's `outbox` section is checked and stored (R-BTN-188). The design is in
   the [conditions proposal](../proposals/conditions.md).

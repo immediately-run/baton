@@ -264,6 +264,8 @@ Timers are not built: `ticket_timers` is in
 | `events` | `seq` | `at`, `repository_id` (NULL for a tenant event), `kind`, `ticket_id`, `claim_id`, `actor`, `detail_json` | The append-only log the dashboard reads |
 | `messages` | `id` | `kind` (`release`\|`status_request`\|`status_report`\|`unblocked`\|`wind-down`), `payload_json`, `from_runner_id`, `from_principal`, `to_runner_id`, `in_reply_to`, `sent_at`, `delivered_at`, `acknowledged_at`, `status` (`pending`\|`delivered`\|`acknowledged`\|`expired`) | Messages to runners (§6) |
 | `state_version` | one row | `v` (the state version), `scheduling_v`, `board_v`, `activity_v` | R-BTN-196's versions |
+| `publication_operations` | `(tenant, arena, lineage, operation_id)` | `resource`, `request_json`, `state`, `revision`, `prepared_at`, `changed_at` | R-BTN-377's publisher receipt, independent of claim and ticket lifetime |
+| `publication_lineages` | `(tenant, affected, arena, lineage, operation_id)` | key only | Affected work indexed by lineage (R-BTN-377) |
 
 `events.kind`: `claimed`, `advanced`, `completed`, `confirmed`, `released`, `reaped`,
 `fence-cleared`, `rekeyed`, `override`, `held`, `attempts-exhausted`, `leg-timeout`,

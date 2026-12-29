@@ -11,6 +11,7 @@ import dibberVersions from './0220_dibber_versions.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
 import courseMetrics from './0218_course_metrics.sql';
 import recovery from './0221_recovery.sql';
+import publicationOperations from './0223_publication_operations.sql';
 import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import { DIBBER_VERSIONS_MIGRATION } from '../core/instanceSettings';
@@ -445,4 +446,5 @@ export const MIGRATIONS: Migration[] = [
   { id: CLEAR_HELD_POSITIONS_MIGRATION, sql: clearHeldPositions },
   { id: DIBBER_VERSIONS_MIGRATION, sql: dibberVersions },
   { id: 221, sql: recovery },
+  { id: 223, sql: publicationOperations },
 ];
