@@ -30,13 +30,14 @@
     "baton": "dist/baton.mjs"
   },
   "scripts": {
-    "test": "baton_test() { vitest run \"$@\" && npm run check:static; }; baton_test",
+    "test": "baton_test() { npm run test:suite:v1 -- \"$@\" && npm run check:static; }; baton_test",
     "pretest": "npm run build:ui",
     "check:static": "node scripts/check-course-diff.mjs && npm run lint && npm run check:spec && npm run check:wiki && npm run check:dibber && node scripts/check-ticket-moves.mjs && node scripts/link-spec-refs.mjs --check",
-    "test:baton": "vitest run",
+    "test:suite:v1": "vitest run",
+    "test:baton": "npm run test:suite:v1 --",
     "pretest:baton": "npm run build:ui",
     "test:load": "npm run build:ui && BATON_LOAD_TEST=1 vitest run test/load/ --project local",
-    "test:no-quint": "node scripts/check-course-diff.mjs && node scripts/check-operator-release.mjs --ci && npm run lint && vitest run",
+    "test:no-quint": "node scripts/check-course-diff.mjs && node scripts/check-operator-release.mjs --ci && npm run lint && npm run test:suite:v1 --",
     "check:operator-release": "node scripts/check-operator-release.mjs",
     "check:skew": "node scripts/check-skew.mjs",
     "pretest:no-quint": "npm run build:ui",

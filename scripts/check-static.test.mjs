@@ -4,8 +4,20 @@ import { readFileSync } from 'node:fs';
 const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 describe('B-515: shared static checks', () => {
-  it('forwards npm test arguments to Vitest and runs the shared checks after it', () => {
-    expect(scripts.test).toBe('baton_test() { vitest run "$@" && npm run check:static; }; baton_test');
+  it('runs the same unfiltered suite after the UI build in the factory, CI and Vitest-only entry points', () => {
+    const suite = 'npm run test:suite:v1 --';
+    expect(scripts['test:suite:v1']).toBe('vitest run');
+    for (const entry of ['test', 'test:no-quint', 'test:baton']) {
+      expect(scripts[`pre${entry}`]).toBe('npm run build:ui');
+    }
+    expect(scripts.test).toBe(`baton_test() { ${suite} "$@" && npm run check:static; }; baton_test`);
+    expect(scripts['test:baton']).toBe(suite);
+    expect(scripts['test:no-quint'].split(/\s*&&\s*/)).toEqual([
+      'node scripts/check-course-diff.mjs',
+      'node scripts/check-operator-release.mjs --ci',
+      'npm run lint',
+      suite,
+    ]);
   });
 
   it('runs all required checks in order in check:static', () => {
