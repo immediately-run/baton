@@ -10,6 +10,7 @@ import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
 import { holdPosition } from './heldPosition';
+import { intakeRecovery } from './intakeRecovery';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
 import type { CapacityGroup, OfferCheck } from '../shared/courseMetrics';
@@ -85,7 +86,7 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd'>;
+  questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd' | 'continuationFromOutput'>;
   outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queueAtArrival' | 'queue' | 'requeue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
@@ -273,6 +274,7 @@ interface RequestCache {
   standardOutputs: Map<string, string[]>;
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
+  continuations: Map<string, Map<string, string>>;
   flow: FlowSnapshot;
   item: Map<string, ItemFacts | null>;
   candidatePages: Map<string, CandidatePage>;
@@ -405,7 +407,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { dibberPins: new Map(), bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), flow: new FlowSnapshot(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { dibberPins: new Map(), bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), continuations: new Map(), flow: new FlowSnapshot(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -1179,8 +1181,8 @@ export class Claims {
     const packedPass = new Map<string, boolean>();
     const passes = (q: QueueFact) => this.memo(packedPass, q.ticket_id, () => this.queueOfferExclusion(w, q, this.c.now()) === null);
     // B-239: for a small prefix, don't read 50 candidates before checking the first ten.
-    // Keep the legacy 200-candidate horizon. On a controlled course a
-    // paused prefix must never hide the very departure that could reopen it.
+    // Keep the legacy 200-candidate horizon unless pressure can hide a
+    // departure or a closed course has a known recovery behind new filings.
     const batch = lazy && !all && !full && limit <= 10 ? 10 : 50;
     const sortedPages = full && lazy && !all && limit <= 10;
     const probe = full && limit === 1 ? out : undefined;
@@ -1232,6 +1234,10 @@ export class Claims {
         if (!groups.has(key) && !all) {
           const graph = this.stations.graph(c.repository_id, c.course_id);
           if (graph && (graph.thresholds.size || [...graph.legs.values()].some((l) => l.maxConcurrency != null))) controlled.add(key);
+        }
+        if (!all && !controlled.has(key) && page * batch + counts.get(key)! === 200) {
+          const graph = this.stations.graph(c.repository_id, c.course_id);
+          if (graph && this.legacyContinuations(c.repository_id, c.course_id, graph)?.size) controlled.add(key);
         }
         groups.set(key, g);
         if (sortedPages && (pagePassed.get(key) ?? 0) >= limit) continue;
@@ -1329,17 +1335,31 @@ export class Claims {
     return out;
   }
 
-  /** R-BTN-79: whether `item` is a new ticket — at its course's start with an empty path — of a
-   *  course whose intake is closed, and not expedited (R-BTN-12: the owner's say still counts). */
+  /** R-BTN-79: legacy intake advice for new filings, after expedite and recovery exceptions. */
   private intakeClosed(item: ItemFacts): boolean {
-    if (item.expedite || !item.station || item.station.path.length) return false;
-    return this.isIntakeClosed(item, item.station.station) && !this.inheritsExpedite(item.id);
+    if (item.expedite || !item.station) return false;
+    return this.isIntakeClosed(item, item.station.station, item.station.next_leg, item.station.path) && !this.inheritsExpedite(item.id);
   }
 
-  private isIntakeClosed(item: GateTicket, station: string): boolean {
+  private isIntakeClosed(item: GateTicket & { id: string }, station: string, leg: string | null, path?: Step[]): boolean {
     const g = this.c.stations.graph(item.repository, item.course);
     if (g?.start !== station || g.thresholds.size) return false;
-    return this.memo(this.cache?.intake, `${item.repository}\u0000${item.course}`, () => this.c.intake(item.repository, item.course)) === 'closed';
+    const continuations = this.legacyContinuations(item.repository, item.course, g);
+    if (!continuations) return false;
+    // An unchanged reconciliation records a self-loop. It must not turn a
+    // previously empty filing into an admission for the restored first leg.
+    const steps = path ?? this.item(item.id)?.station?.path;
+    if (steps?.some(s => s.reached !== station || !g.legs.get(resolveLeg(g, s.leg) ?? s.leg)?.reconciles)) return false;
+    // S-BTN-45. An empty path can still have outstanding work. Only the exact
+    // continuation bypasses legacy intake advice. Never exempt its displaced
+    // leg, a posted choice, or a retry still awaiting the alarm.
+    return continuations.get(item.id) !== leg;
+  }
+
+  private legacyContinuations(repo: string, course: string, graph: Graph) {
+    const key = `${repo}\u0000${course}`;
+    if (this.memo(this.cache?.intake, key, () => this.c.intake(repo, course)) !== 'closed') return null;
+    return this.memo(this.cache?.continuations, key, () => intakeRecovery(this.c.store, repo, course, graph));
   }
 
   /** The refusal a failed gate becomes (§11): `barred-tag`, `stale-skills`, `backing-off` and
@@ -1488,7 +1508,7 @@ export class Claims {
       get flow() { return core.c.flow.check(item, leg, undefined, undefined, core.cache?.flow); },
     });
     if (!verdict.ok) return verdict.code;
-    if (!q.expedite && !q.candidate?.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
+    if (!q.expedite && !q.candidate?.expedite && this.isIntakeClosed(item, q.station, q.leg, q.at_start ? [] : undefined)) return 'intake';
     return null;
   }
 
@@ -2671,11 +2691,21 @@ export class Claims {
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = !e.needs && (reconcile ? e.end_reason === 'done' : traversed);
+    let next = ask?.leg ?? e.next;
     if (e.status === 'completed' && finished && g) {
       if (leg) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);
       if (endingRun) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, e.outputs);
-      if (leg) this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, e.next);
+      if (leg) {
+        const named = next == null ? null : resolveLeg(g, next);
+        let personNext = named != null && g.legs.get(named)?.person ? named : null;
+        if (!personNext && !reconcile && !g.ends.has(reached) && e.end_reason.startsWith('suspended:') && endingRun) {
+          personNext = this.c.questions?.continuationFromOutput(c.ticket_id, g, reached, endingRun.run_id) ?? null;
+        }
+        next = personNext ?? next;
+        this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, next);
+        if (personNext && endingRun) this.c.questions?.fromRun(c.ticket_id, personNext, g.legs.get(personNext)!, endingRun.run_id);
+      }
     }
     else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
     // B-134: the ending claim's leg-end scope audit, likewise — the actions outside the claim's
@@ -2710,7 +2740,7 @@ export class Claims {
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
     if (!endingRun && g && !g.ends.has(reached)) this.settleArrivalEnd(c, g, reached, e);
     if (endingRun && e.status === 'completed' && finished) this.c.blocks.write([c.ticket_id], ['attestation']);
-    this.finish(c.id, c.ticket_id, e.status, e.end_reason, actor, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: ask?.leg ?? e.next, localOrder, ask, postedNeeds: e.needs !== null,
+    this.finish(c.id, c.ticket_id, e.status, e.end_reason, actor, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next, localOrder, ask, postedNeeds: e.needs !== null,
       reofferNow: runnerId != null && e.prerequisite?.kind === 'capability' && !finished && reached === c.station && !e.ended_at_sha && !e.verdict_ref && !e.spawned?.length
         && this.rows(`SELECT 1 FROM runners w, json_each(w.withdrawn_json) WHERE w.id = ? AND value->>'capability' = ?`, runnerId, e.prerequisite.ref).length > 0 });
     if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);

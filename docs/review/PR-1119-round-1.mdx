@@ -1,0 +1,14 @@
+---
+title: "PR #1119: Parallel runner timelines, review round 1"
+description: "Two corrections to row reuse and keyboard focus on the runner timeline."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1119#pullrequestreview-6549693418)
+of `ef20f8c13ab45d08b9aa24693974a3081cb1f23e`. **Verdict: approve**, with two nonblocking findings.
+
+- **Row reuse.** Reproduced an extra row for claims spanning minutes 12–31 and 31–47 of
+  an hour. Allow for floating-point rounding when comparing the drawn edges. The regression
+  test checks both an exact handoff and a one-millisecond overlap.
+- **Keyboard focus.** Restored the dashboard's focus outline for claim bars and activities.
+  Hover and selection use different stroke widths so the keyboard target remains visible
+  independently of both.

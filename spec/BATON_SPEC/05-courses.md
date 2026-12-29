@@ -469,10 +469,18 @@ Designs for this section that are not built are on the proposal page
     still issues on the crossing. Core never holds, refuses or reorders for it.
   - **Legacy intake.** Without station watermarks an arena's course is `closed` while any of its legs is over `max_queue`
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
-    recommendations leave out its new tickets (at `start` with an empty path). This is advice
+    recommendations leave out its new tickets (at `start` with an empty path or only
+    unchanged reconciliation loops). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
     an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
     recommended.
+  - **Continuations under closed legacy intake (S-BTN-45).** Keep offering the exact
+    next leg for an admitted ticket's last failed attempt with a retry delay, the
+    alarm's one released retry of the same leg at the same station with its decision
+    still open, or Baton's reconciliation of unweighed evidence with a displaced leg.
+    Scan past the usual candidate horizon when paused filings would hide such work.
+    All claim gates, synchronization, delays and attempt limits still apply. Restoring
+    the displaced leg after an unchanged reconciliation gives it no exception.
   - **Station feedback (S-BTN-459).** A non-end station can set `high_watermark` (integer
     1–10,000) and, with it, `low_watermark` (integer from zero to one below high, default
     high minus one). Count each admitted live ticket once at its recorded source until
@@ -534,7 +542,21 @@ Designs for this section that are not built are on the proposal page
     time to the limit only for a single over-limit legacy queue after three complete
     hours of net drainage with finishes in each and no subsequent growth. Withhold
     the estimate when the held tickets alone exceed the limit.
-    Explain sampled offers per visible live runner using the claim gates, checking
+  - **Station waits (S-BTN-289).** Observe committed queue visits by station and next
+    leg. Changing state keeps the arrival time; changing route ends the visit.
+    Attribute each instant once, in order: held, person leg, gate blocked on the
+    ticket or selected leg, retry delay, ready, otherwise waiting. Deadlines split
+    time even without writes. Ready describes queue state before intake, capacity
+    and runner checks. Compare ready ticket-hours in equal halves of the observed
+    interval. Count arrivals, departures and time in the window, including unfinished
+    waits. Show the oldest observed age at window end and the peak age during
+    the window, including departures. For departures with known
+    arrival, report the full visit's median and nearest-rank 90th percentile and
+    sample size. An existing queue at installation has unknown arrival and contributes
+    only observed time, age and any departure. Report run time overlapping the window
+    independently, including ongoing and chained runs, starts, extra starts of the
+    same ticket on that route, abandonments and runs active at window end.
+  - Explain sampled offers per visible live runner using the claim gates, checking
     compatibility independently of runner and key ceilings. Distinguish zero
     concurrency from occupied slots and show mixed capability, protocol and
     permission gaps together. Preserve the representative
@@ -551,7 +573,7 @@ Designs for this section that are not built are on the proposal page
     newest 100 decisions in seven days. Stop counting at the ticket's next retry or
     park decision, even on a different queue. These counts may overlap. Offer a prevention
     ticket draft for recurring failures.
-  - A deployment may enroll one arena for read-only investigation. On alarms at most once
+  - **Private queue observer.** A deployment may enroll one arena for read-only investigation. On alarms at most once
     per minute, send the private observer up to eight incidents, largest excesses first.
     In remaining slots consider up to 32 other queues with old claims, failure holds
     or paused admission. Flag incomplete coverage. Exclude ticket ids, free text and
@@ -590,6 +612,8 @@ Designs for this section that are not built are on the proposal page
     unexpired and unwithdrawn cases for this arena, course and leg may inform the
     ranking. Withdrawing a case retains its history. Observation and suggestion
     grant no action and have no part in allocation, authorization or retry policy.
+    The [proposed MCP investigation](../proposals/operational-evidence.md) uses ordinary
+    evidence reads independently of this observer and its administrator-only suggestions.
   - **Private supervision (S-BTN-289).** An operator can project a full current course
     read to counts for one tenant, instance, arena, course version, leg and local host.
     An optional trusted reader polls only that production course by authenticated GET.

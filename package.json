@@ -53,6 +53,7 @@
     "start:local": "node scripts/start-local.mjs",
     "prestart:local": "npm run build:ui",
     "check:wiki": "node scripts/check-wiki.mjs",
+    "check:knowledge": "npx --yes --ignore-scripts @immediately-run/widger@1.0.0-rc.3 check",
     "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
     "check:tickets": "npm run check:dibber && node cli/baton.mjs tickets check --repo . && node scripts/check-ticket-moves.mjs",
