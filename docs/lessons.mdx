@@ -1348,3 +1348,14 @@ a timeout. The approved head had no new marker, and `main` had advanced
 during testing. We checked the queued leg before the owner authorized one retry
 (event 209564). Three later runs on the same host also stopped after about 61
 minutes, each with a different last line. The host log is needed to verify the cause.
+
+## 2026-12-29 — Git can still start maintenance with `gc.auto=0`
+
+**Check the temporary repository when a test fails while creating Git history.**
+In [B-721's local run](https://github.com/immediately-run/baton/pull/1109#issuecomment-8195794916),
+`git fsck` found an invalid tip and a missing blob. The previous tip still
+resolved to 197 commits. In a separate disposable repository, Apple Git
+2.54.0 launched detached maintenance on commit with `gc.auto=0`. Setting
+`maintenance.auto=false` for the process suppressed that launch. We used
+the second setting for B-726's test run. The experiment did not establish
+why B-721's fixture lost objects.
