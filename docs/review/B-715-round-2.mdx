@@ -1,0 +1,12 @@
+---
+title: B-715 review round 2
+description: The fixture path blocker and its disposition in the second host harness review.
+---
+
+The [round 2 review](https://github.com/immediately-run/baton/pull/1101#pullrequestreview-6552054459)
+returned **changes** on `b848ad6a049f4f6c7c5533bea63c749e498f1e4a`. It confirmed all
+round 1 findings were closed and found one new blocker.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the integration fixture path fails the standalone check](https://github.com/immediately-run/baton/pull/1101#discussion_r5091664449) | Use the repository-local `tickets/T-1.mdx` path in S-BTN-468. The standalone rule and the integration assertions are unchanged. |

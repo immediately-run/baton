@@ -16,6 +16,7 @@ const graph = {
 };
 const codex = selectHarness('codex')!.agentCommand;
 const base = '.baton/courses/relay';
+const ticketPath = 'tickets/T-1.mdx';
 
 it.skipIf(HOST !== 'local').each([
   { mode: 'default', command: undefined, legacyFirst: false, outcome: 'done', spawns: ['opencode', 'finish'] },
@@ -28,7 +29,7 @@ it.skipIf(HOST !== 'local').each([
     const home = new GitRepo('unused', { dir: join(dir, 'home'), origin: true });
     home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3, agent_command: 'opencode run snapshot-prompt', host_harness: true }));
     home.write(`${base}/course.json`, JSON.stringify(graph));
-    home.write('content/roadmap/T-1.mdx', '---\nid: T-1\n---\n\n## build\n');
+    home.write(ticketPath, '---\nid: T-1\n---\n\n## build\n');
     const log = join(dir, 'spawns');
     const record = (name: string) => `appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(name + '\n')});`;
     home.write(`${base}/legs/build.mjs`, row.legacyFirst
@@ -46,7 +47,7 @@ it.skipIf(HOST !== 'local').each([
     const atBuild = placed('filed', [], [['build', 'ready']]);
     const posted = await syncCall('/v1/sync/board', {
       registry: [course(3, 3, { id: 'relay', course: graph })], sha, parent_sha: null,
-      tickets: [ticket('T-1', { course_id: 'relay' })], closed: [], stations: { 'T-1': atBuild },
+      tickets: [ticket('T-1', { course_id: 'relay', path: ticketPath })], closed: [], stations: { 'T-1': atBuild },
     });
     expect(posted.status, await posted.text()).toBe(200);
     await seedPosition('docs:T-1', atBuild);
