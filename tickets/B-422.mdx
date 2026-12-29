@@ -27,6 +27,12 @@ depends_on:
 
 **Used by:** B-76, B-157, B-192, B-204, B-423, B-424.
 
+**Order of work (condition 1978).** Cover every implemented route. [B-46](B-46.mdx)
+adds grant acceptance, grant refusal and code-repository consent to the registry when it
+adds their handlers. Do not expose actions without handlers or weaken the parity check.
+Waiting here for B-46 would make a cycle: B-46 needs B-45, B-45 needs B-423 and B-423
+needs this registry.
+
 ### What to build
 
 From [B-25](B-25.mdx)'s plan, read with its dated status notes:

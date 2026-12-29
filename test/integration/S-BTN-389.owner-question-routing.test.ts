@@ -2,12 +2,13 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
+import { FIX_START, FIX_START_SCHEMA, reviewQuestionOutput } from '../../src/defaults/review-question';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -25,20 +26,23 @@ let admin: TestKey;
 let owner: TestKey;
 let runner: Awaited<ReturnType<typeof register>>;
 
+const registry = (maxRuns = 1) => [course(3, 3, { id: 'create-pr', course: { ...CREATE_PR_COURSE, legs: {
+    ...ordinaryLegs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: maxRuns,
+      outputs: { ...CREATE_PR_COURSE.legs.review.outputs, 'merge-question': { schema: mergeQuestion.schema, required: false },
+        'gate-question': { schema: reviewQuestion.schema, required: false } } },
+    fix: { ...CREATE_PR_COURSE.legs.fix, outputs: { 'gate-question': { schema: gateQuestion.schema, required: false },
+      [FIX_START]: { schema: FIX_START_SCHEMA, required: false } } },
+    'run-tests': { ...CREATE_PR_COURSE.legs['run-tests'], outputs: { ...CREATE_PR_COURSE.legs['run-tests'].outputs,
+      other: { schema: gateQuestion.schema, required: false } } },
+  } } })];
+
 beforeEach(async () => {
   await setClock(T0);
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   git = new Git();
-  git.registry = [course(3, 3, { id: 'create-pr', course: { ...CREATE_PR_COURSE, legs: {
-    ...ordinaryLegs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1,
-      outputs: { ...CREATE_PR_COURSE.legs.review.outputs, 'merge-question': { schema: mergeQuestion.schema, required: false },
-        'gate-question': { schema: reviewQuestion.schema, required: false } } },
-    fix: { ...CREATE_PR_COURSE.legs.fix, outputs: { 'gate-question': { schema: gateQuestion.schema, required: false } } },
-    'run-tests': { ...CREATE_PR_COURSE.legs['run-tests'], outputs: { ...CREATE_PR_COURSE.legs['run-tests'].outputs,
-      other: { schema: gateQuestion.schema, required: false } } },
-  } } })];
+  git.registry = registry();
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
   expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
@@ -71,19 +75,78 @@ function answer(option: string) {
   return keyCall(owner, p.path, p.body);
 }
 
-async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_COURSE.legs.review.max_runs) {
+async function standardPlacement(facts: PrFact[], maxRuns: number) {
   const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { sha: git.head!, ...outsideWorkRecord(core, 'docs', git.head) } }));
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: maxRuns } } };
-  const result = stationsPr({ tickets: [ticket('P', { repos: ['org/code'] })], facts, closed: new Set(),
-    repository: 'org/home', graph, baton });
-  git.place('P', result.stations.P);
-  expect(await git.refresh()).toMatchObject({ status: 200 });
-  return result.stations.P;
+  return stationsPr({ tickets: [ticket('P', { repos: ['org/code'] })], facts, closed: new Set(),
+    repository: 'org/home', graph, baton }).stations.P;
+}
+
+async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_COURSE.legs.review.max_runs, confirmation?: ReturnType<typeof evidenceFound>) {
+  const placement = await standardPlacement(facts, maxRuns);
+  git.place('P', placement);
+  expect(await git.refresh(confirmation)).toMatchObject({ status: 200, ...(confirmation ? { confirmed: 1 } : {}) });
+  return placement;
 }
 
 it('validates the shipped uncapped person leg', () => {
   expect(CREATE_PR_COURSE.legs.decide).not.toHaveProperty('max_runs');
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+});
+
+it('S-BTN-440: a legacy review end offering fix waits for the owner instead', async () => {
+  git.registry = registry(2);
+  const claim = await start('review');
+  const url = 'https://github.com/org/home/pull/12#issuecomment-34';
+  const head = 'a'.repeat(40);
+  const facts: PrFact[] = [{ number: 12, repository: 'org/home', head: 'claude/P-test', state: 'open', pushedAt: T0,
+    commits: [{ sha: head, at: T0, parent: null, empty: false, message: 'implementation' }],
+    checks: ['success'], reviews: [{ url, author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0, headSha: head }] }];
+  // The older stub emits the question (zero ordinary blockers) but still names fix at end.
+  const output = reviewQuestionOutput(`Owner-Question: ${JSON.stringify({ ...reviewQuestion.value, ordinary_blockers: 0 })}\nowner`, []);
+  expect(output).toEqual(reviewQuestion);
+  expect(await endClaim('vm-a', runner.secret, claim, { end_reason: 'suspended:reviewed', reached: 'reviewed',
+    next: 'fix', ended_at_sha: url, outputs: [output] })).toMatchObject({ status: 200 });
+  expect(await position()).toEqual({ station: 'reviewed', next_leg: 'decide', next_source: 'baton' });
+  expect(await postStandardPlacement(facts, 2, evidenceFound(claim, url, 'P'))).not.toHaveProperty('decisions');
+  expect(await question()).toMatchObject({ source: 'output', text: { question: reviewQuestion.value.question },
+    options: expect.arrayContaining([expect.objectContaining({ id: 'fix-2', label: 'Keep the old name' })]) });
+  expect(await recommended(runner.id)).not.toContain('docs:P');
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' })).toMatchObject({ status: 409 });
+  expect(await rows("SELECT 1 FROM claim_legs WHERE claim_id = ? AND leg = 'review' AND finished_at IS NOT NULL", claim)).toHaveLength(1);
+
+  expect(await answer('fix-2')).toMatchObject({ status: 200 });
+  await postStandardPlacement(facts, 2);
+  const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
+  expect(fix).toMatchObject({ status: 200, json: { legs: ['fix'] } });
+  expect(await move(fix.json.claim_id, { leg: 'fix' })).toMatchObject({ status: 200, json: { inputs: expect.arrayContaining([
+    expect.objectContaining({ name: 'answer', value: expect.objectContaining({ option: 'fix-2' }) }),
+  ]) } });
+  expect(await endClaim('vm-a', runner.secret, fix.json.claim_id, { end_reason: 'suspended:fixed', reached: 'fixed',
+    next: null, ended_at_sha: head, outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: 'org/home', sha: head } }],
+  })).toMatchObject({ status: 200 });
+  const placed = await postStandardPlacement(facts, 2, evidenceFound(fix.json.claim_id, head, 'P'));
+  expect(placed).not.toHaveProperty('decisions');
+  expect(await question()).toBeUndefined();
+  expect(await position()).toMatchObject({ station: 'fixed', next_leg: 'review' });
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' })).toMatchObject({ status: 200, json: { legs: ['review'] } });
+  expect(await rows("SELECT 1 FROM conditions WHERE ticket_id = ? AND type = 'baton.missing-next'", 'docs:P')).toEqual([]);
+});
+
+it('S-BTN-440: a merged sibling does not replace the queued person decision', async () => {
+  const claim = await start('review');
+  const url = 'https://github.com/org/home/pull/12#issuecomment-34';
+  const home: PrFact = { number: 12, repository: 'org/home', head: 'claude/P-test', state: 'open', pushedAt: T0,
+    checks: ['success'], reviews: [{ url, author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0 }] };
+  const sibling: PrFact = { ...home, number: 13, repository: 'org/code', state: 'merged', reviews: [] };
+  expect(await endClaim('vm-a', runner.secret, claim, { end_reason: 'suspended:reviewed', reached: 'reviewed',
+    next: 'fix', ended_at_sha: url, outputs: [reviewQuestion] })).toMatchObject({ status: 200 });
+  const placed = await postStandardPlacement([home, sibling], 1, evidenceFound(claim, url, 'P'));
+  expect(placed).not.toHaveProperty('decisions');
+  expect(placed.next_leg).toBe('decide');
+  expect(await question()).toMatchObject({ leg: 'decide', source: 'output' });
+  expect(await standardPlacement([{ ...home, state: 'merged' }, sibling], 1))
+    .toMatchObject({ station: 'merged', next_leg: null });
 });
 
 it('takes the first matching output, refuses a run verdict while queued, and delivers fix-2 as the next input', async () => {
