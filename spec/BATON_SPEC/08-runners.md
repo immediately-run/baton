@@ -595,7 +595,9 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     `checkProvides(name, signal)` for an exact name it provides, returning pass, fail or no
     result. Otherwise the CLI may use its authentication or placement probe for the corresponding
     name. A non-executor capability uses its host check (R-BTN-121) when configured. A name with
-    no applicable check is `unchecked`. Preflight changes no grants and follows R-BTN-144.
+    no applicable check is `unchecked`. Given `--capabilities`, preflight checks only the granted
+    names in that list and those the executor provides, so a runner that will take no agent leg
+    need not have an agent. Preflight changes no grants and follows R-BTN-144.
     For `create-pr` the builtin check reads the checkout's `origin` repository through `gh api`
     and tries a dry-run push there; both must succeed. What `gh` says about its stored token
     decides nothing, since a proxy may add the real credential. An `origin` that names no
