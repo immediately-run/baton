@@ -551,7 +551,7 @@ Designs for this section that are not built are on the proposal page
     newest 100 decisions in seven days. Stop counting at the ticket's next retry or
     park decision, even on a different queue. These counts may overlap. Offer a prevention
     ticket draft for recurring failures.
-  - A deployment may enroll one arena for read-only investigation. On alarms at most once
+  - **Private queue observer.** A deployment may enroll one arena for read-only investigation. On alarms at most once
     per minute, send the private observer up to eight incidents, largest excesses first.
     In remaining slots consider up to 32 other queues with old claims, failure holds
     or paused admission. Flag incomplete coverage. Exclude ticket ids, free text and
@@ -590,6 +590,8 @@ Designs for this section that are not built are on the proposal page
     unexpired and unwithdrawn cases for this arena, course and leg may inform the
     ranking. Withdrawing a case retains its history. Observation and suggestion
     grant no action and have no part in allocation, authorization or retry policy.
+    The [proposed MCP investigation](../proposals/operational-evidence.md) uses ordinary
+    evidence reads independently of this observer and its administrator-only suggestions.
   - **Private supervision (S-BTN-289).** An operator can project a full current course
     read to counts for one tenant, instance, arena, course version, leg and local host.
     An optional trusted reader polls only that production course by authenticated GET.
