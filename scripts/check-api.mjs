@@ -119,9 +119,6 @@ export function registeredWriteRoutes(actions, dispatches) {
     return servedRoutes(action, dispatch);
   });
 }
-/** Routes src/core/front.ts serves without the core (R-BTN-113, B-459). */
-const FRONT_ROUTES = [{ path: '/v1/leg-join/keys', methods: ['GET', 'HEAD'] }];
-
 export async function checkApiInventory() {
   const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
     load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
@@ -130,12 +127,10 @@ export async function checkApiInventory() {
   const routeFiles = ['src/core/baton.ts', ...readdirSync(resolve(ROOT, 'src/core/routes')).filter((f) => f.endsWith('.ts')).sort().map((f) => `src/core/routes/${f}`)];
   const routes = new Set(routeFiles.flatMap((path) => [...legacyRoutes(read(path))]));
   for (const route of registeredReadRoutes(ACTIONS, READS, readMethods(read('src/core/reads/index.ts')))) routes.add(route);
-  // Routes the worker front answers itself, never forwarding to the core (B-459's public
-  // leg-join keys): listed here, and each must still be served by src/core/front.ts.
-  const front = read('src/core/front.ts');
-  for (const { path, methods } of FRONT_ROUTES) {
-    if (!front.includes(`pathname === '${path}'`)) throw new Error(`check:api: src/core/front.ts no longer serves ${path}; update FRONT_ROUTES`);
-    for (const method of methods) routes.add(routeKey(method, path));
+  // Front-only reads are matched by the same registry as the core and serve HEAD as GET.
+  for (const route of registeredWriteRoutes(ACTIONS, writeDispatches(read('src/core/front.ts')))) {
+    routes.add(route);
+    if (route.startsWith('GET ')) routes.add(`HEAD ${route.slice(4)}`);
   }
   for (const route of registeredWriteRoutes(ACTIONS, routeFiles.flatMap((path) => writeDispatches(read(path))))) routes.add(route);
   const tables = migratedTables(MIGRATIONS);

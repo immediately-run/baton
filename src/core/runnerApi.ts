@@ -803,7 +803,7 @@ export class RunnerApi {
   /** `POST /v1/ui/messages`: a release (`requested`, `provider-suspended`), a
    *  status request, or a wind-down (B-109: the runner drains — its current leg completes, then
    *  it exits without claiming again), from the owner to one runner. */
-  sendMessage(owner: string, body: unknown, scope?: { repository?: string; owns: (id: string) => boolean; live: (id: string) => boolean }, runner?: number) {
+  sendMessage(owner: string, body: unknown, scope?: { repository?: string; allows: (repository: string) => boolean }, runner?: number) {
     const m = checkMessage(body);
     if (runner !== undefined && runner !== m.to_runner_id) bad('to_runner_id', 'must match the runner in the route');
     if (m.to_claim_id !== undefined) {
@@ -812,8 +812,7 @@ export class RunnerApi {
       const held = this.rows<{ repository_id: string }>(
         `SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.id = ? AND c.person IS NOT NULL AND c.ticket_id = ? AND c.status = 'active'`, m.to_claim_id, m.payload?.ticket_id as string)[0];
-      if (!held || (scope && (scope.repository !== undefined ? held.repository_id !== scope.repository
-        : !scope.live(held.repository_id) || !scope.owns(held.repository_id)))) {
+      if (!held || (scope && ((scope.repository !== undefined && held.repository_id !== scope.repository) || !scope.allows(held.repository_id)))) {
         throw new BatonError('forbidden', 'no session claim holds this ticket in scope');
       }
       return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_claim_id, sent_at, status)
@@ -824,8 +823,7 @@ export class RunnerApi {
       const held = this.rows<{ repository_id: string; id: number }>(
         `SELECT t.repository_id, c.id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.ticket_id = ? AND c.status = 'active'`, m.to_runner_id, m.payload?.ticket_id as string)[0];
-      if (!held || (scope && (scope.repository !== undefined ? held.repository_id !== scope.repository
-        : !scope.live(held.repository_id) || !scope.owns(held.repository_id)))) {
+      if (!held || (scope && ((scope.repository !== undefined && held.repository_id !== scope.repository) || !scope.allows(held.repository_id)))) {
         throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
       }
       if (m.payload?.reason === 'owner-stop') m.payload.claim_id = held.id;
@@ -836,8 +834,8 @@ export class RunnerApi {
          WHERE w.id = ? AND g.revoked_at IS NULL
          UNION SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.status = 'active'`, m.to_runner_id, m.to_runner_id);
-      if (!repos.some((r) => scope.repository !== undefined ? r.repository_id === scope.repository : scope.live(r.repository_id))
-        || repos.some((r) => !scope.owns(r.repository_id))) {
+      if (!repos.length || (scope.repository !== undefined && !repos.some((r) => r.repository_id === scope.repository))
+        || repos.some((r) => !scope.allows(r.repository_id))) {
         throw new BatonError('forbidden', 'the runner is outside this owner’s scope');
       }
     }

@@ -672,6 +672,55 @@ export const ACTIONS = [
     id: 'ui.session', summary: 'Whether the caller’s dashboard session stands.',
     delegated: false,
     effect: 'read', http: { method: 'GET', path: '/v1/ui/session' }, callers: [SESSION_ANY], input: NONE,
+    output: OK,
+  },
+  {
+    id: 'human-key.add', summary: 'Enroll a human-only key.',
+    effect: 'write', http: { method: 'POST', path: '/v1/human-keys', match: { revoke: { not: true } } },
+    callers: [{ principal: 'human', scope: 'instance' }], delegated: false,
+    input: object({ public_key: STR, signature: STR, proof: STR,
+      attestation: object({ attester: STR, authenticator_data: STR, client_data_hash: STR, signature: STR },
+        ['attester', 'authenticator_data', 'client_data_hash', 'signature']),
+    }, ['public_key', 'signature']),
+    output: OK,
+  },
+  {
+    id: 'human-key.revoke', summary: 'Revoke a human-only key.',
+    effect: 'destructive', http: { method: 'POST', path: '/v1/human-keys', match: { revoke: true } },
+    callers: [{ principal: 'human', scope: 'instance' }], delegated: false,
+    input: object({ fingerprint: STR, revoke: { type: 'boolean', const: true }, confirm: CONFIRM }, ['fingerprint', 'revoke', 'confirm']),
+    output: OK,
+  },
+  {
+    id: 'sync.roster', summary: 'Post the roster of a plain-git arena.',
+    effect: 'write', http: { method: 'POST', path: '/v1/sync/roster' },
+    callers: [{ principal: 'roster-service', scope: 'repository' }], delegated: false,
+    input: object({ type: { type: 'string', const: 'std:roster@1' }, value: object({ host: STR,
+      source: { type: 'string', enum: ['repo-writers', 'org-members'] }, members: STRINGS }, ['host', 'source', 'members']),
+    }, ['type', 'value']),
+    output: OK,
+  },
+  {
+    id: 'github.webhook', summary: 'Accept a verified GitHub App delivery.',
+    effect: 'write', http: { method: 'POST', path: '/v1/github/webhook' },
+    callers: [{ principal: 'webhook', scope: 'instance' }], delegated: false,
+    input: object({ repository: RECORD, workflow_run: RECORD, pull_request: RECORD, pusher: RECORD, sender: RECORD,
+      head_commit: { type: ['object', 'null'] }, ref: STR, before: STR, after: STR, commits: ROWS }),
+    output: { type: 'null' },
+  },
+  {
+    id: 'forge.notify', summary: 'Accept a verified forge notification for an arena.',
+    effect: 'write', http: { method: 'POST', path: '/v1/forges/{repository}/notify' },
+    callers: [{ principal: 'forge', scope: 'repository' }], delegated: false,
+    // The subscribed event and the forge determine the shape of the external JSON.
+    input: object({ repository: RECORD, project: RECORD, object_kind: STR, action: STR, ref: STR, after: STR }),
+    output: { type: 'null' },
+  },
+  {
+    id: 'leg.join-keys', summary: 'Read the public halves of the leg join signing keys.',
+    effect: 'read', http: { method: 'GET', path: '/v1/leg-join/keys' },
+    callers: [{ principal: 'public', scope: 'instance' }], delegated: false,
+    input: NONE, output: object({ keys: { type: 'array', items: object({ kid: STR, x: STR }, ['kid', 'x']) } }, ['keys']),
   },
 
   // ── a session's writes (the `/v1/ui/*` POSTs; R-BTN-155's table says what each takes) ──
@@ -800,6 +849,7 @@ export const ACTIONS = [
     effect: 'write', http: { method: 'POST', path: '/v1/ui/tickets/{ticket}/decisions/{decision}/answer' },
     callers: [SESSION_ADMIN],
     input: { type: 'object', required: ['answer'], properties: { answer: { type: 'string', description: 'One of the decision’s options.' } } },
+    output: OK,
     ui: { view: ['repository/conditions', 'repository/tickets/{ticket}'] },
     sessionOnly: 'A key answers any option through the owner’s signed resolve route; this one is the session’s, for the options its role covers.',
   },
@@ -838,6 +888,9 @@ export const ACTIONS = [
       } },
       dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,
     } },
+    output: object({ ...OK.properties, dry_run: BOOL, answer: { type: 'string', enum: ['retry', 'park'] },
+      tickets: { type: 'array', items: object({ ticket_id: STR, station: STR, opened_at: INT }, ['ticket_id', 'station', 'opened_at']) },
+    }, ['ok', 'dry_run', 'answer', 'tickets']),
     ui: { view: ['repository/conditions', 'repository/courses/{course}'] },
   },
   {
@@ -847,6 +900,7 @@ export const ACTIONS = [
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
     ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/reap' }, view: ['repository/tickets/{ticket}'] },
+    output: object({ ...OK.properties, fence_pending: BOOL }, ['ok', 'fence_pending']),
   },
   {
     // B-222 places it on the ticket's page, drawn where the read names a pending fence.
@@ -856,6 +910,7 @@ export const ACTIONS = [
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
     ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/fence-clear' }, view: ['repository/tickets/{ticket}'] },
+    output: OK,
   },
   {
     // B-222: a route of its own over `claims.resolve`; V1's one route taking `{action,
@@ -866,6 +921,7 @@ export const ACTIONS = [
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
     ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/confirm' }, view: ['repository/tickets/{ticket}', 'repository/tickets'] },
+    output: OK,
   },
   {
     id: 'claim.release', summary: 'Release an unconfirmed completion: the ticket is offered again.',
@@ -874,6 +930,7 @@ export const ACTIONS = [
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
     ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/release' }, view: ['repository/tickets/{ticket}', 'repository/tickets'] },
+    output: OK,
   },
   {
     id: 'scope.resolve', summary: 'Resolve a scope finding: the acknowledgement that it was looked at.',
@@ -886,6 +943,7 @@ export const ACTIONS = [
     ],
     callers: [ADMIN, OWNER, SESSION_ANY], input: NONE,
     ui: { view: ['repository/tickets/{ticket}', 'repository/sync'] },
+    output: OK,
   },
   {
     id: 'repo.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
@@ -894,6 +952,7 @@ export const ACTIONS = [
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['repository', 'confirm'], properties: { repository: { type: 'string', description: 'The repository’s id.' }, confirm: CONFIRM } },
     ui: { route: { method: 'POST', path: '/v1/ui/cutover' }, view: ['repository/sync'] },
+    output: object({ ...OK.properties, repository: STR, cutover_at: INT, imported: STRINGS }, ['ok', 'repository', 'cutover_at', 'imported']),
   },
   {
     id: 'adoption.confirm', summary: 'Confirm an adoption: a legacy claim passes to the session that asked for it.',
@@ -902,6 +961,7 @@ export const ACTIONS = [
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
     ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['repository/board'] },
+    output: OK,
   },
   {
     // B-201 (Decision 5a): the held post's Accept is the Sync screen's, one click (R-BTN-11).
@@ -911,6 +971,7 @@ export const ACTIONS = [
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['repository', 'sha'], properties: { repository: { type: 'string' }, sha: { type: 'string', description: 'The held post’s commit.' } } },
     ui: { route: { method: 'POST', path: '/v1/ui/board/accept' }, view: ['repository/sync'] },
+    output: OK,
   },
 
   // ── entries the later tickets append, one block per domain (Edit tool, below its line) ──
@@ -1066,6 +1127,8 @@ export const ACTIONS = [
     delegated: false,
     effect: 'write', http: { method: 'POST', path: '/v1/ui/claims/{claim}/join' },
     callers: [SESSION_ANY], input: NONE,
+    output: object({ ...OK.properties, url: NULLABLE_TEXT, join: STR, mode: { type: 'string', enum: ['view', 'steer'] },
+      expires_at: INT }, ['ok', 'url', 'join', 'mode', 'expires_at']),
     // No `ui.view`: it is no control. Open leg page calls it on a click, where the read's
     // `session_join` says the running leg has a target (the Board, a ticket's page, a runner's card).
     sessionOnly: 'A join names the person a dashboard session signed in as, and R-BTN-113 discloses a leg’s session link to sessions alone.',
@@ -1077,7 +1140,7 @@ export const ACTIONS = [
     id: 'ui.logout', summary: 'Log out: end the calling session.',
     delegated: false,
     effect: 'write', http: { method: 'POST', path: '/v1/ui/logout' },
-    callers: [SESSION_ANY], input: NONE,
+    callers: [SESSION_ANY], input: NONE, output: OK,
     sessionOnly: 'Ends the calling browser session; a key has no session to end.',
   },
 ];

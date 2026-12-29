@@ -8,13 +8,14 @@ import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, c
 import { runnerErrorResponse } from './runnerRefusal';
 import { publicJoinKeys } from './legJoin';
 import { pickDelivery, verifyDelivery } from './webhook';
-import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
+import { pickForgeNotification, verifyForgeNotification } from './forgeNotify';
 import { forgeSecrets } from './forgeSecrets';
 import { DIBBER_VERSIONS_HEADER, clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath, legacyScreenTarget } from './screens';
-import { keyReadable, sessionReadable, sharedOperatorRoute } from './actions';
+import { keyReadable, matchActions, sessionReadable, sharedOperatorRoute } from './actions';
+import { authorize } from './reads/kit';
 import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
@@ -180,6 +181,8 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   // §14 *Arena routes* (B-358): `/v1/arenas/…` is routed as `/v1/repositories/…`; `req` goes on
   // as it came, so the core checks the signature over the path the client signed.
   const pathname = routedPath(new URL(req.url).pathname);
+  // These protocol paths keep private refusals even on unsupported methods.
+  const posts = matchActions('POST', pathname);
   if (pathname.startsWith('/v1/sync/')) {
     return under('private', async () => {
       // R-BTN-93: a sync key's signature is pre-checked here like every signed request, and its
@@ -193,13 +196,14 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forward(req, to, { 'X-Baton-Sync': ascii });
     });
   }
-  const notify = FORGE_NOTIFY_ROUTE.exec(pathname);
+  const notify = posts.find(({ action }) => action.id === 'forge.notify');
   if (notify) return under('private', async () => {
-    if (req.method !== 'POST' || !REPOSITORY_ID.test(notify[1])) throw new BatonError('not-found', 'no such route');
-    const { forge, host, body } = await verifyForgeNotification(req, forgeSecrets(env)[notify[1]]);
+    const { repository } = notify.params;
+    if (req.method !== 'POST' || !REPOSITORY_ID.test(repository)) throw new BatonError('not-found', 'no such route');
+    const { forge, host, body } = await verifyForgeNotification(req, forgeSecrets(env)[repository]);
     return forwardDelivery(req, to, pickForgeNotification(forge, req.headers, parseDeliveryBody(body), host));
   });
-  if (pathname === '/v1/github/webhook') return delivery(req, env, to);
+  if (posts.some(({ action }) => action.id === 'github.webhook')) return delivery(req, env, to);
   if (pathname.startsWith('/v1/courier/')) {
     // R-BTN-80, R-BTN-103: a courier key or a machine key signs; the core checks which.
     return under('private', async () => {
@@ -214,17 +218,19 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forwardSigned(req, env, to);
     });
   }
-  if (pathname === '/v1/leg-join/keys') {
+  const action = matchActions('GET', pathname)[0]?.action;
+  if (action?.id === 'leg.join-keys') {
     // R-BTN-113 (B-459): the public halves of the leg-join keys, for a runner host to copy into
     // Spotter's `join_keys`. No credential: a public key is no secret, and a host reads it
     // before it holds anything. The private halves never leave the binding.
     return under('private', async () => {
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new BatonError('not-found', 'no such route');
+      authorize({ kind: 'protocol', role: 'public' }, action, 'instance');
       const res = json(await publicJoinKeys(env.BATON_LEG_JOIN_KEYS));
       return req.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
     });
   }
-  if (pathname === '/v1/human-keys') {
+  if (posts.some(({ action }) => action.id === 'human-key.add' || action.id === 'human-key.revoke')) {
     // R-BTN-185 (B-145): a human_only key's own route — registered human keys and the host's
     // BATON_HUMAN_KEYS lines sign; the core checks which.
     return under('private', async () => {

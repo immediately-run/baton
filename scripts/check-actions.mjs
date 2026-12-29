@@ -61,16 +61,15 @@ export function checkDispatch(table, readIds, writes, guarded = new Set()) {
   return errors;
 }
 
-export function checkDispatchSources(table, readIds, sources) {
+export function checkDispatchSources(table, readIds, sources, frontDispatches = []) {
   const guarded = new Set(sources.flatMap((source) => [...legacyRoutes(source)]));
   // A literal route must not take over a registered action or introduce an action on a
-  // migrated surface. The plain-git roster service has a separate credential verifier.
+  // migrated surface.
   const errors = [...guarded].flatMap((route) => {
-    if (route === 'POST /v1/sync/roster') return [];
     const surface = / \/v1\/(owner|admin|session|sync)\//.exec(route)?.[1];
     return surface ? [`${route}: ${surface} route must dispatch through the registry`] : [];
   });
-  return [...errors, ...checkDispatch(table, readIds, sources.flatMap(writeDispatches), guarded)];
+  return [...errors, ...checkDispatch(table, readIds, [...sources.flatMap(writeDispatches), ...frontDispatches], guarded)];
 }
 
 export async function run(argv = process.argv.slice(2), log = console.log) {
@@ -84,10 +83,9 @@ export async function run(argv = process.argv.slice(2), log = console.log) {
     const sources = readdirSync(resolve(root, 'src/core/routes')).filter((f) => f.endsWith('.ts'))
       .map((f) => readFileSync(resolve(root, 'src/core/routes', f), 'utf8'));
     const readIds = READS.map((r) => r.action);
-    // The Access-only bootstrap probe still has a legacy GET guard, not a read-table handler.
-    const probe = table.find((a) => a.id === 'ui.session');
-    if (probe && sources.some((source) => legacyRoutes(source).has(routeKey(probe.http.method, probe.http.path)))) readIds.push(probe.id);
-    errors.push(...checkDispatchSources(table, readIds, sources));
+    // The front also has transport-level guards; only inventory its action dispatches.
+    const front = readFileSync(resolve(root, 'src/core/front.ts'), 'utf8');
+    errors.push(...checkDispatchSources(table, readIds, sources, writeDispatches(front)));
   }
   for (const e of errors) log(`check:actions: ${e}`);
   log(`check:actions: ${table.length} actions, ${table.filter((a) => a.ui).length} with a view; ${errors.length} error${errors.length === 1 ? '' : 's'}`);

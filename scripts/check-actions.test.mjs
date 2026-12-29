@@ -7,9 +7,14 @@ import { checkDispatch, checkDispatchSources } from './check-actions.mjs';
 import { writeDispatches } from './lib/core-routes.mjs';
 
 const ROUTES = new URL('../src/core/routes/', import.meta.url);
-const routeSources = () => Object.fromEntries(readdirSync(ROUTES).filter((f) => f.endsWith('.ts')).sort()
+const routeSources = () => Object.fromEntries([...readdirSync(ROUTES).filter((f) => f.endsWith('.ts')).sort(), '../front.ts']
   .map((f) => [f, readFileSync(new URL(f, ROUTES), 'utf8')]));
-const readIds = [...READS.map((r) => r.action), 'ui.session'];
+const readIds = READS.map((r) => r.action);
+
+function checkSources(sources) {
+  const { '../front.ts': front, ...core } = sources;
+  return checkDispatchSources(ACTIONS, readIds, Object.values(core), writeDispatches(front));
+}
 
 test('checks registered handlers and entries in both directions', () => {
   const table = [
@@ -58,24 +63,24 @@ test('the source inventory preserves duplicate write handlers within and across 
 
 test('B-25: removing the signed owner resolve fails although the dashboard resolve remains', () => {
   const sources = routeSources();
-  assert.deepEqual(checkDispatchSources(ACTIONS, readIds, Object.values(sources)), []);
+  assert.deepEqual(checkSources(sources), []);
   // ownerRoute's signed `ticket.resolve` is its own branch; operatorRoute's serves the dashboard.
   const owner = sources['owner.ts'];
   const withoutOwner = owner.replace(/^ {2}if \(action\?\.id === 'ticket\.resolve'\) \{\n(?:.*\n)*? {2}\}\n/m, '');
   assert.notEqual(withoutOwner, owner);
   assert.ok(sources['operator.ts'].includes("if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/'))"));
-  assert.deepEqual(checkDispatchSources(ACTIONS, readIds, Object.values({ ...sources, 'owner.ts': withoutOwner })), [
+  assert.deepEqual(checkSources({ ...sources, 'owner.ts': withoutOwner }), [
     'ticket.resolve: POST /v1/owner/{}/tickets/{}/resolve has no handler',
   ]);
   // A dashboard branch not confined to its route claims the signed one too: two handlers.
   const unconfined = sources['operator.ts'].replace(" && url.pathname.startsWith('/v1/ui/')", '');
-  assert.deepEqual(checkDispatchSources(ACTIONS, readIds, Object.values({ ...sources, 'operator.ts': unconfined })), [
+  assert.deepEqual(checkSources({ ...sources, 'operator.ts': unconfined }), [
     'ticket.resolve: multiple handlers for POST /v1/owner/{}/tickets/{}/resolve',
   ]);
   // Removing the dashboard branch fails the same way from the other side.
   const withoutDashboard = sources['operator.ts'].replace(/^ {2}if \(action\.id === 'ticket\.resolve' && [^\n]*\{\n(?:.*\n)*? {2}\}\n/m, '');
   assert.notEqual(withoutDashboard, sources['operator.ts']);
-  assert.deepEqual(checkDispatchSources(ACTIONS, readIds, Object.values({ ...sources, 'operator.ts': withoutDashboard })), [
+  assert.deepEqual(checkSources({ ...sources, 'operator.ts': withoutDashboard }), [
     'ticket.resolve: POST /v1/ui/conditions/{}/resolve has no handler',
   ]);
 });
@@ -86,6 +91,7 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
     ['index.ts', ['admin.repo.purge', 'runner.register']],
     ['public.ts', ['session.login', 'sequence.next']],
     ['runner.ts', ['probe.readings.post']],
+    ['../front.ts', ['leg.join-keys']],
     ['admin.ts', writeDispatches(sources['admin.ts']).map(({ id }) => id)],
     ['session.ts', writeDispatches(sources['session.ts']).map(({ id }) => id)],
     ['sync.ts', writeDispatches(sources['sync.ts']).map(({ id }) => id)],
@@ -96,9 +102,15 @@ test('S-BTN-100: deleting a converted dispatch fails the inventory', () => {
       const branch = `if (action?.id === '${id}')`;
       assert.ok(sources[file].includes(branch));
       const modified = { ...sources, [file]: sources[file].replace(branch, 'if (false)') };
-      assert.deepEqual(checkDispatchSources(ACTIONS, readIds, Object.values(modified)), [`${id}: action has no handler`]);
+      assert.deepEqual(checkSources(modified), [`${id}: action has no handler`]);
     }
   }
+  const owner = sources['owner.ts'];
+  const human = "if (action?.id === 'human-key.add' || action?.id === 'human-key.revoke')";
+  assert.ok(owner.includes(human));
+  assert.deepEqual(checkSources({ ...sources, 'owner.ts': owner.replace(human, 'if (false)') }), [
+    'human-key.add: action has no handler', 'human-key.revoke: action has no handler',
+  ]);
 });
 
 test('S-BTN-100: a literal dispatch on a migrated surface cannot bypass the registry', () => {

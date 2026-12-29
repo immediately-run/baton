@@ -9,7 +9,7 @@ export type SessionRole = 'administrator' | 'owner';
 /** R-BTN-129's principals. */
 export type Principal =
   | 'administrator' | 'owner' | 'member' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync'
-  | 'token' | 'webhook' | 'forge' | 'human' | 'public';
+  | 'token' | 'webhook' | 'forge' | 'human' | 'public' | 'roster-service';
 
 /** R-BTN-129's scopes: `instance` (this tenant), `repository` (one the key owns or is granted
  *  on — the entry's path names it as `{repository}`), `claim-holder`, `own`. */
@@ -30,7 +30,7 @@ export type MatchValue = string | number | boolean;
 export type ActionHttp = {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
-  match?: Record<string, MatchValue | MatchValue[]>;
+  match?: Record<string, MatchValue | MatchValue[] | { not: MatchValue }>;
 };
 
 /** A property of an action's input: a small JSON-schema-like subset, enough to draw a form. */
@@ -68,7 +68,7 @@ export type Action = {
   http: ActionHttp;
   callers: Caller[];
   input: InputSchema;
-  output?: InputSchema;
+  output?: InputSchema | { type: 'null' };
   /** File-signed owner routes can also use a configured human break-glass line. */
   breakGlass?: true;
   /** This action accepts an SSH signature, not an API key. */
@@ -144,7 +144,8 @@ export function bodyMatches(match: ActionHttp['match'], body: unknown): boolean 
   if (!match) return true;
   if (body == null || typeof body !== 'object' || Array.isArray(body)) return false;
   const b = body as Record<string, unknown>;
-  return Object.entries(match).every(([k, want]) => (Array.isArray(want) ? want.includes(b[k] as MatchValue) : b[k] === want));
+  return Object.entries(match).every(([k, want]) => Array.isArray(want) ? want.includes(b[k] as MatchValue)
+    : typeof want === 'object' ? b[k] !== want.not : b[k] === want);
 }
 
 /** The one entry a request is: its method and path, and — where several entries share the

@@ -20,9 +20,12 @@ import { authorize, type SyncPrincipal } from '../reads/kit';
 type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'syncWants' | 'requestSync' | 'random'>;
 
 export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise<Response | null> {
+  // The sync protocol serves GET, not the dashboard read router's GET/HEAD pair.
+  const hit = req.method === 'HEAD' ? null : matchAction(req.method, url.pathname);
+  const action = hit?.action;
   if (url.pathname.startsWith('/v1/sync/')) {
     // Plain git's service writer has no board role. Authenticate its own signed route.
-    if (req.method === 'POST' && url.pathname === '/v1/sync/roster') {
+    if (action?.id === 'sync.roster') {
       if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a roster service key');
       const admins = await core.admin.adminFingerprints();
       const { req: signed, cred } = await verifySigned(core, req, (fp) => admins.get(fp) ?? core.runners.publicKey(fp));
@@ -31,12 +34,11 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       if (ids.length !== 1 || !ids[0]) throw new BatonError('invalid-params', 'sign exactly one repository query parameter');
       const repo = liveRepoParam(core.registry, ids[0]);
       const attestation = checkRosterAttestation(await readJson(signed));
-      core.store.transaction(() => keepRoster(core, repo, attestation, { kind: 'service', key: cred }, true));
+      core.store.transaction(() => keepRoster(core, repo, attestation, { kind: 'service', key: cred }, true,
+        (repository) => authorize({ kind: 'protocol', role: 'roster-service', repository }, action, { repository: repo.id })));
       return json({ ok: true });
     }
     // R-BTN-93: use the verifier's repository, never a body or query selector alone.
-    // The sync protocol serves GET, not the dashboard read router's GET/HEAD pair.
-    const action = req.method === 'HEAD' ? undefined : matchAction(req.method, url.pathname)?.action;
     if (action) {
       const { repo: arena, req: signed, issuer, actor, kind, principal } = await verifySync(core, req);
       authorize(principal, action, { repository: arena.id, store: core.store });
@@ -159,17 +161,21 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       }
     }
   }
-  if (req.method === 'POST' && url.pathname === '/v1/github/webhook') {
+  if (action?.id === 'github.webhook') {
     // §11: 204, and nothing of Baton's in the App's delivery log (round 1, 1-A-0).
+    if (!req.headers.has('X-Baton-Webhook')) throw new BatonError('unauthenticated', 'no webhook principal');
+    authorize({ kind: 'protocol', role: 'webhook' }, action, 'instance');
     await delivery(core, req);
     return new Response(null, { status: 204 });
   }
-  const notify = /^\/v1\/forges\/([^/]+)\/notify$/.exec(url.pathname);
-  if (req.method === 'POST' && notify) {
+  if (action?.id === 'forge.notify') {
     const raw = req.headers.get('X-Baton-Webhook');
     if (!raw) throw new BatonError('unauthenticated', 'no webhook principal');
     const parsed = JSON.parse(raw) as ForgeNotification;
-    core.store.transaction(() => core.webhooks.receiveNotification(notify[1], parsed));
+    // The front verifies the secret selected by this exact path segment before forwarding.
+    const { repository } = hit!.params;
+    authorize({ kind: 'protocol', role: 'forge', repository }, action, { repository });
+    core.store.transaction(() => core.webhooks.receiveNotification(repository, parsed));
     return new Response(null, { status: 204 });
   }
   return null;

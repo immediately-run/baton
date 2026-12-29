@@ -37,11 +37,12 @@ function admitsWriter(core: RosterCore, repo: Repository, writer: RosterWriter):
 }
 
 /** Within the accepting transaction. Recheck the registration after any awaited board work. */
-export function keepRoster(core: RosterCore, readRepo: Repository, attestation: RosterAttestation, writer: RosterWriter, accepted: boolean): void {
+export function keepRoster(core: RosterCore, readRepo: Repository, attestation: RosterAttestation, writer: RosterWriter, accepted: boolean, authorizeWriter?: (repository: string) => void): void {
   const repo = core.registry.live(readRepo.id);
   if (!repo || !admitsWriter(core, repo, writer) || registration(repo, writer) !== registration(readRepo, writer)) {
     throw new BatonError('forbidden', 'only the arena roster writer may post std:roster@1 (R-BTN-181)');
   }
+  authorizeWriter?.(repo.id);
   const { value } = attestation;
   if (value.host !== host(repo) || value.source !== rosterSource(core.store, repo.id)) {
     throw new BatonError('invalid-params', 'roster host or source differs from the arena setting (R-BTN-66)');

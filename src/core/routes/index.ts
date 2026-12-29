@@ -13,7 +13,7 @@ import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncRoute } from './sync';
 import { ownerBranchHolder, sessionRoute } from './session';
-import { matchAction, sharedOperatorRoute } from '../actions';
+import { matchAction, matchActions, sharedOperatorRoute } from '../actions';
 import { authorize } from '../reads/kit';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
@@ -40,7 +40,9 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
     const sync = await syncRoute(core, req, url);
     if (sync) return sync;
-    if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
+    if (matchActions(req.method, path).some(({ action }) => action.id === 'human-key.add' || action.id === 'human-key.revoke')) {
+      return await humanKeysRoute(core, req, path);
+    }
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
     if (read) return read;
     if (action?.id === 'admin.repo.purge') return await purgeRoute(core, req, action);

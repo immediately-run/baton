@@ -90,6 +90,15 @@ describe('matching a request', () => {
     expect(bodyMatches(undefined, null)).toBe(true);
   });
 
+  it('S-BTN-100: human-key enrollment and revocation select disjoint actions', () => {
+    const path = '/v1/human-keys';
+    const revoke = { fingerprint: 'key', revoke: true, confirm: true };
+    expect(matchAction('POST', path, { public_key: 'key', signature: 'proof' })?.action.id).toBe('human-key.add');
+    expect(matchAction('POST', path, revoke)?.action.id).toBe('human-key.revoke');
+    expect(matchAction('POST', path, null)).toBeNull();
+    expect(validate({ ...revoke, confirm: false }, 'human-key.revoke', () => byId('human-key.revoke').input).length).toBeGreaterThan(0);
+  });
+
   it('what the front asks: a session read, a key read', () => {
     for (const p of ['/v1/repositories', '/v1/actions', '/v1/repositories/docs/board', '/v1/repositories/docs/schemas', '/v1/owner/docs/grants', '/v1/owner/docs/policy/log', '/v1/ui/session',
       // B-202: the tenant reads admit an administrator's session.

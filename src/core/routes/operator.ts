@@ -58,14 +58,23 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (role !== 'session' && !shared && !retryBatch && scoped !== (role === 'owner')) {
     throw new BatonError('forbidden', 'this key cannot call this action on this route');
   }
-  const tx = <T>(f: (repo?: string) => T): T => core.store.transaction(() => {
+  const authorizeRepository = (repository: string) => {
+    for (const { action } of matched) authorize(principal, action, { repository, access: { core, store: core.store },
+      refuse: () => new BatonError('forbidden', `this key does not own ${repository}`) });
+  };
+  const allowsRepository = (repository: string) => {
+    try { authorizeRepository(repository); return true; }
+    catch (e) {
+      if (e instanceof BatonError && e.code === 'forbidden') return false;
+      throw e;
+    }
+  };
+  const tx = <T>(f: (repo?: string) => T, resolveTarget?: 'owner' | 'body'): T => core.store.transaction(() => {
     const repo = scoped ? liveRepoParam(core.registry, pathSegment(params.repository), shared && action.id === 'repo.resync' && role !== 'owner'
       ? () => ['forbidden', 'this repository is not yours or does not exist'] : undefined).id : undefined;
-    for (const { action } of matched) {
-      if (repo !== undefined) authorize(principal, action, { repository: repo, access: { core, store: core.store },
-        refuse: () => new BatonError('forbidden', `this key does not own ${repo}`) });
-      // Unscoped shared routes still resolve targets in their handlers.
-      else authorize(principal, action, role === 'session' || (shared && role === 'owner') ? 'legacy-operator' : 'instance');
+    if (repo !== undefined) authorizeRepository(repo);
+    else if (resolveTarget !== 'body' && (resolveTarget !== 'owner' || role !== 'owner')) {
+      for (const { action } of matched) authorize(principal, action, 'instance');
     }
     if (matched.some(({ action }) => action.effect === 'destructive')) checkConfirm(body);
     return f(repo);
@@ -86,8 +95,8 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (['leg.stop', 'runner.status-request', 'runner.wind-down'].includes(action.id)) {
     const runner = shared ? number(params.to_runner_id) : undefined;
     return json(tx((repo) => core.runners.sendMessage(owner, body, role === 'owner' ? {
-      repository: repo, owns: (id) => core.admin.owns(owner, id), live: (id) => !!core.registry.live(id),
-    } : undefined, runner)));
+      repository: repo, allows: allowsRepository,
+    } : undefined, runner), 'owner'));
   }
   if (action.id === 'claim.force-reap') {
     return json(tx(() => core.claims.forceReap(owner, number(params.claim), body)));
@@ -129,11 +138,11 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     const id = number(params.finding);
     return json(tx((repo) => {
       if (!core.scope.resolve(id, `owner:${owner}`, (target) => (repo === undefined || repo === target)
-        && (role !== 'owner' || (!!core.registry.live(target) && core.admin.owns(owner, target))))) {
+        && (role !== 'owner' || allowsRepository(target)))) {
         throw new BatonError('not-found', `no open scope finding ${id}`);
       }
       return { ok: true };
-    }));
+    }, 'owner'));
   }
   if (action.id === 'repo.accept-post') {
     const input = checkAccept(body);
@@ -152,6 +161,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     tx((repo) => {
       if (repo !== undefined && repo !== repository) throw new BatonError('forbidden', 'resync must target the repository in the route');
       const target = liveRepoParam(core.registry, repository, () => ['forbidden', 'this repository is not yours or does not exist']);
+      if (repo === undefined) authorizeRepository(target.id);
       if (!target.sync_workflow) throw new BatonError('conflict', `no sync workflow registered for ${repository}`);
       const now = core.now();
       // The request is an `admin` event (`act: resync`), as an administrator's other acts are:
@@ -164,7 +174,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
       if (missingSecret) core.syncWants.request(repository);
       else core.queueSync({ repository, kind: 'sync', own: true });
       logEvent(core.store, now, 'admin', `owner:${owner}`, { act: 'resync' }, null, null, repository);
-    });
+    }, 'body');
     return json(missingSecret ? { ok: true, dispatched: false, reason: 'forge-secret-missing' } : { ok: true });
   }
 

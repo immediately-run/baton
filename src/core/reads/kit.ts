@@ -97,18 +97,23 @@ type SessionClaimTarget = {
 export type SyncPrincipal = { kind: 'sync'; binding: { repository: string } | { runner: string } };
 type SyncTarget = { repository: string; store: Store; refuse?: () => BatonError };
 /** Protocol endpoints with their own proof verifier and no arena in the route. */
-type ProtocolPrincipal = { kind: 'protocol'; role: Extract<Principal, 'public' | 'token' | 'probe'> };
+type ProtocolPrincipal = { kind: 'protocol' } & (
+  { role: Extract<Principal, 'public' | 'token' | 'probe' | 'human' | 'webhook'> }
+  | { role: 'forge' | 'roster-service'; repository: string });
+type ProtocolTarget = 'instance' | { repository: string };
 
-/** R-BTN-129: resolve reach for a concrete repository even if the caller has instance scope.
- *  The legacy operator target is for compatibility handlers still resolving their own targets. */
+/** R-BTN-129: resolve reach for a concrete repository even if the caller has instance scope. */
 export function authorize(principal: ReadPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget): Caller;
-export function authorize(principal: ActionPrincipal, action: Action, target: 'instance' | 'legacy-operator'): Caller;
+export function authorize(principal: ActionPrincipal, action: Action, target: 'instance'): Caller;
 export function authorize(principal: SyncPrincipal, action: Action, target: SyncTarget): Caller;
-export function authorize(principal: ProtocolPrincipal, action: Action, target: 'instance'): Caller;
-export function authorize(principal: ActionPrincipal | ReadPrincipal | SyncPrincipal | ProtocolPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget | SyncTarget | 'instance' | 'legacy-operator'): Caller {
+export function authorize(principal: ProtocolPrincipal, action: Action, target: ProtocolTarget): Caller;
+export function authorize(principal: ActionPrincipal | ReadPrincipal | SyncPrincipal | ProtocolPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget | SyncTarget | ProtocolTarget): Caller {
   if (principal.kind === 'protocol') {
     const caller = keyCaller(action, principal.role);
-    if (target !== 'instance' || caller?.scope !== 'instance') {
+    const allowed = 'repository' in principal
+      ? caller?.scope === 'repository' && typeof target === 'object' && 'repository' in target && target.repository === principal.repository
+      : caller?.scope === 'instance' && target === 'instance';
+    if (!caller || !allowed) {
       throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
     }
     return caller;
@@ -142,6 +147,7 @@ export function authorize(principal: ActionPrincipal | ReadPrincipal | SyncPrinc
     return caller;
   }
   if (typeof target === 'object') {
+    if (!('access' in target)) throw notYours();
     const proof = target.ownerProof;
     const recovery = principal.kind === 'key' && principal.role === 'owner' && proof?.signed && proof.breakGlass && action.breakGlass;
     const allowed = recovery || ('id' in principal || 'cred' in principal) && (target.runnerGrantOnly && principal.kind === 'key' && principal.role === 'runner'

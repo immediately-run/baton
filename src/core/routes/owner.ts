@@ -192,12 +192,16 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
 }
 
 export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'store' | 'now' | 'random' | 'stations' | 'registry' | 'config'>, req: Request, url: URL, principal: string): Promise<Response | null> {
-  if (req.method === 'GET' && url.pathname === '/v1/ui/session') return json({ ok: true });
   // B-459 (`leg.join`, R-BTN-113, R-BTN-195): a join to a running leg's Spotter session, for the
   // session's own person. Only a dashboard session reaches here (the `/v1/ui/*` branch); today
   // every session is an administrator's (R-BTN-155), which reads every live repository.
   const hit = matchAction(req.method, url.pathname);
   const action = hit?.action;
+  if (action?.id === 'ui.session') {
+    if (req.method !== 'GET') return null;
+    authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
+    return json({ ok: true });
+  }
   if (action?.id === 'leg.join') {
     authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
     await readJson(req); // R-BTN-16's JSON body, read whole; it names nothing
@@ -235,14 +239,19 @@ export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'sto
  *  registered with a signature by an existing one, a revocation refused while a list or a
  *  floor needs the key. Signed by a human_only key: the tenant's registered ones and the
  *  host's BATON_HUMAN_KEYS lines. */
-export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'admin' | 'humanBreakGlass'>, req: Request): Promise<Response> {
+export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'admin' | 'humanBreakGlass'>, req: Request, path: string): Promise<Response> {
   if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a human_only key (R-BTN-185)');
   const breakGlass = await core.humanBreakGlass();
   const lookup = (fp: string) => breakGlass.get(fp) ?? core.admin.humanKeyLine(fp);
   const signed = await verifySigned(core, req, lookup);
   if (!lookup(signed.cred)) throw new BatonError('unauthenticated', 'the key is not registered or is revoked');
   const body = await readJson(signed.req);
-  return json(await core.admin.humanKeys(body, signed.cred, new Set(breakGlass.keys())));
+  const action = matchAction(req.method, path, body)?.action;
+  if (action?.id === 'human-key.add' || action?.id === 'human-key.revoke') {
+    authorize({ kind: 'protocol', role: 'human' }, action, 'instance');
+    return json(await core.admin.humanKeys(body, signed.cred, new Set(breakGlass.keys())));
+  }
+  throw new BatonError('invalid-params', 'body: must be a JSON object');
 }
 
 type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks' | 'outsideWork' | 'armBy'>;
