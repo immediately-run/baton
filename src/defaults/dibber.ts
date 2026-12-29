@@ -21,22 +21,34 @@ export { DIBBER_VERSION } from '../shared/versions.mjs';
 export { readDibberConfig, DIBBER_PACKAGE, DIBBER_CONFIG_PATH } from './dibber-pin.mjs';
 
 /** Translate only the fields Baton needs. Legacy arenas without the file keep their old settings. */
-export function storeSettings(config: Record<string, unknown> | null, legacy: { items?: unknown; ticket_prefix?: unknown }): { items?: string; ticket_prefix?: string; spec?: string } {
+export function storeSettings(config: Record<string, unknown> | null, legacy: { items?: unknown; ticket_prefix?: unknown }): { items?: string; ticket_prefix?: string } {
   if (config === null) return {
     items: typeof legacy.items === 'string' ? legacy.items.trim() || undefined : undefined,
     ticket_prefix: typeof legacy.ticket_prefix === 'string' ? legacy.ticket_prefix.trim() || undefined : undefined,
   };
-  const { store, prefix, spec } = config;
+  const { store, prefix } = config;
   if (store !== undefined && (typeof store !== 'string' || !store || store.startsWith('/') || store.includes('\\') || store.split('/').includes('..'))) {
     throw new Error(`${CONFIG}: store must be a non-empty path relative to the repository root without '..' segments`);
   }
   if (prefix !== undefined && (typeof prefix !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(prefix))) {
     throw new Error(`${CONFIG}: prefix must be letters and digits starting with a letter, without a dash`);
   }
-  if (spec !== undefined && (typeof spec !== 'string' || !parseDibberFormatVersion(spec))) {
+  return { items: store, ticket_prefix: prefix };
+}
+
+/** The format a Dibber-backed source reads and reports (R-BTN-74, S-BTN-446). */
+export function dibberStoreSpec(config: Record<string, unknown> | null): string | undefined {
+  const spec = config?.spec;
+  if (spec === undefined) return undefined;
+  const format = parseDibberFormatVersion(spec);
+  if (typeof spec !== 'string' || !format) {
     throw new Error(`${CONFIG}: spec is not a Dibber format version (such as "${DIBBER_READS}")`);
   }
-  return { items: store, ticket_prefix: prefix, spec };
+  const reads = parseDibberFormatVersion(DIBBER_READS)!;
+  if (format.major !== reads.major) {
+    throw new Error(`${CONFIG}: store spec ${spec} is incompatible with this reader (${DIBBER_READS})${format.major < reads.major ? ' — run dibber migrate' : ''}`);
+  }
+  return spec;
 }
 
 /** The first Dibber that takes the whole id the coordinator prints (DIB-41, B-512); an older one
@@ -82,13 +94,25 @@ export function coordinatorStatus(batonVersion: string): string[] {
   return [...coordinatorNext(batonVersion).slice(0, 3), 'tickets', 'status', '--coordinator', '<ids>'];
 }
 
-/** Recognize a release in the argv form init writes; local commands have no known release. */
+/** Recognize exact npm package pins without resolving or executing the coordinator command. */
 export function coordinatorBatonVersion(config: Record<string, unknown> | null): string | null {
   const next = (config?.coordinator as { next?: unknown } | null | undefined)?.next;
-  if (!Array.isArray(next) || next[0] !== 'npx') return null;
-  const i = next.findIndex((word) => typeof word === 'string' && word.startsWith(`${BATON_PACKAGE}@`));
-  if (i < 1 || next[i + 1] !== 'tickets' || next[i + 2] !== 'next' || !next.includes('--coordinator')) return null;
-  const version = next[i].slice(BATON_PACKAGE.length + 1);
+  if (!Array.isArray(next) || !next.every((word): word is string => typeof word === 'string')) return null;
+  const npmExec = next[0] === 'npm' && next[1] === 'exec';
+  if (!npmExec && next[0] !== 'npx') return null;
+  let i = npmExec ? 2 : 1;
+  while (['--yes', '-y', '--ignore-scripts'].includes(next[i])) i++;
+  let pkg = next[i++];
+  if (pkg === '-p' || pkg === '--package' || pkg?.startsWith('--package=')) {
+    if (npmExec && pkg === '-p') return null; // npm reserves -p for --parseable.
+    pkg = pkg.startsWith('--package=') ? pkg.slice('--package='.length) : next[i++];
+    if (next[i] === '--') i++;
+    else if (npmExec) return null; // npm can consume flags intended for Baton without the separator.
+    if (next[i++] !== 'baton') return null;
+  } else if (npmExec) return null;
+  const prefix = `${BATON_PACKAGE}@`;
+  if (!pkg?.startsWith(prefix) || next[i] !== 'tickets' || next[i + 1] !== 'next' || !next.slice(i + 2).includes('--coordinator')) return null;
+  const version = pkg.slice(prefix.length);
   return parseVersion(version) ? version : null;
 }
 

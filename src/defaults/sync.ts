@@ -40,9 +40,9 @@ import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
 import type { ForgeRepo } from './forges/types';
 import { cliVersion, fromSource, packageRoot, type BatonJson, type CourseEntry } from './repo-source';
-import { batonCoordinates, dibberConfigNamesBaton, readDibberConfig, storeSettings } from './dibber';
-import { BATON_SETTINGS_PATH, DIBBER_CONFIG_PATH, dibberPin } from './dibber-pin.mjs';
-import { DIBBER_READS, DIBBER_VERSIONS_HEADER, parseDibberFormatVersion } from '../shared/versions.mjs';
+import { batonCoordinates, dibberConfigNamesBaton, dibberStoreSpec, readDibberConfig, storeSettings } from './dibber';
+import { BATON_SETTINGS_PATH, dibberPin } from './dibber-pin.mjs';
+import { DIBBER_READS, DIBBER_VERSIONS_HEADER } from '../shared/versions.mjs';
 import type { DibberSource } from '../core/validate';
 import { graphOf } from '../core/graph';
 import { parseCapabilityTypes } from '../core/capabilityTypes';
@@ -198,15 +198,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos, batonClosure };
   const dibber: DibberSource = { reads: DIBBER_READS };
   const useDibberStore = () => {
-    const store = storeSettings(dibberConfig, batonJson);
-    settings.items = store.items;
-    if (store.spec === undefined) return;
-    const { major } = parseDibberFormatVersion(store.spec)!;
-    const reads = parseDibberFormatVersion(DIBBER_READS)!;
-    if (major !== reads.major) {
-      throw new Error(`${DIBBER_CONFIG_PATH}: store spec ${store.spec} is incompatible with this reader (${DIBBER_READS})${major < reads.major ? ' — run dibber migrate' : ''}`);
-    }
-    dibber.spec = store.spec;
+    settings.items = storeSettings(dibberConfig, batonJson).items;
+    const spec = dibberStoreSpec(dibberConfig);
+    if (spec !== undefined) dibber.spec = spec;
   };
 
   // The ticket source: the repository's own, else the markdown default. B-183 (R-BTN-74): a

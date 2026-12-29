@@ -431,16 +431,32 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
 });
 
 describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)', () => {
+  it.each([
+    ['2.0', 'store spec 2.0 is incompatible with this reader (1.1)'],
+    ['0.9', 'store spec 0.9 is incompatible with this reader (1.1) — run dibber migrate'],
+    ['1.01', 'spec is not a Dibber format version (such as "1.1")'],
+  ])('S-BTN-446: tickets check reports a refusal for store spec %s', async (spec, message) => {
+    const { dir } = repo({ files: { '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'B', spec }) } });
+    const lines: string[] = [];
+    const code = await ticketsCheckMain(['--repo', dir, '--offline'], { log: (line) => lines.push(line) });
+    expect(code).toBe(1);
+    expect(lines).toEqual([
+      `.dibber/config.json: ${message}`,
+      'baton tickets check: 0 ticket(s), 1 finding(s)',
+    ]);
+  });
+
   it('S-BTN-444: tickets check names disagreeing pins, either malformed pin, and a stale coordinator', async () => {
     const config = '.dibber/config.json';
-    const next = ['npx', '--yes', '@immediately-run/baton@0.1.8', 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
+    const pkg = '@immediately-run/baton@0.1.8';
     const key = join(tmp('baton-444-key-'), 'test.key');
     writeFileSync(key, `bak_${'0'.repeat(16)}_${'a'.repeat(64)}\n`);
-    for (const [legacy, pin, finding] of [
-      ['0.7.1', '0.8.0', 'dibber 0.8.0 disagrees'],
-      ['latest', '0.8.0', '.baton/baton.json: dibber is not a Dibber version'],
-      ['0.7.1', '0.7.1 && true', '.dibber/config.json: dibber is not a Dibber version'],
-    ]) {
+    for (const [legacy, pin, finding, launcher] of [
+      ['0.7.1', '0.8.0', 'dibber 0.8.0 disagrees', ['npx', '--yes', pkg]],
+      ['latest', '0.8.0', '.baton/baton.json: dibber is not a Dibber version', ['npx', '--yes', '-p', pkg, 'baton']],
+      ['0.7.1', '0.7.1 && true', '.dibber/config.json: dibber is not a Dibber version', ['npm', 'exec', '--yes', `--package=${pkg}`, '--', 'baton']],
+    ] as const) {
+      const next = [...launcher, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
       const { dir } = namedRepo({ settings: { dibber: legacy }, files: { [config]: JSON.stringify({ dibber: pin, coordinator: { next } }) } });
       const lines: string[] = [];
       const code = await ticketsCheckMain(['-i', key, '--url', 'https://baton.example.test'], {
