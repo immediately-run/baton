@@ -1301,3 +1301,15 @@ a fix.** After [sync](https://github.com/immediately-run/baton/actions/runs/5235
 `leg why` showed the hold was the only obstacle to `fix`, while `run-tests`
 also lacked a station prerequisite. Retrying on this tree would send another
 runner to investigate the same failures. We left the hold in place.
+
+## 2026-12-29 — Host sleep interrupted the runner and its tests
+
+**Compare the host's sleep intervals with the runner's last heartbeat and
+test durations before changing timeouts.** During [B-721](https://github.com/immediately-run/baton/pull/1109#issuecomment-8180915939),
+metallic slept for 576 seconds and then 740 seconds. Unrelated tests recorded
+those same delays. Claim 5188 ended `released:lease-lost` three seconds after
+wake. The local session socket remained on disk with no listener. We verified
+the release in ticket history and archived the disconnected socket. A new
+assignment can continue the pushed draft after backoff. Separately, moving
+the checkout's HEAD mid-suite invalidated two CLI pins; use a fixed commit
+for the entire run, including while editing the ticket's PR link elsewhere.
