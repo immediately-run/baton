@@ -946,7 +946,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     // the immediate path.
     if (signal === 'SIGTERM' && runner != null && !draining) {
       draining = true;
-      syncLogStamped(a.verbose, 'baton: SIGTERM — draining: the current leg completes, then this runner exits (a second SIGTERM stops at once)');
+      syncLogStamped(a.verbose, 'baton: SIGTERM — draining: the current step completes, then this runner exits (a second SIGTERM stops at once)');
       runner.drain('SIGTERM');
       return;
     }
@@ -959,7 +959,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     if (runner != null && !stopping) {
       stopping = true;
       exitCode = codeOf(signal);
-      syncLogStamped(a.verbose, `baton: ${stopLine(runner, signal)} — stopping at once: the leg in flight is released with its hand-off, then this process exits`);
+      syncLogStamped(a.verbose, `baton: ${stopLine(runner, signal)} — stopping at once: the step in flight is released with its hand-off, then this process exits`);
       runner.stopNow();
       // A leg child that will not take the release: after ten seconds its whole group is
       // killed (the lease-loss mechanism, `killInflight`) and this process leaves — the claim

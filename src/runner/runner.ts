@@ -328,7 +328,7 @@ export class Runner {
     const held = Array.isArray(s.claims) && s.claims.length ? s.claims : s.claim ? [s.claim] : [];
     const legOf = (id: number | null) => {
       const slot = [...this.slots].find((x) => x.claimId === id);
-      return slot?.inflight ? `leg ${slot.inflight.leg ?? '?'}` : 'no leg in flight';
+      return slot?.inflight ? `step ${slot.inflight.leg ?? '?'}` : 'no step in flight';
     };
     if (held.length <= 1) {
       const claim = held[0] ? `claim ${held[0].id} on ${held[0].ticket_id}` : 'no claim';

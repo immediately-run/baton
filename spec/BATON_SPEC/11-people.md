@@ -428,7 +428,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner sign [--message <text>] [--repo <dir>] -- <paths>`, `owner verify-config [<repository>] [--checkout <dir>]` | signs local control changes or verifies the checkout using the owner's signing-keys read | R-BTN-66 |
   | `owner courier add <repository> --key <pub> --asks <labels>`, `owner courier revoke <repository> <fingerprint>` | registers or revokes a personal courier; retiring, removed by B-563 | B-563 |
   | `owner member add <repository> <pub> --answers <label,…>`, `owner member answers <repository> <fingerprint> <label,…>`, `owner member remove <repository> <fingerprint>` | adds, changes or removes a member (proposed: B-338) | R-BTN-204 |
-  | `owner bar <repository> --workflow <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <workflow>` | the owner's bars | R-BTN-67, R-BTN-142 |
+  | `owner bar <repository> --workflow <workflow> --tag <tag> --applies claim\|claim+advance --reason <text> [--steps <steps>] [--release-holders]`, `owner bar lift <repository> <id>` | the owner's bars; following a rename is [proposed](../proposals/courses.md) | R-BTN-67, R-BTN-142 |
   | `owner settings <repository>` | sets the owner settings; `owner grants` reads them | R-BTN-66, R-BTN-140 |
   | `owner resolve <repository> <ticket> <decision> <option>` | answers a legacy sync-posted decision | R-BTN-116 |
   | `repo resolve [<repository>] retry\|park [--stage S] [--since T] [--dry-run\|--yes]` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |

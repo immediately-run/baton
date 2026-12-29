@@ -1362,7 +1362,7 @@ describe('declareCourses (rule 9)', () => {
     mkdirSync(join(several, '.baton', 'courses', 'other'), { recursive: true });
     writeFileSync(join(several, '.baton', 'courses', 'other', 'course.json'), '{}');
     // No baton.json naming the courses: the one-directory fallback cannot choose between them.
-    expect(() => declareCourses(several)).toThrow(/2 courses/);
+    expect(() => declareCourses(several)).toThrow(/2 workflows/);
     // B-103: the several-directory refusal is the runner's to answer too — both are served, so
     // neither is refused once the home names them (below and `servedCourses`).
     writeFileSync(join(several, '.baton', 'baton.json'), JSON.stringify({ skills_version: 5, courses: [{ id: 'relay' }, { id: 'other' }] }));

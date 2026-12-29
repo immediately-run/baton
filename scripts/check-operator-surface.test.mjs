@@ -8,7 +8,8 @@ const signGuard = "clean[0] === 'sign'";
 
 describe('S-BTN-97 operator CLI release surface', () => {
   it('rejects a new owner flag at the same version and accepts a version bump', () => {
-    const changed = source.replace("['release-holders'], ['course'", "['release-holders'], ['new-owner-flag', 'course'");
+    const changed = source.replace("['workflow', 'tag', 'steps'", "['new-owner-flag', 'workflow', 'tag', 'steps'");
+    expect(changed, 'the owner bar fixture must add an option').not.toBe(source);
     expect(() => assertOperatorSurface({ source: changed, version: '0.1.4' }, baseline)).toThrow(/bump package\.json.*\n[\s\S]*new-owner-flag/);
     expect(() => assertOperatorSurface({ source: changed, version: '0.1.5' }, baseline)).not.toThrow();
   });

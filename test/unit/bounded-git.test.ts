@@ -388,9 +388,9 @@ describe('the runner’s last line (B-94)', () => {
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('says no claim and no leg before anything happens, the last beat never', () => {
+  it('says no claim and no step before anything happens, the last beat never', () => {
     const r = runner();
-    expect(r.lastLine('stopping on SIGTERM')).toBe('stopping on SIGTERM: no claim, no leg in flight, last beat never');
+    expect(r.lastLine('stopping on SIGTERM')).toBe('stopping on SIGTERM: no claim, no step in flight, last beat never');
   });
 
   it('names the claim and the last beat from the state file', () => {
@@ -400,7 +400,7 @@ describe('the runner’s last line (B-94)', () => {
     const line = r.lastLine('exiting');
     expect(line).toContain('claim 77 on docs:B-1');
     expect(line).toContain('last beat 2026-10-21T17:28:00.000Z');
-    expect(line).toContain('no leg in flight');
+    expect(line).toContain('no step in flight');
   });
 
   it('installs its fatal hooks once, not once per runner (they are process-wide)', () => {
@@ -438,15 +438,15 @@ describe('the runner’s last line (B-94)', () => {
 describe('the shutdown hooks’ lines (B-94)', () => {
   it('stopLine names the signal; a runner not yet built still leaves a line', () => {
     expect(stopLine(null, 'SIGTERM')).toBe('the runner stopped on SIGTERM before its first claim');
-    expect(stopLine({ lastLine: (why: string) => `${why}: no claim, no leg in flight, last beat never` }, 'SIGTERM'))
-      .toBe('stopping on SIGTERM: no claim, no leg in flight, last beat never');
+    expect(stopLine({ lastLine: (why: string) => `${why}: no claim, no step in flight, last beat never` }, 'SIGTERM'))
+      .toBe('stopping on SIGTERM: no claim, no step in flight, last beat never');
   });
 
   it('exitHook writes its line with the exit code and the last state, on SIGTERM', () => {
     const lines: string[] = [];
-    const hook = exitHook({ lastLine: (why: string) => `${why}: claim 9 on docs:B-2, leg review, last beat 2026-10-21T17:28:00.000Z` }, (l) => lines.push(l));
+    const hook = exitHook({ lastLine: (why: string) => `${why}: claim 9 on docs:B-2, step review, last beat 2026-10-21T17:28:00.000Z` }, (l) => lines.push(l));
     hook(143);
-    expect(lines).toEqual(['baton: the runner is exiting, code 143 (exiting: claim 9 on docs:B-2, leg review, last beat 2026-10-21T17:28:00.000Z)']);
+    expect(lines).toEqual(['baton: the runner is exiting, code 143 (exiting: claim 9 on docs:B-2, step review, last beat 2026-10-21T17:28:00.000Z)']);
     hook(undefined);
     expect(lines[1]).toContain('code ?');
   });
