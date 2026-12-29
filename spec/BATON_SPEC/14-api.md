@@ -54,8 +54,8 @@ offset and seconds, represented in epoch milliseconds internally (no leap second
 defaults to server time; a default lookback is measured from `until`. Legacy input forms remain
 accepted during the R-BTN-197 transition.
 
-**Ticket progress fields (§11.4).** On an unconfirmed row the list and detail reads
-include `detail.reported_leg` only if the reporting claim's last run finished.
+**Ticket progress fields (§11.4).** On an unconfirmed ticket the detail read
+includes `detail.reported_leg` only if the reporting claim's last run finished.
 `ticket.show` includes `ready_position` for ready tickets, one-based in the repository
 queue before filtering. Its `labels` maps `stations` and `legs` by exact id for
 the current position, report, claim and selection where the course supplies captions.

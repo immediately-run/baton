@@ -114,6 +114,11 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const shown = cx.core.claims.ticketView(id);
   if (!shown) throw new BatonError('not-found', `${id} is not on the board`);
   const row = withEligible(cx, ticketRows(cx, repo).filter((r) => r.ticket_id === id))[0];
+  // S-BTN-12: only the reporting claim's last run can name the report. Do not
+  // substitute an offer or an earlier finished run when the last one did not finish.
+  const report = row?.state === 'unconfirmed' ? cx.sql<{ leg: string; finished_at: number | null }>(
+    'SELECT leg, finished_at FROM claim_legs WHERE claim_id = ? ORDER BY seq DESC LIMIT 1', row.detail.claim_id)[0] : null;
+  const reported = report?.finished_at != null ? report.leg : null;
   const detail = ticketDetail(cx, repo, id, typeof shown.path === 'string' ? shown.path : null, call.sessionLink);
   const station = cx.sql<{ next_source: string; implied_station: string | null }>('SELECT next_source, implied_station FROM ticket_stations WHERE ticket_id = ?', id)[0];
   const deps = cx.sql<{ depends_at: string; course_json: string | null }>(
@@ -138,12 +143,13 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       course: row.course, tags: row.tags, order: row.order, requires_unmet: row.requires_unmet,
       // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
-      state: row.state, closed: row.closed, reasons: row.reasons, detail: row.detail,
+      state: row.state, closed: row.closed, reasons: row.reasons,
+      detail: reported ? { ...row.detail, reported_leg: reported } : row.detail,
       // ticketRows has the repository order before filtering or any runner-specific offer view.
       ...(row.ready_position != null ? { ready_position: row.ready_position } : {}),
       labels: {
         stations: labels('stations', [row.position?.station]),
-        legs: labels('legs', [row.position?.next_leg, detail.claim?.leg, row.detail.reported_leg]),
+        legs: labels('legs', [row.position?.next_leg, detail.claim?.leg, reported]),
       },
       // R-BTN-370: a dependency target's inherited urgency, beside its own.
       ...(row.inherited ? { inherited: row.inherited } : {}),
