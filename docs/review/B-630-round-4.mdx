@@ -1,0 +1,13 @@
+---
+title: B-630 review round 4
+description: Findings and disposition for the fourth review of the Dibber coordinator protocol.
+---
+
+[Round 4](https://github.com/immediately-run/baton/pull/969#pullrequestreview-6539044981)
+reviewed `9cacedaa970446fac09a5ed18f867a5c0a048f54`. Verdict: **changes**.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking](https://github.com/immediately-run/baton/pull/969#discussion_r5081038669): the Dibber floor refuses S-BTN-234's coordinator runs because the fixture does not declare a Dibber version. | Fixed here: the CLI fixture supplies a supported Dibber version and protocol 1. The allocation assertions and the CLI's fallback and refusal are unchanged. |
+| Should-fix: the API reference still marks the CLI forwarding as unbuilt. | Acknowledged on the PR and left outside this leg's scope: the API reference is a shared write target. R-BTN-376's owning section already records the forwarding as built. |
+| Nit: a CLI recommendation can appear next to a `dibber-too-old` refusal. | Closed in round 1 without a change: R-BTN-197 requires the separate recommendation. |
