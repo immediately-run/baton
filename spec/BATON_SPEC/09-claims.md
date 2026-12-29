@@ -148,6 +148,21 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.2 Holding: the lease and the fence
 
+- **R-BTN-379 (one full attempt must fit).** `status: built` An opt-in writer admission checks
+  all otherwise eligible hosts using [R-BTN-378](08-runners.md#sec-8-4) before treating a request
+  as demand. A host fits when its work bound plus the course overhead ends no later than the
+  earliest of the hard turn, claim, sandbox, credential and leg deadlines. The turn is always
+  finite, including for a leg without a hard deadline. If no host fits, return a skip with the
+  limiting clock and absolute deadline when known. The owner-facing notice is produced once per
+  change in effective inputs, not once per refresh. A skipped request neither reserves a turn or
+  sandbox nor closes reader admission; selection proceeds to the next request.
+  Recheck the holder before every test. Yield without charging an attempt if its budget no longer
+  fits, invalidate prior proof, and escalate after the two allowed requeues are used up. Preserve
+  the absolute bound and requeue count across transfers; later reads can tighten that bound, not
+  extend it. A renewable lease is not part of the full-attempt budget: loss of the lease instead
+  stops the holder at the R-BTN-6 fence, without spending a budget requeue. This check grants no
+  reservation on its own; [B-685](../../tickets/B-685.mdx) owns the reservation transaction and
+  [B-689](../../tickets/B-689.mdx) owns reader scheduling.
 - **R-BTN-6 (fencing).** `status: built` The sidecar records `last_ok`, the time its last accepted heartbeat
   left. The lease is **lost** when `now − last_ok ≥ lease_timeout − 4 min`, and the sidecar then
   marks it lost in its state file. A lost lease, or a heartbeat response that no longer lists the

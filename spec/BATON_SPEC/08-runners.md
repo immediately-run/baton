@@ -792,6 +792,18 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
 
 ### 8.4 Where and how a leg runs
 
+- **R-BTN-378 (bounded attempt reports).** `status: built` An opt-in admission consumer may use the
+  arena-scoped heartbeat report `attempt-host.v1`. The authenticated runner reports `version: 1`,
+  an opaque `profile` matching the attempt configuration, `observed_at` in epoch milliseconds,
+  available `slots`, the effective work bound `work_ms`, and the absolute executor and credential
+  expiries `sandbox_until` and `credential_until`. The course assembles setup, CI wait, handoff and
+  cleanup into a generic overhead, and the standard gate uses its effective host-raised bound for
+  `work_ms` ([R-BTN-131](05-courses.md#sec-5-8)). The report stores no handles or credentials.
+  Missing, invalid, wrong-profile or future observations confer no capacity. Observations must be
+  less than two minutes old by server time and no later than their authenticated receipt. An
+  unsupported or invalid payload revokes the previous observation without failing the heartbeat.
+  The report belongs to that runner incarnation; an identity move or rekey discards it.
+  Admission consumes it under [R-BTN-379](09-claims.md#sec-9-2).
 - **R-BTN-143 (a runner runs only code the default branch holds).** `status: partly B-46 B-57` Before reading any file at
   the recorded `snapshot_sha`, `baton leg replay` checks `git merge-base --is-ancestor <snapshot_sha>
   refs/baton/<repository>/default`, its own ref of the **registered** default branch Baton
