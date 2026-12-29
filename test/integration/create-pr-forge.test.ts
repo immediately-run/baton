@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type TestContext } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
@@ -375,7 +375,7 @@ async function skewRunner(root: string, version: string, fixturePrior = false) {
 
 const incompatibleEnds = () => rows("SELECT end_reason FROM claims WHERE end_reason LIKE '%contract-output%' OR end_reason = 'released:unsupported'");
 
-it('S-BTN-452: the previous runner runs the current arena course and is not offered unknown needs', async (t: TestContext) => {
+it.for(['checked-in', 'freshly generated'] as const)('S-BTN-452: the previous runner runs the %s arena course and is not offered unknown needs', { timeout: 60_000 }, async (bundle, t) => {
   const { commit, reason } = previousRunner(source);
   if (!commit) {
     console.log(`S-BTN-452: skipped: ${reason}`);
@@ -390,22 +390,26 @@ it('S-BTN-452: the previous runner runs the current arena course and is not offe
   extractHistory(source, commit, old, ['src', 'cli', 'package.json']);
   symlinkSync(join(source, 'node_modules'), join(old, 'node_modules'), 'dir');
   await buildLegProcess(old, old);
-  // Use the arena's declarations unchanged with the current bundles. Derive expected needs
-  // separately so a missing declaration cannot be repaired before the board sees it.
+  // B-598: the checked-in graph and stubs roll out together in a separate refresh. Test each
+  // graph against its own stubs and check declarations without repairing them before sync.
+  const bundleRoot = bundle === 'checked-in' ? source : home;
   const path = `${coursePath}/course.json`;
-  const arena = readFileSync(join(source, path), 'utf8');
+  const arena = readFileSync(join(bundleRoot, path), 'utf8');
+  const files: Record<string, string> = { [path]: arena };
   const graph = JSON.parse(arena) as { legs: Record<string, { from: string[]; requires?: { capabilities?: string[] } }> };
   const bundledLegs = Object.entries(graph.legs).flatMap(([leg, def]) => {
-    const script = join(home, coursePath, 'legs', `${leg}.mjs`);
+    const relative = `${coursePath}/legs/${leg}.mjs`;
+    const script = join(bundleRoot, relative);
     if (!existsSync(script)) return [];
-    const stamp = readProtocolStamp(readFileSync(script, 'utf8').split('\n', 1)[0]) ?? [];
+    const contents = files[relative] = readFileSync(script, 'utf8');
+    const stamp = readProtocolStamp(contents.split('\n', 1)[0]) ?? [];
     const needs = def.requires?.capabilities ?? [];
     const computed = graphProtocolNeeds(graph, leg, stamp);
     expect(computed.unknown, `arena ${leg} uses unknown protocol entries`).toEqual([]);
     expect(computed.capabilities.filter((cap) => !needs.includes(cap)), `arena ${leg} is missing protocol needs`).toEqual([]);
     return [{ leg, from: def.from, needs }];
   });
-  pushFiles('main', { [path]: arena });
+  pushFiles('main', files);
   gitText(home, 'pull', '-q', '--ff-only');
   await sync();
   const version = JSON.parse(readFileSync(join(old, 'package.json'), 'utf8')).version;
@@ -429,7 +433,7 @@ it('S-BTN-452: the previous runner runs the current arena course and is not offe
     }
     expect(await incompatibleEnds()).toEqual([]);
   } finally { runner.stop(); }
-}, 60_000);
+});
 
 it.each(['compatible', 'prior', 'missing need'] as const)('S-BTN-452: %s runner on the run-tests to review edge', async (mode) => {
   await setup(true);

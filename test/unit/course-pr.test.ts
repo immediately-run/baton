@@ -359,30 +359,38 @@ describe('create-pr: the run-tests gate (B-110)', () => {
   it.each([
     { location: 'home', next: 'review-resolution' },
     { location: 'sibling', next: 'review-resolution' },
-    { location: 'unrelated PR', next: 'adjudicate' },
+    { location: "another ticket's PR", next: 'adjudicate' },
+    { location: 'different forge host', next: 'adjudicate' },
     { location: 'superseded sibling conflict', next: 'adjudicate' },
     { location: 'red sibling CI', next: 'fix' },
   ])('S-BTN-439: a spent review budget after $location queues $next', ({ location, next }) => {
-    const url = 'https://github.com/o/code/pull/2';
+    const url = 'https://github.com/O/Code/pull/2';
+    const otherUrl = 'https://github.com/O/Code/pull/99';
+    const reportedUrl = location === "another ticket's PR" ? otherUrl
+      : location === 'different forge host' ? 'https://forge.example/o/code/pull/2'
+      : 'https://github.com/o/code/pull/2';
     const reviews = [1, 2, 3].map((n) => ({ author: 'r', state: n === 3 ? 'APPROVED' as const : 'CHANGES_REQUESTED' as const,
       submittedAt: T0 + n, url: verdictRef(T0 + n) }));
     const red = marker(5, T0 + 4, 1, 'red');
     red.message += '\nBaton-Tested-Tree: conflict';
     const conflict: RecordedLeg = { ...recorded(5), leg: 'merge', reached: 'reviewed', finished_at: T0 + 4,
       ...(location === 'home' ? {} : { outputs: [{ name: 'merge-conflict', schema: MERGE_CONFLICT_SCHEMA,
-        value: { pr: location === 'unrelated PR' ? 'https://github.com/o/code/pull/99' : url, head: sha(2), base: sha(3) } }] }) };
+        value: { pr: reportedUrl, head: sha(2), base: sha(3) } }] }) };
     const reviewRuns = reviews.map(reviewRun).reverse();
     const legs = location === 'superseded sibling conflict' ? [reviewRuns[0], conflict, ...reviewRuns.slice(1)] : [conflict, ...reviewRuns];
     const path = [{ leg: 'implement', reached: 'pr-open' }, ...reviews.map(() => ({ leg: 'review', reached: 'reviewed' })),
       { leg: 'merge', reached: 'reviewed' }, { leg: 'fix', reached: 'fixed' }];
-    const placed = stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [
+    const { stations } = stationsPr({ tickets: [ticket('A', { repos: ['o/code'] }), ticket('B', { repos: ['o/code'] })], facts: [
       pr({ number: 1, repository: 'o/home', head: 'claude/A-home', reviews, commits: location === 'home' ? [...head, red, work(6, T0 + 5, 5)] : head }),
       pr({ number: 2, repository: 'o/code', head: 'claude/A-code', url, headSha: sha(7),
         checks: [location === 'red sibling CI' ? 'failure' : 'success'] }),
+      pr({ number: 99, repository: 'o/code', head: 'claude/B-code', url: otherUrl }),
     ], closed: new Set(), graph, repository: 'o/home', baton: { legs, outside: {
       sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {},
       positions: { A: { station: 'fixed', changed_at: T0, path, run_counts: { review: 3 } } },
-    } } }).stations.A;
+    } } });
+    expect(stations.B).toMatchObject({ station: 'pr-open' });
+    const placed = stations.A;
     expect(placed).toMatchObject({ station: 'fixed', next_leg: next });
     if (next === 'review-resolution') expect(placed.next[0].state).toBe('ready');
   });

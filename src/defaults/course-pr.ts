@@ -160,7 +160,7 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
     merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false },
-      [MERGE_CONFLICT]: { schema: MERGE_CONFLICT_SCHEMA, required: false },
+      'merge-conflict': { schema: MERGE_CONFLICT_SCHEMA, required: false },
     }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
@@ -831,6 +831,17 @@ export function branchMatches(pattern: string, branch: string): boolean {
 /** GitHub's owner and repository names ignore case. */
 export const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/** A conflict record and a forge fact may spell the repository with different casing. */
+function conflictPrKey(url: string | undefined): string | null {
+  if (!url) return null;
+  const ref = parsePrUrl(url);
+  if (!ref || !URL.canParse(url)) return null;
+  const parsed = new URL(url);
+  const repo = `/${ref.path}`;
+  if (parsed.username || parsed.password || !parsed.pathname.startsWith(`${repo}/`)) return null;
+  return `${parsed.origin}/${ref.path.toLowerCase()}${parsed.pathname.slice(repo.length)}`;
+}
+
 /** The PRs a ticket's `prs:` names, each as its repository and number: a bare number or `#n` is
  * the home repository's (`home`, `owner/name`, null when unknown); a pull-request URL —
  * `https://<host>/<owner>/<name>/pull/<n>` — names its own (B-29). */
@@ -1021,11 +1032,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const conflicts = new Set(home.flatMap((f) => counted.get(f)!.filter((m) => m.mergeConflict).map((m) => m.sha)));
     // The conflict is about a PR, not the current head: fixing it (or moving the base again)
     // must not erase the review owed. Only open sibling PRs already mapped to this ticket count.
-    const siblingUrls = new Set(open.filter((f) => !isHome(f)).map((f) => f.url));
+    const siblingKeys = new Set(open.filter((f) => !isHome(f)).flatMap((f) => conflictPrKey(f.url) ?? []));
     const siblingConflict = (r: RecordedLeg) => r.leg === 'merge' && (r.reached === 'reviewed' || r.reached === 'adjudicated')
       && r.outputs?.some((o) => o.name === MERGE_CONFLICT && o.schema === MERGE_CONFLICT_SCHEMA
         && validate(o.value, MERGE_CONFLICT_SCHEMA, stdSchema).length === 0
-        && siblingUrls.has((o.value as { pr: string }).pr));
+        && siblingKeys.has(conflictPrKey((o.value as { pr: string }).pr) ?? ''));
     const isConflict = (r: RecordedLeg) => conflicts.has(r.evidence) || siblingConflict(r);
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id
       && (isReviewRound(r.leg) && reviews.legs.has(r.evidence) || isConflict(r)));
