@@ -1,0 +1,75 @@
+---
+id: B-737
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-737 — The cloud runner script gives the test gate a clean environment and enough time
+depends_on: [B-716]
+order: 1355
+project: baton
+description: A run-tests leg inherits a Claude cloud container's git and Node settings, which fail 98 tests on code that passes elsewhere, and the suite outlives the gate's 30 minutes there. scripts/cloud-runner.sh should start the runner without those settings and with a longer bound.
+---
+
+**Brief:** the owner, 2026-12-29, asked whether to file the two cloud runner tickets, in a Claude Code cloud session: "File both tickets".
+
+**Spec:** [BATON_SPEC §8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) (a host of kind `cloud`), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the gate and `BATON_RUN_TESTS_TIMEOUT_S`); scenario [S-BTN-475](../spec/scenarios/S-BTN-475.md).
+
+**Depends on:** B-716 (the script).
+
+**Related:** B-464 (a host raises the gate's bound), B-738 (the other fix a cloud run needs).
+
+**Not needed:** B-46 — This ticket relies on the masking that R-BTN-144 already has built, not on the credential scrubbing still to come.
+
+**Not needed:** B-504 — The script routes no forge request. The cloud environment's proxy does that already.
+
+**Not needed:** B-531 — A leg's reach to the push URL does not change.
+
+### Why
+
+On 2026-12-29 `npm run test` ran in a Claude cloud container on `main` at `2239f22f7`, which was green on GitHub. It failed 98 tests in 15 files and took 34 minutes. A real leg would have been stopped at 30 minutes with no verdict. With a longer bound it would have marked a good pull request red and sent it to `fix`.
+
+Each failure comes from a setting that the leg inherits from the container:
+
+- **44, all in `create-pr-forge.test.ts`:** `GIT_CONFIG_COUNT` and its `insteadOf` entries, which rewrite the fake forge's SSH addresses to GitHub's. Four of these were tested with the setting removed alone; all 44 pass with the full set of changes below.
+- **31:** `commit.gpgsign=true` in the global git configuration, so unsigned fixture commits come out signed.
+- **23:** `NODE_USE_ENV_PROXY=1`, for which Node prints an experimental warning on stderr that these tests assert is empty.
+
+With the changes below, the same command passed: 5,956 tests, 0 failed, 36 minutes. A real leg started the same way then tested B-596 green and exited 0.
+
+### What to build
+
+1. `scripts/cloud-runner.sh` starts the runner, and so its legs, without `GIT_CONFIG_COUNT` and the variables it counts.
+2. It writes a git configuration of its own beside its `runner.json`, holding only the container's `user.name` and `user.email`, and points `GIT_CONFIG_GLOBAL` at it.
+3. It adds `--disable-warning=UNDICI-EHPA` to `NODE_OPTIONS`, keeping what is there. `NODE_USE_ENV_PROXY` stays, because the runner reaches Baton through the proxy.
+4. It sets `BATON_RUN_TESTS_TIMEOUT_S=3600` unless the environment already sets one.
+5. The preflight runs under the same settings as the runner. `--check` prints them and leaves nothing behind.
+
+### What not to do
+
+- Do not change the gate for other hosts, or skip or relax any test.
+- Do not unset the proxy variables.
+- Do not copy anything but the name and address out of the container's git configuration.
+- Do not wait for a cloud session to close this ticket. The next supervised cloud run after it lands checks it on a real host.
+
+### Trust
+
+The script only removes settings and names a file it wrote. The credential stays with the environment's proxy, and no value of a secret variable is printed.
+
+### Invariants
+
+- R-BTN-144: a leg's logs show no secret value. The script still names every secret variable of the session for masking, and prints names only.
+- A host may raise the gate's bound, never lower it (§5.8, B-464).
+- A host whose owner keeps a `runner.json` still runs with it as it stands (S-BTN-475).
+
+### Exit criteria
+
+- [ ] A test starts the script with the container's settings and a stand-in CLI that records its environment. The git variables are gone, the global configuration has no signing, the warning is off, earlier `NODE_OPTIONS` are kept, and the bound is 3600.
+- [ ] A test: a bound the environment already sets is kept.
+- [ ] A test: `--check` leaves no file behind.
+- [ ] §8.1, S-BTN-475, the skill and the runbook are amended, and `npm test` is green.
+
+## Status
+
+_filed 2026-12-29._
