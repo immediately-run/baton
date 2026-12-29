@@ -8,7 +8,6 @@ From local fixtures, Registry distinguishes active and retired records. Resource
 Instances explain optional setup when empty and show configured services and reports when
 populated. Capacities distinguishes enforced seats from runner limits and system targets.
 Instance settings shows effective system-wide values, not resource instance settings.
-
 State reads 117/50 as 234% of target, 148/100 as 148% of target and 730523/100000 as
 730.523% of the daily plan limit, with amounts over each and full decorative bars. Verify
 just below, at and just above 80%, exactly 100%, and zero and absent denominators without division

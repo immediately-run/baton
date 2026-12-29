@@ -2,7 +2,7 @@
 title: "Proposal: a dashboard and CLI with one public vocabulary"
 description: "Show what happened, what happens next and who can act. Specify command spellings, evidence, counts, navigation and accessible controls."
 ---
-**Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx), [B-733](../../tickets/B-733.mdx).
+**Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx).
 
 The [dashboard information architecture](../../docs/context/ux.mdx) describes where each
 task belongs and how to explain a decision. The [walkthrough](../../docs/review/dashboard-first-use-2026-12-27.mdx) found that someone
@@ -280,7 +280,7 @@ available on demand. Retain existing read-only restrictions.
 | Ticket evidence and interventions | B-724 → B-725 |
 | Inbox, navigation and queue views | B-726 → B-727 → B-728 |
 | Runners and workflow paths | B-729 and B-730 |
-| Sync, governance and system settings | B-731, B-732 and B-733 |
+| Sync, governance and system settings | B-731 and B-732 |
 
 Start with B-719 and B-720 independently. The ticket files record dependencies across rows.
 
