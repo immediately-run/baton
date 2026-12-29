@@ -359,8 +359,13 @@ Not built, each a design its rule below still states:
     offer, a `reached` other than the option's, or an `id` other than the question's is
     refused `invalid-params`; the sync's is dropped and logged `answer-invalid`. The same applies
     if the completed answer fails its output schema (R-BTN-108), including plain `std:decision@1`.
-  - **Applied as an arrival.** The accepted answer is the leg's arrival under R-BTN-39's rules; it
-    may carry a value or refinement the station reached requires (R-BTN-109). The applied answer
+  - **Applied as an arrival.** For the reached station's
+    [`entry` (R-BTN-109)](05-courses.md#sec-5-5), Baton first checks that it requires no output
+    other than `answer` and that any schema it requires is a bounded `std:decision@1` or a
+    bounded refinement of it. If either structural check fails, a direct answer is refused
+    `not-eligible` (rule `entry`); the sync's is dropped and logged `answer-invalid`.
+    If the entry passes those checks, the completed answer is validated as above.
+    The accepted answer is the leg's arrival under R-BTN-39's rules. The applied answer
     is the leg's output `answer` (R-BTN-82), recorded with no claim, which a later leg may declare
     as an input, `required: false` where a route can skip the person leg. Baton logs
     `question-answered` with the option and `answered_by`, and the question is closed.
