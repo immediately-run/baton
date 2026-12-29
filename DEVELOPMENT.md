@@ -128,7 +128,10 @@ earlier local commit as S-BTN-452 and warns about new runner needs without conta
   fails the suite. Keep file and project arguments for local diagnosis and the gate's individual
   reruns, e.g. `npm test -- --project local scripts/check-static.test.mjs`.
   A full run takes no filters. The wrappers preserve `BATON_TEST_REPORT` for JUnit and
-  the factory's failure diagnostics. Sharing this step grants no authority to skip CI;
+  the factory's failure diagnostics. When JUnit is enabled, compare the `Baton suite v1:`
+  lines for the same candidate. Each count and digest covers the sorted list of cases
+  (project, relative file and full test name) or skips (also mode and note), including
+  duplicates. Compare outcomes separately. Matching digests grant no authority to skip CI;
   [B-439](spec/proposals/verified-pr-test-reuse.md) also requires independent control
   of the driver, candidate, runtime, installation, test selection and result.
 - `node --test scripts/check-suite-parity.mjs` — run both npm wrappers with a small
