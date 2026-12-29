@@ -1,5 +1,5 @@
-// Timeline.tsx — a runner's window as a drawing (B-211 item 2): one lane, time left to right
-// from `since` to the read's instant with hour ticks, each claim a bar marked and labelled by
+// Timeline.tsx — a runner's window as a drawing (S-BTN-287): parallel claims on separate rows,
+// time left to right from `since` to the read's instant, each claim a bar marked and labelled by
 // how it ended — the word first, the colour second — its activities nested under it by their
 // parent chain, a failed one marked by shape. SVG built as elements with text children only
 // (§12.3). Every bar and segment is a focusable group with a name of its own; choosing one
@@ -24,8 +24,20 @@ const PAD = 12;
 const TOP = 22;
 const BAR = 20;
 const SEG = 9;
+const INSET = 4;
+const GAP = 4;
 
 type Picked = { claim: WindowClaim; activity: WindowActivity | null };
+
+function barLabel(c: WindowClaim, end: string, width: number): string {
+  const glyph = GLYPH[end] ?? '·';
+  const ticket = `${glyph} ${localOf(textOf(c.ticket_id))}`;
+  const status = textOf(c.end);
+  const labels = [`${ticket} ${status}`, ticket];
+  if (c.leg != null) labels.unshift(`${ticket} ${textOf(c.leg)} · ${status}`, `${ticket} ${textOf(c.leg)}`);
+  for (const label of labels) if (width >= label.length * 6.4 + 6) return label;
+  return width >= 10 ? glyph : '';
+}
 
 const tickLabel = (at: number, step: number): string => {
   const iso = new Date(at).toISOString();
@@ -77,7 +89,14 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
   const [picked, setPicked] = useState<Picked | null>(null);
   const claims = Array.isArray(window.claims) ? window.claims : [];
   const layout = timelineLayout<WindowActivity, WindowClaim>(window, claims, W - 2 * PAD);
-  const height = TOP + BAR + Math.max(1, layout.depth) * (SEG + 3) + 26;
+  let bottom = TOP - INSET;
+  const lanes = layout.laneDepths.map((depth) => {
+    const y = bottom;
+    const height = BAR + depth * (SEG + 3) + 2 * INSET;
+    bottom += height + GAP;
+    return { y, height };
+  });
+  const height = bottom + 18;
   const onKey = (p: Picked) => (e: KeyboardEvent<SVGGElement>) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
@@ -94,33 +113,40 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
         <>
           <div className="tl-box">
             <svg className="tl-svg" viewBox={`0 0 ${W} ${height}`} role="group" aria-label={`Timeline from ${utc(window.since)} to ${utc(window.until)}`}>
-              <rect className="tl-lane" x={PAD} y={TOP - 4} width={W - 2 * PAD} height={height - TOP - 18} rx={5} />
+              {lanes.map((lane, i) => (
+                <rect key={i} className="tl-lane" x={PAD} y={lane.y} width={W - 2 * PAD} height={lane.height} rx={5} />
+              ))}
               {layout.ticks.map((t) => (
                 <g key={t.at} className="tl-tick">
-                  <line x1={PAD + t.x} y1={TOP - 4} x2={PAD + t.x} y2={height - 22} />
-                  <text x={PAD + t.x} y={height - 6} textAnchor="middle">{tickLabel(t.at, layout.step)}</text>
+                  <line x1={PAD + t.x} y1={TOP - INSET} x2={PAD + t.x} y2={bottom - GAP} />
+                  <text x={Math.max(18, Math.min(W - 18, PAD + t.x))} y={height - 6} textAnchor="middle">{tickLabel(t.at, layout.step)}</text>
                 </g>
               ))}
               <text className="tl-now" x={W - PAD} y={12} textAnchor="end">now</text>
               {layout.bars.map((b) => {
                 const end = endClass(b.claim.end);
-                const label = `${GLYPH[end] ?? '·'} ${localOf(textOf(b.claim.ticket_id))} ${textOf(b.claim.end)}`;
+                const top = lanes[b.lane].y + INSET;
+                const name = claimName(b.claim);
+                const label = barLabel(b.claim, end, b.width);
                 return (
                   <g key={b.claim.claim_id}>
-                    <g className={`tl-bar tl-end-${end}`} role="button" tabIndex={0} aria-label={claimName(b.claim)}
+                    <g className={`tl-bar tl-end-${end}`} role="button" tabIndex={0} aria-label={name}
                       aria-pressed={shown?.claim.claim_id === b.claim.claim_id && !shown.activity}
                       onClick={() => setPicked({ claim: b.claim, activity: null })} onKeyDown={onKey({ claim: b.claim, activity: null })}>
-                      <rect x={PAD + b.x} y={TOP} width={b.width} height={BAR} rx={4} />
-                      {b.width > label.length * 6.4 + 8 ? <text x={PAD + b.x + 5} y={TOP + 14}>{label}</text> : <text x={PAD + b.x + Math.min(b.width, 10) / 2} y={TOP + 14} textAnchor="middle">{b.width >= 10 ? GLYPH[end] ?? '·' : ''}</text>}
+                      <title>{name}</title>
+                      <rect x={PAD + b.x} y={top} width={b.width} height={BAR} rx={4} />
+                      {label && <text x={PAD + b.x + b.width / 2} y={top + 14} textAnchor="middle">{label}</text>}
                     </g>
                     {b.segments.map((s) => {
-                      const y = TOP + BAR + 3 + s.depth * (SEG + 3);
+                      const y = top + BAR + 3 + s.depth * (SEG + 3);
                       const bad = failed(s.activity);
+                      const activity = activityName(s.activity, b.claim);
                       return (
                         <g key={s.activity.id} className={`tl-seg${bad ? ' tl-seg-failed' : ''}${s.activity.ended_at == null ? ' tl-seg-open' : ''}`} role="button" tabIndex={0}
-                          aria-label={activityName(s.activity, b.claim)}
+                          aria-label={activity}
                           aria-pressed={shown?.activity?.id === s.activity.id && shown.claim.claim_id === b.claim.claim_id}
                           onClick={() => setPicked({ claim: b.claim, activity: s.activity })} onKeyDown={onKey({ claim: b.claim, activity: s.activity })}>
+                          <title>{activity}</title>
                           <rect x={PAD + s.x} y={y} width={s.width} height={SEG} rx={2} />
                           {bad ? <path d={`M${PAD + s.x + s.width / 2 - 3},${y + 1.5} l6,6 m0,-6 l-6,6`} /> : null}
                         </g>
@@ -136,7 +162,7 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
             <li className="tl-key tl-key-seg">▮ activity</li>
             <li className="tl-key tl-key-failed">✕ activity, failed</li>
           </ul>
-          {shown ? <Panel repository={repository} picked={shown} notBuilt={notBuilt} /> : <p className="mut tl-hint">Choose a bar or a segment for its detail.</p>}
+          {shown ? <Panel repository={repository} picked={shown} notBuilt={notBuilt} /> : <p className="mut tl-hint">Choose a bar or activity for details. Short bars may use extra rows to stay selectable.</p>}
           <Table
             label="The window’s claims and activities"
             rows={flat}

@@ -99,6 +99,7 @@ export interface Durations { count: number; median_s: number | null; max_s: numb
 
 export interface CourseAnswer {
   metrics?: import('../../../shared/courseMetrics').CourseMetrics;
+  station_waits?: import('../../../shared/stationWaits').StationWaitReport;
   course: { id: string; version: number | null; file: unknown; min_runner_version: number | null };
   refused: { version: number; reason: string; refused_at?: number } | null;
   runners: { declaring: number; alive: number };
