@@ -25,7 +25,7 @@ import { CliLine, KeyValues, NotBuiltNote, PageHeader, Pager, RelTime, Section, 
 import { View } from '../../lib/View';
 import type { ScreenProps } from '../contract';
 import { CardTable, queryOf, TicketLink, withQuery } from '../conditions/kit';
-import { Exact } from '../credentials/kit';
+import { Exact, own } from '../credentials/kit';
 
 /** One attestation as `attestation.list` answers it (R-BTN-181's row shape). */
 export interface Attestation {
@@ -80,7 +80,10 @@ export function typeOptions(held: readonly unknown[], selected: string): string[
   return [...new Set([...Object.keys(KNOWN_TYPES).filter((t) => listed.includes(t) || t === selected), ...listed, ...(selected ? [selected] : [])])];
 }
 
-const optionLabel = (type: string) => (KNOWN_TYPES[type] ? `${KNOWN_TYPES[type][0]} — ${type}` : `${type} (no description)`);
+const optionLabel = (type: string) => {
+  const known = own(KNOWN_TYPES, type);
+  return known ? `${known[0]} — ${type}` : `${type} (no description)`;
+};
 
 function Subject({ subject, repository }: { subject: Attestation['subject']; repository: string }) {
   if (subject && typeof subject === 'object') {
@@ -91,7 +94,7 @@ function Subject({ subject, repository }: { subject: Attestation['subject']; rep
 }
 
 function Reported({ type }: { type: unknown }) {
-  const known = typeof type === 'string' ? KNOWN_TYPES[type] : undefined;
+  const known = own(KNOWN_TYPES, type);
   return (
     <>
       {known ? <strong>{known[0]}</strong> : <strong>Unfamiliar type</strong>}
@@ -103,7 +106,7 @@ function Reported({ type }: { type: unknown }) {
 
 function Writer({ writer }: { writer: Attestation['writer'] }) {
   if (!writer || typeof writer !== 'object') return <span className="mut">not recorded</span>;
-  const known = typeof writer.class === 'string' ? WRITER_CLASS[writer.class] : undefined;
+  const known = own(WRITER_CLASS, writer.class);
   return (
     <>
       {known ?? 'an unfamiliar writer class'}

@@ -101,6 +101,13 @@ describe('the Attestations screen (B-213)', () => {
     expect(document.querySelector('tbody th')!.textContent).toContain(`Unfamiliar type`);
     expect(document.querySelector('tbody th')!.textContent).toContain(`type ${HOSTILE}`);
     expect(document.querySelector('tbody tr')!.textContent).toContain('an unfamiliar writer class');
+    // A type or class named for an inherited property is unfamiliar too, never a table hit.
+    cleanup();
+    draw(list([row(2, { type: 'constructor', writer: { credential: null, class: 'toString' } })], { types: ['constructor'] }));
+    await screen.findByRole('table', { name: 'Attestations of the repository' });
+    expect(document.querySelector('tbody th')!.textContent).toContain('Unfamiliar typeThis page has no description');
+    expect(document.querySelector('tbody tr')!.children[2].textContent).toBe('an unfamiliar writer classtoString');
+    expect([...(screen.getByLabelText('Known attestation type') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Any type', 'constructor (no description)']);
   });
 
   it('S-BTN-477: hostile evidence is a report drawn as text: no element, no link, no claim that it is true', async () => {

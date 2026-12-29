@@ -248,6 +248,22 @@ describe('the governance screens (B-200)', () => {
     expect(knobs['merge.reviews.count'][0]).toBe('Reviews a merge needskey merge.reviews.count');
   });
 
+  it('S-BTN-477: a guarantee, setting or bar named for an inherited property is an unknown name like any other', async () => {
+    const policyDraw = await drawPolicy({ guarantees: { constructor: true, toString: false }, floors: ['hasOwnProperty'] });
+    expect(policyDraw.badges()).toEqual([['hasOwnProperty', 'REQUIRED — NOT REPORTED'], ['constructor', 'OPTIONAL — PROVIDED'], ['toString', 'OPTIONAL — NOT PROVIDED']]);
+    for (const li of policyDraw.container.querySelectorAll('.guarantees li')) expect(li.textContent).toContain('This page has no description of this guarantee');
+    cleanup();
+    resetShell();
+    mockFetch({ [GRANTS]: { ...grants, settings: { constructor: 'x', toString: null }, bars: [{ ...grants.bars[0], applies: 'valueOf' }] } });
+    const { container } = renderWithShell(<RulesScreen {...at('repository/rules')} />, { repos });
+    await screen.findByRole('table', { name: 'Owner settings' });
+    expect(tableText(container, 'Owner settings').map((r) => r.slice(0, 3))).toEqual([
+      ['constructor', 'x', 'This page has no description of this setting.'],
+      ['toString', 'Unset No value is stored, and this read reports no default.', 'This page has no description of this setting.'],
+    ]);
+    expect(tableText(container, 'Owner bars')[0][5]).toBe('valueOfThis page has no description of this value.');
+  });
+
   it('S-BTN-477: guaranteeRows reads only the computed guarantees and the floors list', () => {
     expect(guaranteeRows({ a: true, b: false, c: 'yes' }, ['a', 'b', 'd', 7])).toEqual([
       { name: 'a', state: 'floor-holds' }, { name: 'b', state: 'floor-broken' }, { name: 'c', state: 'not-provided' }, { name: 'd', state: 'floor-unreported' },

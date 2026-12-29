@@ -12,7 +12,7 @@ import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
 import { Badge, Band, ErrorNote, KeyValues, Loading, PageHeader, Section, StatusMark, Table, UtcTime, type Tone } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Actor, Chips, Exact, Fingerprint, HowToChange, Unset, listOf } from '../credentials/kit';
+import { Actor, Chips, Exact, Fingerprint, HowToChange, Unset, listOf, own } from '../credentials/kit';
 import type { PolicyAnswer, PolicyLogAnswer } from '../credentials/types';
 
 // ── /policy ──────────────────────────────────────────────────────────────────────────────
@@ -42,7 +42,7 @@ export function guaranteeRows(guarantees: unknown, floors: unknown): GuaranteeRo
   const floored = new Set(required);
   const names = [...new Set([...Object.keys(computed), ...required])];
   return names.map((name) => {
-    const met = computed[name];
+    const met = Object.hasOwn(computed, name) ? computed[name] : undefined;
     if (floored.has(name)) return { name, state: met === true ? 'floor-holds' : met === false ? 'floor-broken' : 'floor-unreported' };
     return { name, state: met === true ? 'provided' : 'not-provided' };
   });
@@ -110,7 +110,7 @@ function Guarantees({ rows }: { rows: GuaranteeRow[] }) {
                 <div className="guarantee-head">
                   <StatusMark tone={words.tone} label={<Text mono value={name} />} /> <Badge tone={words.tone}>{words.badge}</Badge>
                 </div>
-                <p className="guarantee-promise">{GUARANTEE_PROMISE[name] ?? 'This page has no description of this guarantee: its exact name is shown as the read gave it.'}</p>
+                <p className="guarantee-promise">{own(GUARANTEE_PROMISE, name) ?? 'This page has no description of this guarantee: its exact name is shown as the read gave it.'}</p>
                 <p className="sub-line">{words.text}</p>
               </li>
             );

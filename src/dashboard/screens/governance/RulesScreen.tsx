@@ -10,7 +10,7 @@ import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
 import { KeyValues, PageHeader, RelTime, Section, StatusMark, Table, UtcTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Actor, Chips, Exact, HowToChange, NotBuiltBand, Seconds, Unset, YesNo, listOf, secondsInUnits, useGrants } from '../credentials/kit';
+import { Actor, Chips, Exact, HowToChange, NotBuiltBand, Seconds, Unset, YesNo, listOf, own, secondsInUnits, useGrants } from '../credentials/kit';
 import type { BarRow, DependencyConsentRow, GrantsAnswer } from '../credentials/types';
 
 export function RulesScreen({ params, repository }: ScreenProps) {
@@ -111,9 +111,12 @@ function Settings({ settings, repository }: { settings: Record<string, unknown>;
           rowKey={([k]) => k}
           empty="The read carries no owner setting."
           columns={[
-            { head: 'Setting', rowHeader: true, width: '24%', cell: ([k]) => (SETTINGS[k] ? <>{SETTINGS[k][0]}<div className="sub-line">key <Text mono value={k} /></div></> : <Text mono value={k} />) },
+            { head: 'Setting', rowHeader: true, width: '24%', cell: ([k]) => {
+              const known = own(SETTINGS, k);
+              return known ? <>{known[0]}<div className="sub-line">key <Text mono value={k} /></div></> : <Text mono value={k} />;
+            } },
             { head: 'In force', cell: ([k, v]) => <SettingValue name={k} value={v} /> },
-            { head: 'What it decides', cell: ([k]) => <span className="setting-meaning">{SETTINGS[k]?.[1] ?? 'This page has no description of this setting.'}</span> },
+            { head: 'What it decides', cell: ([k]) => <span className="setting-meaning">{own(SETTINGS, k)?.[1] ?? 'This page has no description of this setting.'}</span> },
             { head: 'Stored value', cell: ([k, v]) => <Exact summary={<>Exact value<span className="exact-of"> of <Text value={k} /></span></>}><StoredValue value={v} /></Exact> },
           ]}
         />
@@ -171,7 +174,7 @@ function Bars({ data }: { data: GrantsAnswer }) {
             { head: 'Course', cell: (b) => (b.course === '*' ? <span className="mut">every course</span> : <Text mono value={b.course} />) },
             { head: 'Tag', cell: (b) => <Text mono value={b.tag} /> },
             { head: 'Legs', cell: (b) => <Chips values={b.legs} none="every leg" /> },
-            { head: 'Applies when', cell: (b) => <><Text mono value={b.applies} /><div className="sub-line">{APPLIES[String(b.applies)] ?? 'This page has no description of this value.'}</div></> },
+            { head: 'Applies when', cell: (b) => <><Text mono value={b.applies} /><div className="sub-line">{own(APPLIES, b.applies) ?? 'This page has no description of this value.'}</div></> },
             { head: 'Starts', cell: (b) => <UtcTime at={b.starts_at} /> },
             { head: 'Ends', cell: (b) => (b.ends_at == null ? <span className="mut">until lifted</span> : <UtcTime at={b.ends_at} />) },
             { head: 'Releases holders', cell: (b) => <YesNo value={b.release_holders} /> },

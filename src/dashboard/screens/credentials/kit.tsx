@@ -42,6 +42,12 @@ export function Actor({ value }: { value: unknown }) {
   return <span className="actor"><Text value={value.slice(0, at)} />: <Fingerprint value={value.slice(at + 1)} /></span>;
 }
 
+/** A table's own entry for a key a read supplied: never an inherited one, so a value named
+ *  `constructor` or `__proto__` is an unknown key like any other. */
+export function own<T>(table: Readonly<Record<string, T>>, key: unknown): T | undefined {
+  return typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 /** A list of names — capabilities and hosts — as chips; "none" for an empty one. */
 export function Chips({ values, none = 'none' }: { values: unknown; none?: ReactNode }) {
   const list = listOf<unknown>(values);
