@@ -1,0 +1,12 @@
+---
+title: B-710 review round 1
+description: Findings and disposition for the deferred answer ID fix.
+---
+
+[Review of Baton #1098](https://github.com/immediately-run/baton/pull/1098#pullrequestreview-6539010873) at
+`9f8ffcfb8dfa216037f047ea9a24665bad1baa1e`: **changes**, with one blocking finding and one nit.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the scenario rewound the migration with inline SQL](https://github.com/immediately-run/baton/pull/1098#discussion_r5081011477). | Moved both rewind statements into the named `rewindPendingAnswerIdMigration` fixture. The boundary check and its allowlist are unchanged. |
+| [Nit: owner-state versioning used a literal migration number](https://github.com/immediately-run/baton/pull/1098#discussion_r5081011492). | The migration registry, owner-state version check, and rewind fixture all use `PENDING_ANSWER_ID_MIGRATION`. |

@@ -322,6 +322,8 @@ async function openForReview() {
   expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   await sync();
   expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  // The fake home forge must expose the pushed marker to the sync that offers review.
+  if (homeHasForge) readPrHead();
   await sync();
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
@@ -1636,7 +1638,7 @@ if (failures.length) {
     await setupDefaultCi();
     addUnrelatedTicket();
     const preMerge = leg === 'pre-merge run-tests';
-    if (preMerge) await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    if (preMerge) await review('approve');
     else {
       readPrHead();
       await sync();
@@ -1721,7 +1723,7 @@ if (failures.length) {
     if (preMerge) {
       addUnrelatedTicket();
       readPrHead();
-      await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+      await review('approve');
     } else {
       await sync();
       expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
