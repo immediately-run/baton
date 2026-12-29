@@ -23,6 +23,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const merge = { refusal: null as string | null, attempts: 0, beforeWrite: undefined as (() => void) | undefined, land: undefined as (() => string) | undefined,
     delivered: undefined as (() => string | undefined) | undefined };
   const calls: string[] = [];
+  const requests: string[] = [];
   const prs = [pr];
   const routes: Record<string, unknown> = {
     [api]: ids,
@@ -38,6 +39,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   };
   const read = githubFake(routes, calls);
   const server = createServer(async (req, res) => {
+    requests.push(`${req.method} ${req.url}`);
     try {
       let body = '';
       for await (const chunk of req) body += chunk;
@@ -92,7 +94,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const address = server.address();
   if (address == null || typeof address === 'string') throw new Error('expected a TCP address');
   return {
-    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge, routes,
+    url: `http://127.0.0.1:${address.port}`, calls, requests, pr, prs, comments, reviews, checks, merge, routes,
     close: () => new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve())),
   };
 }

@@ -6,7 +6,7 @@ import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader, graphqlEndpoint } from './github-facts';
 import { forgeConnection, ForgeRouteError, publicHost, tokenOf } from './connection.mjs';
 export { forgeApi, publicHost, tokenOf } from './connection.mjs';
-import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
+import { draftPrefix, field, immutableId, isDraft, knownDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
 import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr, OpenPrRef } from './types';
 
@@ -207,7 +207,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
   const openHead = (p: unknown): OpenPrRef => {
     const base = repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref');
-    return { ...adapter.head(p), ...mergeRefs(base, undefined), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
+    const draft = knownDraft(repo.forge, p);
+    return { ...adapter.head(p), ...mergeRefs(base, undefined), ...(draft === undefined ? {} : { draft }) };
   };
   const listOpenPrs = async (head?: string) => {
     const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
@@ -347,11 +348,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       else await api.list(endpoint, adapter.pageSizeKey, undefined, stopAfter);
       return recent;
     },
-    async readPr(number) {
+    async readPr(number, details) {
       if (!prNumber(number)) throw new Error('invalid PR number');
       const endpoint = `${pulls}/${number}`;
       const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
-      const pr = adapter.head(raw);
+      const pr = details ? openHead(raw) : adapter.head(raw);
       if (pr.number !== number) throw new Error('forge answered for a different PR');
       return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },

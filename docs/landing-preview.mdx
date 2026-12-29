@@ -1,0 +1,49 @@
+---
+title: Landing preview
+description: Check whether moving a default branch would interrupt a test without reserving the branch.
+---
+
+Run `baton landing preview github https://github.com/owner/repo main coverage.json` with
+your usual Baton history-read identity and read access to the forge and its git refs.
+The command also accepts `gitlab` and `gitea`. It prints JSON; `free`, `busy` and `unknown`
+are findings, not process exit codes. A free window is advisory, never a reservation.
+
+Assemble a version 1 coverage file from your supervisor's inventory and runner logs:
+
+```json
+{
+  "version": 1,
+  "expectedHosts": ["host-a", "host-b"],
+  "hosts": [
+    { "host": "host-a", "at": 1798545600000, "tickets": ["arena:T-1"], "observations": [] },
+    { "host": "host-b", "at": 1798545600000, "tickets": [], "observations": [] }
+  ]
+}
+```
+
+List all hosts and arenas that can run the standard gate or merge preflight against the
+target. Supply a host entry only after checking its run inventory, using the snapshot time
+in Unix milliseconds. Include ticket IDs qualified by arena, and the complete relevant
+`baton: landing-observation@1` log lines (as JSON strings or parsed records), including
+unfinished runs and the gate leading to any current publisher. An empty host entry means
+checked and idle, not unavailable. Do not mark an uninstrumented host as covered. Use the
+repository URL as registered on the runners, accounting for any aliases in the inventory.
+The reader checks the named runs against Baton's existing history permissions; it cannot
+discover omissions in the supplied inventory. Freshness for host snapshots and current
+forge reads is 60 seconds. A long-running test need not have started within that interval:
+its current presence comes from host coverage and run history, not the age of its start event.
+
+For loss attribution, optionally include `updates`. Each entry is an independent,
+verified update record with `id`, `repository`, `ref` (such as `refs/heads/main`), `before`,
+`after`, `at` (Unix milliseconds), `writer` (`automated`, `manual`, or `external`), and
+`evidence` (a reference to the verification record). Supply only records whose exact ref
+transition and driver were independently verified, such as a dispatch receipt with forge
+readback or an audited operator intervention. A shared login, commit authorship or nearby
+timestamp does not suffice. The command matches these records to observed transitions; it
+does not authenticate a supervisor's input. Omit unverified attribution.
+
+`losses` measures elapsed attempt time, not time since the default branch moved. A test
+which was still using the old base at finish may have kept running after the write; that
+time was spent too. Duplicate observations do not spend a second interval. `conflicts`
+lists genuine merge conflicts separately. `gaps` names missing or contradictory evidence.
+The report does not count as review, a gate verdict, or proof that a ref will stay put.

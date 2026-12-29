@@ -10,6 +10,7 @@ declare module 'vitest' {
     };
     wranglerToml: string;
     protocolLog: string;
+    landingGateUrl: string;
     /** The local project's host settings: wrangler.toml's vars and the run's test bindings. */
     localConfig: import('../src/core/ports').Config;
   }

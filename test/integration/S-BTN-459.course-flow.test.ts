@@ -1,8 +1,9 @@
 // S-BTN-459 — actual queue selections, lease transactions and reads on both hosts.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, inject, it } from 'vitest';
 import file from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
+import { adminSession, advance, beat, claimItem, course, cutover, endClaim, evidenceFound, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+import { landingPreview } from '../../src/defaults/landing-preview';
 
 const open = placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
 const reviewed = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready']]);
@@ -127,6 +128,76 @@ describe('S-BTN-459 local admission and feedback', () => {
 });
 
 describe('S-BTN-459 hard leg concurrency', () => {
+  it.each([undefined, 1])('compares a disposable landing workload with max_concurrency=%s', async max_concurrency => {
+    const git = board({}, { 'run-tests': { from: ['reviewed'], to: 'reviewed', max_runs: 2, max_concurrency } });
+    const gate = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['run-tests', 'ready']]);
+    git.add('A', {}, gate).add('B', {}, gate);
+    const posted = await git.postWithHistory(['A', 'B']);
+    expect(posted.status, JSON.stringify(posted)).toBe(200);
+    const a = await register('vm-a'), b = await register('vm-b');
+    const first = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json.claim_id;
+    const start = await advance('vm-a', a.secret, first, { leg: 'run-tests' });
+    expect(start.status).toBe(200);
+    let contender = await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' });
+    const request = async <T>(path: string, input?: unknown): Promise<T> => {
+      const response = await fetch(inject('landingGateUrl') + path, { method: 'POST', body: JSON.stringify(input) });
+      const text = await response.text();
+      expect(response.ok, text).toBe(true);
+      return JSON.parse(text) as T;
+    };
+    const { key, base: before, repository } = await request<{ key: string; base: string; repository: string }>('create');
+    const target = { repository, ref: 'refs/heads/main' };
+    const at = Date.parse('2026-12-22T10:00:00Z');
+    const startB = async (when: number) => {
+      expect(contender.status).toBe(200);
+      const second = await advance('vm-b', b.secret, contender.json.claim_id, { leg: 'run-tests' });
+      expect(second.status).toBe(200);
+      await request(`start/${key}`, { id: 'B', run: second.json.run_id, at: when });
+    };
+    const finish = (id: string, when: number) => request<{ marker: string; observations: string[] }>(`finish/${key}`, { id, at: when });
+    try {
+      await request(`start/${key}`, { id: 'A', run: start.json.run_id, at });
+      if (max_concurrency === 1) expect(contender.json.rule_code).toBe('leg-full');
+      else await startB(at);
+
+      // Both admitted gates have entered the suite. This hand push does not take a slot.
+      const after = await request<string>(`move/${key}`);
+      const finishedAt = at + 120_000;
+      await setClock(finishedAt);
+      const firstTest = await finish('A', finishedAt);
+      const head = firstTest.marker;
+      const suspended = await endClaim('vm-a', a.secret, first, { end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'merge',
+        finished_self_loop: true, ended_at_sha: head });
+      expect(suspended.status, JSON.stringify(suspended.json)).toBe(200);
+      if (max_concurrency === 1) {
+        contender = await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' });
+        await startB(finishedAt);
+      }
+      git.stations.A = exit;
+      expect((await git.refresh(evidenceFound(first, head, 'A'))).status).toBe(200);
+      await seedPosition('docs:A', exit);
+      const publish = await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' });
+      expect(publish.status, JSON.stringify(publish.json)).toBe(200);
+      expect(await rows('SELECT slot_leg FROM claims WHERE id = ?', publish.json.claim_id)).toEqual([{ slot_leg: 'merge' }]);
+
+      const now = finishedAt + (max_concurrency === 1 ? 120_000 : 0);
+      const secondTest = await finish('B', now);
+      const report = await landingPreview({ version: 1, expectedHosts: ['fixture'], hosts: [{ host: 'fixture', at: now,
+        tickets: ['docs:A', 'docs:B'], observations: [...firstTest.observations, ...secondTest.observations] }],
+        updates: [{ ...target, before, after, at: at + 60_000, id: 'outside-write', writer: 'manual', evidence: 'fixture hand push' }] }, target, {
+        now: () => now, tip: async () => ({ head: after, at: now }),
+        history: ticket => rows<{ kind: string; run_id?: string; leg?: string }>('SELECT kind, run_id, leg FROM ticket_history WHERE ticket_id = ?', ticket),
+        pr: async number => ({ number, state: 'open', draft: false, headRefName: 'work', headRefOid: number === 7 ? head : secondTest.marker,
+          sameRepository: true, baseRefName: 'main', at: now }),
+      });
+      expect(report.affected.map(a => [a.pr, a.base])).toEqual([[7, before], [8, max_concurrency === 1 ? after : before]]);
+      expect(report.losses.map(l => [l.pr, l.lost_minutes, l.writer, l.stage])).toEqual(
+        (max_concurrency === 1 ? [7] : [7, 8]).map(pr => [pr, 2, 'manual', 'final-test']));
+    } finally {
+      await request(`clean/${key}`);
+    }
+  });
+
   it('does not lend an unstarted assignment to a new leg reusing the original name', async () => {
     const git = board({});
     git.add('X', {}, reviewed);

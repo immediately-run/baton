@@ -390,6 +390,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
   return { branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
+    repository: target.webBase, pr: pr.number, draft: pr.draft ?? null,
     headChecks: forge.headChecks,
     comment: (body: string) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),

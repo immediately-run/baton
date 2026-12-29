@@ -1,6 +1,8 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -30,6 +32,8 @@ import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, see
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
+import { LANDING_LINE, type LandingObservation } from '../../src/defaults/landing-observation';
+import { landingPreview, type LandingCoverage } from '../../src/defaults/landing-preview';
 import config from '../../.baton/baton.json';
 
 const coursePath = '.baton/courses/create-pr';
@@ -91,7 +95,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
     const result = await run(ctx);
     console.log(JSON.stringify({ ...result, evidence: await close(ctx, result) }));
   `], { cwd: home });
-  return { ...JSON.parse(stdout), ...(leg === 'review' ? { stderr } : {}) };
+  return { ...JSON.parse(stdout), ...(leg === 'review' || extra.run_id ? { stderr } : {}) };
 }
 const gate = () => stub('run-tests');
 
@@ -1325,6 +1329,137 @@ describe('S-BTN-382: the host-flaky test gate', () => {
 describe('merge preflight against a fake home forge', () => {
   beforeEach(() => setup(true, 3));
 
+  it('S-BTN-468 reads paginated history, default ref and draft state through the landing CLI without writing', async () => {
+    const repository = `https://github.com/${CODE_REPO}`;
+    const base = gitText(remote, 'rev-parse', 'main');
+    const run_id = 'r_landing_cli';
+    const path = '/v1/repositories/home/tickets/T-1/history';
+    const requests: string[] = [];
+    let repeatCursor = false;
+    const server = createServer((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.setHeader('content-type', 'application/json');
+      if (req.method !== 'GET' || !req.url?.startsWith(`${path}?`)) { res.writeHead(404).end('{}'); return; }
+      const before = new URL(req.url, ORIGIN).searchParams.get('before');
+      res.end(JSON.stringify(before && !repeatCursor ? { rows: [{ kind: 'leg-started', leg: 'run-tests', run_id }] }
+        : { rows: [], next_before: 100 }));
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('expected a TCP address');
+      const coveragePath = join(dir, 'coverage.json');
+      const at = Date.now();
+      const forgeRoute = join(dir, 'preview-forge.mjs');
+      writeFileSync(forgeRoute, `const fetchReal = globalThis.fetch;
+        globalThis.fetch = (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (url.origin === 'https://api.github.com') return fetchReal(${JSON.stringify(forge!.url)} + url.pathname + url.search, init);
+          if (url.origin !== 'http://127.0.0.1:${address.port}') throw new Error('unexpected network request');
+          return fetchReal(input, init);
+        };`);
+      const observation: LandingObservation = { version: 1, repository, ref: 'refs/heads/main', run: run_id,
+        ordinal: 1, pr: 7, head: forge!.pr.head.sha, base, draft: false, stage: 'final-test', phase: 'start', start: at, at };
+      const coverage: LandingCoverage = { version: 1, expectedHosts: ['fixture'], hosts: [{ host: 'fixture', at, tickets: [ticket], observations: [observation] }] };
+      const refs = () => gitText(remote, 'show-ref');
+      const originalRefs = refs();
+      const preview = async () => {
+        requests.length = 0;
+        forge!.requests.length = 0;
+        writeFileSync(coveragePath, JSON.stringify(coverage));
+        const { stdout } = await promisify(execFile)(process.execPath, ['--import', forgeRoute, join(source, 'cli/baton.mjs'), 'landing', 'preview',
+          'github', repository, 'main', coveragePath, '--url', `http://127.0.0.1:${address.port}`, '-i', syncKey],
+        { cwd: home, timeout: 10_000, env: { ...process.env, HOME: dir, BATON_HOME: '', XDG_CONFIG_HOME: join(dir, 'config'), GITHUB_TOKEN: 'fixture-token' } });
+        expect(requests).toEqual([`GET ${path}?limit=200`, `GET ${path}?before=100&limit=200`]);
+        expect(forge!.requests).toEqual(repeatCursor ? [`GET /repos/${CODE_REPO}`] : [`GET /repos/${CODE_REPO}`, `GET /repos/${CODE_REPO}/pulls/7`]);
+        expect(refs()).toBe(originalRefs);
+        return JSON.parse(stdout);
+      };
+      expect(await preview()).toMatchObject({ status: 'busy', notice: 'This view reserves nothing.', affected: [{ draft: false, tip: base, run: run_id }] });
+      coverage.expectedHosts.push('absent');
+      expect(await preview()).toMatchObject({ status: 'unknown', recommendation: 'defer', gaps: ['missing-or-duplicate-host'] });
+      coverage.expectedHosts.pop();
+      forge!.routes[`/repos/${CODE_REPO}/pulls/7`] = { ...forge!.pr, draft: undefined };
+      expect(await preview()).toMatchObject({ status: 'unknown', recommendation: 'defer', gaps: ['draft-unreadable'] });
+      repeatCursor = true;
+      expect(await preview()).toMatchObject({ status: 'unknown', affected: [], gaps: ['history-unavailable', 'history-not-covered'] });
+    } finally { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); }
+  });
+
+  it('S-BTN-468 exports two attempts in one run and counts each lost interval once', async () => {
+    const configPath = join(home, '.baton/baton.json');
+    const clock = join(dir, 'observation-clock');
+    const move = join(dir, 'move-base.mjs');
+    const workingConfig = JSON.parse(readFileSync(configPath, 'utf8'));
+    workingConfig.test_command = [process.execPath, move];
+    writeFileSync(configPath, JSON.stringify(workingConfig));
+    writeFileSync(join(home, coursePath, 'legs/run-tests.run.mjs'), `export async function run(ctx, standard) {
+      await standard(ctx);
+      return standard(ctx);
+    }`);
+    gitText(home, 'add', '.baton');
+    gitText(home, 'commit', '-qm', 'Fixture two attempts');
+    gitText(home, 'push', '-q', 'origin', 'main');
+    const first = gitText(remote, 'rev-parse', 'main');
+    const tree = gitText(remote, 'rev-parse', 'main^{tree}');
+    const next = (parent: string, message: string) => gitText(remote, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+      'commit-tree', tree, '-p', parent, '-m', message);
+    const second = next(first, 'one'), third = next(second, 'two');
+    writeFileSync(clock, String(time));
+    writeFileSync(move, `import { execFileSync } from 'node:child_process';
+      import { readFileSync, writeFileSync } from 'node:fs';
+      const start = Number(readFileSync(${JSON.stringify(clock)}, 'utf8'));
+      const [before, after, duration] = start === ${time} ? ${JSON.stringify([first, second, 120_000])} : ${JSON.stringify([second, third, 180_000])};
+      execFileSync('git', ['-C', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main', after, before]);
+      writeFileSync(${JSON.stringify(clock)}, String(start + duration));
+    `);
+    const runId = 'r_fixture_retests';
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+      import { readFileSync } from 'node:fs';
+      import { run, close } from './${coursePath}/legs/run-tests.mjs';
+      const DateInUse = Date;
+      globalThis.Date = class extends DateInUse {
+        constructor(...args) { super(...(args.length ? args : [Number(readFileSync(${JSON.stringify(clock)}, 'utf8'))])); }
+      };
+      const ctx = ${JSON.stringify({ checkout: home, leg: 'run-tests', run_id: runId, ticket: { id: ticket, path: file },
+        claim: { station: 'reviewed', nonce: 'fixture' }, snapshot: { sha: first }, default_branch: 'main',
+        forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` } })};
+      const result = await run(ctx);
+      console.log(await close(ctx, result));
+    `], { cwd: home });
+    const observations: LandingObservation[] = stderr.split('\n').filter(l => l.startsWith(LANDING_LINE)).map(l => JSON.parse(l.slice(LANDING_LINE.length)));
+    expect(observations.map(o => [o.ordinal, o.phase])).toEqual([[1, 'start'], [1, 'finish'], [2, 'start'], [2, 'finish'], [2, 'publication']]);
+    expect(observations.filter(o => o.phase === 'finish').map(o => o.update)).toEqual([{ before: first, after: second }, { before: second, after: third }]);
+    expect(observations.at(-1)).toMatchObject({ outcome: 'published' });
+    readPrHead();
+    expect(forge!.pr.head.sha).toBe(stdout.trim());
+
+    const conflictId = 'r_fixture_conflict';
+    pushFiles('main', { 'change.txt': 'Conflicting change on main\n' });
+    // Drop the retest override for this separate run; no suite should run on the conflict.
+    const result = await stub('run-tests', 'reviewed', true, undefined, 'main', {
+      run_id: conflictId, course_sha: gitText(home, 'rev-parse', 'HEAD^'),
+    });
+    expect(result.tests).toBe('red');
+    const now = new Date().getTime() + 300_000;
+    const target = { repository: `https://github.com/${CODE_REPO}`, ref: 'refs/heads/main' };
+    const coverage: LandingCoverage = { version: 1, expectedHosts: ['fixture'], hosts: [{ host: 'fixture', at: now, tickets: [ticket],
+      observations: [...observations, ...observations, ...String(result.stderr).split('\n').filter(l => l.startsWith(LANDING_LINE))] }], updates: [
+      { ...target, id: 'one', before: first, after: second, at: time + 60_000, writer: 'manual', evidence: 'fixture hand update' },
+      { ...target, id: 'two', before: second, after: third, at: time + 180_000, writer: 'automated', evidence: 'fixture dispatch' },
+      { ...target, id: 'two-alt', before: second, after: third, at: time + 180_000, writer: 'external', evidence: 'contradictory fixture audit' },
+    ] };
+    const report = await landingPreview(coverage, target, {
+      history: async () => [runId, conflictId].flatMap(run_id => ['leg-started', 'leg-finished'].map(kind => ({ run_id, kind, leg: 'run-tests' }))),
+      now: () => now, tip: async () => ({ head: third, at: now }), pr: async () => { throw new Error('there is no active test'); },
+    });
+    expect(report.losses.map(({ ordinal, lost_minutes, stage, writer }) => ({ ordinal, lost_minutes, stage, writer }))).toEqual([
+      { ordinal: 1, lost_minutes: 2, stage: 'final-test', writer: 'manual' },
+      { ordinal: 2, lost_minutes: 3, stage: 'unknown', writer: 'unknown' },
+    ]);
+    expect(report.conflicts).toEqual([expect.objectContaining({ run: conflictId, ordinal: 1 })]);
+  });
+
   async function testHead() {
     await run('run-tests');
     readPrHead();
@@ -1351,7 +1486,20 @@ describe('merge preflight against a fake home forge', () => {
     expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
     await confirmEvidence(forge!.comments.at(-1)!.html_url);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
-    await testHead();
+    // Drop the first marker push as an ordinary transport failure (not a typed refusal).
+    const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(dir, 'git'), `#!/bin/sh
+      if [ "$1" = push ] && [ "$2" = origin ] && [ ! -f '${join(dir, 'failed-once')}' ]; then
+        touch '${join(dir, 'failed-once')}'; exit 1
+      fi
+      exec '${git}' "$@"\n`, { mode: 0o755 });
+    const { log } = await run('run-tests');
+    const observed = log.filter(line => line.startsWith(LANDING_LINE)).map(line => JSON.parse(line.slice(LANDING_LINE.length)));
+    expect(observed.map(({ phase, outcome }) => [phase, outcome]), log.join('\n')).toEqual([
+      ['start', undefined], ['finish', 'green'], ['publication', 'error'], ['publication', 'published'],
+    ]);
+    expect(new Set(observed.map(({ run, ordinal }) => `${run}/${ordinal}`)).size).toBe(1);
+    readPrHead();
     await confirmEvidence(forge!.pr.head.sha);
     expect(forge!.pr.draft).toBe(false);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
@@ -1367,10 +1515,10 @@ describe('merge preflight against a fake home forge', () => {
     writeFileSync(tokenFile, 'fixture-session-token\n');
     const runTestsStub = join(dir, 'run-tests.mjs');
     await writeStub(BUILT_INS.find(({ id }) => id === 'create-pr')!, 'run-tests', runTestsStub);
-    const ctx = { checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file }, claim: { station: 'pr-open', nonce: 'fixture-claim' },
+    const ctx = { checkout: home, leg: 'run-tests', run_id: 'r_draft_gate', ticket: { id: ticket, path: file }, claim: { station: 'pr-open', nonce: 'fixture-claim' },
       snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
       forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` } };
-    await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+    const { stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
       import { writeFileSync } from 'node:fs';
       import { run, close } from ${JSON.stringify(runTestsStub)};
@@ -1407,6 +1555,8 @@ describe('merge preflight against a fake home forge', () => {
       }
       assert.equal(promoted, 1);
     `], { cwd: home, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
+    expect(stderr).toMatch(/landing-observation@1 .*"stage":"draft".*"outcome":"green".*"phase":"finish"/);
+    expect(stderr).toMatch(new RegExp(`landing-observation@1 .*"outcome":"${supported ? 'published' : 'error'}".*"phase":"publication"`));
     expect(() => readFileSync(ghCalls)).toThrow(/ENOENT/);
     if (supported) expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
     else expect(gitText(remote, 'rev-parse', branch)).toBe(head);
@@ -1497,10 +1647,10 @@ describe('merge preflight against a fake home forge', () => {
     const green = await stub('run-tests', 'reviewed', true);
     readPrHead();
     const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: green.marker, outcome: 'finished' }] }];
-    const merge = (record = true) => stub('merge', 'reviewed', true, undefined, 'main', record ? { previous_attempts } : {});
+    const merge = (record = true) => stub('merge', 'reviewed', true, undefined, 'main', record ? { previous_attempts, run_id: 'r_preflight' } : {});
     await expect(merge(false)).rejects.toThrow('no recorded green pre-merge gate');
     pushFiles('main', { 'base.txt': 'Moved after the gate' });
-    await expect(merge()).rejects.toThrow('the default branch moved since the green gate');
+    await expect(merge()).rejects.toMatchObject({ stderr: expect.stringMatching(/landing-observation@1 .*"stage":"merge-preflight".*"outcome":"invalidated"/) });
     pushFiles(branch, { 'late.txt': 'Pushed after the gate' });
     readPrHead();
     await expect(merge()).rejects.toThrow('no recorded green pre-merge gate');

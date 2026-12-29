@@ -16,6 +16,10 @@ export function isDraft(forge: PrForge, p: unknown): boolean {
   return forge === 'gitea' ? typeof title === 'string' && draftPrefix.test(title)
     : field(p, 'draft') === true || (forge === 'gitlab' && field(p, 'work_in_progress') === true);
 }
+export function knownDraft(forge: PrForge, p: unknown): boolean | undefined {
+  if (forge === 'gitea') return typeof field(p, 'title') === 'string' ? isDraft(forge, p) : undefined;
+  if (typeof field(p, 'draft') === 'boolean' || (forge === 'gitlab' && typeof field(p, 'work_in_progress') === 'boolean')) return isDraft(forge, p);
+}
 /** A forge's JSON answer is untrusted input: the value at `keys` under `v`, or undefined where a
  *  step along the way is not an object. Callers narrow what it answers before using it. */
 export function field(v: unknown, ...keys: (string | number)[]): unknown {

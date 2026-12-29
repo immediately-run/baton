@@ -113,6 +113,7 @@
 //                (R-BTN-84): the course's scripts at the recorded snapshot, the ticket's code at
 //                its recorded head, the inputs checked by digest, a masked local report
 //   baton ticket -i KEY history TICKET [--stream overrides] [--before ID] [--limit N] (R-BTN-81)
+//   baton landing preview FORGE HTTPS_REPOSITORY BRANCH COVERAGE.json   (read-only)
 //   baton ticket -i KEY show TICKET                        — the ticket as Baton holds it (B-126): who
 //                last pushed it and its brief's mark (B-127) printed first, then the ticket as JSON
 //   baton decision list -i KEY [REPOSITORY] [--watch | --all]
@@ -1517,6 +1518,7 @@ export const HELP_TOPICS = {
   request: 'TEXT --course COURSE',
   owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
   ticket: 'history TICKET | show TICKET | hold | unhold | expedite | resolve',
+  landing: 'preview FORGE HTTPS_REPOSITORY BRANCH COVERAGE.json',
   tickets: 'new | claim | set | done | check | next',
   leg: 'raise | replay | why | stop | status | output | done | suspend | release',
   course: 'show COURSE [LEG] | test ROOT COURSE',
@@ -1860,6 +1862,30 @@ Example: baton report soak docs --max-idle-share 10 --json
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
   if (role === 'admin' && ['keys', 'forge-secrets', 'github-app', 'webhook-secret'].includes(args[0])) {
     return secretAdmin(args, { url, key: requireIdentityFile(flags.identity, 'an administrator key file') }, parseArgs);
+  }
+  if (role === 'landing') {
+    if (args.length !== 5 || args[0] !== 'preview') throw new Error(`usage: baton landing ${HELP_TOPICS.landing}`);
+    const [, forge, repository, branch, path] = args;
+    const { landingTarget, readLandingCoverage, landingForgeReads, landingPreview } = (await import('../scripts/baton-cli.mjs')).default;
+    const { repo, target } = landingTarget(forge, repository, branch);
+    const coverage = readLandingCoverage(readFileSync(path, 'utf8'));
+    const key = requestIdentity(flags, 'a key with ticket history read access');
+    const history = async (ticket) => {
+      const rows = [];
+      let before;
+      do {
+        const request = plan('ticket', ['history', ticket, '--limit', '200', ...(before ? ['--before', String(before)] : [])], undefined, undefined, home);
+        const { status, json } = await send(url, request, key);
+        if (status !== 200 || !Array.isArray(json?.rows) || (json.next_before !== undefined &&
+          (!Number.isSafeInteger(json.next_before) || json.next_before <= 0 || (before && json.next_before >= before)))) throw new Error('history unavailable');
+        rows.push(...json.rows);
+        before = json.next_before;
+      } while (before);
+      return rows;
+    };
+    const preview = await landingPreview(coverage, target, { ...landingForgeReads(repo, target.ref), history });
+    process.stdout.write(JSON.stringify(preview, null, 2) + '\n');
+    return 0;
   }
   const p = plan(role, args, undefined, undefined, home);
   const keyFile = requestIdentity(flags, role === 'owner' ? 'an owner key file'

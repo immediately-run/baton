@@ -505,6 +505,8 @@ Designs for this section that are not built are on the proposal page
     release it; a fence-pending reap retains it until clearance. Count existing assignments
     through renames and reductions. A reduced limit prevents new assignments until room
     returns. Omitted limits are unbounded. Capability seats remain independent.
+    A slot does not carry from a suspended test to a later publisher claim and does not
+    constrain a hand or external ref update (S-BTN-459).
   - **Deadlock detection.** In one arena, follow live prerequisite blocks on the selected
     action and its paused targets. Treat active work, external waits and fences as possible
     releases. A holder can finish independently of its next slot. Repeatedly remove tickets
@@ -1045,6 +1047,21 @@ Designs for this section that are not built are on the proposal page
     the recorded PR tip as its second parent. A moved default tip refuses the write. The
     write does not lease the PR branch. A test waiver applies only before the first review.
     Other repositories use their own CI. A merge outside Baton is not gated by Baton.
+  - **Landing diagnostics (S-BTN-468).** The standard test gate and merge preflight emit
+    versioned attempt observations separately from their course result. A new invocation of
+    the standard leg within the same run gets a new ordinal. Export attempt intervals even if
+    publication fails, including on a runner without verbose logging. Retried closes
+    can add publication observations to the same attempt, not new test intervals.
+    Distinguish draft work, running tests, green results awaiting
+    publication and actual conflicts. Export a lost interval once per attempt; independently
+    verified ref-update evidence supplies the writer type, or it is unknown. A shared login,
+    commit message or timing alone never proves attribution. These observations are not gate
+    evidence and do not change the course record (R-BTN-35).
+    [`baton landing preview`](../../docs/landing-preview.mdx) joins supplied host coverage with authorized run history and fresh
+    forge reads for one default ref. Runs outside the caller's history access stay opaque.
+    Absent hosts, failed reads or stale facts cannot establish a free window. The preview
+    recommends deferral unless a covered, fresh window looks free; it reserves nothing and
+    changes neither Baton's state nor the forge.
   - **Repository test command.** The standard create-pr gate reads `test_command` from
     the pinned repository’s `.baton/baton.json`, using the verified `agent_command` revision
     when signed control applies. Its first string names the executable and

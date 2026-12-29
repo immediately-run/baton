@@ -43,6 +43,7 @@ import { failingFiles, GATE_FILES, GATE_REPORT, readGateFailures, sharedFailures
 import { closeContext, fixStartOutput, gateQuestionOutput, hostFlakyOutput, ownerQuestionOutput, standardCtx, validGateQuestion, type LegWireCtx, type StandardCtx as LegCtx } from './protocol-access';
 import { reviewPrs, reviewScope } from './review-scope';
 import { VALUE_MAX_BYTES } from '../shared/schema.mjs';
+import { observeLanding, observedBaseMove, type LandingAttempt, type LandingObservation } from './landing-observation';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
 function homeSlug(checkout: string): string | null {
@@ -122,7 +123,7 @@ function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string;
 
 /** B-427: only an empty marker at the live PR tip, recorded by the current pre-merge gate,
  *  can vouch for the head. It tests its parent and changes no tree. */
-function requireGreenGate(ctx: LegCtx, branch: string, oid: string) {
+function requireGreenGate(ctx: LegCtx, branch: string, oid: string, ordinal: number, selected?: HomePr) {
   const head = fetchPrHead(ctx.workdir, branch, oid);
   const run = recordedGate(ctx);
   const station = ctx.station;
@@ -131,11 +132,23 @@ function requireGreenGate(ctx: LegCtx, branch: string, oid: string) {
   if (run?.evidence !== head || run.from !== station || run.reached !== station || marker?.tests !== 'green' || !marker.tree) {
     throw new LegError('error.transient', 'refusing to merge: no recorded green pre-merge gate on the current PR head');
   }
-  const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
-  if (marker.base !== base) {
-    throw new LegError('error.transient', 'refusing to merge: the default branch moved since the green gate; retest the current candidate');
+  const ref = `refs/heads/${ticketsBranch(ctx.workdir, defaultBranch(ctx))}`;
+  const observation = marker.base && landingAttempt(ctx, ordinal, ref, head, marker.base, 'merge-preflight', selected);
+  observeLanding(observation || undefined, 'start');
+  let outcome: LandingObservation['outcome'] = 'error';
+  let update: LandingObservation['update'];
+  try {
+    const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
+    if (marker.base !== base) {
+      outcome = 'invalidated';
+      if (marker.base) update = { before: marker.base, after: base };
+      throw new LegError('error.transient', 'refusing to merge: the default branch moved since the green gate; retest the current candidate');
+    }
+    outcome = 'green';
+    return { head, base, tested: marker.tested, tree: marker.tree, observation: observation || undefined };
+  } finally {
+    observeLanding(observation || undefined, 'finish', { outcome, marker: head, update });
   }
-  return { head, base, tested: marker.tested, tree: marker.tree };
 }
 
 /** S-BTN-382: read the last gate's note from its recorded evidence, not an arbitrary PR commit. */
@@ -343,7 +356,18 @@ async function gateBranch(ctx: LegCtx, ask: ReturnType<typeof gateAsk>, entry: C
   if (!gitAt(ctx.workdir, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined, headChecks: undefined, comment: undefined } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined, headChecks: undefined, comment: undefined,
+    repository: null, pr: null, draft: null } : null;
+}
+
+type HomePr = Pick<NonNullable<Awaited<ReturnType<typeof gateBranch>>>, 'repository' | 'pr' | 'draft'>;
+
+function landingAttempt(ctx: LegCtx, ordinal: number, ref: string, head: string, base: string,
+  stage: LandingAttempt['stage'], selected?: HomePr): LandingAttempt | undefined {
+  const run = ctx.runId;
+  if (!run) return;
+  return { run, ordinal, ref, head, base, stage, start: new Date().getTime(),
+    repository: selected?.repository ?? null, pr: selected?.pr ?? null, draft: selected?.draft ?? null };
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -376,9 +400,10 @@ export function reconcileDestinations(ctx: Parameters<typeof courseGraph>[0], sh
 
 export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: StubConfig) {
   const readsOnly = !spec.tests && !spec.verify && !spec.pushes;
-  const standard = spec.tests
-    ? async (wire: LegWireCtx) => runTests(standardCtx(`${course}/${leg}`, wire), course, leg, shipped)
-    : (wire: LegWireCtx) => runAgent(standardCtx(`${course}/${leg}`, wire), { course, leg, names: reads === 'prs' && COMMENTING_LEGS.has(leg), spec, readsOnly, shipped });
+  const execute = (wire: LegWireCtx, ordinal: number) => spec.tests
+    ? runTests(standardCtx(`${course}/${leg}`, wire), course, leg, shipped, ordinal)
+    : runAgent(standardCtx(`${course}/${leg}`, wire), { course, leg, names: reads === 'prs' && COMMENTING_LEGS.has(leg), spec, readsOnly, shipped }, ordinal);
+  const standard = (wire: LegWireCtx) => execute(wire, 1);
   const closeLeg = spec.tests ? testsClose : reads === 'prs' ? prClose : closeTicket;
   return {
     readsOnly,
@@ -402,13 +427,15 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
         writeFileSync(file, show(ctx.workdir, readSha, overridePath));
         const mod: { run?: (ctx: LegWireCtx, standard: (ctx: LegWireCtx) => Promise<unknown>) => unknown } = await import(pathToFileURL(file).href);
         if (typeof mod.run !== 'function') throw new LegError('error.spec', overridePath + ' exports no run(ctx, standard)');
-        return await mod.run(wire, standard);
+        let ordinal = 0;
+        return await mod.run(wire, (input) => execute(input, ++ordinal));
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     },
     close(wire: CloseCtx, result: Parameters<typeof closeLeg>[1]) {
-      const ctx = closeContext(standardCtx(`${course}/${leg}`, wire));
+      const standard = standardCtx(`${course}/${leg}`, wire);
+      const ctx = closeContext(standard);
       // B-311: the reconcile leg's answer is its position; it writes no closing marker.
       // B-364: a fix that found every PR merged, and B-363: an implement that declared a need and
       // went back to filed, have no closing marker either. Neither does a dependency verdict.
@@ -418,13 +445,24 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // The create-pr adjudication is an owner answer already recorded by Baton.
       if (course === 'create-pr' && leg === 'adjudicate') return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
-      return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
+      const close = closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
+      if (!spec.tests || !result || typeof result !== 'object' || !('landingObservation' in result)) return close;
+      const attempt = result.landingObservation as LandingAttempt;
+      if (!attempt || attempt.run !== standard.runId) return close;
+      return Promise.resolve(close).then((marker) => {
+        observeLanding(attempt, 'publication', { outcome: 'published',
+          update: 'tests' in result && result.tests === 'green' ? observedBaseMove(standard.workdir, attempt) : undefined });
+        return marker;
+      }, (error: unknown) => {
+        observeLanding(attempt, 'publication', { outcome: 'error', update: observedBaseMove(standard.workdir, attempt) });
+        throw error;
+      });
     },
     async handoff() { return null; },
   };
 }
 
-async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, shipped }: { course: string; leg: string; names: boolean; spec: AgentLeg; readsOnly: boolean; shipped: StubConfig['shipped'] }) {
+async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, shipped }: { course: string; leg: string; names: boolean; spec: AgentLeg; readsOnly: boolean; shipped: StubConfig['shipped'] }, ordinal: number) {
   const { ask, verify, pushes, delivered, reconcile } = spec;
   const heading = `baton: ${course}/${leg} ticket ${ctx.item.id}: `;
   const sha = ctx.pinnedSnapshot?.sha;
@@ -612,7 +650,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       const heads = matchingHeads(ctx, entry);
       if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-      if (heads.length) requireGreenGate(ctx, branchOf(heads[0]), heads[0].split('\t')[0]);
+      if (heads.length) requireGreenGate(ctx, branchOf(heads[0]), heads[0].split('\t')[0], ordinal);
     }
     // null means the recognised forge confirmed that there is no open home PR.
     if (selected) {
@@ -620,7 +658,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
         throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
       }
-      const gate = requireGreenGate(ctx, selected.branch, selected.oid);
+      const gate = requireGreenGate(ctx, selected.branch, selected.oid, ordinal, selected);
       homeLanding = { branch: selected.branch, baseBranch, gate };
       text = `${text ?? ''}\n\nThe stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.\n`;
     }
@@ -993,7 +1031,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
             throw new LegError('error.transient', 'the reviewed home PR or its checks changed before landing');
           }
           fetchPrHead(ctx.workdir, branch, gate.head);
-          await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
+          try {
+            await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
+            observeLanding(gate.observation, 'publication', { outcome: 'published' });
+          } catch (error) {
+            observeLanding(gate.observation, 'publication', { outcome: 'error',
+              update: gate.observation && observedBaseMove(ctx.workdir, gate.observation) });
+            throw error;
+          }
         }
         const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
@@ -1127,7 +1172,7 @@ function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'],
   return script;
 }
 
-async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig['shipped']) {
+async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig['shipped'], ordinal: number) {
   const ceiling = performance.now() + LEG_CEILING_MS;
   const station = ctx.station;
   const reviewed = station === 'reviewed' || station === 'adjudicated';
@@ -1192,10 +1237,30 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const { branch } = selected;
   const timeout = command.npmScript && !reviewed ? entry.test_rerun?.timeout : undefined;
-  const candidate = await checkCandidate(ctx, selected, sha, command,
-    typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
-  const { base, tested, verdict, candidateTree } = candidate;
-  if (candidate.shared) return defaultRedEnd(ctx, station, branch, candidate, script);
+  const baseBranch = ticketsBranch(ctx.workdir, defaultBranch(ctx));
+  const base = fetchDefault(ctx.workdir, baseBranch);
+  const tested = fetchPrHead(ctx.workdir, branch, selected.oid);
+  const attempt = landingAttempt(ctx, ordinal, `refs/heads/${baseBranch}`, tested, base,
+    selected.draft ? 'draft' : reviewed ? 'final-test' : 'initial-test', selected);
+  observeLanding(attempt, 'start');
+  const candidate = await checkCandidate(ctx, selected, sha, command, { base, tested },
+    typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined).catch((error: unknown) => {
+    observeLanding(attempt, 'finish', { outcome: 'error' });
+    throw error;
+  });
+  const { verdict, candidateTree } = candidate;
+  const outcome = candidateTree === 'conflict' ? 'conflict' : verdict.tests;
+  // Record the end of testing before checking readiness or publishing the marker.
+  const finish = new Date().getTime();
+  const update = attempt && verdict.tests === 'green' ? observedBaseMove(ctx.workdir, attempt) : undefined;
+  let marker: ReturnType<typeof candidateMarker> | undefined;
+  try {
+    marker = candidateMarker(ctx, branch, candidate, script);
+  } finally {
+    observeLanding(attempt, 'finish', { outcome, marker: marker?.marker, update }, finish);
+  }
+  const recordedMarker = { ...marker, landingObservation: attempt };
+  if (candidate.shared) return defaultRedEnd(station, candidate, recordedMarker);
   const verifyHome = () => {
     if (fetchDefault(ctx.workdir, defaultBranch(ctx)) !== base) {
       throw new LegError('error.transient', 'the default branch moved while testing; retest before marking the draft ready');
@@ -1209,6 +1274,9 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
       try { await markHomeReady(); }
       catch (e) { throw new LegError('error.transient', `could not mark the draft on ${branch} ready: ${(e as Error).message}`); }
     }),
+  }).catch((error: unknown) => {
+    observeLanding(attempt, 'publication', { outcome: 'error', update: attempt && (update ?? observedBaseMove(ctx.workdir, attempt)) });
+    throw error;
   });
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
@@ -1217,16 +1285,16 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     ...(conflict || siblingDraftGate || (reviewed && verdict.tests === 'green')
       ? { suspend: true, finished_self_loop: true } : {}),
     ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
-    ...candidateMarker(ctx, branch, candidate, script),
+    ...recordedMarker,
     ...(verdict.tests === 'green' && verdict.hostFlaky ? { outputs: [hostFlakyOutput(verdict.hostFlaky)] } : {}) };
 }
 
 type Candidate = Awaited<ReturnType<typeof checkCandidate>>;
 
-function defaultRedEnd(ctx: LegCtx, station: string, branch: string, candidate: Candidate, script: string) {
+function defaultRedEnd(station: string, candidate: Candidate, marker: ReturnType<typeof candidateMarker> & { landingObservation?: LandingAttempt }) {
   return { reached: station, next: null, suspend: true, finished_self_loop: true,
     detail: `Waiting on default CI at ${candidate.base}: ${candidate.shared!.names}`,
-    ...candidateMarker(ctx, branch, candidate, script) };
+    ...marker };
 }
 
 function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree, shared }: Candidate, script: string) {
@@ -1250,11 +1318,9 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
 }
 
 async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, command: ReturnType<typeof testCommand>,
-  rerun?: { timeout: string; ceiling: number }) {
+  { base, tested }: { base: string; tested: string }, rerun?: { timeout: string; ceiling: number }) {
   const { branch } = selected;
   const script = command.npmScript ?? command.label;
-  const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
-  const tested = fetchPrHead(ctx.workdir, branch, selected.oid);
   const git = (...args: string[]) => gitAt(ctx.workdir, args);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.
   const dir = mkdtempSync(join(canonicalPath(tmpdir()), 'baton-run-tests-'));
