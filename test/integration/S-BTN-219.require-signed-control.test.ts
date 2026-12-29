@@ -270,8 +270,13 @@ describe('S-BTN-219 require_signed_control', () => {
     const dibber = JSON.parse(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8'));
     write('.dibber/config.json', JSON.stringify({ ...dibber, ...override }));
     commit(null, 'invalid store settings');
-    await expect(sync()).rejects.toThrow(message);
-    expect(await rows('SELECT sha FROM board_head WHERE repository_id = ?', 'docs')).toEqual([]);
+    const requests: string[] = [];
+    await expect(sync((req) => {
+      requests.push(new URL(req.url).pathname);
+      return hostCall(req);
+    })).rejects.toThrow(message);
+    expect(requests).not.toContain('/v1/sync/board');
+    expect(await rows('SELECT sha FROM board_head WHERE repository_id = ?', 'docs')).toEqual([{ sha: null }]);
   }, 60_000);
 
   it.each([true, false])('S-BTN-446: custom source with no Dibber config, header advertised: %s', async (advertised) => {
