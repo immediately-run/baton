@@ -287,10 +287,13 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
 - `detail` is free text of at most 200 characters under the untrusted-text rule (§12), stored
   and shown, never read; R-BTN-33 names it among its exceptions. A `detail` on a suspension or a
   done end is the end's `detail`, stored on the claim and on the finished run's history row
-  beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish:transient` because its leg
-  failed carries the failure's last line — for an agent's failure, the agent's own last line of
-  output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
-  (R-BTN-144).
+  beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish` because its leg
+  failed carries the failure's last line, masked (R-BTN-144). When a standard agent stub reports
+  a failed check or agent exit (R-BTN-131), that line gives the stub's finding first and the
+  agent's last non-blank stdout line second, or the finding alone when there is no stdout.
+  The stub masks both before clipping either, marks each cut and gives both room within the
+  detail limit. Stderr stays in the log. A designated diagnostic, such as a transient check
+  refusal, a PR-head recovery or a `.baton/` hand-off, keeps its own detail.
 - A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
   112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
   optional schema namespace, and a decimal version of at most six digits), and the runner's

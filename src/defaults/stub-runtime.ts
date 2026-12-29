@@ -11,7 +11,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
-import { createLegMasker, legMaskEnv, secretValues } from '../runner/mask';
+import { boundedDetail, createLegMasker, legMaskEnv, secretValues } from '../runner/mask';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
@@ -716,7 +716,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // to mask come from the runner as the leg's environment (`BATON_LEG_MASK_ENV`), not the wire.
     const maskEnv = legMaskEnv(process.env);
     const secrets = maskEnv === null ? null : secretValues(process.env, maskEnv);
-    const tail = (s: string) => {
+    const maskedOutput = (s: string) => {
       if (secrets === null) return s.trim() === '' ? '' : '(withheld: invalid masking metadata)';
       const masker = createLegMasker(secrets);
       // Trailing blank frames do not appear in the tail. End on the last content line so a
@@ -730,13 +730,23 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (out) masked.push(out);
       }
       masked.push(masker.flush());
-      return masked.join('\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
-        .map((l) => l.length > 200 ? `${l.slice(0, 199)}…` : l).join('\n  ');
+      return masked.join('\n');
     };
-    // Keep stdout last when present: the runner's stored failure detail uses the last line.
-    const lastOutput = (so: string, se: string) => {
-      const out = tail(so), err = tail(se);
-      return (err ? `; last stderr:\n  ${err}` : '') + (out ? `; last stdout:\n  ${out}` : '') || '; the agent printed nothing';
+    const tail = (masked: string) => masked.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
+      .map((l) => l.length > END_DETAIL_MAX ? `${l.slice(0, END_DETAIL_MAX - 1)}…` : l).join('\n  ');
+    const failureMessage = (reason: string, so: string, se: string) => {
+      const stdout = maskedOutput(so);
+      const out = tail(stdout), err = tail(maskedOutput(se));
+      const log = (err ? `; last stderr:\n  ${err}` : '') + (out ? `; last stdout:\n  ${out}` : '') || '; the agent printed nothing';
+      const finding = boundedDetail(maskedOutput(reason)) ?? 'The leg failed';
+      const answer = boundedDetail(lastLine(stdout));
+      // The runner keeps only the last line. Give each part half the budget, lending unused space
+      // to the other, and clip only after masking the whole finding and stdout stream.
+      const separator = ' | ';
+      const budget = END_DETAIL_MAX - separator.length;
+      const head = answer ? boundedDetail(finding, budget - Math.min(answer.length, Math.floor(budget / 2)))! : finding;
+      const detail = answer ? head + separator + boundedDetail(answer, budget - head.length) : finding;
+      return `${reason}${log}\n${detail}`;
     };
     const answerRule = ask && `print ${ask.values.join(' or ')} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ''}`;
     type Received = { text: string; stderr: string; conclusion: Conclusion | null };
@@ -880,8 +890,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         cleanup();
         if (stopped != null) { reject(new Error('the agent was stopped: ' + stopped)); return; }
         if (code === 0) { resolve({ text: so, stderr: stderr(), conclusion: null }); return; }
-        // The failure names its cause with a tail, not a single line (2026-10-24).
-        const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + lastOutput(so, stderr());
+        const reason = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig);
+        const message = failureMessage(reason, so, stderr());
         reject(code === 126 || code === 127 ? new LegError('error.spec', message) : code != null ? new AgentExitError(message) : new Error(message));
       });
     });
@@ -930,11 +940,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : undefined;
     if (questionForOwner) throw new LegError('error.needs-person', questionForOwner);
     const failed = (e: unknown) => {
-      // The runner records the last line. For an unread check, that should be its cause,
-      // not the already-parsed answer the agent gave before verification.
       if (e instanceof LegError && e.type === 'error.transient') return e;
       const reason = e instanceof Error ? e.message : String(e);
-      const message = reason + lastOutput(out, stderr);
+      const message = failureMessage(reason, out, stderr);
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
     };
     if (reconcile) {
