@@ -1,11 +1,15 @@
 # Private mailbox store
 
-This is the single-mailbox persistence layer, not a server. It uses Node 22.13+
-and built-in SQLite only. From a clean checkout, with no install or Baton instance:
+This is the single-mailbox persistence layer, not a server. It uses Node 22.15+
+and built-in SQLite only; earlier Node 22 versions do not support the SQLite file
+URI used to open without creating a database. From a clean checkout, with no
+install or Baton instance:
 
 ```sh
 node --test test/integration/S-BTN-468.mailbox-store.test.mjs
 ```
+
+The same suite runs under `npm test` and CI via `scripts/mailbox-store.test.mjs`.
 
 ## Provision and open
 
@@ -42,7 +46,8 @@ const store = openMailboxStore(path, { ...config, now: () => Date.now() });
 
 Initialization exclusively creates a `0600` file and refuses any existing path,
 even a blank file or retired store. Opening cannot create a database. The store
-checks schema version, identity, limits, and log consistency before serving.
+checks schema version, identity, limits, and log consistency (including the
+retry index against the message rows) before serving.
 `close()` when stopping. Do not copy, replace, unlink, or edit the database or
 its rollback journal while in use.
 
@@ -82,11 +87,20 @@ size the pilot's record cap accordingly. SQLite lock contention waits at most
 
 Use a trusted clock that does not go backward across restarts. At the deadline,
 both operations refuse even an identical retry. On startup and on a retention
-timer, call `store.expire()`; it returns `false` before expiry, otherwise
-transactionally removes all message and retry data using SQLite secure delete,
-leaving only an identity tombstone. Retry purge failures. The operator must also
-apply the pilot deletion policy to backups, local pending copies and underlying
-storage; SQLite deletion is not a guarantee of physical media erasure.
+timer, call `expireMailboxStore(path, { ...config, now })` (exported by
+`store.mjs`), or `store.expire()` if a handle is already open. The standalone
+call opens only existing state and checks the file, format, and immutable
+mailbox settings without requiring a contiguous history. Both calls return
+`false` before expiry; at or after expiry they transactionally remove all
+message and retry data using SQLite secure delete, leaving an identity tombstone.
+
+Retry transient purge failures. If damage prevents a transactional purge, take
+the mailbox offline, stop all processes using the database, and permanently
+reserve the ID in protected provisioning state. Confirm the file belongs to the
+expired mailbox against that state, then dispose of the database and any
+rollback journal, WAL, or shared-memory sidecar under the pilot deletion policy.
+Apply the policy to backups, local pending copies and underlying storage as
+well; SQLite deletion is not a guarantee of physical media erasure.
 
 After a crash, reopen the same database with its journal intact so SQLite can
 recover it. Retry using the original principal, key and exact text. A lost

@@ -43,6 +43,18 @@ function configuration(options) {
   return { mailbox, expiresAt, bounds, encodedLimits: JSON.stringify(bounds) };
 }
 
+function serviceConfiguration(options) {
+  const config = configuration(options);
+  const { now } = options;
+  require(typeof now === 'function', 'invalid');
+  function clock() {
+    const at = now();
+    require(natural(at));
+    return at;
+  }
+  return { ...config, clock };
+}
+
 function privateFile(path) {
   const stat = lstatSync(path, { bigint: true });
   require(stat.isFile() && (stat.mode & 0o077n) === 0n && stat.nlink === 1n);
@@ -62,6 +74,27 @@ function connect(path) {
   }
 }
 
+function connectExisting(path) {
+  const file = resolve(path);
+  const identity = privateFile(file);
+  function checkFile() {
+    const current = privateFile(file);
+    require(current.dev === identity.dev && current.ino === identity.ino);
+  }
+  return { db: connect(file), checkFile };
+}
+
+function checkFormat(db) {
+  require(db.prepare('PRAGMA application_id').get().application_id === applicationId
+    && db.prepare('PRAGMA user_version').get().user_version === schemaVersion);
+}
+
+function mailboxMetadata(statement, { mailbox, expiresAt, encodedLimits }) {
+  const row = statement.get();
+  require(row?.id === mailbox && row.expires_at === expiresAt && row.limits === encodedLimits);
+  return row;
+}
+
 function transaction(db, mode, run) {
   db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
@@ -72,6 +105,30 @@ function transaction(db, mode, run) {
     try { db.exec('ROLLBACK'); } catch { /* SQLite may already have rolled back. */ }
     throw error;
   }
+}
+
+function retire(db, checkFile, config) {
+  checkFile();
+  return transaction(db, 'write', () => {
+    // History and quota counters are not prerequisites for deleting expired data.
+    checkFormat(db);
+    mailboxMetadata(db.prepare('SELECT id, expires_at, limits FROM mailbox WHERE singleton = 1'), config);
+    if (config.clock() < config.expiresAt) return false;
+    db.exec(`DELETE FROM message;
+      UPDATE mailbox SET retired = 1, tail = 0, bytes = 0 WHERE singleton = 1`);
+    require(!db.prepare('SELECT 1 FROM message NOT INDEXED LIMIT 1').get());
+    checkFile();
+    return true;
+  });
+}
+
+/** Retention-only entry point; also works when a damaged log cannot be opened for service. */
+export function expireMailboxStore(path, options) {
+  const config = serviceConfiguration(options);
+  return storeOperation(() => {
+    const { db, checkFile } = connectExisting(path);
+    try { return retire(db, checkFile, config); } finally { db.close(); }
+  });
 }
 
 /** Provision once, offline, with a new mailbox ID in a private operator-owned directory. */
@@ -99,20 +156,12 @@ export function initializeMailboxStore(path, options) {
 
 /** Open existing state only. The caller owns authorization, grant locking, and transport. */
 export function openMailboxStore(path, options) {
-  const { mailbox, expiresAt, bounds, encodedLimits } = configuration(options);
-  const { now } = options;
-  require(typeof now === 'function', 'invalid');
+  const config = serviceConfiguration(options);
+  const { mailbox, expiresAt, bounds, clock } = config;
 
   return storeOperation(() => {
-    const file = resolve(path);
-    const identity = privateFile(file);
-    const db = connect(file);
+    const { db, checkFile } = connectExisting(path);
     try {
-      function checkFile() {
-        const current = privateFile(file);
-        require(current.dev === identity.dev && current.ino === identity.ino);
-      }
-
       const getState = db.prepare('SELECT * FROM mailbox WHERE singleton = 1');
       const totals = db.prepare(`SELECT count(*) AS records, min(position) AS first,
         max(position) AS last, coalesce(sum(bytes), 0) AS bytes FROM message`);
@@ -125,21 +174,14 @@ export function openMailboxStore(path, options) {
         WHERE position > ? ORDER BY position LIMIT ?`);
 
       function state() {
-        const row = getState.get();
-        require(row?.id === mailbox && row.expires_at === expiresAt && row.limits === encodedLimits
-          && (row.retired === 0 || row.retired === 1) && natural(row.tail) && row.tail <= bounds.maxRecords
+        const row = mailboxMetadata(getState, config);
+        require((row.retired === 0 || row.retired === 1) && natural(row.tail) && row.tail <= bounds.maxRecords
           && natural(row.bytes) && row.bytes <= bounds.maxStoredBytes);
         const { records, first, last, bytes } = totals.get();
         // Unique positive positions with these bounds and this count cannot contain a gap.
         require(row.retired ? records === 0 && row.bytes === 0 : records === row.tail && bytes === row.bytes
           && (records === 0 || (first === 1 && last === row.tail)));
         return row;
-      }
-
-      function clock() {
-        const at = now();
-        require(natural(at));
-        return at;
       }
 
       function verifyMessage(row) {
@@ -149,9 +191,9 @@ export function openMailboxStore(path, options) {
       }
 
       transaction(db, 'read', () => {
-        require(db.prepare('PRAGMA application_id').get().application_id === applicationId
-          && db.prepare('PRAGMA user_version').get().user_version === schemaVersion
-          && db.prepare('PRAGMA quick_check').get().quick_check === 'ok');
+        checkFormat(db);
+        // quick_check skips the index-to-table comparison needed for retry lookups.
+        require(db.prepare('PRAGMA integrity_check(1)').get().integrity_check === 'ok');
         state();
         for (const row of db.prepare('SELECT * FROM message').iterate()) {
           verifyMessage(row);
@@ -223,17 +265,7 @@ export function openMailboxStore(path, options) {
 
         // The operator/service retention task calls this even when no clients are active.
         expire() {
-          return storeOperation(() => {
-            checkFile();
-            return transaction(db, 'write', () => {
-              const snapshot = state();
-              if (!snapshot.retired && clock() < expiresAt) return false;
-              if (!snapshot.retired) db.exec(`DELETE FROM message;
-                UPDATE mailbox SET retired = 1, bytes = 0 WHERE singleton = 1`);
-              checkFile();
-              return true;
-            });
-          });
+          return storeOperation(() => retire(db, checkFile, config));
         },
 
         close() { storeOperation(() => db.close()); },

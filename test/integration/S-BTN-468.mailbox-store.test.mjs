@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { initializeMailboxStore, MailboxStoreError, openMailboxStore } from '../../mailboxes/store/store.mjs';
-import { corruptMailboxMessageText, removeMailboxMessage } from '../fixtures/mailboxStoreDamage.mjs';
+import { expireMailboxStore, initializeMailboxStore, MailboxStoreError, openMailboxStore } from '../../mailboxes/store/store.mjs';
+import { corruptMailboxMessageText, corruptMailboxRetryIndex, removeMailboxMessage } from '../fixtures/mailboxStoreDamage.mjs';
 
 const allow = () => true;
 const msg = (key = 'retry', text = 'hello', principal = 'alice') => ({ principal, key, text });
@@ -29,6 +29,7 @@ function fixture(t, limits = {}) {
   return {
     path, config, setTime: (at) => { time = at; },
     init: () => initializeMailboxStore(path, config),
+    expire: (overrides) => expireMailboxStore(path, { ...config, now: () => time, ...overrides }),
     open(overrides) {
       const handle = openMailboxStore(path, { ...config, now: () => time, ...overrides });
       handles.add(handle);
@@ -202,6 +203,44 @@ test('malformed stored UTF-8 is never served with replacement characters', (t) =
   corruptMailboxMessageText(f.path, 1);
   assert.throws(() => store.read({ after: 0, limit: 1 }, allow), error('unavailable'));
   assert.throws(() => f.open(), error('unavailable'));
+});
+
+test('restart refuses an inconsistent retry index before it can acknowledge a duplicate', (t) => {
+  const f = fixture(t);
+  f.init();
+  const input = msg('index-fixture-key');
+  const store = f.open();
+  store.append(input, allow);
+  store.close();
+  corruptMailboxRetryIndex(f.path, input.key);
+  assert.throws(() => f.open(), error('unavailable'));
+});
+
+test('retention purges a gapped log after restart without permitting early or wrong-mailbox deletion', (t) => {
+  const f = fixture(t);
+  const count = () => f.sql((db) => db.prepare('SELECT count(*) AS n FROM message').get().n);
+  f.setTime(200);
+  assert.throws(() => f.expire(), error('unavailable'));
+  assert.equal(existsSync(f.path), false);
+  f.setTime(100);
+  f.init();
+  const store = f.open();
+  store.append(msg('first'), allow);
+  store.append(msg('second'), allow);
+  store.close();
+  removeMailboxMessage(f.path, 1);
+  assert.equal(f.expire(), false);
+  f.setTime(200);
+  assert.throws(() => f.open(), error('unavailable'));
+  assert.throws(() => f.expire({ mailbox: 'other-id' }), error('unavailable'));
+  assert.throws(() => f.expire({ expiresAt: 199 }), error('unavailable'));
+  assert.equal(count(), 1);
+  assert.equal(f.expire(), true);
+  assert.equal(count(), 0);
+  f.setTime(100);
+  const retired = f.open();
+  assert.throws(() => retired.append(msg('second'), allow), error('expired'));
+  assert.throws(() => retired.read({ after: 0, limit: 1 }, allow), error('expired'));
 });
 
 test('expiry refuses writes across the deadline and purges the log and retry keys without reuse', (t) => {

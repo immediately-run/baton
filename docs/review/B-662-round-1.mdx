@@ -1,0 +1,12 @@
+---
+title: B-662 mailbox store review, round 1
+description: Findings and fixes for the mailbox store test gate, retry index, and retention purge.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1105#pullrequestreview-6544656719)
+of `bac5ea5e0923c97a1b3f73b1a23fcc33fcd1fa9a`. Verdict: **changes**.
+
+- [Blocking: scenario missing from the test gate](https://github.com/immediately-run/baton/pull/1105#discussion_r5085642906). Added a local Vitest entry point for the standalone S-BTN-468 suite, so both `npm test` and CI run it without changing the dependency-free command.
+- [Blocking: a damaged retry index can acknowledge a duplicate](https://github.com/immediately-run/baton/pull/1105#discussion_r5085642916). Opening for service now runs SQLite's full integrity check; the restart regression damages only the retry index and verifies that the store refuses to open.
+- [Blocking: a history gap prevented expiry deletion](https://github.com/immediately-run/baton/pull/1105#discussion_r5085642922). Added a retention-only entry point that checks immutable settings and the deadline without requiring a valid log. The restart regression verifies deletion, rejects the wrong mailbox or deadline, and checks that the retired store cannot serve. Documented the offline disposal fallback.
+- [Nit: test count and runtime floor](https://github.com/immediately-run/baton/pull/1105#discussion_r5085642928). Updated the PR's test count and documented Node 22.15 as the mailbox store floor after checking 22.13, 22.14 and 22.15.
