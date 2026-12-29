@@ -1359,3 +1359,16 @@ resolved to 197 commits. In a separate disposable repository, Apple Git
 `maintenance.auto=false` for the process suppressed that launch. We used
 the second setting for B-726's test run. The experiment did not establish
 why B-721's fixture lost objects.
+
+## 2026-12-29 — Three local merges saw the PR open after delivery
+
+**Verify the parents and tree as well as ancestry before deciding what to retry.**
+The immediate forge read disagreed with GitHub's eventual result on
+[#1077](https://github.com/immediately-run/baton/pull/1077),
+[#1079](https://github.com/immediately-run/baton/pull/1079#issuecomment-8169269929)
+and [#1110](https://github.com/immediately-run/baton/pull/1110#issuecomment-8200788834).
+For #1110 the tested base and approved marker were the two parents of
+`15e341e90` on `origin/main`. Its tree matched both the green marker and
+the GitHub CI preview. We recorded that evidence and left the successful
+write alone. [Condition 2705](https://baton.immediately.run/repositories/baton/conditions/2705)
+arose during verification, twelve seconds after the recorded merge.
