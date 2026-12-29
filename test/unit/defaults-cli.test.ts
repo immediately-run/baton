@@ -1791,7 +1791,7 @@ esac
       const detail = failureDetail(readFailure({ FINDING_SECRET: findingSecret, ANSWER_SECRET: answerSecret }), []);
       const finding = `the merge agent exited 0, but A-1’s PR #9 (claude/A-1-${'f'.repeat(37)}***`;
       const answer = `answer:${'a'.repeat(83)}***`;
-      expect(detail).toBe(`${finding.padEnd(97, 'f')}… | ${answer.padEnd(98, 'a')}…`);
+      expect(detail).toBe(`${finding.padEnd(98, 'f')}… | ${answer.padEnd(97, 'a')}…`);
       expect(detail?.length).toBeLessThanOrEqual(200);
 
       rmSync(join(fakeBin, 'open'));
@@ -3407,13 +3407,16 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       // A failing agent's last stderr line names why it died.
       writeFileSync(agent, '#!/bin/sh\necho "boom: no quota left" >&2\nexit 3\n');
       const failedCtx = { ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
-      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      const readFailure = () => execFileSync(process.execPath, ['--input-type=module', '-e', `
         const { run } = await import(${JSON.stringify(pathToFileURL(fix).href)});
         try { await run(${JSON.stringify(failedCtx)}); }
         catch (error) { process.stdout.write(error.message); }
       `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+      const diagnostic = readFailure();
       expect(diagnostic).toMatch(/exited with code 3; last stderr:\n {2}boom: no quota left\n/);
       expect(failureDetail(diagnostic, [])).toBe('the agent exited with code 3');
+      writeFileSync(agent, '#!/bin/sh\necho working\necho "No fix written."\nexit 3\n');
+      expect(failureDetail(readFailure(), [])).toBe('the agent exited with code 3 | No fix written.');
     } finally {
       err.mockRestore();
       writeFileSync(settingsFile, before);
