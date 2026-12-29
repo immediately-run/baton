@@ -57,6 +57,16 @@ export function outsideAttestations(input: {
     .map((f) => ({ fact: f, ids: named(`${f.title ?? ''}\n${f.body ?? ''}`) })).filter((p) => p.ids.size <= 3);
   const mentionedCommits = input.commits.filter((c) => c.paths.some((p) => !p.startsWith(`${input.ticketDir}/`) && !p.startsWith('.baton/')))
     .map((c) => ({ ...c, ids: named(c.message) })).filter((c) => c.ids.size <= 3);
+  // ownPr searches all live tickets, including other courses. Its answer for
+  // a merge is shared by every ticket in this reading. Only commit mentions
+  // need this exclusion, so skip the scan when there are no candidates.
+  const candidates = new Set(mentionedCommits.map(c => c.sha));
+  const merges = new Set<string>();
+  if (candidates.size) {
+    for (const fact of facts) {
+      if (fact.mergeSha != null && candidates.has(fact.mergeSha) && input.ownPr(fact)) merges.add(fact.mergeSha);
+    }
+  }
   for (const ticket of tickets) {
     const position = record.positions[ticket.id];
     const station = position?.station ?? graph.start;
@@ -118,7 +128,6 @@ export function outsideAttestations(input: {
     for (const { fact, ids } of prMentions) {
       if (ids.has(ticket.id) && reachable.has(repoName(fact.repository ?? repository ?? '')) && !claimShas.has(fact.mergeSha ?? '')) postEvidence(fact.url!, 'mention');
     }
-    const merges = new Set(facts.filter(input.ownPr).flatMap((f) => f.mergeSha ?? []));
     const commits = mentionedCommits.filter((c) => c.ids.has(ticket.id) && !claimShas.has(c.sha) && !merges.has(c.sha));
     const filing = commits.length && ticket.path ? input.filingCommit(ticket.path) : null;
     for (const commit of commits) if (commit.sha !== filing) postEvidence(commit.sha, 'mention');
