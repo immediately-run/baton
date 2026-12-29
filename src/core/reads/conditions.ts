@@ -1,3 +1,4 @@
+import { sessionMayAnswer } from '../blocks';
 import { decisionWriters } from '../policy';
 // reads/conditions.ts — the Conditions screens' reads (BATON_SPEC §7.3 R-BTN-163, §6.4
 // R-BTN-116; B-195, B-219): one condition (`condition.show`), what waits on a person in one
@@ -27,6 +28,7 @@ export const resolvePath = (repository: string, id: number): string => `/reposit
 /** What a condition row cannot carry yet, by the ticket or rule that builds it. */
 const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'R-BTN-161' } as const;
 const resolveAction = ACTIONS.find((a) => a.id === 'ticket.resolve')!;
+const answerAction = ACTIONS.find((a) => a.id === 'ticket.answer-decision')!;
 
 const SEVERITY_ORDER = `CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END`;
 const severityRank = (s: unknown): number => (s === 'critical' ? 0 : s === 'high' ? 1 : 2);
@@ -104,6 +106,14 @@ async function questionsOf(cx: ReadCtx, call: ReadCall, repository: string, wait
     .map((q) => ({ ...q, answerable: word.answerable, why: word.why, human_only: word.human_only }));
 }
 
+/** The open sync-posted decisions, with the options this caller may take: an owner key's of the
+ *  repository, all; an administrator's session, those `sessionMayAnswer` admits; anyone else's, none. */
+export function openDecisions(cx: ReadCtx, principal: ReadPrincipal, repository: string, ticket?: string) {
+  const owns = principal.kind === 'key' && principal.role === 'owner' && cx.core.admin.owns(principal.cred, repository);
+  const session = principal.kind === 'session' && admitsSession(answerAction, principal.role);
+  return cx.core.blocks.openDecisions(repository, (o) => owns || (session && sessionMayAnswer(o)), ticket);
+}
+
 export const isAdministrator = (p: ReadPrincipal): boolean => (p.kind === 'session' ? p.role === 'administrator' : p.role === 'admin');
 
 /** `GET …/conditions/{condition}`'s id: the table's integer. Anything else names no condition. */
@@ -140,12 +150,12 @@ export async function conditionsList(cx: ReadCtx, call: ReadCall) {
   const waits = cx.core.waits.view();
   return {
     ok: true,
-    conditions: withWaiting(waits, page.conditions).map((c) => ({
+    conditions: withWaiting(waits, page.conditions.map((c) => ({
       ...c,
       outcome: closes.get(c.condition_id)?.outcome ?? null,
       closed_at: closes.get(c.condition_id)?.closed_at ?? null,
       resolve_url: resolvePath(repository, c.condition_id),
-    })),
+    }))),
     cursor: page.cursor,
     ...(page.cursor ? { next_cursor: nextCursorOf(cx, call, page.cursor) } : {}),
     ...(person && !q.has('cursor') && !q.has('type') ? { questions: (await questionsOf(cx, call, repository, waits))
@@ -166,11 +176,12 @@ export const CONDITION_READS: ReadRoute[] = [
       if (!row) throw new BatonError('not-found', 'no such condition');
       const ticket = cx.sql<{ title: string; course_id: string; station: string | null; next_leg: string | null }>(
         `SELECT t.title, t.course_id, s.station, s.next_leg FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, row.ticket_id)[0] ?? null;
-      // What its closing would let move: the tickets with a `ticket` block on the condition's
-      // ticket (`ticket_blocks`) — no block names a condition itself.
+      // Keep direct block references for compatibility. Waiting tickets follow indexed
+      // predicates and chains to their nearest stuck end, just as on the list and Inbox.
       const unblocks = row.outcome === 'open' && row.ticket_id != null ? cx.core.blocks.blockedOn(repository, { kind: 'ticket', ref: row.ticket_id }, false).tickets.map((t) => t.ticket_id) : [];
+      const condition = conditionOf(cx, row, call.showInteractionLinks, call.principal);
       return {
-        ...conditionOf(cx, row, call.showInteractionLinks, call.principal),
+        ...withWaiting(cx.core.waits.view(), [condition])[0],
         repository,
         claim_id: row.claim_id,
         ticket: ticket ? { ticket_id: row.ticket_id, title: ticket.title, course_id: ticket.course_id, station: ticket.station, next_leg: ticket.next_leg } : null,
@@ -208,6 +219,7 @@ export const CONDITION_READS: ReadRoute[] = [
         repository,
         conditions,
         questions: await questionsOf(cx, call, repository, waits),
+        decisions: openDecisions(cx, call.principal, repository),
         diagnostics: cx.core.syncDiagnostics(now, repository),
         retry_decisions: cx.core.claims.retryDecisions(repository),
         held_posts: cx.sql<{ n: number }>('SELECT COUNT(*) AS n FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NULL', repository)[0].n,

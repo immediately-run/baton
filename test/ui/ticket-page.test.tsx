@@ -1,6 +1,6 @@
 // ticket-page.test.tsx — B-210 and B-222: the ticket's page from fixture reads. Every section
 // draws its read; a log directory, a `git:` URI and a session link off `session_hosts` are
-// text, an `https://` URI under `web_base` is a link; the route and adopt lines are text; a
+// text, an `https://` URI under `web_base` is a link; the show and history lines are text; a
 // hostile title is text. The controls are the registry's: an owner's entries draw hold, Stop
 // and the acknowledgement and no force-reap; an administrator's draw force-reap, the fence
 // clear and the completion's confirm and release too; unhold only where the read's `allowed`
@@ -85,6 +85,19 @@ it.each([
   const link = await screen.findByRole('link', { name: label });
   expect(link.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AT-1&leg=leg-b');
   expect(link.title).toBe(failed_rule);
+});
+
+it('S-BTN-289: keeps both evidence links beside runner checks', async () => {
+  serve(show({ state: 'ready', claim: null, eligible_runners: [], failed_rule: 'station-pressure',
+    capacity: { live: 1, sampled: 1, groups: [{ leg: 'leg-b', tickets: ['docs:T-1'], sessions: [
+      { runner_id: 6, version: 7, full: false, key_full: false, busy_elsewhere: false, code: 'station-pressure' },
+    ] }] } }));
+  renderApp('/repositories/docs/tickets/T-1');
+  const status = await screen.findByRole('region', { name: 'Current status' });
+  expect(within(status).getByRole('link', { name: 'Claim gate: Station paused' }).getAttribute('href'))
+    .toBe('/repositories/docs/queue-health?ticket=docs%3AT-1&leg=leg-b');
+  expect(within(status).getByRole('link', { name: 'Review recovery plan' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+  expect(status.textContent).toContain('1 waiting for station space');
 });
 
 describe('S-BTN-465 ticket status and timeline', () => {
@@ -182,6 +195,13 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(links('docs:T-4')).toBe('/repositories/docs/tickets/T-4');
   });
 
+  it('S-BTN-76: keeps shell metacharacters out of ticket examples', async () => {
+    serve(show({ ticket_id: 'docs:$(echo danger)' }));
+    renderApp('/repositories/docs/tickets/T-1');
+    const metadata = await screen.findByRole('region', { name: 'Ticket metadata and CLI' });
+    expect([...metadata.querySelectorAll('code.cli')].map(c => c.textContent)).toEqual(['baton ticket show TICKET', 'baton ticket history TICKET']);
+  });
+
   it('keeps source, CLI guidance, children and leg evidence in reach', async () => {
     serve(show());
     renderApp('/repositories/docs/tickets/T-1');
@@ -194,9 +214,10 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(source.textContent).toContain('a-person at abcdef01');
     expect(source.textContent).toContain('leg-a → station-b');
     expect(source.textContent).toContain('Landing account only');
-    expect([...source.querySelectorAll('code.cli')].map((c) => c.textContent)).toEqual(['baton ticket route T-1 <leg>', 'baton ticket adopt T-1 …']);
+    expect([...source.querySelectorAll('code.cli')].map((c) => c.textContent)).toEqual(['baton ticket show docs:T-1', 'baton ticket history docs:T-1']);
     expect(claim.textContent).toContain('2 of 3');
-    expect(claim.textContent).toContain('baton leg log T-1 leg-b');
+    expect(claim.textContent).toContain('/var/log/baton/T-1/leg-b');
+    expect(claim.textContent).not.toContain('baton leg log');
     expect(claim.textContent).toContain('claude/T-1-x');
 
     const children = await screen.findByRole('table', { name: 'Children' });
@@ -208,6 +229,19 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect([...runs.querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('http'))).toEqual(['https://claude.ai/code/session_1']);
     expect(runs.textContent).toContain('/var/log/baton/T-1/leg-a');
     expect(runs.textContent).toContain('example-org/sessions:a/b.jsonl');
+  });
+
+  it('S-BTN-467: asks the open decision above the actions and answers it on the page', async () => {
+    const decision = { ticket_id: 'docs:T-1', decision_id: 'review-rounds-3', leg: 'adjudicate', asks: 'owner', url: null, since: NOW - HOUR, question: 'Start a 4th round?',
+      options: [{ id: 'merge', action: 'records this answer', answerable: false }, { id: 'round', action: 'grants one more run', answerable: true }] };
+    const { calls } = serve(show({ decisions: [decision] }), 'administrator', { 'POST /v1/ui/tickets/docs%3AT-1/decisions/review-rounds-3/answer': { ok: true } });
+    renderApp('/repositories/docs/tickets/T-1');
+    const asked = within(await screen.findByRole('region', { name: /Waiting for an answer/ }));
+    expect(asked.getByText('Start a 4th round?')).toBeDefined();
+    expect(asked.getAllByRole('button')).toHaveLength(1);
+    expect(controlNames().some((name) => /[Aa]nswer/.test(name ?? ''))).toBe(false);
+    fireEvent.click(asked.getByRole('button', { name: /^Answer round/ }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { answer: 'round' } }));
   });
 
   it('orders attempts, failures, holds and changes and pages both event streams without interpreting hostile or omitted details', async () => {

@@ -1,0 +1,58 @@
+---
+id: B-691
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-691 — Project what lifting one hold would do to the queued work
+depends_on: []
+project: baton
+repos: [baton]
+description: A retry can process pending facts, queue reconciliation or send a failed leg straight back to a runner.
+---
+
+**Depends on:** none.
+
+**Spec:** [Outside work](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [gates](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [retries](../spec/BATON_SPEC/07-conditions.md#sec-7-4).
+
+**Proposal:** [HQ #144 · Blocker recovery](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/blocker-recovery.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+A retry can process pending facts, queue reconciliation or send a failed leg straight back to a runner.
+
+B-644 records refused arrivals and addresses stalled reconciliation. This projects the actual graph without repairing it. Reuse B-665's gate representation where present and leave B-671's cycle repairs alone.
+
+### What to build
+
+1. Build a read-only projection in core over one consistent snapshot and clock reading. Identify the hold event, condition, age, failed leg, current course revision, station and queued or displaced work. Simulate only the named authorized answer. Preserve every independent decision and owner hold.
+2. Share the pure rules behind `OutsideWork.pending`, `arrive`, `queue` and `restore`. Process all pending arrivals in order, including service precedence for a shared reference and intervening station changes. Weigh admission, expiry, run limits and all unweighed evidence. Show the next station or leg and the fallback if reconciliation returns unchanged or exhausts.
+3. Reuse ordinary eligibility checks on the projected position. Separate a ready leg from an available offer. Explain intake, capacity, claim, fence and prerequisite barriers. Show the exact accepted predicate and witnessed change, with unknown for missing proof or a needed verdict.
+4. Compute the earliest ordinary alarm action separately using effective settings, lineage, failed leg and remaining allowance. Report outstanding operations when available and flag unknown coverage and any unguarded timer exposure. Never promise that a preview can restrain the alarm.
+
+### Trust
+
+Use accepted state, admitted writers and the reader's existing visibility and consent. A removed edge cannot prove completion. A refused arrival stays evidence. No course code or forge requests run in core.
+
+### Invariants
+
+Preserve [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) and [R-BTN-147](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3). Read time through the core clock. Never call `liftHold`, even inside a rolled-back transaction. No scheduling, condition, timer, history or evidence writes.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+**Not needed:** B-11 — Use current failure classification and backoff as the baseline. This scope adds no per-leg retry policy.
+
+**Not needed:** B-523 — The person-leg routing work is complete and the current behavior remains unchanged.
+
+**Not needed:** B-549 — Account exhaustion handling is already present. Do not treat provider recovery as dependency proof.
+
+### Exit criteria
+
+- [ ] Extend S-BTN-309 in `test/integration/S-BTN-309.outside-work.test.ts`. With competing sync and service facts, a revoked writer, tied timestamps, displacement and a run cap, compare each prediction with a separate ordinary release in the same starting state on both hosts.
+- [ ] Use `setClock` in `test/integration` to cover timer boundaries, spent allowances, renumbering, a refund, a hidden target and insufficient capacity. Repeated predictions produce no domain writes or changes to later claims. Run `npm test`.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

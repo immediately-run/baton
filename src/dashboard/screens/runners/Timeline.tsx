@@ -11,7 +11,7 @@ import { ExtLink } from '../../lib/links';
 import { Text, textOf } from '../../lib/Text';
 import { timelineLayout } from '../../lib/timeline';
 import { JsonText } from '../../lib/View';
-import { CliLine, Empty, KeyValues, Table, UtcTime } from '../../lib/ui';
+import { Empty, KeyValues, Table, UtcTime } from '../../lib/ui';
 import { localOf, type WindowActivity, type WindowClaim } from './types';
 
 export const ENDS = ['running', 'released', 'silent', 'reaped', 'done', 'suspended'] as const;
@@ -63,7 +63,7 @@ function Panel({ repository, picked, notBuilt }: { repository: string; picked: P
     ];
   rows.push(
     ['session', claim.session_url != null ? <ExtLink href={claim.session_url} kind="session" showHost /> : <span className="mut">no session link passed</span>],
-    ['log', <>{claim.log_dir != null ? <Text mono value={claim.log_dir} /> : <span className="mut">no log directory recorded</span>}{claim.leg != null ? <> · <CliLine>baton leg log <Text value={claim.ticket_id} /> <Text value={claim.leg} /></CliLine></> : null}</>],
+    ['log', claim.log_dir != null ? <Text mono value={claim.log_dir} /> : <span className="mut">no log directory recorded</span>],
     ['executor', <span className="mut">digest, environment and instance are not recorded{notBuilt?.executor ? <> (<Text mono value={notBuilt.executor} />)</> : null}</span>],
   );
   return (

@@ -3,13 +3,15 @@ id: B-643
 status: orchestrator
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/1073]
 tags: [roadmap-item]
 title: "B-643 — Make B-427's two-gate create-pr course live in one cut: bundle refresh, sync pin and runner re-pin together"
 depends_on: [B-427, B-645]
 project: baton
 repos: [baton]
 description: The live rollout of B-427. The bundle refresh carrying its graph, instructions and launchers, the baton-sync.yml CLI pin and both runners' course pins move together, while no run-tests claim at fixed is running; any one alone strands tickets at fixed or fails merges.
+needs:
+  - person:Owner coordinates the B-427 bundle refresh, sync CLI pin and both runner pins while no run-tests claim is active at fixed
 ---
 
 B-427 (#699) builds the two-gate create-pr course in source: `run-tests` before the first review and before merge, a fix that goes straight to its CI-waited review, and a merge stub that lands the tested candidate itself (`landTestedCandidate`). #699 lands the code, spec, docs and tests only. It keeps `main`'s bytes for Baton's own `.baton/courses/create-pr/course.json`, `legs/merge.md` and `legs/review.md`, so nothing live changes when it merges. This ticket is the cut that makes the course live.
@@ -46,8 +48,8 @@ One landing, in this order and with nothing in between:
 
 ### Exit criteria
 
-- [ ] The refresh PR lands B-427's graph, `merge.md`, `review.md`, `fix.md`, `run-tests.md` and launchers together, and `baton repo init --check --course create-pr` reports no drift on it.
-- [ ] `baton-sync.yml` pins a CLI commit with B-427's placement code in the same landing.
+- [x] The refresh PR lands B-427's graph, `merge.md`, `review.md`, `fix.md`, `run-tests.md` and launchers together, and `baton repo init --check --course create-pr` reports no drift on it.
+- [x] `baton-sync.yml` pins a CLI commit with B-427's placement code in the same landing.
 - [ ] Both runners are re-pinned to that commit, and their declared capabilities cover every create-pr `requires` in it.
 - [ ] After the first sync, no create-pr ticket waits on `course-changed`, and a ticket at `fixed` is offered `review`.
 - [ ] The first merge through Baton after the cut lands the tested candidate (S-BTN-439's path) and the ticket closes.
@@ -66,3 +68,13 @@ One landing, in this order and with nothing in between:
 ## Status
 
 _filed 2026-12-15 by the supervising session's agent, from the pre-landing analysis of #699 (B-427)._
+
+_2026-12-27: orchestrator, https://github.com/immediately-run/baton/pull/1073, on the owner's word ("build and merge this"). What differs from the plan above:_
+
+- _**The sync pin does not move.** It has been at `f6efef6ae` since 2026-12-26, which holds B-427's and B-645's placement code. Most tickets at `fixed` had already moved from `run-tests` to `review` under it._
+- _**`min_runner_version` moves to 9 with the course's version.** A runner whose course pin is older would finish a fix with `run-tests` next, which the new graph refuses. Baton now gives it no claim (`stale-skills`) until it is re-pinned, so the runners need not move in the same minute._
+- _**`short_waits` gains `default-ci`,** the wait B-645's placement posts._
+- _**A ticket whose queue is still `run-tests` at `fixed` when the course lands waits on `course-changed`, and later syncs do not free it.** A local run of the switch from the live tickets' positions showed this. On 2026-12-27 that is B-189 and B-462, both already held for a person. An arena that takes this course from its source, as `hq` does, has to clear such queues before it moves its pin._
+- _**[#1072](https://github.com/immediately-run/baton/pull/1072) landed first:** the refreshed `reconcile` stubs read the course graph without declaring it._
+
+_Still open when the PR lands: bering and vltava2 re-pinned to it or later, the first sync's placements, and the first merge through Baton._

@@ -6,12 +6,14 @@ import { createHash, randomInt } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../runner/api';
+import { decodeJwt } from 'jose';
+import { BatonApi, BatonRefusal, BatonUnreachable, envAuth, type Auth, type RenewingAuth, type Transport } from '../runner/api';
 import { syncOnce } from '../shared/batonSync.mjs';
 import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, isReviewRound, latestHeadVerdict, matchPatterns, sameRepo as sameRepoName, siblingCiOf, ticketOwns, verdictOf, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import type { ForgeReading } from '../shared/recovery';
 import { defaultRedWait, readHomePrCommits, verifiedMarkers, type RecordedLeg } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { resolveCourseAt } from './resolved-course';
@@ -33,6 +35,7 @@ import type { PostedControl, PostedAttestation } from '../core/board';
 import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
+import { ignoredChecks } from './ignored-checks';
 import { FORGE_SHAPES } from '../core/forges';
 import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
@@ -89,8 +92,10 @@ export interface SyncArgs {
    * with, as a runner's are. Set, it is the sync's credential — the no-CI path. */
   syncKey?: string;
   transport?: Transport;
-  auth?: Auth;
+  auth?: RenewingAuth;
   sleep?: (ms: number) => Promise<void>;
+  /** The clock that a CI identity token's expiry is compared with. */
+  now?: () => number;
   log?: (line: string) => void;
 }
 
@@ -103,6 +108,10 @@ export const BUSY_RETRY_S = 60;
 
 /** Bound the actual wait as well as the knob: the sync step has only ten minutes. */
 const BUSY_RETRY_MAX_S = 600;
+/** A CI identity token is replaced this long before it expires (B-712): longer than one call may
+ *  take, with room for two clocks that differ a little. */
+const TOKEN_MARGIN_MS = 60_000;
+
 /** `BATON_SYNC_KEY`'s environment form of `--sync-key` (B-88). */
 const SYNC_KEY_ENV = 'BATON_SYNC_KEY';
 
@@ -319,6 +328,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const outputEvidence: PostedAttestation[] = [];
+  const readings = new Map<string, ForgeReading>();
   // B-100: the ticket is the record. One traversal of the repository's history groups every
   // `baton:close <id> <leg>` commit by ticket; each live ticket's closes — oldest first — are
   // attached to its opaque `course` blob, which the station functions read, with its
@@ -366,7 +376,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
   let homeChecks: ((head: string) => Promise<(string | null)[]>) | undefined;
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs ? await readForgeFacts(root, log, owns, [...siblings.values()], {
-    ...record, home: forgeHome, outside, mentionSince,
+    ...record, home: forgeHome, outside, mentionSince, ignoredChecks: ignoredChecks(batonJson),
     homeChecks: (read) => { homeChecks = read; },
   }) : [];
   const commits: MentionCommit[] = [];
@@ -486,7 +496,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
     if (!validateCourse(course, arena).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
-      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses));
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses, readings));
     }
     if (outside && !validateCourse(course, arena).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
@@ -546,7 +556,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         baton_closure: batonClosure },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
-      registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
+      registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map(t => ({
+        ...t, ...(scopedDependencies.has(t.course_id) ? { depends_on: [] } : {}),
+        ...(readings.has(t.id) ? { recovery: readings.get(t.id) } : {}),
+      })),
       closed: result.closed, stations, markers, course_data: courseData, ...controlField,
       ...(Object.keys(courseSources).length ? { course_sources: courseSources } : {}),
       ...(attestations.length ? { attestations } : {}),
@@ -558,7 +571,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
 }
 
 /** The observer's unique open PR head, or the default base before a ticket's first PR. */
-export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>): PostedAttestation[] {
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>, readings?: Map<string, ForgeReading>): PostedAttestation[] {
   const open = facts.filter((f) => f.state === 'open');
   const patterns = matchPatterns(branchPatterns);
   return tickets.flatMap<PostedAttestation>((ticket) => {
@@ -567,7 +580,13 @@ export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: P
     const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
     const closes = workCloses?.get(ticket.id);
     const evidence = closes?.length ? { closes } : {};
-    if (head && /^[0-9a-f]{40}$/.test(head)) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    if (head && /^[0-9a-f]{40}$/.test(head)) {
+      const pr = matching[0];
+      const review = latestHeadVerdict({ ...pr, headSha: head }, pr.pushedAt);
+      readings?.set(ticket.id, { head, review: review && review.headSha === head ? verdictOf(review) ?? 'unknown' : 'unknown',
+        checks: pr.checks.length ? siblingCiOf([pr]) : 'unknown', merge: pr.mergeability ?? 'unknown' });
+      return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    }
     return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true, ...evidence } }];
   });
 }
@@ -775,7 +794,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
   const origin = resolveSyncOrigin(root, args.url);
   const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
-  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token });
+  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token, now: args.now });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
@@ -803,7 +822,10 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     if (held == null) return;
     const n = held;
     held = null;
-    await api.releaseObservation(n, failure).catch(() => {}); // best effort: it lapses in ten minutes anyway
+    // Best effort: it lapses in ten minutes anyway. But until then the next run is busy, so say so.
+    await api.releaseObservation(n, failure).catch((e: unknown) => {
+      log(`baton: could not give back observation ${n} (${e instanceof Error ? e.message : String(e)}); the next sync may be busy until it lapses, in at most ten minutes (R-BTN-62)`);
+    });
   };
   const once = async () => {
     try {
@@ -878,9 +900,19 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       return at;
     },
     readHead: () => asResult(() => api.head()),
-    post: (body: Record<string, unknown>) => postAttestationParts(body, (part) => {
-      if (!('attestation_part' in part)) held = null;
-      return asResult(() => api.board(part));
+    post: (body: Record<string, unknown>) => postAttestationParts(body, async (part) => {
+      const last = !('attestation_part' in part);
+      try {
+        const answer = await asResult(() => api.board(part));
+        // Baton refuses for these before it looks at the board, so the number is still this run's.
+        if (last && !['unavailable', 'unauthenticated'].includes(String(answer.code))) held = null;
+        return answer;
+      } catch (e) {
+        // Baton may have the board although its answer was lost. Any other error comes before the
+        // call, such as no credential.
+        if (last && e instanceof BatonUnreachable) held = null;
+        throw e;
+      }
     }, syncKey ? MAX_SIGNED_BODY : undefined),
     isAncestor: async (a: string, b: string) => {
       try {
@@ -924,13 +956,38 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
 }
 
 /** Resolve the sync credential without requesting an observation or posting a snapshot. */
-export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
-  env = process.env, fetchImpl = fetch): Promise<Auth> {
+export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token, now = Date.now }: Pick<SyncArgs, 'syncKey' | 'token' | 'now'> = {},
+  env = process.env, fetchImpl = fetch): Promise<RenewingAuth> {
   const file = syncKey ?? (env[SYNC_KEY_ENV] || undefined);
   if (file) return syncKeyAuth(file);
   const bearer = token ?? env.BATON_SYNC_TOKEN;
   if (bearer && !origin.explicit) throw new Error('A sync bearer requires a trusted origin in --url or BATON_URL');
-  return bearerAuth(bearer ?? await actionsToken(origin.audience, env, fetchImpl));
+  if (bearer != null) return bearerAuth(bearer);
+  return renewingAuth(() => actionsToken(origin.audience, env, fetchImpl), now);
+}
+
+/** Sends the token that `request` answers, and asks for a new one shortly before it expires
+ *  (B-712): a CI identity token lasts five minutes, and a sync that reads many PRs takes longer.
+ *  If that request fails, so does the call, and the old token is not sent. */
+async function renewingAuth(request: () => Promise<string | null>, now: () => number): Promise<RenewingAuth> {
+  const get = async () => {
+    const token = await request();
+    return { auth: bearerAuth(token), renewAt: expiryOf(token) - TOKEN_MARGIN_MS };
+  };
+  let current = await get();
+  return async (...call) => {
+    if (now() >= current.renewAt) current = await get();
+    return current.auth(...call);
+  };
+}
+
+/** When a JWT expires, in ms. Baton judges the token, so one that can't be read here is sent as it is. */
+function expiryOf(token: string | null): number {
+  try {
+    return (decodeJwt(token!).exp ?? Infinity) * 1000;
+  } catch {
+    return Infinity;
+  }
 }
 
 /** This workflow run's GitHub Actions OIDC token for Baton (R-BTN-15), audience Baton's origin
@@ -941,7 +998,8 @@ async function actionsToken(audience: string, env: NodeJS.ProcessEnv, fetchImpl:
   if (!url || !bearer) return null;
   const endpoint = new URL(url);
   endpoint.searchParams.set('audience', audience);
-  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    .catch((e: Error) => { throw new Error(`the Actions OIDC token request failed: ${e.message}`, { cause: e }); });
   if (!res.ok) throw new Error(`the Actions OIDC token request answered ${res.status}`);
   return ((await res.json()) as { value: string }).value;
 }

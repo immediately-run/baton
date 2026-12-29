@@ -160,14 +160,15 @@ export interface Config {
    *  a Baton whose code has dropped what an older client sends, for S-BTN-227. The code's
    *  `MIN_CLIENT` is a constant no deploy raises — never a binding outside the tests. */
   TEST_MIN_CLIENT?: string;
+  TEST_MIN_DIBBER?: string;
   /** The test SSH keys' private halves (test/lib/sshKeys.ts), for the harness to sign with. */
   TEST_SSH_KEYS?: string;
   /** The key set GitLab CI tokens verify against under the test bindings (§13a). */
   TEST_GITLAB_JWKS?: string;
 }
 
-/** §3: a signed request's signature check (R3-1239) may let another request run. The Durable Object's
- *  input gate opens there by itself; the local queue is released. */
+/** §2.1: release the local queue during signature checks, archival and manual
+ *  observer requests. The Durable Object's input gate opens at the await. */
 export interface Gate {
   outside<T>(work: () => Promise<T>): Promise<T>;
 }
@@ -181,15 +182,26 @@ export type BoardProjection = (now: number, outputs: (filter: BoardOutputFilter)
 }) => Record<string, unknown>;
 
 export type Incident = {
+  watch?: boolean;
+  findings?: import('../shared/recovery').Finding[];
+  active?: number;
+  closed?: boolean;
+  trigger?: import('../shared/recovery').Trigger;
   course: string; leg: string; depth: number; limit: number; occurrence?: number; raised?: number; reraised?: number;
   stalled: number; stalled_hosts: number;
+  signals?: {
+    unavailable?: number; saturated?: number; intake?: number; retry_waiting?: number;
+    no_drain?: boolean; returns?: number; finishes_before?: number; finishes_after?: number;
+  };
   groups: { reason: string; count: number; oldest: number; sampled: number; decisions: number; other_leg: number; distinct_details: number }[];
 };
-export type Investigation = { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number; expires?: number };
+export type Investigation = import('../shared/recovery').Analysis;
 export type Observer = {
   repository: string;
+  supportsSignals?: () => Promise<boolean>;
   snapshot?: (packets: Incident[], truncated: boolean) => Promise<void>;
-  diagnose: (packet: Incident) => Promise<Investigation | null>;
+  cached?: (packet: Incident) => Promise<Investigation | null>;
+  diagnose: (packet: Incident, focus?: import('../shared/recovery').Focus) => Promise<Investigation | null>;
 };
 
 /** What a host hands core (R-BTN-55). */

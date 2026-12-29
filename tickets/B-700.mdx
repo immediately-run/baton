@@ -1,0 +1,51 @@
+---
+id: B-700
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-700 — Recover saved ends and executor obligations without admitting work
+depends_on: [B-699]
+project: baton
+repos: [baton]
+description: The supervisor refuses outstanding state and the runner can discard an omitted claim’s saved end.
+---
+
+**Depends on:** B-699.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3), [BATON_SPEC §9.6](../spec/BATON_SPEC/09-claims.md#sec-9-6).
+
+**Proposal:** [HQ #144 · Runner upgrades](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/runner-upgrades.md) and [joint acceptance tests](https://github.com/immediately-run/hq/blob/918ec88085043cc44ea25f7c64e9c9ac907e3d0e/factory/proposals/README.md#joint-acceptance-tests).
+
+### Why
+
+The supervisor refuses outstanding state and the runner can discard an omitted claim’s saved end.
+
+B-650 and B-651 own the store and interrupted operation journal. B-586 bounds kept-session lookup. This path handles obligations that prevent a new supervisor starting.
+
+### What to build
+
+1. Add an authenticated recovery-only entry point beside `supervise.ts` under the exclusive home and installation locks. Disable claiming, leg dispatch and hook replay. Negotiate a cleanup evidence reader with the pinned executor and use a fake adapter for contract tests.
+2. Reconcile `kept_claim_ends` in `runner.ts` against exact post-end receipts. Deliver only an authorized outstanding end under its original operation identity. Keep subsequent confirmation or release and all predecessor runs through terminal settlement.
+3. Reconcile grant, archive and disposal evidence independently of end delivery. Keep unresolved state visible, alert on missing or conflicting proof and never clear state to pass startup.
+
+### Trust
+
+Require the approved host identity and original installation binding. Verify Baton and executor receipts separately against the journal. Missing claim membership proves no outcome.
+
+### Invariants
+
+[R-BTN-6](../spec/BATON_SPEC/09-claims.md#sec-9-2) preserves lost leases and [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6) preserves confirmation. [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) leaves provider-specific verification with the executor.
+
+**Not needed:** B-352 — Use the current graph and queued leg. Moving selection into core is independent.
+
+### Exit criteria
+
+- [ ] Run `npm run test:baton -- test/integration/recovery-only.test.ts --project local`. Drop an end reply with and without acceptance, then inject omission, competing release and delayed confirmation. Assert one accepted transition at most, no repeated hook and no new claim.
+- [ ] Reopen with ready work, an expired session and independent cleanup failures. Reject a concurrent opener, mismatched account and missing evidence. A valid exact-resource absence settles disposal alone.
+- [ ] Update the owning rules and scenarios. Run `npm test` on both Baton backends with disposable fixtures.
+
+## Status
+
+_filed 2026-12-24._

@@ -1,0 +1,8 @@
+---
+title: B-629 review round 4
+description: Disposition of the operator CLI release check finding.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/968#pullrequestreview-6510440092) of `4c0e97ee76f84c9057b82fc0bd184bbb71e30bad`. Verdict: changes requested.
+
+- [Missing version bump](https://github.com/immediately-run/baton/pull/968#discussion_r5057209508), carried over from [round 3](https://github.com/immediately-run/baton/pull/968#discussion_r5056310694): fixed. The release check rejected the new `admin settings set --recommended-dibber` flag at the already-published `0.1.16`, but passed on base `326c023fe`. The manifest and lockfile now both declare `0.1.17`; no dependencies changed.

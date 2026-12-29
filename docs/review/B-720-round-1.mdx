@@ -1,0 +1,17 @@
+---
+title: B-720 review round 1
+description: Findings and disposition for the first review of the public vocabulary and CLI drift checks.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/1079#pullrequestreview-6522303981)
+reviewed head `642aab06552bb30106f84ebffa5bcf3120dbc7df` and asked for changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: Missing dashboard labels](https://github.com/immediately-run/baton/pull/1079#discussion_r5067182628) | Overview, Inbox, Repositories and Queue health resolve locally. The test reads the real sidebar labels. |
+| [Blocking: Missing leg and station positions](https://github.com/immediately-run/baton/pull/1079#discussion_r5067182651) | Added both leg moves and the optional leg operand of `course show` to the table and independent inventory. |
+| [Blocking: Unchecked help flags](https://github.com/immediately-run/baton/pull/1079#discussion_r5067182656) | Optional help arguments go through the same parser fixtures as vocabulary examples. A false runner flag fails. |
+| [Blocking: Hard-coded course example](https://github.com/immediately-run/baton/pull/1079#discussion_r5067182660) | `course show` parses the listed arguments against a committed local course. A third operand fails. |
+| [Should-fix: Duplicated ticket ID pattern](https://github.com/immediately-run/baton/pull/1079#discussion_r5067182635) | Use `TICKET_ID` from core validation. |
+| [Should-fix: Missing leg log output contract](https://github.com/immediately-run/baton/pull/1079#discussion_r5067182642) | Restore the JSON lines contract and mark the command unbuilt. |
+| [Nit: Ambiguous Status lookup](https://github.com/immediately-run/baton/pull/1079#discussion_r5067182648) | Distinguish the runner status request from the leg and session status reads. |

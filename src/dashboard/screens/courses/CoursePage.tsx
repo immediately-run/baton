@@ -11,7 +11,7 @@ import { Link, navigate, pathOf, pathOrNull, useSearch } from '../../app/router'
 import { ExtLink } from '../../lib/links';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
-import { CliLine, KeyValues, PageHeader, RelTime, Section, Table, UtcTime } from '../../lib/ui';
+import { KeyValues, PageHeader, RelTime, Section, Table, UtcTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 import { WindowPicker } from '../runners/RunnerScreen';
 import { sinceOf, windowWords } from '../runners/types';
@@ -19,6 +19,7 @@ import { CourseGraph, queueWords, type Picked } from './CourseGraph';
 import { CourseFocus, selection } from './CourseFocus';
 import { RefusedNotice } from './CoursesScreen';
 import { LegTable } from './LegTable';
+import { FactoryHealth } from './FactoryHealth';
 import { RecoveryPlan } from './Recovery';
 import { fileLeg, localOf, seconds, type CourseAnswer, type CourseLeg, type CourseStation, type CourseTicket, type Durations } from './types';
 import './courses.css';
@@ -78,7 +79,7 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
           { head: 'End', cell: (r) => <><Text value={r.outcome} />{r.end != null ? <> · <Text mono value={r.end} /></> : null}</> },
           { head: 'Session', cell: (r) => (r.session_url != null ? <ExtLink href={r.session_url} kind="session" showHost /> : <span className="mut">—</span>) },
           { head: 'Transcripts', cell: (r) => (r.transcripts?.length ? r.transcripts.map((t, i) => <span key={i}>{i ? ', ' : ''}<Text mono value={`${t.repo}:${t.path}`} /></span>) : <span className="mut">—</span>) },
-          { head: 'Log', cell: (r) => <>{r.log_dir != null ? <Text mono value={r.log_dir} /> : <span className="mut">no directory recorded</span>} <CliLine>baton leg log <Text value={r.ticket_id} /> <Text value={r.leg} /></CliLine></> },
+          { head: 'Log', cell: (r) => r.log_dir != null ? <Text mono value={r.log_dir} /> : <span className="mut">no directory recorded</span> },
         ]}
       />
     </div>
@@ -111,6 +112,10 @@ function Body({ repository, course, first, since }: { repository: string; course
   const search = new URLSearchParams(useSearch());
   const focus = selection(first, search.get('focus'));
   const { picked, leg, station } = focus;
+  const [expanded, setExpanded] = useState(!!picked);
+  useEffect(() => {
+    if (picked) setExpanded(true);
+  }, [picked?.id, picked?.kind]);
   const setPicked = (p: Picked | null) => {
     if (p && (p.kind !== picked?.kind || p.id !== picked.id)) search.set('focus', `${p.kind}:${p.id}`);
     else search.delete('focus');
@@ -133,13 +138,15 @@ function Body({ repository, course, first, since }: { repository: string; course
   return (
     <>
       <RefusedNotice course={first} />
+      <p className="course-line">Activity window {windowWords(first.window.until - first.window.since)}</p>
+      <details className="course-detail" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+      <summary>Course map and configuration</summary>
       <dl className="course-tiles">
         <div><dt>Runners</dt><dd>{first.runners.declaring} declaring · {first.runners.alive} alive</dd></div>
         <div><dt>On the course</dt><dd>{first.counts.tickets}</dd></div>
         {first.stations.filter(s => s.end).slice(0, 2).map(s =>
           <div key={s.station}><dt><Text mono value={s.station} /> · 24 h</dt><dd>{s.arrived_today}</dd></div>)}
       </dl>
-      <p className="course-line">Activity window {windowWords(first.window.until - first.window.since)}</p>
       {file != null ? (<>
         {first.entries?.filter(e => !e.paused.length).map(e =>
           <p key={e.leg}>Entry <Text mono value={e.leg} />: {e.pending} pending · open</p>)}
@@ -172,6 +179,9 @@ function Body({ repository, course, first, since }: { repository: string; course
       </Section>
       </div>
 
+      </details>
+      <details className="course-detail">
+      <summary>Ticket history and paths · {first.counts.tickets}</summary>
       <Section title="Tickets on the course" count={first.counts.tickets} hint="by station, then Baton’s order">
         <Table
           label="The tickets on the course"
@@ -198,6 +208,9 @@ function Body({ repository, course, first, since }: { repository: string; course
         </p>
       </Section>
 
+      </details>
+      <details className="course-detail">
+      <summary>Statistics, overrides and off-graph transitions · {first.off_graph.count} off graph</summary>
       <Section title="Off-graph transitions" count={first.off_graph.count} hint="in the window" tone={first.off_graph.count ? 'warn' : 'mut'}>
         {first.off_graph.tickets.length
           ? <ul className="course-resting">{first.off_graph.tickets.map((id) => <li key={id}>▲ <TicketLink repository={repository} id={id} /></li>)}</ul>
@@ -253,6 +266,7 @@ function Body({ repository, course, first, since }: { repository: string; course
         <p className="mut">The ends, suspensions and overrides are the repository’s, as its stats read gives them.</p>
       </Section>
       </div>
+      </details>
     </>
   );
 }
@@ -274,8 +288,9 @@ export function CoursePage({ params }: ScreenProps) {
           >
             <WindowPicker path={here} since={since} />
           </PageHeader>
-          <RecoveryPlan key={`${repository}:${course}`} course={data} repository={repository} stale={!!read.error} />
-          <Body repository={repository} course={course} first={data} since={since} />
+          {!read.error && <FactoryHealth key={`health:${repository}:${course}`} course={data} repository={repository} />}
+          <RecoveryPlan key={`recovery:${repository}:${course}`} course={data} repository={repository} stale={!!read.error} fold />
+          <Body key={`${repository}:${course}`} repository={repository} course={course} first={data} since={since} />
         </>
       )}
     </ReadGate>

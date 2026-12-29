@@ -1,0 +1,10 @@
+---
+title: "B-719 review round 1"
+description: "Disposition of the Inbox ordering and direct-block label findings."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1077#pullrequestreview-6522085311)
+on `6029cf6d47a0c0949a27398e17980ca3fae73b72`. Verdict: changes requested.
+
+- [Inbox ordering](https://github.com/immediately-run/baton/pull/1077#discussion_r5066988138): fixed. Unavailable counts tie with measured zero for sorting only; a mixed group's summary still reports its largest known count. S-BTN-455 and its dashboard test cover age and id ties.
+- [Direct-block label](https://github.com/immediately-run/baton/pull/1077#discussion_r5066988142): fixed by narrowing the detail label to "Direct blocks naming this ticket". Neither read changes its `unblocks` contract.
