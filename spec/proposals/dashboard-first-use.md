@@ -2,7 +2,7 @@
 title: "Proposal: a dashboard and CLI with one public vocabulary"
 description: "Show what happened, what happens next and who can act. Specify command spellings, evidence, counts, navigation and accessible controls."
 ---
-**Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx), [B-733](../../tickets/B-733.mdx).
+**Status:** proposed; tickets: [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-726](../../tickets/B-726.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-732](../../tickets/B-732.mdx), [B-733](../../tickets/B-733.mdx).
 
 The [dashboard information architecture](../../docs/context/ux.mdx) describes where each
 task belongs and how to explain a decision. The [walkthrough](../../docs/review/dashboard-first-use-2026-12-27.mdx) found that someone
@@ -267,7 +267,6 @@ available on demand. Retain existing read-only restrictions.
 
 | Pages | Required distinction |
 |---|---|
-| Sync and repository cards | Who assigns work; accepted source update vs outstanding request, delay and dispatch error. Label what Resync requests. Explain held history, unknown discrepancies, observed vs recommended vs supported CLI versions. A recommendation alone doesn't imply a downgrade. |
 | Access, Policy, Rules | Actor, scope and permissions before fingerprints; required floors vs optional guarantees and consequences; operational defaults, units, restrictions and dependency consents. “Unset” must not invent a default. |
 | Attestations | What was reported, by whom, about what and until when. Offer known types plus exact input, preserve unfamiliar types and show raw values safely. |
 | Registry, Instances, Resources, Capacities | Active vs retired scope; distinguish a service from its instances and health reports. Use an example of a shared concurrency limit, separate from a runner limit or system target. |

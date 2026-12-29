@@ -5,11 +5,9 @@
 // administrator's alone) and the discrepancies of a window. Every section is rows Baton holds;
 // a read writes nothing.
 //
-// What is not stored, and so not served: a want as R-BTN-94 words it (the wants of a
-// transaction live in memory until its dispatch is sent — the stamps of what was sent are
-// served under `dispatch`), and a post refused before it was judged (`head-moved`,
-// `stale-observation`, an invalid body) — only an accepted post and a held one leave an event.
-// `not_built` names both.
+// R-BTN-94: sync_wanted_at is the first outstanding request, distinct from the
+// snapshot's receipt and the dispatch stamps. A post refused before it was judged
+// (head-moved, stale-observation, invalid body) leaves no post event.
 import { windowOf } from './window';
 import { OBSERVATION_TTL_MS } from '../observations';
 import { DISCREPANCY_WINDOW_MS } from '../history';
@@ -19,6 +17,7 @@ import type { Row } from '../ports';
 import { unpinnedSourceWarning } from '../board';
 import { compareVersions } from '../../shared/versions.mjs';
 import { countAwaitingSnapshot } from '../tickets';
+import { servedClientVersions } from '../http';
 
 /** `?since=` reaches back at most this far (B-201). */
 export const SYNC_SINCE_MAX_MS = 30 * 86_400_000;
@@ -132,11 +131,12 @@ export const SYNC_READS: ReadRoute[] = [
         .map((r) => [r.sub ?? 'unknown', r.n]));
       const refused = rows.find((r) => (r as Record<string, unknown>).kind === 'dispatch-refused') as (Record<string, unknown> & { at: number }) | undefined;
 
-      const recommended = cx.core.instance.recommendedClient();
+      const { min, recommended } = servedClientVersions(cx.config, cx.core.instance.recommendedClient());
       const version = h?.sync_cli_version ?? null;
       return {
         repository,
-        sync_client: { version, recommended, behind: version !== null && compareVersions(version, recommended) < 0, missing_evidence: !!h?.sync_missing_evidence },
+        sync_client: { version, min, recommended, behind: version !== null && compareVersions(version, recommended) < 0, missing_evidence: !!h?.sync_missing_evidence },
+        sync_wanted_at: cx.core.syncWants.wanted(repository).since ?? null,
         head,
         observation: { last: h?.observation ?? 0, last_handed_out: h?.last_handed_out ?? 0, outstanding },
         last_post,
@@ -160,7 +160,7 @@ export const SYNC_READS: ReadRoute[] = [
         ...(administrator ? { scope_findings: cx.core.scope.openFindings(repository) } : {}),
         discrepancies: { since, until, by_kind, rows, truncated: events.length > DISCREPANCY_ROWS_MAX },
         allowed: allowedOf(call, { syncWorkflow: !!repo.sync_workflow, shadow: mode.mode === 'shadow', held: waiting, adoptions: adoptions?.length ?? 0 }),
-        not_built: { wants: 'R-BTN-94', refused_posts: 'B-201', force_resync: 'R-BTN-11', owner_session: 'B-76' },
+        not_built: { refused_posts: 'B-201', force_resync: 'R-BTN-11', owner_session: 'B-76' },
         server_time: now,
       };
     },

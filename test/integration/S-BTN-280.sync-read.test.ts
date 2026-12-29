@@ -40,7 +40,10 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     expect(res.json.observation).toEqual({ last: res.json.head.observation, last_handed_out: res.json.head.observation, outstanding: null });
     expect(res.json.last_post).toEqual({ at: T0, sha: f.git.head, accepted: true });
     expect(res.json.dispatch).toMatchObject({ sync_workflow: expect.any(String), last_resync_request_at: null, last_refusal: null });
-    expect(res.json.not_built).toMatchObject({ wants: 'R-BTN-94', force_resync: 'R-BTN-11' });
+    expect(res.json.not_built).toMatchObject({ force_resync: 'R-BTN-11' });
+    // Both hosts exercise the enforced TEST_MIN_CLIENT from vitest.config.ts.
+    expect(res.json.sync_client).toMatchObject({ min: '0.1.4', recommended: '0.1.5' });
+    expect(res.json.sync_wanted_at).toBeNull();
     // A sync takes a number and has not posted: it is outstanding, with its age.
     const taken = (await (await syncCall('/v1/sync/observation', {})).json()) as { observation: number };
     await setClock(T0 + 3 * MIN);
@@ -51,6 +54,20 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     // ops has never posted, and has not cut over.
     const ops = (await readSession(f.cookie, '/v1/repositories/ops/sync')).json;
     expect([ops.head, ops.mode, ops.last_post, ops.held]).toEqual([null, { mode: 'shadow', cutover_at: null }, null, []]);
+  });
+
+  it('S-BTN-281: the first outstanding request is scoped to its repository and independent of the snapshot time', async () => {
+    await setClock(T0 + MIN);
+    await withCore(c => c.store.transaction(() => c.syncWants.request('docs')));
+    await setClock(T0 + 32 * MIN);
+    await withCore(c => c.store.transaction(() => c.syncWants.request('docs')));
+    const data = (await readSession(f.cookie, PATH)).json;
+    expect(data.sync_wanted_at).toBe(T0 + MIN);
+    expect(data.diagnostics.sync_late[0].wanted_at).toBe(data.sync_wanted_at);
+    expect(data.head.received_at).toBe(T0);
+    expect((await readSession(f.cookie, '/v1/repositories/ops/sync')).json.sync_wanted_at).toBeNull();
+    await f.git.post();
+    expect((await readSession(f.cookie, PATH)).json.sync_wanted_at).toBeNull();
   });
 
   it('a force post is held: it is listed with its auto-accept time and the last post reads refused', async () => {

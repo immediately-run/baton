@@ -12,7 +12,8 @@ import { shortSha } from '../../lib/format';
 import { ExtLink, forgeHref } from '../../lib/links';
 import { Text } from '../../lib/Text';
 import type { RepoRow } from '../../lib/types';
-import { Badge, Band, Card, Cards, CliLine, Empty, PageHeader, RelTime } from '../../lib/ui';
+import { Badge, Band, Card, Cards, CliLine, Empty, PageHeader } from '../../lib/ui';
+import { AcceptedUpdate, Allocation } from '../sync/SyncStatus';
 import type { ScreenProps } from '../contract';
 
 const needs = (r: RepoRow) => (typeof r.needs_you === 'number' ? r.needs_you : 0);
@@ -24,6 +25,7 @@ export function orderRepositories(rows: readonly RepoRow[]): RepoRow[] {
 
 function RepositoryCard({ row }: { row: RepoRow }) {
   const board = pathOrNull('repository/board', { repository: row.id });
+  const sync = pathOrNull('repository/sync', { repository: row.id });
   const to = overviewLinks(row.id);
   const forge = forgeHref(row.web_base);
   const path = row.github ?? row.id;
@@ -32,7 +34,7 @@ function RepositoryCard({ row }: { row: RepoRow }) {
     <Card
       className="repo-card"
       title={board ? <Link to={board}><Text value={row.id} /></Link> : <Text value={row.id} />}
-      aside={isShadow(row) ? <Badge title="Git holds this repository’s claims; Baton records them.">SHADOW</Badge> : <Badge tone="ok"><Text value={row.mode ?? '—'} /></Badge>}
+      aside={isShadow(row) ? <Badge>SHADOW</Badge> : row.mode === 'cut-over' ? <Badge tone="ok">cut-over</Badge> : null}
     >
       <p className="repo-forge">
         {forge ? <ExtLink href={forge} showHost><Text mono value={path} /></ExtLink> : <Text mono value={path} />}
@@ -45,7 +47,10 @@ function RepositoryCard({ row }: { row: RepoRow }) {
         <Link to={to.inbox} className={needs(row) > 0 ? 'strip-needs' : undefined}>{NEEDS_LABEL} <CountText n={row.needs_you} /></Link>
       </p>
       <dl className="kv repo-kv">
-        <div className="kv-row"><dt>head</dt><dd>{row.head ? <><Text mono value={shortSha(row.head.sha)} />{row.head.received_at != null ? <> · <RelTime at={row.head.received_at} /></> : null}</> : <span className="mut">no board received yet</span>}</dd></div>
+        <div className="kv-row"><dt>Assignments</dt><dd><Allocation mode={row.mode} /></dd></div>
+        <div className="kv-row"><dt>Source update</dt>
+          <dd><AcceptedUpdate head={row.head} />{row.head?.sha && <> · <Text mono value={shortSha(row.head.sha)} /></>}
+            {sync && <> · <Link to={sync} className="sync-link">Sync for <Text value={row.id} /></Link></>}</dd></div>
         <div className="kv-row"><dt>runners</dt><dd><CountText n={row.runners_alive} /> alive of <CountText n={row.runners_total} /></dd></div>
         <div className="kv-row"><dt>courses</dt><dd>{courses.length ? courses.map((id, i) => <span key={id}>{i ? ', ' : ''}<Text mono value={id} /></span>) : <span className="mut">none</span>}</dd></div>
       </dl>

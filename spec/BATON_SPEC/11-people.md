@@ -829,6 +829,23 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
+  Repository cards and Sync date the accepted source update by `head.received_at` for
+  the current commit. A repeat post of the same commit can leave this time unchanged.
+  Cards link to Sync using the repository list alone (S-BTN-464). Both views say who
+  assigns work: Git in `shadow` mode, Baton in `cut-over`. An absent or unfamiliar mode
+  gets no badge and leaves the allocator unknown.
+
+  Sync (S-BTN-281) separates that update from the first outstanding request
+  (`sync_wanted_at`, R-BTN-94), a delay (`diagnostics.sync_late`), the outstanding
+  observation number (R-BTN-62) and the last dispatch refusal in the selected window.
+  Name the refused workflow when known. Resync (`repo.resync`) requests the sync
+  workflow; it cannot force acceptance. Explain held history, distinguish accepted
+  posts from pending ones and retain exact commits and counters. Identify discrepancies
+  without a known kind or comparison by event and time. Missing evidence stays unknown.
+  Compare the observed sync CLI (`sync_client.version`) independently with the enforced
+  minimum (`min`) and advisory `recommended` using R-BTN-197. A higher observed version
+  needs no downgrade to match a recommendation.
+
   Conditions presents the R-BTN-163 list as an inbox (S-BTN-455). It groups open entries by
   severity, kind and whether the current session can act, another route or role is needed,
   there is no action to take, or the authority is unknown. Classification uses the reads,

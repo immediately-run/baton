@@ -19,6 +19,25 @@ afterEach(() => {
 const serve = (list: ReturnType<typeof repoList>) => mockFetch({ '/v1/repositories': list, '/v1/actions': { actions: [] } });
 
 describe('the root screen (B-208 item 1)', () => {
+  it('S-BTN-464: links each accepted update to Sync and explains only known assignment modes', async () => {
+    const { calls } = serve(repoList([
+      repoRow('docs', { mode: 'cut-over', head: { sha: 'cafebabe', received_at: Date.now() - 120_000 } }),
+      repoRow('ops', { mode: 'shadow', head: null }),
+      repoRow('other', { mode: undefined, head: { sha: 'abcdef00', received_at: null } }),
+    ]));
+    renderApp('/');
+    const sync = await screen.findByRole('link', { name: 'Sync for docs' });
+    expect(sync.getAttribute('href')).toBe('/repositories/docs/sync');
+    expect(sync.closest('.repo-card')?.textContent).toContain('Accepted 2 min ago · cafebabe');
+    expect(screen.getByText('Baton assigns work.')).toBeDefined();
+    expect(screen.getByText('Git assigns work. Baton records assignments.')).toBeDefined();
+    expect(screen.getByText(/No source update accepted yet/)).toBeDefined();
+    const unknown = screen.getByRole('link', { name: 'Sync for other' }).closest('.repo-card')!;
+    expect(unknown.querySelector('.badge')).toBeNull();
+    expect(unknown.textContent).toContain('Assignment mode unknown');
+    expect(unknown.textContent).toContain('Acceptance time unknown');
+    expect(calls.some(c => c.path.endsWith('/sync'))).toBe(false);
+  });
   it('orders by needs_you descending, then id', () => {
     const rows = [repoRow('b', { needs_you: 0 }), repoRow('c', { needs_you: 3 }), repoRow('a', { needs_you: 0 }), repoRow('d', { needs_you: 3 })];
     expect(orderRepositories(rows).map((r) => r.id)).toEqual(['c', 'd', 'a', 'b']);
