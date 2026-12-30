@@ -987,18 +987,28 @@ Designs for this section that are not built are on the proposal page
     commit to `baton-request/<ID>` (R-BTN-190) and opens a PR from it with the caller's forge
     credential; with no credential, on a `git` forge, or on any other refusal it reports git's
     own words and exits non-zero. It refuses a course `.baton/baton.json` does not list.
-  - **The agent command.** A leg's stub runs the config repository's `.baton/baton.json` `agent_command`,
-    else the command of the harness `baton runner start --harness` names. The runner passes it
-    to every executor in `brief` (R-BTN-107). The command names the harness and its arguments,
+  - **The agent command.** By default a standard stub uses the snapshot's `.baton/baton.json`
+    `agent_command`, or the runner's selected `--harness` command when the arena names none.
+    The runner host alone can opt in with `--host-harness`: compatible stubs then use the host's
+    selected harness command instead, and do not use the repository's `agent_wrapper`. The
+    runner withholds courses whose runner stubs do not advertise support and rechecks the
+    launcher at the claim's snapshot before launch. The marker attests to the launcher, not to
+    a custom `run` override; an override is trusted to honor the setting by delegating agent
+    launches to `standard(ctx)` or using the host command itself. The runner reports the selected
+    host harness or `snapshot-dependent` at startup and in the heartbeat's `profile.harness`.
+    It passes the host command to the executor in `brief` (R-BTN-107). The command names the
+    harness and its arguments,
     not a model: the course chooses a leg's inference needs (R-BTN-121), and the runner's
     executor resolves them to a model. A `--model` in the command is a fallback, used only by an
     executor that resolves no needs. An arena's `agent_wrapper` — or
     `BATON_AGENT_WRAPPER` in the leg's environment, which wins — is one more command whose
     words precede the agent's; Baton builds nothing in its place.
-    A `reads_only` leg instead uses the restricted invocation in R-BTN-183.
+    A `reads_only` leg instead uses the restricted invocation in R-BTN-183. A host override
+    that cannot run such a leg (Codex) does not offer a course containing one, and rechecks at launch.
     - The spawn has no shell: each command string splits into words as `sh` would, with no
-      substitutions, and runs with the ticket id, the leg and the checkout appended. Stdin is
-      closed; stdout and stderr are captured.
+      substitutions, and normally runs with the ticket id, the leg and the checkout appended.
+      `codex exec` takes a single prompt, so it receives the context as `BATON_TICKET_ID`,
+      `BATON_LEG` and `BATON_CHECKOUT` instead. Stdin is closed; stdout and stderr are captured.
     - The environment carries `BATON_COURSE`, `BATON_LEG`, `BATON_TICKET_FILE` and
       `BATON_INSTRUCTIONS` (the leg's instruction file at the claim's snapshot), and
       `BATON_ANSWER` on a leg whose result depends on the agent's answer.

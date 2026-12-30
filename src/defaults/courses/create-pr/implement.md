@@ -6,16 +6,17 @@ for the ticket is open (as a draft if your change still fails checks) and its ch
 A checked dependency verdict (below) instead ends this leg without a work branch or implementation
 PR. Baton's closing marker, when needed, is written for you after you return; do not write it.
 
-The model you run on is the repository's own choice (§6.10, R-BTN-131): the stub runs this
-repository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no
-advice about a model, a key or a route. A repository whose leg picks its model at run time
+By default the stub uses this repository's `agent_command`; a runner host can opt into its
+own harness (R-BTN-131). Baton delivers no advice about a model, a key or a route.
+A repository whose leg picks its model at run time
 writes a leg override that reads its own configuration. If the model or a provider key the
 command needs is unusable, say so in your final output and carry on with what works — not by
 declaring a capability you no longer hold.
 
 > **How the stub runs you** — Baton's contract for the `agent_command` author: your command
 > line splits into words as `sh` would (quotes honoured, no substitutions) and executes
-> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.
+> **without a shell**, normally with the ticket id, the leg and the checkout appended as
+> arguments. Codex receives those as `BATON_TICKET_ID`, `BATON_LEG` and `BATON_CHECKOUT`.
 > Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are
 > captured pipes, and the course reads stdout's last line. Your process's exit **is** your
 > completion: a harness that is a client of a background service must keep its session in

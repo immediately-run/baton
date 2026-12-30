@@ -1,4 +1,5 @@
 import { protocolStamp } from '../shared/protocol.mjs';
+import { HOST_HARNESS_MARKER } from '../runner/protocolStamp.mjs';
 import { legProtocolIds, protocolSchemaResolver, withProtocolNeeds } from './protocol-needs';
 import { courseSchemas } from './sync';
 // Build standalone leg modules and ejected defaults (R-BTN-131), for init and for npm pack.
@@ -172,7 +173,7 @@ export const runnerLegs = (b: BuiltIn): string[] =>
 /** The source bytes init writes and --check expects: build from this checkout, or read the
  * published package's prebuilt copy. Never load the repository's own stub to compare it. */
 export async function stubBytes(b: BuiltIn, leg: string): Promise<Buffer> {
-  return fromSource() ? Buffer.concat([Buffer.from(protocolStamp(legProtocolIds(b.id, leg))), await bundleSource(stubSource(b, leg))])
+  return fromSource() ? Buffer.concat([Buffer.from(protocolStamp(legProtocolIds(b.id, leg)) + HOST_HARNESS_MARKER + '\n'), await bundleSource(stubSource(b, leg))])
     : readFileSync(prebuilt('stubs', b.id, `${leg}.mjs`));
 }
 

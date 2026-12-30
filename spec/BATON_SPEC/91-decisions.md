@@ -134,7 +134,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a scheduling version that telemetry does not move, a per-runner in-memory memo of "nothing eligible" bounded by a clock deadline, indexed matching sets and one rebuildable candidate projection, over a runner-by-ticket eligibility matrix or stored dashboard copies (R-BTN-196, R-BTN-61).
 - Chose sessions that report moves to their runner over sessions holding a claim credential (R-BTN-106).
 - Chose one executor seam, a versioned module the runner's host picks, over a closed list of isolation modes or an arena-selected hook (R-BTN-107).
-- Chose a leg's agent command as the first present of the arena's per-leg setting, the course's per-leg `agent_command`, the arena's top-level `agent_command` and the `--harness` fill (R-BTN-131).
+- Chose to let the runner host opt in to its own harness over the arena command, preserving the arena-first default (R-BTN-131).
 - Chose a runner that refreshes a filling session under the same claim over losing the lease (R-BTN-123).
 - Chose stopping a leg through the authenticated release path over control from a viewer's stream (R-BTN-119).
 - Chose a noun-verb CLI renamed outright over aliases, in one tree whose help is generated from the registry's command table (R-BTN-127).
