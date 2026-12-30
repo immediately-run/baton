@@ -1,0 +1,82 @@
+---
+id: B-781
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-781 — Use step pages in the Sessions specification and scenario
+depends_on: []
+parent: B-721
+order: 1085
+project: baton-ui-v2
+description: Align the Sessions row and S-BTN-300 with the dashboard and CLI wording reviewed on B-721.
+repos: [baton]
+---
+
+The [round 5 finding](https://github.com/immediately-run/baton/pull/1109#discussion_r5094881727)
+on [B-721](B-721.mdx) remained open in
+[round 6](https://github.com/immediately-run/baton/pull/1109#discussion_r5096445255)
+and [round 7](https://github.com/immediately-run/baton/pull/1109#discussion_r5098592485).
+The [Sessions header on B-721](https://github.com/immediately-run/baton/blob/3fe4e21bca943ad260d7030fe39cc9a30895e317/src/dashboard/screens/tenant/TenantScreens.tsx#L505)
+describes links to a running step. The Sessions row in
+§11.4 and its scenario still call these “leg pages”.
+
+**Depends on:** none.
+
+**Spec:** [Sessions in §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4),
+[operator vocabulary in §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3)
+and [S-BTN-300](../spec/scenarios/S-BTN-300.md).
+
+The cited sign-in rule also covers work outside this wording change:
+
+**Not needed:** B-46 — Sign-in confirmation is unchanged.
+
+**Not needed:** B-204 — The existing Sessions view already has the label on B-721.
+
+**Not needed:** B-76 — The correction applies to the roles already served.
+
+**Not needed:** B-338 — It adds no member permissions.
+
+**Not needed:** B-333 — The operator join screen is separate from Sessions.
+
+**Not needed:** B-483 — It describes existing sign-ins regardless of their provider.
+
+**Not needed:** B-484 — Repository roster checks are unchanged.
+
+**Not needed:** B-485 — Person-held claims are outside the Sessions list.
+
+**Not needed:** B-73 — The dashboard description does not involve MCP authorization.
+
+### What to build
+
+1. Use “step pages” in the Sessions row and S-BTN-300. Keep the distinction
+   between dashboard sign-ins, runner sessions and links to running steps.
+2. Check both descriptions against the Sessions header and its assertion
+   in `test/ui/tenant.test.tsx`. Keep the existing mapping of public
+   “step” to implementation `leg` and the executable CLI spelling.
+
+### Trust
+
+This is a documentation correction. Use the existing local fixtures.
+Do not change credentials, sign-in or link visibility, or session data.
+
+### Invariants
+
+[R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4): keep the Sessions
+read, fields and access rules unchanged. Retain `admin.session.list`,
+`key_fingerprint` and all machine identifiers.
+
+### Exit criteria
+
+- [ ] The Sessions row and its scenario use the dashboard term “step”.
+      Neither describes a running step as a dashboard sign-in.
+- [ ] The Sessions UI test, `npm run check:spec` and `npm run check:wiki`
+      pass. The diff changes only the Sessions descriptions.
+
+**Tests:** [S-BTN-300](../spec/scenarios/S-BTN-300.md) and the existing
+Sessions test in `test/ui/tenant.test.tsx`.
+
+## Status
+
+_filed 2026-12-30._
