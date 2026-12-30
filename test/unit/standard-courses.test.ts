@@ -1,6 +1,6 @@
 import { ESLint } from 'eslint';
 import { vi } from 'vitest';
-import { PROTOCOL, protocolCapability, protocolStamp, runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, protocolCapability, protocolStamp, readProtocolStamp, runnerProtocolCapabilities, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { STD } from '../../src/shared/std.mjs';
 import { checkHeartbeat, isProtocolEntry } from '../../src/core/validate';
 import { legProtocolIds, protocolNeeds } from '../../src/defaults/protocol-needs';
@@ -28,7 +28,7 @@ import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testC
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
-import { OWN_CREATE_PR_INSTRUCTIONS, stubSource, writeStandardSources } from '../../src/defaults/stubs';
+import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, stubSource, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
 import { REFUSAL_CLASSES } from '../../src/shared/refusals';
@@ -629,6 +629,20 @@ const factOf = (reviews: PrFact['reviews'], pushes: number[]): PrFact => ({
 
 
 describe('S-BTN-383: standard protocol', () => {
+  it('lets create-pr fix start on replay and offline without a claim offer', () => {
+    const ids = legProtocolIds('create-pr', 'fix');
+    expect(unsupportedProtocol(ids, 'replay')).toBeUndefined();
+    expect(unsupportedProtocol(ids, 'offline')).toBeUndefined();
+  });
+
+  it('stamps create-pr fix with an optional offer but keeps the runner capability', async () => {
+    const bytes = await stubBytes(builtIn('create-pr')!, 'fix');
+    const stamp = readProtocolStamp(bytes.toString('utf8', 0, bytes.indexOf(10)));
+    expect(stamp).toContain('?ctx:claim.offered_leg@1');
+    expect(stamp).not.toContain('ctx:claim.offered_leg@1');
+    expect(CREATE_PR_COURSE.legs.fix.requires.capabilities).toContain('runner:ctx:claim-offered-leg.1');
+  });
+
   it('enumerates the std registry, with unique legal capability names for both readers', () => {
     const entries = Object.values(PROTOCOL);
     expect(entries.filter((e) => e.kind === 'std').map((e) => e.id).sort()).toEqual(Object.keys(STD).sort());
