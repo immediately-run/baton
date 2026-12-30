@@ -27,6 +27,7 @@ import { defaultBranch } from './request';
 import { ownRepositoryId } from './remote-slug';
 import { builtIn, DEFAULT_COURSE } from './courses';
 import { holderRefusal, readDoneTickets, readTicketPosition, readTicketStatuses, Undetermined, type BatonPosition } from './tickets-baton';
+import { COORDINATOR_PROTOCOL, coordinatorHeaders } from './coordinator';
 import { batonCoordinates } from './dibber';
 import { batonTarget, nextMain } from './sequences';
 
@@ -603,13 +604,16 @@ export async function ticketsMain(argv: string[], io: TicketsIo = {}): Promise<n
       else ids.push(arg);
     }
     if (!coordinator) throw new Error('baton tickets status --coordinator [<id>…] [-i KEY] [--url URL]');
+    const headers = coordinatorHeaders();
+    const protocol = COORDINATOR_PROTOCOL;
     if (!ids.length) {
-      log('{"tickets":{}}');
+      log(JSON.stringify({ protocol, tickets: {} }));
       return 0;
     }
     const target = batonTarget(at.root ?? process.cwd(), at);
     if (!target.keyFile || !target.repository) throw new Error('tickets status needs a Baton repository and a key (-i KEY or BATON_KEY_FILE)');
-    log(JSON.stringify(await readTicketStatuses({ ...target, keyFile: target.keyFile, repository: target.repository, fetchImpl: at.fetchImpl }, ids)));
+    const status = await readTicketStatuses({ ...target, keyFile: target.keyFile, repository: target.repository, headers, fetchImpl: at.fetchImpl }, ids);
+    log(JSON.stringify({ protocol, ...status }));
     return 0;
   }
   // B-176 (R-BTN-199): the sequence numbers, for a PR author, an agent and Dibber's coordinator.
