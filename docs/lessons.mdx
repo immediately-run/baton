@@ -1406,3 +1406,16 @@ The [ticket read](https://github.com/immediately-run/baton/blob/0e56db5af23ab5b1
 gets its last activity from the runner, so the timestamp alone cannot
 establish that a particular review is progressing. We checked the run
 history and left the active lease intact.
+
+## 2026-12-30 — An interrupted review close had no deadline
+
+**Check the step deadline separately from the runner lease.** On bering,
+the [B-724 verdict](https://github.com/immediately-run/baton/pull/1111#issuecomment-8200167504)
+reached GitHub at 21:17:30 UTC. The sandbox connection ended before `close`
+returned its result. At 21:17:40 the runner logged `claim 5325 is parked
+at close; no recoverable completion`. Its heartbeats kept renewing the
+lease. [Review had no time limit](https://github.com/immediately-run/baton/blob/82f6f4a4a103a8d79296d69c8df3505296a47771/.baton/courses/create-pr/course.json#L125-L153),
+and [the 40-minute allowance](https://github.com/immediately-run/baton/blob/82f6f4a4a103a8d79296d69c8df3505296a47771/src/core/claims.ts#L4186-L4192)
+only resets an existing deadline. An owner stop ended the claim at
+08:06:49 UTC (event 235514). We matched the archived call to the review
+and left the published verdict intact.
