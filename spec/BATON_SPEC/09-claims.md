@@ -10,6 +10,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.1 The lock and claiming
 
+Publisher operation receipts (R-BTN-377) are separate from claims and do not renew them or
+replace the sender's fence (R-BTN-6).
+
 - **R-BTN-4 (the lock).** `status: partly B-352 B-580 B-582` At most one `active` claim per ticket, enforced by a partial unique
   index. A claim holds one ticket through a run of its legs. A new runner's claim must fit both
   ceilings, each counting active claims across every arena (a session claim fits R-BTN-372's

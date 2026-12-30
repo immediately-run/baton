@@ -1,0 +1,51 @@
+---
+id: B-751
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-751 — Validate the publication policy and input contract of a course call
+description: A team can allow editable child tickets or require a single tracker issue. The choice has to be known before any source write.
+depends_on: []
+project: baton
+---
+
+**Depends on:** none.
+
+**Spec:** [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Decisions before implementation](../spec/proposals/production-delivery.md#before-implementation), [Approval by version](../spec/proposals/ticket-ownership.md#approval-under-protected). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A team can allow editable child tickets or require a single tracker issue. The choice has to be known before any source write.
+
+### What to build
+
+1. Specify and implement a pure versioned declaration and validator for the calling leg and the arena restriction. Keep source-first as the compatibility path. Define the matrix for source creation, internal creation, later publication and inherited prohibitions.
+2. Define the canonical input descriptor: target course and version, approved fields, parent brief version, authorized reader reference and content digest. Validate typed inputs against the ordinary course signature.
+3. Include fixtures for policy changes, file-merge requirements and record-on-failure. Reject conflicting combinations before effects. Leave storage, dispatch and admission to their separate builders; do not enable internal calls yet.
+
+### Trust
+
+Policy comes from Baton. A ticket cannot choose permissions, a reader endpoint or a credential. Only bounded references and digests belong in Baton.
+
+### Invariants
+
+The same [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) contract serves direct and nested starts. [R-BTN-98](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) leaves source access outside core.
+
+### Tests
+
+Add `S-BTN-487` — validate the publication policy and input contract of a course call. Use disposable fixtures.
+
+- Table-test every allowed and refused combination, including an internal caller whose ancestor forbids descendant publication. A legacy declaration still means source-first.
+- Changing the course, content version, slot order or digest changes the approved input. Malformed or oversized descriptors are refused.
+
+### Exit criteria
+
+- [ ] The contract, reference fixtures and pure validator agree, and no existing course gains a new creation path.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

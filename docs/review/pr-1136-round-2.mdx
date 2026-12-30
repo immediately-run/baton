@@ -1,0 +1,17 @@
+---
+title: "PR #1136: software factory scope, round 2"
+description: "Settle calls even when children finish early and identify the cloud executors as proposed."
+---
+
+[Independent Astra review](https://github.com/immediately-run/baton/pull/1136#issuecomment-8221139395)
+of `b178c1a3fbd416cd605881c9f54e6b0f7d3f1556` against `4712f4eff9ef7f0683e799d8535bc30cb3079202`.
+**Verdict: changes requested.**
+
+1. **Early completion.** A child may close before the parent starts waiting.
+   The [call design](../../spec/proposals/conditions.md#sec-3) now checks the
+   invocation's children when the wait begins and on subsequent changes.
+   The recovery checks and proposed S-BTN-132 cover withdrawal before entry
+   and a later sync that must leave the single settlement intact.
+2. **Executor status.** The [context refresh proposal](../../spec/proposals/checks-and-executors.md#sec-3),
+   [S-BTN-78](../../spec/scenarios/S-BTN-78.md) and proposed S-BTN-88 now
+   describe the cloud executors as proposed. The pending scenario stays pending.
