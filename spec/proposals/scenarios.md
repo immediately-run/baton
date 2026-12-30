@@ -115,7 +115,7 @@ The design: [conditions](conditions.md). Tickets: B-62, B-65.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
-| S-BTN-132 calls and completion | a call over three `review-pr` children (2 of 3 approve; `lifetime: station`); an epic `plan` call with one child withdrawn; a `spawned` end naming none; a table without a closing `{"of": "all", "closed": true}` entry; a superseded `draft-doc` ticket whose `close-pr` is released mid-run and claimed again | settles on the second approval, the third `superseded` and, `review-pr` naming no `cancel` leg, withdrawn through the outbox at once; `settleCall` agrees; the epic settles `planned` only once all closed; empty end refused; the table refused; the `draft-doc` ticket marked `cancelling` while `close-pr` runs, the second run succeeding on work already done, then withdrawn |
+| S-BTN-132 calls and completion | a call over three `review-pr` children (2 of 3 approve; `lifetime: station`); an epic `plan` call with one child withdrawn, repeated with all children already closed before the wait; a `spawned` end naming none; a table without a closing `{"of": "all", "closed": true}` entry; a superseded `draft-doc` ticket whose `close-pr` is released mid-run and claimed again | settles on the second approval, the third `superseded` and, `review-pr` naming no `cancel` leg, withdrawn through the outbox at once; `settleCall` agrees; the epic settles `planned` only once all closed, immediately on entering the wait in the second case, with one settlement even after another sync; empty end refused; the table refused; the `draft-doc` ticket marked `cancelling` while `close-pr` runs, the second run succeeding on work already done, then withdrawn |
 
 | Gate | Must hold | Proved by |
 |---|---|---|
@@ -202,7 +202,7 @@ Tickets: R3-1260, B-12, B-46.
 | Scenario | Sets up | Expects |
 |---|---|---|
 | S-BTN-53 the doorbell | rings for a cancel and a follow-up; a deploy; a reap; liveness loss; bad upgrades; eviction | one ring then a trailing ring; reconnect with backoff, heartbeat delivery meanwhile; sockets closed; `unauthenticated`, `forbidden`; state recovered |
-| S-BTN-88 a fresh context | `max_context: 0.6`, `max_refreshes: 1` under `builtin` and the shipped `session` and `attached` executors | `builtin` and `session` refresh under the claim, uncounted, the new session `<run_id>.r1`, then suspend; `attached` logs once |
+| S-BTN-88 a fresh context | `max_context: 0.6`, `max_refreshes: 1` under `builtin` and the proposed `session` and `attached` executors | `builtin` and `session` refresh under the claim, uncounted, the new session `<run_id>.r1`, then suspend; `attached` logs once |
 | S-BTN-120 a grant's acceptance | a second grant; claim before accept; revoke; `accept-grant`, `decline-grant`; token keys; re-grant | `not-eligible` (rule 7); pending until accepted; decline back to pending; token keys active; re-grant pending |
 
 | Gate | Must hold | Proved by |

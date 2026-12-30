@@ -1,12 +1,14 @@
 ---
 title: "Proposal — Baton-created tickets: definitions in git, jobs in Baton, payloads in a content store"
-description: "Every ticket lives in Baton; a ticket-source file is optional. One design for every ticket Baton creates — from a person's start, a trigger or an occurrence. A parent defined in git (a ticket, or the arena's configuration) declares a trigger — a schedule, an HTTP request, a broker message, a person's start — and each firing is a job Baton creates, with its input in a content store Baton points to and never holds. Every trigger key ends with exactly one final outcome, and every bound is set from the start."
+description: "Tickets created from starts, triggers, issue occurrences and course calls. A delivery course can call create-pr without requiring a second issue in the tracker."
 ---
 # Proposal — Baton-created tickets: definitions in git, jobs in Baton, payloads in a content store
 
 **Status:** scheduled — [B-508](../../tickets/B-508.mdx), [B-509](../../tickets/B-509.mdx), [B-510](../../tickets/B-510.mdx), [B-511](../../tickets/B-511.mdx)
 
-The owner decided §12 on 2026-12-04. When built, its parts join:
+The original decisions are in §12. The proposed extension for
+[children created by a course call](#sec-4-5) has no implementation ticket yet.
+When built, the designs join:
 - [BATON_SPEC §4](../BATON_SPEC/04-tickets-syncs-board.md#sec-4) (tickets and the ticket source);
 - [§5](../BATON_SPEC/05-courses.md#sec-5) (the selector, R-BTN-205; outputs, R-BTN-82);
 - [§6.5](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) (waiting for a time, R-BTN-89);
@@ -72,8 +74,10 @@ of truth, and a newer change in the ticket source or git updates it at the next 
   default branch. An hourly canary is 24 commits a day per repository, each a sync and a CI run.
 - **Tickets Baton must start itself.** The issues proposal's episodes start when an error happens,
   which may be when the ticket source cannot be reached.
-- **Work that is not code.** A webhook, a message on a queue, a person pressing "start": each is a
-  unit of work that should run on a course, under leases and rules, without a file in git.
+- **Factory checks.** A deployment notification can start a verification job without
+  writing another file in git.
+- **One request, several courses.** A team may want a single Linear issue for a
+  delivery even when the work needs a separate `create-pr` ticket in Baton.
 
 ## 2. Principles
 
@@ -99,9 +103,10 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 
 | Term | Meaning |
 |---|---|
-| **Baton-created ticket** | A ticket Baton creates — from a person's start (`course.start`, the ticket-ownership proposal), a trigger (§5) or an occurrence (the issues proposal) — with no ticket-source file unless its course's `record` asks for one (§4.2). |
+| **Baton-created ticket** | A ticket Baton creates from a start (`course.start`), a trigger (§5), an issue occurrence or a course call (§4.5). Its ticket-source record is optional. |
+| **Called child** | A ticket created by a course call. Its parent is the invoking ticket (R-BTN-86). The child may itself invoke another course. |
 | **file** | A ticket's file or record in the ticket source (R-BTN-74). Optional for a Baton-created ticket. |
-| **parent** | A definition, in git, of a trigger and the jobs it makes (§5). It is a ticket in the ticket source, or an **arena parent**, which the arena's `.baton/baton.json` declares (§5.1). |
+| **trigger parent** | In the trigger sections, “parent” means the definition of a trigger and the jobs it makes (§5). It is a ticket in the ticket source, or an **arena parent** declared in `.baton/baton.json` (§5.1). |
 | **job** | A Baton-created child of a parent (R-BTN-86): one firing. ("Run" stays core's word for one execution of a leg, R-BTN-63.) |
 | **trigger** | What starts a job: a fire time, an HTTP request, a broker message, or a person's start (§5.2). |
 | **trigger key** | The idempotency key of one trigger, scoped to its parent and source (§5.3). |
@@ -123,13 +128,16 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
 ### 4.1 Created and owned by Baton
 
 - **Created by Baton** in one transaction, from a person's start (`course.start`, the
-  ticket-ownership proposal), a trigger (§5) or an occurrence (the issues proposal).
-- **One idempotency key.** Every request that creates one carries `key`, the caller's, which Baton
-  keeps with the digest of the request's body: a start's for 24 hours, scoped to its caller; a
+  ticket-ownership proposal), a trigger (§5), an occurrence (the issues proposal)
+  or a call requesting an internal child (§4.5). For a called child, §4.5 supplies
+  the key, admission, input and evidence rules.
+- **One idempotency key.** For a call, Baton derives the key from the invocation
+  and child slot (§4.5). For starts and triggers, Baton keeps the caller's `key`
+  with the digest of the request's body: a start's for 24 hours, scoped to its caller; a
   trigger's for its parent's `key_window`, scoped to its parent and source (§5.3). The same key
   with the same digest answers the first outcome and creates nothing; with another digest it is
   `refused: key-conflict`, never a `duplicate`.
-- **Ids.** A start's ticket takes the arena's next id (R-BTN-199). A job's id is the parent's id, `.j` and the job's number, for example
+- **Ids.** A start or called child takes the arena's next ticket id (R-BTN-199). A job's id is the parent's id, `.j` and the job's number, for example
   `B-50.j12`. When that would pass the ticket-id rule's 64 characters (§12.3), the id is the
   parent's id cut to 40 characters, `_`, the first 8 hex characters of the parent id's SHA-256,
   then `.j<n>`, which leaves 13 digits for `n`. Every character is one the rule admits.
@@ -143,7 +151,8 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   and is not a ticket Baton created, with `refused: reserved-id`; a recorded file (§4.2)
   is posted under its own id. A migration lists any existing ids of that form for the owner
   before the rule is enforced.
-- **Claimable when created.** Baton has seen it from the transaction that creates it, so R-BTN-5's
+- **Known when created.** Creation does not bypass approval or any claim gate.
+  Baton has seen it from the transaction that creates it, so R-BTN-5's
   "a ticket Baton has not seen cannot be claimed" holds without a board post: a claim of it is not
   refused `unknown-ticket` (§9.1), and the runner does not release it `stale-board` for a missing
   file.
@@ -154,7 +163,7 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
 - **A start's text.** A start also carries its title and description, at most 1,024 Unicode code
   points together, which Baton holds until a post shows the ticket's file, or, with no file, until
   the ticket is closed: the one exception to R-BTN-33 (the ticket-ownership proposal's decision 10).
-- **What a runner reads.** Until a post shows its file, a Baton-created ticket is read from
+- **What a runner reads.** For a called child see §4.5. Otherwise, until a post shows its file, a Baton-created ticket is read from
   Baton's record, not through the ticket source's `read` (R-BTN-74): its start text, the parent's
   body (from the parent's file at the claim's snapshot; none for an arena parent) and its fields.
   Its claim response names no `path` and carries that record; the leg's stub writes it as the
@@ -178,6 +187,9 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   8): a snapshot that moves its version under a claim logs and rings `ticket.changed` to the holder.
 
 ### 4.2 Its file is optional, and nothing waits for it
+
+For a course call, §4.5 determines whether a child may have a source record.
+An internal child must never trigger the writer or an overdue-file condition.
 
 - **When a file is written.** A course may declare
   `"record": "never" | "on-failure" | "always"` (default `never`). A start's course that wants the
@@ -240,7 +252,8 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   effects where it can find them again.
 - **Export.** R-BTN-88 gains these sections:
   - `created_tickets`: Baton-created tickets with their history, pointers, and start text where
-    Baton still holds it;
+    Baton still holds it; for calls, include the invocation, input digest, child
+    identity, publication policy and settlement, including after child closure;
   - `trigger_keys`: keys within their window, with digest and final outcome;
   - `fire_lists`;
   - `trigger_outcomes`;
@@ -248,22 +261,99 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
 
   An import restores them, so a broker's redelivery after a move is still a `duplicate`.
 
+### 4.5 Children created by a course call
+
+The [delivery course](production-delivery.md) illustrates the fourth creation
+path. A Linear issue asks for a checkout fix. The delivery ticket stays on its
+course while a child runs `create-pr`. The child has a Baton id, its own claims,
+branch, PR and history. The caller waits without a claim, then verifies what
+landed before deployment. The parent stays open through production checks.
+
+**Choose one creation path before starting work.** The arena's policy and the
+calling course must agree on whether to publish a child. Pin that choice to the
+invocation. A caller cannot turn off a required publication or approval.
+An internal ticket can make a further call under the same rules. Evaluate the
+publication constraints on every call, preserving any prohibition on publishing
+the request's descendants. The absence of a tracker record for the caller does
+not change the called course's signature.
+
+| Path | Who creates the child | What a later sync does |
+|---|---|---|
+| Source first, e.g. an editable Dibber child | The spawning leg files it through the ticket source as in the [call design](conditions.md#sec-3). | Imports the child and reads later edits under the usual source rules. |
+| Baton only, e.g. a Linear project that forbids subissues | Baton creates the child when it accepts the spawning leg's end. No tracker write, even on failure. | Omission of the child is expected. The parent still syncs normally. |
+
+Reject an incompatible combination before creating anything. For example, an
+internal call cannot satisfy a requirement to publish on failure or a policy
+that requires a human to merge a ticket file. A source outage never switches
+the path. If publication is later authorized separately, bind the record to the
+existing child before applying §4.2. A matching title or an unverified id in a
+tracker issue cannot establish that binding.
+
+**Create once.** The runner proposes the declared inputs. Baton verifies the
+current holder, the parent's position, the permitted `spawns` courses and their
+input contracts, arena limits and creation policy. In the transaction accepting
+the end, record the parent, spawning leg and run, allocate each child, link it to
+that invocation and put the caller at its wait. Reject the whole end on a failed
+check. Never expose a claimable child without the corresponding parent record.
+An internal child is already known; the `spawned-unposted` check for source
+filings cannot drop it.
+
+The identity of a request is the arena, parent ticket, spawning leg, run and
+child slot within that run. Bind the ordered child list and its inputs to a digest.
+After a lost reply, recover the accepted result and child ids before starting
+another run. An authorized replay with the same inputs returns those ids, even
+after a child closes. Different inputs for the same invocation conflict. A
+deliberate new invocation, such as a second PR to correct a regression, gets a
+new run. Retain the binding through the parent's lifetime and any permitted
+replay period. If it can no longer be proved, refuse replay.
+
+**What the child may do.** A call carries the actual initiating actor and driver.
+Admission applies [the approval rules](ticket-ownership.md#approval-under-protected)
+to the child independently. Bind its typed input references and digests, including
+the version of the parent brief, to the approved fields. A runner resolves that
+input through an authorized reader, checks the digest and supplies the usual local
+ticket text. Keep the body outside Baton (R-BTN-33). A later edit to the Linear
+issue cannot silently change the approved work. Missing or changed inputs stop
+the leg until reconciled and approved as required. No child inherits a claim,
+credential or permission to deploy from its parent.
+
+**What settles the call.** The [completion table](conditions.md#sec-3) selects
+only that invocation's children. Apply the same settlement and cancellation rules
+on both paths. A `create-pr` child is ordinary PR work. The forge and sync still
+establish the relevant PR, revision and merge evidence; §4.3's job-output shortcut
+does not apply. If the deployment cannot observe that evidence for an internal
+ticket, block the dependent action. A closed child alone proves no successful
+delivery. Withdrawal, refusal and an already delivered change need explicit
+handling in the calling course.
+
+**Recovery checks for implementation.** Import and withdraw a source-backed child
+before its parent enters the wait. With all children already closed, check that
+the parent settles once on entry without another child event. Exercise a lost end reply, a changed
+parent brief, an omitted child across repeated syncs, a rejected approval and a
+completed PR followed by a failed rollout. Export and restore the invocation and
+child together. After a restore, reconcile the recorded revision with the forge
+before resuming. If the binding or evidence is lost, stop for reconciliation;
+never recreate a PR or repeat a deployment just because the tracker has no child.
+
 ## 5. Parents and triggers
 
-### 5.1 A parent
+### 5.1 A trigger parent
 
-A parent is either:
+A trigger parent is either:
 
-- **a ticket in the ticket source** on a **parent course**; or
+- **a ticket in the ticket source** whose course file declares a trigger; or
 - **an arena parent**: one the arena's `.baton/baton.json` declares under `parents`, with no
   ticket. Its id is the key it is declared under, by the ticket-id rule (§12.3), and Baton refuses a
   board post carrying a ticket with that id, `refused: reserved-id`, as it does a job's
   (§4.1), so its jobs' ids (`<parent id>.j<n>`) never collide. The issues proposal's canary
   parents are arena parents (§11).
 
-A parent course declares `jobs` and no legs. It is validated with the course file (an
-addition to R-BTN-69). R-BTN-111's leg `spawns` is different: it is a leg that files children as
-its work. `jobs` makes Baton-created children from triggers.
+The trigger definition declares `jobs` and has no legs. For a ticket, the kit
+validates this definition in the course file (R-BTN-69). This is what
+[B-508](../../tickets/B-508.mdx) calls a “parent course”. It defines when to
+start work. The course named by `jobs.course` runs that work and may itself
+call other courses subject to §6.4. A course call uses `spawns` (§4.5) and
+needs no trigger definition.
 
 ```json
 "jobs": {
@@ -344,7 +434,7 @@ its work. `jobs` makes Baton-created children from triggers.
     security proposal's part 6 defines it), for that parent only.
   - For `manual`, a person R-BTN-181 admits for the label the trigger declares (an owner, a
     member whose `answers` hold it, R-BTN-204, or a human-only key),
-    `{"kind": "manual", "asks": <label>}` (a label as R-BTN-116's `asks`; a parent course has no
+    `{"kind": "manual", "asks": <label>}` (a label as R-BTN-116's `asks`; a trigger definition has no
     person leg to carry one).
   - Never a delegated key (R-BTN-186), and never a runner that holds a claim.
 - **The answer is the outcome** (§8.4) and, when a job started, its id. Results are never
@@ -434,9 +524,10 @@ receiver that is up but receives nothing.
   model, *Authority and data*), as it does a ticket's body, and an agent leg reads it as untrusted
   text.
 - **Jobs of `http` and `message` parents are marked `origin: external`.** The policy
-  (R-BTN-188) may restrict the courses and runner classes that serve them. Such a job may
-  not file children (R-BTN-86) or send trigger requests unless its course declares
-  `"external_may_spawn": true`. Its chains are bounded by R-BTN-149's generations.
+  (R-BTN-188) may restrict the courses and runner classes that serve them. Such a job
+  needs `"external_may_spawn": true` on its course to file children (R-BTN-86),
+  request internal children (§4.5) or send trigger requests. Its chains are
+  bounded by R-BTN-149's generations.
 
 ## 7. The content store
 
@@ -592,7 +683,7 @@ The parent's page always shows:
 
 ## 11. What this changes
 
-- **R-BTN-69**: a parent course declares `jobs` and no legs (§5.1).
+- **R-BTN-69**: the trigger definition declares `jobs` and no legs (§5.1).
 - **R-BTN-74**: the ticket source holds the files of tickets that have one. A Baton-created ticket may
   have none, and until a post shows one is read from Baton's record, not through `read`, with
   Baton's version (§4.1). One writer, `file(ticket)`, writes the file a course's `record` asks for
@@ -618,14 +709,15 @@ The parent's page always shows:
   registry entries (§5.3, §6).
 - **R-BTN-82, R-BTN-83**: a job's outputs are attested by its holder and digest-checked, not
   confirmed from git (§4.3).
-- **R-BTN-86**: children with no file, created by Baton; an `origin: external` job files none
-  unless its course allows it (§6.4).
+- **R-BTN-86, R-BTN-111, R-BTN-165**: §4.5 extends calls to children with no
+  source record, including their input, reporting and settlement. The restrictions on
+  jobs with `origin: external` apply to both creation paths (§6.4).
 - **R-BTN-87, R-BTN-149**: the envelope counts trigger requests, and a tenant-wide cap, the 1,000
   open jobs answering `refused: capacity`, joins R-BTN-149's per-repository caps (§8). §2.3's
   *Admission*, whose rate limits are not built, gains the front's trigger rates (§8.1).
 - **R-BTN-88**: the new export sections (§4.4).
 - **R-BTN-199**: a per-parent kind, `job-<h>`, which Baton takes itself (§4.1).
-- **R-BTN-205**: a parent course's verdict carries `jobs` beside `wait`, and its `ctx` carries
+- **R-BTN-205**: a schedule selector's verdict carries `jobs` beside `wait`, and its `ctx` carries
   `jobs` (§5.4).
 - **R-BTN-167**: a parent's wait raises no `baton.stalled` (§5.4).
 - **R-BTN-89**: a series becomes a schedule parent, whose jobs
@@ -636,7 +728,7 @@ The parent's page always shows:
   broader topic, so "job" keeps one meaning (§3).
 - **The ruling of 2026-10-15.**
   - Its first half stands in part: Baton computes no schedule, and only compares times with its
-    clock; the cron and time zone are data in git (the parent course or ticket, §5.1), and fire
+    clock; the cron and time zone are data in git (the trigger definition or ticket, §5.1), and fire
     times are computed by the selector. But fire times are no longer written to git: Baton stores
     the selector's list (§5.4).
   - Its second half is replaced: recurring work was to be a series of child tickets written to git,
@@ -685,8 +777,10 @@ and is open to review like any other text here.
    was an HTTP endpoint on Baton itself. *Accepted.*
 6. **The numbers** in §5, §6, §7 and §8, and the shares of the envelope, as starting defaults,
    revisited after the first load test. *Accepted.*
-7. **Scope.** This proposal builds orchestration for any work, but the standard courses stay
-   software's (the owner, 2026-12-03, on `product.mdx`: "software first"). *Accepted.*
+7. **Scope.** The [software factory decision](../history/software-factory-scope.md)
+   supersedes the original “software first” direction. Justify a trigger with a
+   factory need, such as checking a rollout or responding to a regression. The
+   scheduling, receiver and ticket identity designs remain available for those uses.
 8. **Edits to a Baton-created ticket's file** (§4.2). *Decided: creation order makes no difference.*
    Once a Baton-created ticket has a file, an issue ticket's included, the fields the ticket source
    owns sync as any ticket's do. Baton's own record (position, history, claims, leases, an
@@ -709,7 +803,7 @@ and is open to review like any other text here.
 
 ## 13. Order of building
 
-1. **Baton-created tickets and manual jobs.** §4 (`course.start`'s tickets among them), the trigger request (§5.3) with `manual`,
+1. **Baton-created tickets and manual jobs.** §4.1–4.4 (`course.start`'s tickets among them), the trigger request (§5.3) with `manual`,
    outcomes (§8.4), the bounds and the ingest object (§8), retention and export. The parent's
    page. The issues proposal's first build ticket (B-472) builds the ingest object too: whichever
    of the two lands second reuses the object the first built, and adds its own counts to it.
@@ -720,17 +814,20 @@ and is open to review like any other text here.
 4. **Message receivers**, then **HTTP receivers** (§6).
 5. **Files** (`on-failure`, `always`) through the ticket source (§4.2).
 
+**Separate extension:** §4.5 needs the call contract and a way to confirm PR
+evidence for internal tickets. It is outside the scheduled trigger work above.
+
 ## 14. An example: a weekly check and a webhook
 
-1. **The arena** declares two courses:
+1. **The arena** declares a course and its schedule:
    - `model-check`, the jobs' course: legs `run`, `report`;
-   - `weekly`, a parent course with
+   - `weekly`, a schedule definition with
      `"jobs": {"course": "model-check", "trigger": {"kind": "schedule", "cron": "0 3 * * 1", "tz": "Europe/Paris"}, "expect_every": "8d"}`.
 2. **The ticket source** holds `B-50.mdx` on course `weekly`. After the merge and the next sync,
    a runner's selector returns the next 100 Mondays at 03:00. Baton starts `B-50.j1` on the first,
    and a runner claims its `run` leg like any other.
 3. **A webhook.**
-   - The arena declares a parent course `on-deploy`, with
+   - The arena declares an HTTP trigger `on-deploy`, with
      `"trigger": {"kind": "http"}, "expect_every": "never"`, and the ticket `OPS-3` on it.
    - The owner grants a runner key the duty `receiver:OPS-3`, and starts `baton receive OPS-3` on a host
      with no agent legs, with the webhook secret and the store credential in that host's

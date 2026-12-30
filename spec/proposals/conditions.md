@@ -35,13 +35,34 @@ with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-
 
 ## 3. Calls
 
-- R-BTN-165 (proposed): a call leg waits for the children a runner leg filed.
+**Courses compose through their signatures.** Parent and child describe two
+tickets in one call. Neither role is a course kind, a flag or a separate entry
+point. For the same course version, a direct start and a call use the same start
+station, input contract, graph, conditions and end outputs (R-BTN-111). The
+caller supplies the input and decides which outcomes satisfy its wait. The
+called course need not know which course invoked it.
+
+A called ticket can in turn call another course. At every level, check the
+declared `spawns` contract, admission policy, prerequisites and ticket limits.
+The relationship confers no extra authority. A call waits only on its immediate
+children. A grandchild's result can affect the outer call only through the
+intermediate ticket's own outcome. A course meant to run independently should
+declare the inputs it needs in its signature. An explicit prerequisite on a
+parent still applies when a ticket starts independently.
+
+The [production delivery example](production-delivery.md#which-tickets-appear-in-the-tracker)
+also needs children tracked only in Baton. For that proposed extension,
+[Baton-created tickets §4.5](baton-born-tickets.md#sec-4-5) replaces source filing
+with creation at the spawning leg's accepted end. Both paths use the same
+completion table.
+
+- R-BTN-165 (proposed): a call leg waits for the children of one spawning run.
   - **The leg.** A call leg is `"kind": "call"` ([courses](courses.md#2-course-file-fields-the-validator-does-not-accept)):
-    no claim runs it. It waits, at the station it leaves, on the children filed by the run that
+    no claim runs it. It waits, at the station it leaves, on the children of the run that
     reached that station, and arrives, as a fact leg does, at the first entry of `call.settles`,
     a **completion table** `{<station>: <completion>, …}` checked in order, that holds. Its `to`
     lists exactly those stations. A question to a person is not a call: it is a person's leg (§1).
-  - **Filing the children.** The runner leg before it declares `spawns` (R-BTN-111), whose
+  - **Filing through the source.** The runner leg before it declares `spawns` (R-BTN-111), whose
     `course` names the course or courses it may file. Its script writes the children to the
     ticket source through its `file` export, each child's id taken as R-BTN-131's allocator says,
     each naming a course its `spawns` allows and `called_by: {leg, run}`, and returns `spawned`
@@ -62,14 +83,22 @@ with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-
     - A run that files no child reports an outcome other than the call leg's station; a
       `spawned` end that names no children is refused.
     - The table's last entry is `{"of": "all", "closed": true, …}`, which holds once
-      every child has closed, so a call always settles; the validator (R-BTN-69) and `baton
+      every child has closed; the validator (R-BTN-69) and `baton
       course test` refuse a table without it.
   - **Settling.**
-    - Baton evaluates the table, in table order, in each transaction that changes the station of
-      one of the run's children. The first entry that holds settles the call.
+    - In the transaction that enters the wait, bind the invocation's full child
+      list and evaluate the table against the current positions and recorded
+      closures, including withdrawals. A child can finish before the parent
+      reaches the wait. Evaluate again in each transaction that admits a child
+      or changes a child's position or closure while that invocation waits.
+    - Use table order. The first entry that holds settles the call once. No
+      entry holds over an empty selection. A reported child still awaiting
+      admission cannot satisfy a predicate or be silently omitted from `all`.
+      If a filing cannot be reconciled (including `spawned-unposted`), surface
+      the discrepancy for resolution; do not infer completion from its absence.
     - Baton records the position (the entry's station and `next`), with `next_source: baton`,
-      and logs `call-settled {station, children}`, only while the ticket is still at the call
-      leg's station.
+      and logs `call-settled {station, children}` only while the ticket is waiting
+      on that invocation. A late update cannot settle a later visit to the same station.
     - The position stands (R-BTN-39). The CLI's station-function library exports
       `settleCall(course, leg, children)`, which applies the same table, for a course's implied
       station.

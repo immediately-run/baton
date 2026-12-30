@@ -1,6 +1,6 @@
 ---
 title: "Proposal: executors and the runner designs not built"
-description: "Unbuilt designs moved out of BATON_SPEC §8 and §9: the executor's Baton-side declaration, the `home` source, salvage and the shipped session executors; context refresh; the doorbell; grant acceptance and registration tokens; the launcher; leg trees; leg logs."
+description: "Proposed executor and runner designs for BATON_SPEC §8 and §9, including cloud sessions, execution requirements, context refresh, recovery and leg logs."
 ---
 **Status:** scheduled — [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx)
 
@@ -39,19 +39,85 @@ move.
   runner verified, as `rank.mjs` is read (R-BTN-98). It runs at the runner's level, so a host
   chooses it only where the repository and the host are one trust domain.
 
-### 2.3 The shipped `session` and `attached` executors
+### 2.3 The proposed `session` and `attached` executors
 
-A runner configured `builtin` or `pinned` never loads an arena's `.baton/executor.mjs`, and
-logs that it ignored one once per claim. Baton's release ships two executors, loadable as
-`pinned` from the release's own copy: **`session`**, which starts one cloud session per agent
-leg through a session provider (for Claude, the remote-session API) and reports the session's
-end by its `baton-leg-result` block, and **`attached`**, which hands each agent leg back to
-the agent session hosting the runner, which reads it with `baton leg next` (blocking until a
-leg is ready) and reports on the channel. `baton runner start --sessions <provider>` and
-`--attached` select them, pinned at the running release's copy and its digest.
+The [product goal](../../docs/context/product.mdx#from-one-machine-to-a-factory)
+is to use any resource that meets the work's requirements. B-47 proposes two
+executors pinned to the running release's copy and digest. The commands below
+are proposed. Support for a particular cloud provider depends on an adapter
+and on what the host allows.
 
-`baton leg next` is the channel verb the `attached` executor's hosting session reads its legs
-with. Legs under `attached` are never refreshed (part 3).
+- **`session`** (`baton runner start --sessions <provider>`): start a cloud
+  session for each agent leg. Read its `baton-leg-result` block and check the
+  move through the runner's channel rules.
+- **`attached`** (`baton runner start --attached`): the agent session hosting
+  the runner, for example an existing Codex or Claude session, asks for each
+  eligible agent leg with the blocking `baton leg next` and reports on the
+  channel. This executor never refreshes that session (§3).
+
+Under either design a runner configured `builtin` or `pinned` ignores an arena's
+`.baton/executor.mjs` and logs the choice once per claim.
+
+**One session can do a whole course** when every leg permits it and the
+environment can fulfill every contract. Keep the runner responsible for the
+lease, the per-leg channel, checking moves and stopping work. An autonomous
+session works under the runner's grant. A person's [session claim](../BATON_SPEC/09-claims.md#sec-9-1)
+is a different way to work, limited by R-BTN-372. The host must support a
+runner's duties for as long as it claims work. A chat window alone is insufficient.
+
+For `create-pr`, the runner still invokes the deterministic test gate. A
+session's assertion that tests passed cannot replace it. A single conversation
+cannot supply blind parallel passes or a fresh reviewer by rereading itself.
+Provide the required separate contexts or leave that work to another eligible
+executor. Only an authorized person can answer a person leg. A gate that
+requires independent evidence keeps that requirement through a retry, an
+`advance`, a course call and a change of runner.
+
+**Check each leg separately.** Reuse is an optimization. Keep the hand-off,
+outputs, history and attribution for each run (R-BTN-38, R-BTN-44). Before
+continuing, recheck eligibility and keep prior context only where the next
+leg may see and use it. If a cloud session ends, use the normal release or
+lease-loss and fencing rules. Another eligible runner must be able to start
+from the recorded work, reconciling external effects first. Work never saved
+may need repeating. A session must not carry a previous leg's authority or
+another arena's private context into the next leg.
+
+**Requirements and evidence (proposed extension, no builder yet).** A course
+states what its result requires. Arena policy may add constraints. Apply both
+at admission and check the evidence required for the result to count. Neither
+the caller nor a scarce resource can waive either. Rank eligible options by
+preferences such as cost, quota, model diversity and checkout reuse. A team
+might reserve its only eligible reviewer for review. A preference alone never
+blocks a leg.
+
+| What the arena needs | What to establish |
+|---|---|
+| Fresh review context | The reviewer starts with the revision and permitted inputs, without the writer's private conversation. |
+| Different model family | Compare the family actually used for review with those used to write and fix the change under review. |
+| Isolated `run-tests` | The trusted execution environment separates the test run from the writer and its mutable workspace and identifies the revision tested. |
+| Separate credential | Compare the acting credentials. `no_chain_from` already checks the named legs on the same ticket (R-BTN-106). |
+| Separate administration | Establish who controls the execution environments. Two credentials can belong to one operator. |
+
+These properties are independent. Distinguish self-review, a runner's declaration,
+an observation by an accepted instrument and an unknown. Bind evidence to the
+run and change it describes. A strict arena must wait and identify the missing
+evidence if it cannot establish a required property. A cooperative arena can
+accept a declaration and must show its source. A capability name only steers
+matching (§2.6). Even two distinct review runs under the
+[trusted merge proposal](security.md) do not establish different model families.
+
+The deployment enforces isolation and credential confinement. Under
+[§12.8](../BATON_SPEC/12-security.md#sec-12-8), handing legs to the session hosting
+the runner gives no security guarantee. Keep that runner and its credentials
+separate from work relying on those guarantees. Starting a new cloud session
+alone cannot prove isolation either.
+
+Before implementation, define how a course and an arena express each requirement,
+which writers can establish it, and how to bind their evidence to all relevant
+attempts, including earlier writers and review passes. Test the same course on
+one server in two arenas: exhaust the alternate review model's quota, allow a
+disclosed fallback in one and keep the strict review blocked in the other.
+Then remove the first session between legs and finish from the hand-off.
 
 
 ### 2.4 Executor data
@@ -88,7 +154,8 @@ with. Legs under `attached` are never refreshed (part 3).
   its course declares `"from": "executor"` counts only from `provides` (R-BTN-121).
 - **The run's record.** The `advance` that starts a run carries `executor_digest`,
   `environment` (what the leg ran on, such as an image digest; it may repeat across runs) and
-  `instance` (the session's own id, unique to the run), each 1–256 characters of printable
+  `instance` (the executor's unique handle for this run, even when the hosting
+  session is reused), each 1–256 characters of printable
   ASCII without spaces. Baton validates their shape (`invalid-params`), stores them on
   `claim_legs`, shows them on the run list and the runner page (§11.4), and never reads them.
 
@@ -111,9 +178,9 @@ noticed (R-BTN-46), and the next claimant re-reads git before it writes (R-BTN-2
   `"max_context": <fraction>` (0.1–0.95) and `"max_refreshes"` (default 3; capped by the owners'
   `retry` ceiling, R-BTN-122).
   - Context use is reported on the leg's channel (R-BTN-106) by `baton leg yield --context
-    <fraction>` or `ctx.yield(fraction)`, under every executor (R-BTN-107) — the shipped
+    <fraction>` or `ctx.yield(fraction)`, under every executor (R-BTN-107) — the proposed
     `session` executor reports its cloud session's use there from the provider's reading.
-    Nothing reported means never refreshed (logged once per session); legs under the shipped
+    Nothing reported means never refreshed (logged once per session); legs under the proposed
     `attached` executor are never refreshed (logged once per leg).
   - A yield marks a point between steps and is answered `refresh: true | false`. Once the latest
     use passes the fraction, the next yield answers `true` and the runner: (1) stops the session
@@ -325,7 +392,7 @@ Built: the column `claim_legs.leg_log_dir`, and the masking of a leg's output (R
     `claim_legs.leg_log_dir` and keeps nothing else about the log: no file names, sizes or
     digests. The runner writes a run only when the reply that started it named a directory.
   - **What.** Runs whose executor streams the leg's output (R-BTN-107): `builtin` does; the
-    shipped `session` and `attached` executors stream none, their session's transcript being its
+    proposed `session` and `attached` executors stream none, their session's transcript being its
     log; a `"stream": false` leg writes none. The runner reads the stderr `exec` streams (`onStderr`, R-BTN-107) and the stdout `result` carries when the call ends (streaming stdout needs an `onStdout` beside `onStderr`, which this design adds to R-BTN-107 when it is built, as an optional option so `executor_api` stays 1), and writes JSON-lines
     frames `{seq, at, stream: "stdout" | "stderr", text}`, `seq` counting from 0 across the run;
     `text` is the masked bytes (R-BTN-144) as UTF-8 (invalid bytes → U+FFFD), ≤ 8 KB per frame,
