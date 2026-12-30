@@ -64,7 +64,7 @@ function identityMappings(raw: string | undefined) {
 /** The directly named control paths, not owner globs or paths discovered by reading files. */
 function isControlPath(path: string): boolean {
   const p = path.normalize('NFC').toLowerCase();
-  return /^(?:\.baton\/|\.github\/|(?:docs\/)?codeowners$)/.test(p)
+  return p === '.dibber/config.json' || /^(?:\.baton\/|\.github\/|(?:docs\/)?codeowners$)/.test(p)
     || /(?:^|\/)(?:\.(?:claude|codex|opencode)\/|(?:claude\.md|agents\.md|opencode\.json|\.mcp\.json|\.npmrc|\.yarnrc[^/]*|\.envrc)$)/.test(p);
 }
 

@@ -22,7 +22,7 @@ import { bodyDependencies, checkPayload, dependsCycle, dependsCycles } from '../
 import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited below (§4.4)
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
-import { DIBBER_PACKAGE, DIBBER_VERSION, readDibberConfig, storeSettings } from './dibber';
+import { DIBBER_CONFIG_PATH, DIBBER_PACKAGE, DIBBER_VERSION, dibberStoreSpec, readDibberConfig, storeSettings } from './dibber';
 import { ownRepositoryId } from './remote-slug';
 import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/specParts.mjs';
 import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
@@ -211,6 +211,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const useDibberStore = () => {
     const config = readDibberConfig(root);
     const items = storeSettings(config, batonJson).items ?? 'tickets';
+    dibberStoreSpec(config);
     used.items = settings.items ?? items;
     dibberManaged = config !== null && used.items === items;
   };
@@ -251,8 +252,12 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     // folder it was read from; a source that fails without naming one is `.baton/tickets.mjs`'s
     // (`default-exports no tickets(ctx)`), and its own path is the finding's.
     const message = (e as Error)?.message ?? String(e);
+    const dibberPrefix = `${DIBBER_CONFIG_PATH}: `;
+    if (message.startsWith(dibberPrefix)) {
+      return { findings: [{ path: DIBBER_CONFIG_PATH, message: message.slice(dibberPrefix.length) }], counts: { tickets: 0, closed: 0 } };
+    }
     const path = message.startsWith('.baton/tickets.mjs') ? '.baton/tickets.mjs'
-      : message.startsWith('.dibber/config.json:') ? '.dibber/config.json' : (used.items ?? 'tickets');
+      : (used.items ?? 'tickets');
     return { findings: [{ path, message }], counts: { tickets: 0, closed: 0 } };
   }
   if (!result || !Array.isArray(result.tickets) || !Array.isArray(result.closed)) {

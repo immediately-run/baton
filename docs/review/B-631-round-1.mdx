@@ -1,0 +1,15 @@
+---
+title: B-631 review round 1
+description: Fixed the missing store-format findings and the stale-coordinator check's missing npm launch forms.
+---
+
+- Reviewed head: `d2e428f84c81eb44b0ad8b63c1568eac953ba1d5`.
+- Forge review: [PR #1102, round 1](https://github.com/immediately-run/baton/pull/1102#pullrequestreview-6543700298).
+- Verdict: [changes](https://github.com/immediately-run/baton/pull/1102#issuecomment-8183038626).
+
+1. [Blocking: tickets check misses store-format refusals](https://github.com/immediately-run/baton/pull/1102#discussion_r5084871812).
+   Fixed by sharing the format decision between sync and the ticket projection check. The check
+   reports newer and older major versions and malformed versions as `.dibber/config.json` findings.
+2. [Should-fix: stale-coordinator detection misses explicit npm package pins](https://github.com/immediately-run/baton/pull/1102#discussion_r5084871823).
+   Fixed by recognizing the reported `npx -p` and `npm exec --package=` forms without executing
+   the configured command. S-BTN-444 covers both alongside the form `repo init` writes.
