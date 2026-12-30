@@ -6,7 +6,7 @@
 // envelope never refuses anything. Local only (vitest.config.ts's LOAD_TEST list): CI's job
 // wiring is the owner's; the Cloudflare budgets are read on production (B-224).
 import { describe, it, expect } from 'vitest';
-import { adminSession, call, keyCall, rows, setAdminKeys, setClock, syncCall, syncToken, tick, withCore, runnerCall, hbBody, sha256, placed, course, sessionCall } from '../helpers';
+import { adminSession, grantRunnerConcurrency, keyCall, rows, setAdminKeys, setClock, syncCall, syncToken, tick, withCore, runnerCall, hbBody, sha256, placed, course, sessionCall } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { adjustCounts } from '../../src/core/capacity';
 
@@ -43,7 +43,8 @@ let heartbeat: Lane;
 let claim: Lane;
 let advanceLane: Lane;
 let end: Lane;
-let read: Lane;
+let stateRead: Lane;
+let headRead: Lane;
 let observation: Lane;
 let board: Lane;
 
@@ -89,10 +90,11 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     claim = new Lane('claim', BUDGETS.claim);
     advanceLane = new Lane('advance', BUDGETS.advance);
     end = new Lane('end', BUDGETS.end);
-    read = new Lane('read', BUDGETS.read);
+    stateRead = new Lane('admin state', BUDGETS.read);
+    headRead = new Lane('sync head', BUDGETS.read);
     observation = new Lane('observation', BUDGETS.observation);
     board = new Lane('board post', BUDGETS.board);
-    const lanes = [heartbeat, claim, advanceLane, end, read, observation, board];
+    const lanes = [heartbeat, claim, advanceLane, end, stateRead, headRead, observation, board];
 
     const admin: TestKey = await makeKey('ssh-ed25519', 'admin');
     const owner: TestKey = await makeKey('ssh-ed25519', 'load-owner');
@@ -109,7 +111,7 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     // Their boards: 250 tickets each — the envelope's 5,000 live tickets across 20 repositories.
     for (const github of githubs) {
       await postBoard(github, TICKETS_PER_REPO);
-      advanceClock(1_000);
+      await advanceClock(1_000);
     }
     // One 5,000-ticket board: the post the 5-second budget names, on its own repository.
     const big = 'immediately-run/load-big';
@@ -122,35 +124,41 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
                  SELECT 'load-0', 'load-0:L' || (i % ${TICKETS_PER_REPO}), ${T0} + i, 'leg-finished', 1, 'implement', 'filed', NULL FROM seq`);
     await withCore((c) => adjustCounts(c.store, { history: HISTORY_ROWS }));
 
-    // 50 runners, one session each, declaring the course.
-    const runners: { secret: string; id: number; session: string }[] = [];
+    // R-BTN-4 caps concurrent claims across a credential's sessions. Give
+    // each of two fixture keys 25 slots on load-0, within the per-key limit.
+    const perKey = RUNNERS / 2;
+    const runners: { cred: 'vm-a' | 'vm-b'; secret: string; id: number; session: string }[] = [];
     for (let i = 0; i < RUNNERS; i++) {
+      const cred = i < perKey ? 'vm-a' : 'vm-b';
       const secret = `load-secret-${i}`;
       const session = `load-${i}`;
-      const res = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { body: hbBody('vm-a', { session_name: session, secret_hash: await sha256(secret), courses: [{ repository: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
+      const res = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { cred, body: hbBody(cred, { session_name: session, secret_hash: await sha256(secret), courses: [{ repository: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
       expect(res.status, `runner ${i} register`).toBe(200);
-      runners.push({ secret, id: ((await res.json()) as { runner_id: number }).runner_id, session });
+      runners.push({ cred, secret, id: ((await res.json()) as { runner_id: number }).runner_id, session });
     }
+
+    await grantRunnerConcurrency(runners[0].id, perKey, 'load-0');
+    await grantRunnerConcurrency(runners[perKey].id, perKey, 'load-0');
 
     // The mix: every runner heartbeats, claims, advances and ends; a dashboard read and an
     // observation interleave; a burst of 100 reads lands inside five seconds.
     const session = await adminSession(admin);
     let ended = 0;
     for (let round = 0; round < 4; round++) {
-      advanceClock(30_000);
+      await advanceClock(30_000);
       // A refresh of load-0's head, so its tickets stay claimable between rounds (R-BTN-62).
       await refreshBoard('load-0', 'immediately-run/load-0');
       for (const r of runners) {
-        const beat = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { secret: r.secret, body: hbBody('vm-a', { session_name: r.session, courses: [{ repository: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
+        const beat = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { cred: r.cred, secret: r.secret, body: hbBody(r.cred, { session_name: r.session, courses: [{ repository: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
         expect(beat.status, `runner ${r.id} heartbeat`).toBe(200);
       }
-      const takes: { r: { secret: string; id: number; session: string }; res: Response }[] = [];
+      const takes: { r: typeof runners[number]; res: Response }[] = [];
       // The claims go in waves — the envelope's mean is 20 requests a second, and the host
       // serializes requests anyway (§3): fifty at once is a queue, not a mix.
       for (let wave = 0; wave < RUNNERS / 5; wave++) {
         const part = await Promise.all(runners.slice(wave * 5, wave * 5 + 5).map(async (r) => ({
           r,
-          res: await claim.run(async () => runnerCall('/v1/runner/claim', { secret: r.secret, body: { request_id: `load-${r.id}-${round}` } })),
+          res: await claim.run(async () => runnerCall('/v1/runner/claim', { cred: r.cred, secret: r.secret, body: { request_id: `load-${r.id}-${round}` } })),
         })));
         takes.push(...part);
         await new Promise((done) => setTimeout(done, 50));
@@ -158,15 +166,18 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
       for (const { r, res } of takes) {
         expect(res.status, `runner ${r.id} claim`).toBe(200);
         const c = (await res.json()) as { claim_id: number };
-        const moved = await advanceLane.run(async () => runnerCall(`/v1/runner/claims/${c.claim_id}/advance`, { secret: r.secret, body: { leg: 'implement' } }));
+        const moved = await advanceLane.run(async () => runnerCall(`/v1/runner/claims/${c.claim_id}/advance`, { cred: r.cred, secret: r.secret, body: { leg: 'implement' } }));
         expect(moved.status, `runner ${r.id} advance of ${c.claim_id} (${r.session}): ${await moved.clone().text()}`).toBe(200);
-        const done = await end.run(async () => runnerCall(`/v1/runner/claims/${c.claim_id}/end`, { secret: r.secret, body: { end_reason: 'released:requested' } }));
+        const done = await end.run(async () => runnerCall(`/v1/runner/claims/${c.claim_id}/end`, { cred: r.cred, secret: r.secret, body: { end_reason: 'released:requested' } }));
         expect(done.status, `runner ${r.id} end`).toBe(200);
         ended++;
       }
       // B-203: the whole state is `GET /v1/admin/state`'s (`stateView()`), an administrator's key's.
-      const state = await read.run(async () => keyCall(admin, '/v1/admin/state'));
+      const state = await stateRead.run(async () => keyCall(admin, '/v1/admin/state'));
       expect(state.status).toBe(200);
+      expect(state.json.ready).toHaveLength(REPOS * TICKETS_PER_REPO + 5_000);
+      expect(state.json.ready[0].requires).toEqual([]);
+      expect(state.json.needs_you.questions).toEqual([]);
       // The observation beside the load — its number released at once: this read judges
       // nothing, and an outstanding number would hold the next board post `sync-busy`.
       const observed = await observation.run(async () => syncCall('/v1/sync/observation', {}, await tokenFor('immediately-run/load-0')));
@@ -176,7 +187,7 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     }
     // The burst: 100 reads inside five seconds (the envelope's burst figure).
     const burstToken = await tokenFor('immediately-run/load-0');
-    const burst = await Promise.all(Array.from({ length: 100 }, () => read.run(async () => syncCall('/v1/sync/head', undefined, burstToken))));
+    const burst = await Promise.all(Array.from({ length: 100 }, () => headRead.run(async () => syncCall('/v1/sync/head', undefined, burstToken))));
     for (const res of burst) expect(res.status).toBe(200);
     // One alarm tick runs the envelope's judgement (R-BTN-87) — nothing refused, whatever it sees.
     await tick();
@@ -237,7 +248,7 @@ describe('npm run test:load — a dense graph of waits (B-543)', () => {
     const inherits = (await rows<{ n: number }>("SELECT COUNT(*) AS n FROM inherited_urgency WHERE ticket_id >= 'load-waits:' AND ticket_id < 'load-waits;'"))[0].n;
     expect(inherits).toBeGreaterThan(LAYERS * WIDTH / 2);
     // Reverse the waiter ranks, keeping the final layer's own ranks below their priority.
-    advanceClock(1_000);
+    await advanceClock(1_000);
     const second = await board.run(async () => syncCall('/v1/sync/board', { registry: [course()], sha: 'b'.repeat(40), parent_sha: first, closed: [],
       ...layered(github, (i) => i >= (LAYERS - 1) * WIDTH ? i : LAYERS * WIDTH - i) }, token));
     expect(second.status, await second.clone().text()).toBe(200);
