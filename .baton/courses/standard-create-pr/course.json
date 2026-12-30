@@ -111,6 +111,7 @@
       ],
       "drawn_as": "check",
       "max_runs": 30,
+      "max_queue": 15,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -142,6 +143,7 @@
       ],
       "to": "reviewed",
       "max_runs": 3,
+      "max_queue": 8,
       "outputs": {
         "review-question": {
           "schema": "std:review-question@1",
@@ -171,6 +173,7 @@
       ],
       "to": "reviewed",
       "max_runs": 30,
+      "max_queue": 6,
       "autonomous": true,
       "requires": {
         "capabilities": [
@@ -196,6 +199,7 @@
         "merged"
       ],
       "max_runs": 30,
+      "max_queue": 8,
       "max_duration": 10800,
       "sessions": "allow",
       "needs_person": "decide",
@@ -227,6 +231,7 @@
         "fixed"
       ],
       "to": "adjudicated",
+      "max_queue": 8,
       "autonomous": true,
       "label": "The owner answers the last round",
       "requires": {
@@ -248,6 +253,7 @@
         "merged"
       ],
       "max_runs": 30,
+      "max_queue": 6,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -277,6 +283,7 @@
       "kind": "person",
       "asks": "owner",
       "answer_source": "person",
+      "max_queue": 6,
       "from": [
         "pr-open",
         "reviewed",
@@ -349,6 +356,7 @@
       "asks": "owner",
       "answer_source": "person",
       "max_runs": 3,
+      "max_queue": 6,
       "label": "A person confirms it was already delivered"
     },
     "opened-by-hand": {
