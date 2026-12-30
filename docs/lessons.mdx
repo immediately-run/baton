@@ -1256,3 +1256,22 @@ checks membership and verifies each retained commit in the home checkout.
 Once the runner had drained, replacing the old entry with the full SHA of
 [the HQ merge](https://github.com/immediately-run/hq/commit/8a902bf25298e027ce0786175096e8e11ffa75c5)
 let runner 153 start and claim R3-1449.
+
+## 2026-12-30 — Two services can share a runner backoff
+
+**When two services report the same backoff deadline, check both logs for the first failure.**
+On bering, `runner.log` recorded 17 Claude Code access denials and `hq-r1.log` recorded none.
+Both showed the same four deadlines, the last at 17:38:23 UTC. Baton
+[tracks backoff by runner credential](https://github.com/immediately-run/baton/blob/20c46c9ba/src/core/runnerFaults.ts).
+[HQ #537](https://github.com/immediately-run/hq/pull/537) records the switch to Sol
+for every review pass.
+
+## 2026-12-30 — Person queues can close intake for every runner
+
+**When the idle report says `intake`, compare every queue on the board with its limit,
+including the ones only people can serve.** [HQ's faster sync](https://github.com/immediately-run/hq/actions/runs/52847953186)
+posted in under three minutes of sync work. After a [second observation](https://github.com/immediately-run/hq/actions/runs/52848698826)
+confirmed IR-306, the board still showed closed intake. `confirm` had 10 tickets and
+`decide` had 11 against limits of six each. Every automated queue was within bounds.
+[HQ #541](https://github.com/immediately-run/hq/pull/541) used the existing expedite
+lane for the three affected filings and preserved the pending decisions.
