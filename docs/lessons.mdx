@@ -1475,3 +1475,18 @@ and [the 40-minute allowance](https://github.com/immediately-run/baton/blob/82f6
 only resets an existing deadline. An owner stop ended the claim at
 08:06:49 UTC (event 235514). We matched the archived call to the review
 and left the published verdict intact.
+
+## 2026-12-30 — Different tests can share a timeout fingerprint
+
+**Check the case name before grouping red markers by file and fingerprint.**
+[B-721](https://github.com/immediately-run/baton/commit/ebd2e31b3ad95550d2ee07585f2c8c27768a8681)
+and [B-726](https://github.com/immediately-run/baton/commit/2a7317cd56172f2191e873ab228320e5e0d63d98)
+both timed out in the merge confirmation case at `create-pr-forge.test.ts:1052`.
+An [earlier B-721 run](https://github.com/immediately-run/baton/commit/1718c6b566dc237078e677dd3508b4dd011d2782)
+listed the same file and fingerprint `8700fe62…` for a different case at
+line 1286. The [reporter](https://github.com/immediately-run/baton/blob/20c46c9ba9814e1d6b459fb23cee425b2874b799/vitest.config.ts#L180-L190)
+fingerprints the error type and message. The [gate comparison](https://github.com/immediately-run/baton/blob/20c46c9ba9814e1d6b459fb23cee425b2874b799/src/defaults/gate-failures.ts#L31-L41)
+also checks the case name, which the marker's failure index omits.
+We matched the names in the logs and reran the case on the base and
+[both tested trees](https://github.com/immediately-run/baton/pull/1113#issuecomment-8231139947).
+All three runs passed in isolation. The original cause remains unknown.
