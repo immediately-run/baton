@@ -1,14 +1,16 @@
 /* courses.css — the Courses screens' own pieces (B-212, B-223): the card, the graph and the
    panels. Tokens only; a leg's state is a shape and a word before it is a colour. */
 .course-cards, .course-tiles { display: grid; gap: 14px; padding: 0; list-style: none; }
-.course-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.course-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); margin: 0; }
+.course-cards > li { display: flex; min-width: 0; }
 .course-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .course-tiles div, .course-focus, .course-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; overflow-wrap: anywhere; min-width: 0; }
 .course-tiles dt { font-size: 13px; color: var(--mut); }
 .course-tiles dd { margin: 6px 0 0; font-size: 17px; font-weight: 600; }
-.course-card { display: flex; flex-direction: column; gap: 10px; height: 100%; color: var(--fg); text-decoration: none; }
+.course-card { flex: 1; display: flex; flex-direction: column; gap: 10px; color: var(--fg); text-decoration: none; }
 .course-card:hover, .course-card:focus-visible { border-color: var(--link); outline: 2px solid var(--link); outline-offset: 2px; }
 .course-card p { margin: 0; }
+.course-card .band { margin: 0; }
 .course-card > strong:first-child { color: var(--link); font-size: 16px; }
 .course-explorer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 30%); gap: 12px; align-items: start; }
 .course-focus { font-size: 14px; }

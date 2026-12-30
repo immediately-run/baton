@@ -2,6 +2,31 @@ import { withCore } from '../helpers';
 import { holdPosition } from '../../src/core/heldPosition';
 import { rewindClearHeldPositionsMigration } from './migrationRewind';
 
+/** S-BTN-50: fabricate an empty import target in one host call. Keep the migration
+ *  ledger and state version. Only this fixture drops the policy log's append-only
+ *  triggers (R-BTN-188); the real target starts empty. */
+export function wipeForImport(): Promise<void> {
+  return withCore(({ store }) => {
+    store.exec('DROP TRIGGER IF EXISTS repository_policies_no_update');
+    store.exec('DROP TRIGGER IF EXISTS repository_policies_no_delete');
+    const tables = store.exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_baton_%' AND name NOT LIKE '_cf_%' AND name != 'state_version'`).toArray();
+    let stuck: string[] = [];
+    for (let pass = 0; pass < 20; pass++) {
+      stuck = [];
+      for (const { name } of tables) {
+        try {
+          store.exec(`DELETE FROM "${name}"`).toArray();
+        } catch (e) {
+          // A foreign key can keep a parent until its children are gone.
+          stuck.push(`${name}: ${String(e).slice(0, 100)}`);
+        }
+      }
+      if (!stuck.length) return;
+    }
+    throw new Error(`the wipe could not empty the instance: ${stuck.join(' | ')}`);
+  });
+}
+
 /** S-BTN-50: recreate the stale station and queue written by the old held-post path. */
 export function seedLegacyHeldPlacement(
   ticket: string,

@@ -1,0 +1,16 @@
+---
+title: "PR #1135: proposal housekeeping, round 2"
+description: "Independent review of the next leg after retest and the scope of the arrival fallback."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1135#issuecomment-8215530480)
+of `d401b86af32783a025c0a90719fdb9f414b87a1a` by a fresh-context subagent.
+**Verdict: changes requested.**
+
+1. **Continuation after `retest`.** Corrected [B-524](../../tickets/B-524.mdx)
+   and [owner questions](../../spec/proposals/owner-question-routing.md) to follow
+   the standard course after B-427. [S-BTN-392](../../spec/scenarios/S-BTN-392.md)
+   now checks the queued review at `fixed` and the test gate after approval.
+2. **Selector support.** The proposal now identifies the holder's end request as
+   the source of `attention` in [S-BTN-390](../../spec/scenarios/S-BTN-390.md).
+   General selector execution is still pending.

@@ -1,0 +1,14 @@
+---
+title: B-734 review round 1
+description: Failed leg detail masking and diagnostic ordering findings and their disposition.
+---
+
+Reviewed [Baton #1103](https://github.com/immediately-run/baton/pull/1103) at `0a7248a2e`
+([review](https://github.com/immediately-run/baton/pull/1103#pullrequestreview-6543345727)).
+Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: JSON-escaped secret in the answer refusal](https://github.com/immediately-run/baton/pull/1103#discussion_r5084577555) | Removed the duplicate quotation from the finding. The stdout tail and detail still show the masked answer. The regression test rejects both raw and JSON-escaped spellings of a synthetic secret. |
+| [Should-fix: a long branch can hide the open PR status](https://github.com/immediately-run/baton/pull/1103#discussion_r5084577558) | Put the open status before the PR list and each PR number before its branch. The long-branch test checks that the clipped detail keeps the status and the first PR number. |
+| [Nit: invalid masking metadata also withholds the finding](https://github.com/immediately-run/baton/pull/1103#discussion_r5084577565) | Documented that withholding a finding is deliberate because it can quote external text. |
