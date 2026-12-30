@@ -1,6 +1,6 @@
 // S-BTN-458: pure pixel layout for the ranked course map. Positions of nodes are centres;
 // tag positions are top-left corners. Names are only keys and text, never path data.
-import { courseParts, type CourseLeg } from './courseParts';
+import { courseParts, stationRanks, type CourseLeg } from './courseParts';
 
 export const STATION_BOX = { width: 168, height: 48 };
 export const CHIP_BOX = { width: 116, height: 38 };
@@ -29,49 +29,6 @@ export interface CourseMapLayout {
   unplaced: string[];
   width: number;
   height: number;
-}
-
-export function stationRanks({ start, stations, legs }: ReturnType<typeof courseParts>) {
-  const out = new Map(stations.map((id) => [id, new Set<string>()]));
-  for (const leg of legs) if (leg.drawnAs !== 'check') {
-    for (const from of leg.from) for (const to of leg.to) if (from !== to) out.get(from)!.add(to);
-  }
-
-  // DFS in file order; discard edges to ancestors. Reverse finish order is then topological
-  // for the reachable DAG, so one pass computes the longest paths from the entry.
-  const open = new Set<string>();
-  const finished = new Set<string>();
-  const order: string[] = [];
-  if (start !== null) {
-    open.add(start);
-    const stack = [{ id: start, next: out.get(start)!.values() }];
-    while (stack.length) {
-      const { id, next } = stack[stack.length - 1];
-      const step = next.next();
-      if (step.done) {
-        stack.pop();
-        open.delete(id);
-        finished.add(id);
-        order.push(id);
-      } else if (open.has(step.value)) {
-        out.get(id)!.delete(step.value);
-      } else if (!finished.has(step.value)) {
-        open.add(step.value);
-        stack.push({ id: step.value, next: out.get(step.value)!.values() });
-      }
-    }
-  }
-
-  const ranks = new Map<string, number>();
-  if (start !== null) ranks.set(start, 0);
-  let last = -1;
-  for (const from of order.reverse()) {
-    const rank = ranks.get(from)!;
-    last = Math.max(last, rank);
-    for (const to of out.get(from)!) ranks.set(to, Math.max(ranks.get(to) ?? 0, rank + 1));
-  }
-  for (const id of stations) if (!ranks.has(id)) ranks.set(id, ++last);
-  return ranks;
 }
 
 export function placeLegs(legs: CourseLeg[], ranks: Map<string, number>) {
