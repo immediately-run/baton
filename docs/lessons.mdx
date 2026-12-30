@@ -1383,3 +1383,26 @@ For B-732, `tickets check --claimable` and `leg why` both said ready.
 The [claim gate](https://github.com/immediately-run/baton/blob/edc3fd8082a4f37d2d6d27fb9ebda569b92fa927/src/core/gates.ts#L295)
 requires a newer observation than the one recorded at claim end. We waited
 to take a claim and requested [one shared refresh](https://github.com/immediately-run/baton/actions/runs/52691838758).
+
+## 2026-12-30 — A fix can finish without starting an editor
+
+**Read the fix event before treating an absent agent session as a failed claim.**
+The [B-721 red marker](https://github.com/immediately-run/baton/commit/1718c6b566dc237078e677dd3508b4dd011d2782)
+named tree `28db7ea51`. Claim 5383 prepared that same tree and stopped
+after the agent made no further change. After `main` advanced, claim 5396
+prepared [a different tree](https://github.com/immediately-run/baton/commit/7ca724b8cf3b91b4f38624ab361780d20ef32b79).
+B-495 sent it directly to review (event 234151). The local launcher
+expected an editor and returned 1 when the runner exited 0 without
+starting one. We checked the recorded stage and pushed head and left
+the completed fix alone.
+
+## 2026-12-30 — A runner heartbeat can outlast a published review
+
+**Compare the review's finish event with its posted verdict.** Runner 131
+posted [two blockers on B-724](https://github.com/immediately-run/baton/pull/1111#issuecomment-8200167504)
+at 21:17:30 UTC on December 29. At 07:58 UTC the next morning its claim
+5325 still had an open review run. The runner was also working on B-731.
+The [ticket read](https://github.com/immediately-run/baton/blob/0e56db5af23ab5b18545317abfdc55eab07c8771/src/core/tickets.ts#L199)
+gets its last activity from the runner, so the timestamp alone cannot
+establish that a particular review is progressing. We checked the run
+history and left the active lease intact.
