@@ -389,11 +389,25 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
+  return { number: pr.number, branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
     headChecks: forge.headChecks,
     comment: (body: string) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
     ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+}
+
+/** S-BTN-309: preparation selected the only mapped home PR. A second PR, a new
+ * selection, or an unread forge cannot prove that the fix pushed nothing. */
+export async function homeFixUnchanged(ask: PrOpenAsk, run: PrExec, baseline: { number: number; start: string; oid: string }): Promise<boolean> {
+  try {
+    const pr = await mappedHomePr(ask, run);
+    // The branch was already checked against the prepared SHA via Git. The forge
+    // may still show the pre-preparation head while it catches up with that push.
+    return pr?.number === baseline.number && (pr.oid === baseline.oid || pr.oid === baseline.start);
+  } catch (e) {
+    if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${ask.ticket.id}: cannot confirm unchanged home PR: ${verificationCause(e)}\n`);
+    return false;
+  }
 }
 
 async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = false) {
@@ -418,6 +432,21 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = fa
     catch { return null; }
     const target = fromRemote(remote, true);
     return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
+}
+
+/** S-BTN-309: only a complete reading can support a no-push owner question. */
+export async function readSiblingHeads(ask: PrOpenAsk, run: PrExec): Promise<Map<string, string> | undefined> {
+  try {
+    const heads = new Map<string, string>();
+    for (const { repo, pr } of await mappedSiblingPrs(ask, run, true)) {
+      if (!/^[0-9a-f]{40}$/.test(pr.headRefOid)) throw new Error(`${repo} PR #${pr.number} has no readable head`);
+      heads.set(`${repo}#${pr.number}`, pr.headRefOid);
+    }
+    return heads;
+  } catch (e) {
+    if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${ask.ticket.id}: cannot compare sibling PR heads: ${verificationCause(e)}\n`);
+    return undefined;
   }
 }
 
@@ -513,7 +542,7 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
   }
   const open = found.flatMap((f) => (f.open ?? []).map((p) => name(f, p)));
   if (open.length > 0) {
-    throw new LegError('error.blocked', `the merge agent exited 0, but ${id}’s PR ${open.join(', ')} is still open — not merged; the leg reports merged only when every PR of the ticket is`);
+    throw new LegError('error.blocked', `the merge agent exited 0, but ${id} has ${open.length === 1 ? 'a PR' : 'PRs'} still open — not merged: ${open.join(', ')}; the leg reports merged only when every PR of the ticket is`);
   }
   const claimed = found.filter((f) => f.merged?.length);
   if (claimed.length === 0) {

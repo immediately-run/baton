@@ -33,7 +33,7 @@ function proxyCredential(destination) {
 }
 
 /** Send a planned request, signed with a key file — or, when it holds an API key (R-BTN-159),
- *  with that key as a bearer. Returns `{status, json, text}`: `json` is null when the body is
+ *  with that key as a bearer. Returns `{status, json, text, headers}`: `json` is null when the body is
  *  not JSON, `text` the body as it arrived, for the caller to show. A redirect is refused,
  *  never followed (B-80): a 3xx is an error naming what answered — a login page in front of
  *  Baton is not Baton's answer. R-BTN-197 (B-254): every request says which client it is
@@ -47,7 +47,7 @@ let saidClientVersions = false;
  * @param {{path: string, method: string, body?: unknown, headers?: Record<string, string>, runnerSecret?: string}} p
  * @param {RequestIdentity} identity
  * @param {BatonFetch} [fetchImpl]
- * @returns {Promise<{status: number, json: unknown, text: string}>}
+ * @returns {Promise<{status: number, json: unknown, text: string, headers: Headers}>}
  */
 export async function send(url, p, identity, fetchImpl = fetch, client = clientVersion()) {
   const token = new Headers(p.headers).has('Authorization');
@@ -92,7 +92,7 @@ export async function send(url, p, identity, fetchImpl = fetch, client = clientV
   } catch {
     json = null;
   }
-  return { status: res.status, json, text: raw };
+  return { status: res.status, json, text: raw, headers: res.headers };
 }
 
 /** R-BTN-197: `baton: this CLI is <version>; Baton recommends <recommended> and refuses below

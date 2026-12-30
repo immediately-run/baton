@@ -482,7 +482,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-630 B-631`
+- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-631`
   The Dibber that files tickets under Baton's coordinator (R-BTN-199) is held to a floor and a
   recommendation of its own, as R-BTN-197 holds the CLI. The floor protects arenas from a Dibber
   Baton no longer serves; it is not a control, since a caller can name any version.
@@ -902,6 +902,11 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   id available in details. These screens add no write control and no read.
   For remaining screen design, see [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens).
   Every value a screen draws reaches it as a text node (§12.3).
+  Runner cards show the reported client build (R-BTN-197) and declared protocol messages
+  (R-BTN-133). Each live runner's card marks the messages it does not declare that a queued
+  ready leg in the arena needs, even when a different runner can take the leg. The runner read
+  and the state read share this projection (§14); state covers the runner's arenas together.
+  Ticket, Queue health and Conditions draw the protocol upgrade explanation from R-BTN-75.
 
 ### 11.5 People and linked identities
 

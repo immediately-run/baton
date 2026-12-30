@@ -1,0 +1,52 @@
+---
+id: B-748
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-748 — Distinguish routine handoffs from suspensions needing attention on the runner timeline
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Show when a runner handed off a completed step and when the ticket still needs a person. Keep the recorded claim end visible in details.
+---
+
+**Depends on:** none.
+
+**Spec:** [Suspending and handing off](../spec/BATON_SPEC/09-claims.md#sec-9-3), [claim ends](../spec/BATON_SPEC/09-claims.md#sec-9-4), [the dashboard](../spec/BATON_SPEC/11-people.md#sec-11-4), [the runner read](../spec/BATON_SPEC/14-api.md#sec-14) and [S-BTN-287](../spec/scenarios/S-BTN-287.md).
+
+**Related:** [B-729](B-729.mdx) covers runner labels, timing and timeline access. [B-724](B-724.mdx) explains the ticket page. This change explains suspended claims in runner history.
+
+**Not needed:** B-47 — Existing claim and leg records suffice regardless of the runner's session mode.
+
+**Not needed:** B-353 — The display reads recorded outcomes and current waits independently of how the runner selects the next leg.
+
+### Why
+
+In the 24 hours ending 2026-12-30 07:52 UTC, [runner 131](https://baton.immediately.run/repositories/baton/runners/131) showed 70 of 129 claims as `‖ suspended`. A later claim on that runner followed 66 of those ends on the same tickets. On B-422, claim 5311 handed a fix back for review. Claim 5329 ended after review round eight and Baton subsequently opened an owner decision. Both looked alike. An operator should be able to tell what finished and whether anyone needs to act.
+
+### What to build
+
+1. In `src/core/reads/runners.ts`, use Baton's recorded final leg completion and station to identify a handoff. Preserve `end`, `end_reason`, timestamps and detail. A completed self-loop counts. An abandoned or missing final leg cannot inherit success from an earlier leg. Give incomplete evidence a neutral “Suspended” explanation. A handoff alone says nothing about test success, verification or ticket completion.
+2. Separately show “Needs attention now” on the ticket's latest suspended claim when Baton records a current hold, open decision or other actionable wait in Needs you. Reuse the existing ticket and Needs you rules, with a reason and a link to the ticket or decision. Check successors across runners and outside the displayed window. Clear the current flag on resolution or supersession without changing history. Keep routine waits such as CI distinct. Use a bounded, arena-scoped read; document any additive fields in §14.
+3. Use one presentation in `src/dashboard/screens/runners/Timeline.tsx` for the legend, bars and accessible names, table and selected details. Give handoffs and attention distinct words and symbols. For example, “Handed off at fixed” and “Handed off at reviewed · Needs attention now: owner decision”. Keep raw codes in details. Explain missing evidence and retain the ticket link. Follow the [dashboard UX rules](../docs/context/ux.mdx).
+
+### Trust
+
+Derive labels from structured records visible to the reader. Never infer urgency from runner prose, course-specific names, elapsed time or the absence of another bar. Render external text literally. Preserve existing permissions and link checks. Add no write controls or per-claim requests.
+
+### Invariants
+
+Under [R-BTN-40](../spec/BATON_SPEC/09-claims.md#sec-9-3) a suspension completes the claim without spending a failed attempt. Preserve the recorded end, scheduling, confirmation, retries and ticket state. Keep the order and independent keyboard selection of [S-BTN-287](../spec/scenarios/S-BTN-287.md).
+
+### Exit criteria
+
+- [ ] Extend `test/integration/S-BTN-287.runner-show.test.ts` with a completed handoff, a finished self-loop, a routine wait, a person decision, an unfinished final leg and a missing record. Two identical station codes can have different attention flags.
+- [ ] A later claim by another runner beyond the chosen window and an answered decision both clear stale attention. A later unrelated hold cannot flag earlier handoffs. Cover arena isolation and bounded query count.
+- [ ] In `test/ui/runners.test.tsx`, check the table, legend, keyboard-selected bar, accessible name and details agree after refresh. Cover short bars, older responses lacking new fields and hostile text. Other claim ends retain their meaning.
+- [ ] Update the owning spec and scenario with the change. Verify with local fixtures, `npm run typecheck` and `npm test`.
+
+## Status
+
+_filed 2026-12-30._
