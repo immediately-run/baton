@@ -27,7 +27,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   preserve the numbered designs and decision records cited by earlier tickets.
   [Review round 1](../docs/review/pr-1135-round-1.mdx) corrected the pending B-524
   migration to respect B-529, narrowed the routing examples and restored the open
-  protocol transitions. Subsequent review is recorded on [PR #1135](https://github.com/immediately-run/baton/pull/1135).
+  protocol transitions. [Round 2](../docs/review/pr-1135-round-2.mdx) aligned `retest`
+  with B-427 and distinguished the holder's end request from the planned selector.
+  Final review is recorded on [PR #1135](https://github.com/immediately-run/baton/pull/1135).
 
 - **2026-12-29 — R-BTN-79, R-BTN-130: operational evidence.** Clarified §1 and linked the proposed read-only
   investigation workflow from R-BTN-79 and R-BTN-130. Aligned the registry decision with

@@ -16,11 +16,12 @@ already work:
 | Path | Rule and coverage |
 |---|---|
 | A result names a person leg and supplies the question in an inline output (B-521). | [R-BTN-116](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4), [S-BTN-389](../scenarios/S-BTN-389.md) |
-| At a non-end station, a holder ends its claim at an arrival with no queued leg or answering verdict, or the selector returns `attention` (B-522). | [R-BTN-83](../BATON_SPEC/05-courses.md#sec-5-3), [S-BTN-390](../scenarios/S-BTN-390.md) |
+| At a non-end station, the holder ends its claim at an arrival with no queued leg. The end request can omit a verdict or supply `verdict.attention` (B-522). | [R-BTN-83](../BATON_SPEC/05-courses.md#sec-5-3), [S-BTN-390](../scenarios/S-BTN-390.md) |
 | A run raises `error.needs-person` from a station the declared `needs_person` leg leaves (B-523). | [R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1), [S-BTN-391](../scenarios/S-BTN-391.md) |
 
 The B-522 fallback queues the first eligible person leg with runs left. Its default
 question is “what next?” Completed self-loops and ends made by core do not trigger it.
+The [general selector contract](../BATON_SPEC/09-claims.md#sec-9-1) remains planned.
 
 ## Remaining cutover (part 5, D6)
 
@@ -38,8 +39,9 @@ The presence of `decide` alone says nothing about whether a particular sync stil
    and two open questions on one ticket. [S-BTN-392](../scenarios/S-BTN-392.md) is pending.
 
 An old `run-tests-unreachable` question cannot authorize a waiver. Queue `decide`
-without `waive-tests`; `retest` runs the gate again. Only a fresh `run-tests` question
-naming the exact PR heads can offer a first-review waiver. The pre-merge gate always applies.
+without `waive-tests`. The ordinary `retest` answer reaches `fixed` and sends the
+change to review after CI. It does not return to the first-review gate. Approval
+still requires the pre-merge test gate before merge.
 
 [Park and reply](park-and-reply.md) proposes a different way to wait. It has not
 replaced the current person-leg rules.

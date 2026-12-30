@@ -6,8 +6,10 @@ order: 10
 ---
 A sync's post carrying `stations[].decisions` is refused `invalid-params` and opens no
 owner decision. The migration queues `decide` for an open `run-tests-unreachable`
-at `pr-open`. Its options exclude `waive-tests`; choosing `retest` runs the gate
-again. An open `review-question-<n>` at `reviewed` becomes a queued `decide` with
+at `pr-open`. Its options exclude `waive-tests`. With one config repository PR
+remaining and CI green, answer `retest` and sync. Assert station `fixed`, queued
+leg `review` and no waiver. After approval, assert `run-tests` is queued before
+merge. An open `review-question-<n>` at `reviewed` becomes a queued `decide` with
 question `decide-<n>` built from the review run's output and its options mapped.
 An answered decision stays in history.
 
