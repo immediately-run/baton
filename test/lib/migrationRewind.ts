@@ -1,7 +1,17 @@
 import { MIGRATIONS } from '../../src/migrations';
 import { DIBBER_VERSIONS_MIGRATION } from '../../src/core/instanceSettings';
 import { CLEAR_HELD_POSITIONS_MIGRATION } from '../../src/core/heldPosition';
+import { STATION_WAITS_MIGRATION } from '../../src/core/stationWaits';
 import type { Store } from '../../src/core/ports';
+
+/** Undo 0224 before rebuilding ticket_blocks or testing the initial queue observations. */
+export function rewindStationWaits(store: Store) {
+  const migration = MIGRATIONS.find(m => m.id === STATION_WAITS_MIGRATION)!;
+  for (const [, name] of migration.sql.matchAll(/CREATE TRIGGER (wait_\w+)/g)) store.exec(`DROP TRIGGER ${name}`);
+  store.exec('DROP TABLE station_wait_changes');
+  store.exec('DROP TABLE station_waits');
+  store.exec('DELETE FROM _baton_migrations WHERE id = ?', STATION_WAITS_MIGRATION);
+}
 
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.

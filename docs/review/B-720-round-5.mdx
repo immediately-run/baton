@@ -1,0 +1,13 @@
+---
+title: B-720 review round 5
+description: Isolate request examples and require the complete course and leg command variants.
+---
+
+[The first review of the follow-up PR](https://github.com/immediately-run/baton/pull/1083#pullrequestreview-6526908188)
+of `bf545d627b220098e937819ee7cba5ef27b9f5c0` confirmed the earlier findings were
+addressed and requested changes.
+
+| Finding | Disposition |
+|---|---|
+| Blocking: `--repo .` in help could direct a request fixture to the developer's checkout. | Intercept the first Git lookup before it can run. Verify its target is the temporary directory, pass an empty environment and disable allocation. Added a negative case with `--repo .`. |
+| The whole-course example could be lost while `course show COURSE LEG` still passed. | Require each form separately. Applied the same check to `leg done` and `leg suspend` with and without `--next`. Omission tests remove each short example individually. |

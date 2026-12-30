@@ -1,4 +1,5 @@
 import type { PrFact } from '../course-pr';
+import { countedChecks } from '../ignored-checks';
 import { markerOf, type BranchCommit } from '../pr-markers';
 import { field, immutableId, isDraft, opened, sha, type rest } from './rest';
 import type { FactContext, FactRead, ForgeRepo, OpenPrRef } from './types';
@@ -13,6 +14,7 @@ export interface RestFactShape {
   commit: (c: unknown) => { oid: unknown; date: unknown; message: unknown; parent: unknown; tree?: unknown };
   checks: (path: string, oid: string) => string;
   checkItems?: (p: unknown) => unknown;
+  checkName: (c: unknown) => unknown;
   conclusion: (c: unknown) => string | null;
   reviews?: (path: string, n: number) => string;
   user: (c: unknown) => unknown;
@@ -108,7 +110,7 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
           }
         }
       }
-      fact.checks = (await api.list(shape.checks(path, oid), pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      fact.checks = countedChecks(await api.list(shape.checks(path, oid), pageSizeKey, shape.checkItems), ctx.ignoredChecks, shape.checkName).map(shape.conclusion);
       fact.pushes = commits.map((c) => c.at);
       fact.pushedAt = Math.max(0, ...fact.pushes);
     }

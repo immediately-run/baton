@@ -29,7 +29,8 @@ The first-review test waiver does not cover merge. Never merge or push a config-
 from this agent. Other repositories still use their own CI.
 
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
-  check still running is not a pass; wait for it, or stop and say so.
+  check still running is not a pass; wait for it, or stop and say so. A check named in
+  `ignored_checks` in the home repository's `.baton/baton.json` counts for neither.
 - No blocking finding is open on the PR.
 - Recheck approval on the exact head that will merge. For sibling merges, use the forge's expected head check. If
   either of the tested refs moved or a conflict appeared after the gate, stop; do not change the

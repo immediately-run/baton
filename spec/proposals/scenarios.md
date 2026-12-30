@@ -12,6 +12,18 @@ what it establishes and the rules it tests, in the change that makes its test pa
 The rows are as they were written for the design, script and expectation in full. A gate is
 here when only scenarios on this page prove it.
 
+## Sharing a runner key
+
+The design: [sharing a runner key's time](arena-fairness.md). Tickets: B-741, B-742, B-743, B-744, B-745.
+
+| Scenario | Sets up | Expects |
+|---|---|---|
+| S-BTN-481 occupied time (R-BTN-380) | parallel claims, waits, replay, restart, rollback, reap, weight change; repeat 100-hour A and one-hour B on one place at equal weight | charges once through removal from occupancy, conserved targets, equal accumulated time at each return to a tie, no credit for a second place a capped runner could never fill |
+| S-BTN-482 coordinated choice (R-BTN-380) | one and four places, 2:1 weights, duplicate sessions, urgency, leg filters, absent work and contested requests; flexible X and A-only Y with 3:1 weights and one second of cleanup on X | spare places borrowed, only the winner commits after checking gates; X gives B about half its time despite Y always refilling first |
+| S-BTN-483 separate sessions (R-BTN-380) | faster incumbent, full executor, delayed cleanup, singleton handoff, lost dispatcher and reply, incompatible client | each opening considers recovered siblings, a failed member yields, a closed intent cannot commit after takeover, an eligible loser stays available while an idle peer exits |
+| S-BTN-484 one runner (R-BTN-380) | identical course and local ticket names in two different checkouts, changed pins and restart | same allocation as equivalent separate sessions, correct binding and isolation through recovery, unsafe combinations refused before claiming |
+| S-BTN-485 allocation evidence (R-BTN-380) | two shared keys, a dedicated claim, partial participation, interrupted coverage and a restricted reader | separate actual and target hours per key, outside work and uncertainty labelled, no disclosure by totals or differences |
+
 ## Multi-tenant deployment and admission limits
 
 The design: [multi-tenancy](multi-tenancy.md). Tickets: B-45.
@@ -99,11 +111,11 @@ The design: [conditions](conditions.md). Tickets: B-61.
 
 ## Calls, supersession and the cancel leg
 
-The design: [conditions](conditions.md). Tickets: B-62, B-65.
+The design: [conditions](conditions.md). Tickets: B-62, B-65, B-750, B-759.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
-| S-BTN-132 calls and completion | a call over three `review-pr` children (2 of 3 approve; `lifetime: station`); an epic `plan` call with one child withdrawn; a `spawned` end naming none; a table without a closing `{"of": "all", "closed": true}` entry; a superseded `draft-doc` ticket whose `close-pr` is released mid-run and claimed again | settles on the second approval, the third `superseded` and, `review-pr` naming no `cancel` leg, withdrawn through the outbox at once; `settleCall` agrees; the epic settles `planned` only once all closed; empty end refused; the table refused; the `draft-doc` ticket marked `cancelling` while `close-pr` runs, the second run succeeding on work already done, then withdrawn |
+| S-BTN-132 calls and completion | a call over three `review-pr` children (2 of 3 approve; `lifetime: station`); an epic `plan` call with one child withdrawn, repeated with all children already closed before the wait; a `spawned` end naming none; a table without a closing `{"of": "all", "closed": true}` entry; a superseded `draft-doc` ticket whose `close-pr` is released mid-run and claimed again | settles on the second approval, the third `superseded` and, `review-pr` naming no `cancel` leg, withdrawn through the outbox at once; `settleCall` agrees; the epic settles `planned` only once all closed, immediately on entering the wait in the second case, with one settlement even after another sync; empty end refused; the table refused; the `draft-doc` ticket marked `cancelling` while `close-pr` runs, the second run succeeding on work already done, then withdrawn |
 
 | Gate | Must hold | Proved by |
 |---|---|---|
@@ -190,7 +202,7 @@ Tickets: R3-1260, B-12, B-46.
 | Scenario | Sets up | Expects |
 |---|---|---|
 | S-BTN-53 the doorbell | rings for a cancel and a follow-up; a deploy; a reap; liveness loss; bad upgrades; eviction | one ring then a trailing ring; reconnect with backoff, heartbeat delivery meanwhile; sockets closed; `unauthenticated`, `forbidden`; state recovered |
-| S-BTN-88 a fresh context | `max_context: 0.6`, `max_refreshes: 1` under `builtin` and the shipped `session` and `attached` executors | `builtin` and `session` refresh under the claim, uncounted, the new session `<run_id>.r1`, then suspend; `attached` logs once |
+| S-BTN-88 a fresh context | `max_context: 0.6`, `max_refreshes: 1` under `builtin` and the proposed `session` and `attached` executors | `builtin` and `session` refresh under the claim, uncounted, the new session `<run_id>.r1`, then suspend; `attached` logs once |
 | S-BTN-120 a grant's acceptance | a second grant; claim before accept; revoke; `accept-grant`, `decline-grant`; token keys; re-grant | `not-eligible` (rule 7); pending until accepted; decline back to pending; token keys active; re-grant pending |
 
 | Gate | Must hold | Proved by |

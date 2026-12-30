@@ -43,7 +43,8 @@ What you will see of it:
   in a repository the ticket's `repos:` names is gated by that PR's own CI instead: every check
   on its head green passes, a red one routes to `fix`, and while they run the round waits on
   `ci`. With no PR branch at home, this leg runs nothing and makes no marker: it suspends, and
-  the sync reads that CI. A ticket with PRs at home and elsewhere needs both green.
+  the sync reads that CI. A ticket with PRs at home and elsewhere needs both green. A check
+  named in `ignored_checks` in the home `.baton/baton.json` does not count.
 - **several PRs at home** — the gate cannot choose one: the ticket is listed under Needs you
   (`run-tests-unreachable`) instead of looping; the owner answers `skip` through Baton to waive
   the first-review gate only.

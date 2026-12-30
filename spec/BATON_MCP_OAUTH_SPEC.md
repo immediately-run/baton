@@ -148,6 +148,10 @@ exchanged for tokens (§8). The exchange creates the credential (§7).
 
 ## 5. Consent
 
+The [investigation proposal](proposals/operational-evidence.md#investigation-access)
+would let a person narrow `read` to a displayed subset of eligible actions. Review that
+selection with §7 before implementing the consent screen.
+
 - **A person consents for themselves on Baton's dashboard, in the browser that asked.**
   - **The session.** The consent page reads nothing until it has a dashboard session of an
     owner's or member's key, or a forge sign-in's (R-BTN-155): its first

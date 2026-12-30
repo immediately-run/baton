@@ -1,0 +1,12 @@
+---
+title: B-740 review round 1
+description: Finding and fix for comparing PR heads after a mixed-repository fix.
+---
+
+[Review round 1](https://github.com/immediately-run/baton/pull/1128#pullrequestreview-6553164794)
+reviewed `cc42bcea79020e5eb62deea85b277f7de40f9476`. Verdict: changes.
+
+- [Blocking: mixed-repository fixes missed home PRs](https://github.com/immediately-run/baton/pull/1128#discussion_r5092573038).
+  The stub rechecks the mapped home PR before asking the owner. A new mapped home PR or an
+  unreadable home forge sends the fix to review. Tests exercise both cases and verify that the
+  stub's own preparation still does not count as an agent push, even if the forge view catches up.

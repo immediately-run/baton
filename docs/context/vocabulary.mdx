@@ -9,10 +9,13 @@ tags: [context]
 <Lede>These are core's words. A word not on this page — pull request, review, model, provider —
 belongs to a course, and Baton passes it through unread.</Lede>
 
+For the names people see on screen and how they map to these terms, see the
+[dashboard information architecture](ux.mdx#public-words-and-internal-concepts).
+
 **Arena.** What one Baton coordinates as a unit: one **ticket source**; one Baton configuration
 (`.baton/`), kept in a git repository, the arena's **config repository**; everything Baton owns
 about those tickets — where each stands in its course, its history, claims and attestations; and
-the arena's owners, its policy and its grants (and, proposed, its roster and its notifier
+the arena's owners, its policy, its grants and its roster (and, proposed, its notifier
 keys). Its sync tells Baton which tickets its source holds and what git shows of them; where each
 stands is Baton's own record (R-BTN-39). One Baton serves many arenas. What an arena
 covers is its owners' choice (the owner, 2026-11-26). The arena a CLI command acts on is
@@ -44,10 +47,14 @@ shows a station's status or adds a note, is [proposed, not built](../../spec/pro
 waiting, handing each a ticket it may prefer; Baton reserves nothing for it (R-BTN-201).
 
 **Course.** The state machine a ticket follows: **stations** it rests at and **legs** it runs
-between them. Defined in `course.json`; changed by a commit.
+between them. Defined in `course.json`; changed by a commit. Parent and child
+describe the relationship between tickets. A course definition has neither role.
 
 **Station.** A place a ticket rests between legs (`filed`, `reviewed`, `merged`). An **end
-station** finishes the ticket.
+station** finishes the ticket. **Completion** tells a dependent that the work
+finished. The **outcome** tells it how the work ended. A prerequisite that needs
+a particular result must name it or check the corresponding evidence
+([R-BTN-120](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)).
 
 **Leg.** One edge of the course (`implement`, `review`, `merge`). The ticket's **queued leg** is
 the one it runs next.
@@ -60,6 +67,29 @@ ticket when no holder did.
 
 **Queue health.** An arena's advisory report of aged ready legs, with wait times, observed
 refusals grouped by leg and runner, and the arena's live runners (R-BTN-79).
+
+**Operational evidence.** The records, measurements and references an operator can use to
+reconstruct how work moved or stopped. This includes reports of varying reliability. It is
+distinct from a course's required evidence and from the sync's **outside-work evidence**.
+
+**Provenance and coverage.** Provenance tells who recorded or reported a fact and from what
+source. Coverage tells which subjects and interval a measurement includes and what gaps,
+sampling or truncation limit the conclusions a reader can draw.
+
+**Operator.** In product discussions, a person or agent investigating the work. Its credential
+supplies its authority. In the deployment rules, the **operator** controls the host and
+is outside Baton's principals ([R-BTN-136](../../spec/BATON_SPEC/02-deployments.md#sec-2-2)).
+An **operator leg** is a course term.
+
+**Detection and investigation.** Detection flags an observed condition by a repeatable check.
+Investigation follows evidence to test possible explanations. The private observer's
+**Investigate** action ranks checks (R-BTN-79); [MCP investigation](../../spec/proposals/operational-evidence.md)
+is a proposed read-only workflow in the operator's agent.
+
+**Intervention and evaluation.** An intervention is an act intended to change the situation.
+Evaluation compares subsequent outcomes with the baseline and considers other explanations.
+An [intervention session](../../spec/proposals/intervention-sessions.md) is a separate proposal
+for coordinating such acts.
 
 **Fact leg.** A leg no runner runs, for a hand act done outside Baton (`merged-by-hand`): it
 arrives when the sync attests its forge fact, along the edge the course file gives it (R-BTN-203).
@@ -118,6 +148,11 @@ the leg's), and a claim past capacity is refused (R-BTN-178). Not the tenant's c
 **concurrency** is its own statement of what its host can run, which the host may change while
 the runner runs (R-BTN-375); a runner key's **ceiling** is one number for the key, set as
 R-BTN-58 says, counting its claims in every arena (R-BTN-4). Neither is a seat.
+
+**Dispatcher** ([proposed](../../spec/proposals/arena-fairness.md)). The host process
+that asks Baton which participating runner should claim next when a place opens on
+a shared key. An arena's **balance** tracks its target occupied time less the
+time it received, adjusted as participants change.
 
 **Claim.** A runner's lease on one ticket. It runs one or more legs and ends **done**,
 **suspended** at a station, or **released**.
@@ -182,10 +217,10 @@ session in Spotter, the leg's ACP multiplexer, as that person: `view` on an auto
 `steer` otherwise. The dashboard's Open leg page mints one and Baton records that it did, never
 the token (R-BTN-113, R-BTN-195).
 
-**Operator leg, join request** (specified, not built). An operator leg is a runner leg a person
+**Operator leg, join request.** An operator leg is a runner leg a person
 works, named in its course's `operator_legs` (or its start leg by default): where a course has
 any, the only legs where an `OP` ticket's `human-operator` counts, each open to a session claim
-(R-BTN-121). A join request is an owner's
+(R-BTN-121). A proposed join request is an owner's
 or administrator's ask, from the dashboard, that a runner run a ticket's queued operator leg for
 them to join: advice that puts the leg first after expedite, met by the one claim that serves it,
 and leading its requester to Open leg page (R-BTN-374).
@@ -299,7 +334,8 @@ work, never the lock or the record; how strongly a person must prove an act is t
 separate axis ([human intent](human-intent.mdx)). An agent leg a person joins stays agent-driven.
 Not to be confused with an **autonomous leg**, which never asks for a person (R-BTN-195).
 
-**Person, roster** ([specified, not built](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
+**Person, roster.** [People and forge sign-in](../../spec/BATON_SPEC/11-people.md#sec-11-5)
+are specified; [roster sync and reads](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1) are built.
 A person is the tenant's record of someone, for accountability and notification: their own keys
 and the identities linked to them, a forge account verified by signing in with the forge. A
 person confers no authority; roles stay on keys. An arena's **roster** is the people whose
@@ -309,27 +345,31 @@ arena chooses (`roster.source`); the arena's sync reads it from the forge and po
 says which identity — a key, a roster entry, an MCP credential — gives which power
 ([people](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 
-**Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
-rather than a runner: over MCP with their MCP credential (driver `person`), or from the person's
-CLI (`baton session claim`), which holds the lease and the `pre-push` fence and is no runner. One
+**Session claim** (R-BTN-372). A claim held by a person's own session. An owner can use
+`baton session claim` in a checkout; the CLI holds the lease and installs the `pre-push`
+fence. Member keys and personal MCP credentials are planned. One
 claim like any other, leased, on legs whose course allows sessions; fenced where the CLI holds it;
 a lapsed one is requeued, and its next claimant is told the head the lapsed claim last reported.
 It meets `human-operator`, so a person may work an operator leg in their own session.
 
 The next entries describe the decided design, not yet built.
 
-**Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#12-decisions)).
+**Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#sec-12)).
 A ticket Baton creates from a person's start (`course.start`), a trigger or an issue occurrence,
 with no ticket-source record unless its course asks for one; canary episodes are never written
 even if the course asks ([issues decision 1](../../spec/proposals/issues.md#13-decisions),
 [§5.4](../../spec/proposals/issues.md#54-episodes-the-issue-tickets)).
 
-**Parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
-[§3](../../spec/proposals/baton-born-tickets.md#3-terms)). A definition in git of a trigger and
+**Called child** ([proposed extension](../../spec/proposals/baton-born-tickets.md#sec-4-5)).
+A separate ticket for a course invocation. It can have its own source record or
+live only in Baton. A call ties it to the spawning run of its parent ticket.
+
+**Trigger parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#sec-12),
+[§3](../../spec/proposals/baton-born-tickets.md#sec-3)). A definition in git of a trigger and
 the jobs it makes, kept in a ticket source or declared as an arena parent.
 
-**Arena parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
-[§5.1](../../spec/proposals/baton-born-tickets.md#51-a-parent)). A parent declared in the arena's
+**Arena parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#sec-12),
+[§5.1](../../spec/proposals/baton-born-tickets.md#sec-5-1)). A trigger parent declared in the arena's
 `.baton/baton.json` instead of in a ticket source.
 
 **Job** ([decision 9](../../spec/proposals/baton-born-tickets.md#12-decisions)). The Baton-created
@@ -377,3 +417,83 @@ the duty again and the policy does not change.
 that runs no legs, that reads Needs you, sends, and attests that it told. A **sealed secret** is a person's
 secret signed with their SSH key and encrypted with age to an arena's notifier keys, which Baton
 stores and the person who set it may overwrite, never read.
+
+## Public vocabulary
+
+Use `baton vocabulary show "Leg run"` to look up a term without connecting to Baton.
+The [CLI contract](../../spec/BATON_SPEC/11-people.md#sec-11-3) lists its active inputs.
+Update `src/shared/publicVocabulary.mjs` and run `node scripts/public-vocabulary.mjs --write`
+to refresh both excerpts.
+
+| Public term | Implementation |
+|---|---|
+| Course | `course, course_id, course.json` |
+| Station | `station` |
+| Leg | `leg, next_leg, claim.leg` |
+| Leg run | `run_id, leg.runs` |
+| Claim | `claim, claim_id` |
+| Holder | `holder` |
+| Session claim | `session.claim` |
+| Expedite | `expedite, expedited` |
+| Status | `runner.status-request, status_request, status request` |
+| Wind down | `runner.wind-down, wind-down` |
+| Board / Overview | `repo.board` |
+| Board post | `tickets and stations` |
+| Needs you / Inbox | `repo.needs-you` |
+| Repository | `root` |
+| Queue health | `repo.queue-health` |
+| Condition | `condition, condition_id` |
+| Restart | `restart, resolution option, resolution options` |
+| Lease | `lease, lease_ends_at, assignment expiry` |
+| Priority | `rank, inherited` |
+| Minimum legs to an end | `to_end, minimum steps to an end` |
+| Ticket | `ticket, ticket_id` |
+| Runner | `runner, runner_id` |
+| Sync | `sync` |
+| Resync | `repo.resync` |
+| Snapshot | `snapshot_sha` |
+| Observation | `observation` |
+| Dispatch | `last_sync_dispatch_at` |
+| Want | `wanted_at, sync wanted` |
+| Forge secret | `forge_secret_missing` |
+| Held post | `held_snapshots` |
+| Cutover | `repo.cutover, cut-over` |
+| Grant | `grant, owner.grant.list` |
+| Access | `grantsView` |
+| Fingerprint | `fingerprint` |
+| Owner | `owner` |
+| Runner key | `runner_key` |
+| Sync key | `sync_key` |
+| Rules | `dependency_consents, owner settings` |
+| Policy | `policy` |
+| Floor | `floor` |
+| Guarantee | `guarantee` |
+| Bar | `bar, owner bar, owner bars` |
+| Required bar | `required_bars` |
+| Consent | `dependency consent` |
+| Pusher | `pusher` |
+| Attestation | `attestation` |
+| Arrival | `std:arrival@1` |
+| Evidence | `std:evidence@1` |
+| Subject | `subject` |
+| Writer | `writer` |
+| Domain | `domain` |
+| In force | `in_force` |
+| Lapses | `lapses_at` |
+| Registry | `admin.repo.list` |
+| Resource | `resource` |
+| Instance | `instance` |
+| Probe | `probe` |
+| Instrument | `instrument` |
+| Reading | `reading` |
+| Capability | `capability` |
+| Capacity | `capacity` |
+| Seat | `seat` |
+| Instance settings | `admin.settings.show` |
+| State | `admin.tenant` |
+| Admin state | `stateView` |
+| Capacity envelope | `envelope` |
+| Frozen | `freeze` |
+| Sealed | `seal` |
+| Session | `session, admin.session.list` |
+| Minting key | `key_fingerprint` |

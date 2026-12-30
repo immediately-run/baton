@@ -10,7 +10,7 @@ import { span } from '../../lib/format';
 import { ExtLink } from '../../lib/links';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
-import { Card, CliLine, RelTime, StatusMark, UtcTime, type Tone } from '../../lib/ui';
+import { Card, RelTime, StatusMark, UtcTime, type Tone } from '../../lib/ui';
 import { localOf, type RunnerClaim, type RunnerRow } from './types';
 
 /** §11.4: alive with a claim and no activity for this long is silent. */
@@ -70,7 +70,6 @@ function ClaimBlock({ repository, claim, now, compact, live }: { repository: str
       {claim.deadline_at != null ? <div className="kv-row"><dt>deadline</dt><dd><RelTime at={claim.deadline_at} /></dd></div> : null}
       <div className="kv-row"><dt>log</dt><dd>
         {claim.log_dir != null ? <Text mono value={claim.log_dir} /> : <span className="mut">no log directory recorded</span>}
-        {claim.leg != null ? <> · <CliLine>baton leg log <Text value={claim.ticket_id} /> <Text value={claim.leg} /></CliLine></> : null}
       </dd></div>
     </dl>
   );
@@ -128,6 +127,12 @@ export function RunnerCard({ repository, row, now, heading, notBuilt, compact = 
         {' '}· last seen <RelTime at={row.last_seen_at} />
         {row.last_report ? <> · last report <RelTime at={row.last_report.sent_at} /></> : null}
       </p>
+      <p className="runner-note">Client build: {row.client_version ? <Text mono value={row.client_version} /> : 'not reported'}</p>
+      <p className="runner-note">Declared protocol messages: {row.protocol_capabilities?.length
+        ? <Text mono value={row.protocol_capabilities.join(', ')} /> : 'none reported'}</p>
+      {row.missing_protocol?.length ? <p className="runner-note tone-warn">
+        Ready work needs <Text mono value={row.missing_protocol.join(', ')} />. A runner operator can upgrade this build to support these messages.
+      </p> : null}
       {row.claim ? <ClaimBlock repository={repository} claim={row.claim} now={now} compact={compact} live={row.alive} /> : null}
       {row.claims.length > 1 ? (
         <p className="runner-note">and {row.claims.length - 1} more: {row.claims.slice(1).map((c, i) => <span key={c.claim_id}>{i ? ', ' : ''}<TicketLink repository={repository} id={c.ticket_id} /></span>)}</p>

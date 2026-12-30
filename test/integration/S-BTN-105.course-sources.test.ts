@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { legacyCourse as LEGACY } from '../lib/historicalPins.mjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { call as hostCall } from '#host';
@@ -17,6 +18,7 @@ import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { BatonApi } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
 import { INFERS, advance, claimItem, confirmClaimForScenario, cutover, endClaim, ORIGIN, register, rows, setClock, syncToken, TOKENS } from '../helpers';
+import { expectProtocolContext } from '../lib/protocolContext';
 
 const headerPairs = (headers: Pick<Headers, 'forEach'>): [string, string][] => {
   const pairs: [string, string][] = [];
@@ -27,8 +29,6 @@ const headerPairs = (headers: Pick<Headers, 'forEach'>): [string, string][] => {
 const T0 = Date.parse('2026-10-18T12:00:00Z');
 const ROOT = resolve(import.meta.dirname, '../..');
 const SHA = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const LEGACY = '17ae8cce1411b71c413a123e54e4030b967a6e13';
-const hasLegacy = spawnSync('git', ['-C', ROOT, 'cat-file', '-e', `${LEGACY}^{commit}`]).status === 0;
 
 let dir: string;
 let minutes = 0;
@@ -169,8 +169,7 @@ export async function run(ctx, standard) {
     expect(await rows('SELECT ticket_id FROM ticket_stations')).toEqual([]);
   });
 
-  // Use the actual historical commit when present; CI's shallow checkout may not have it.
-  it.skipIf(!hasLegacy)('S-BTN-110 adapts the verified legacy pin for an entry-only home', async () => {
+  it('S-BTN-110 adapts the verified legacy pin for an entry-only home', async () => {
     const upstream = join(dir, '.git', 'fixture-upstream');
     git('init', '--bare', '-q', '-b', 'main', upstream);
     execFileSync('git', ['-C', ROOT, 'push', '-q', upstream, `${LEGACY}:refs/heads/main`]);
@@ -252,7 +251,11 @@ export async function run(ctx, standard) {
     expect(shown.join('\n')).toContain('--- legs/implement.md ---');
   });
 
-  it.each(['local', 'cloudflare'])('S-BTN-110 runs an entry-only standard claim on %s', async (host) => {
+  it.each([
+    { host: 'local', source: 'packaged' },
+    { host: 'cloudflare', source: 'packaged' },
+    { host: 'local', source: 'built-in' },
+  ])('S-BTN-110 runs an entry-only standard claim on $host ($source source)', async ({ host, source }) => {
     const remote = join(dir, '.git', 'fixture-origin');
     const agent = join(dir, 'decision-agent.sh');
     writeFileSync(agent, '#!/bin/sh\ncat "$BATON_INSTRUCTIONS" > instruction.log\n', { mode: 0o755 });
@@ -260,8 +263,23 @@ export async function run(ctx, standard) {
     const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     settings.default_course = 'decision';
     settings.courses = settings.courses.filter((c: { id: string }) => c.id === 'decision');
+    if (source === 'built-in') {
+      // The unprefixed source at the CLI's own pin uses the built-in graph, not the packaged tree.
+      settings.courses[0].source = settings.courses[0].source.replace(/\/standard-decision$/, '/decision');
+    }
     writeFileSync(settingsFile(), JSON.stringify(settings));
     expect(existsSync(join(dir, '.baton/courses/decision'))).toBe(false);
+    const context = join(dir, '.git', 'claim-context.json');
+    if (source === 'built-in') {
+      const legs = join(dir, '.baton/courses/decision/legs');
+      mkdirSync(legs, { recursive: true });
+      writeFileSync(join(legs, 'prepare.run.mjs'), `import { writeFileSync } from 'node:fs';
+export async function run(ctx, standard) {
+  writeFileSync(${JSON.stringify(context)}, JSON.stringify({ ...ctx, signal: ctx.signal instanceof AbortSignal, raise: typeof ctx.raise === 'function' }));
+  return standard(ctx);
+}
+`);
+    }
     writeFileSync(join(dir, 'tickets/t1.md'), '---\nid: T-1\ntitle: Build it\n---\n\n## prepare\n\nFixture decision.\n');
     git('init', '--bare', '-q', '-b', 'main', remote);
     git('remote', 'add', 'origin', remote);
@@ -312,6 +330,12 @@ export async function run(ctx, standard) {
         const outcome = await runner.runOnce();
         expect(outcome, logs.join('\n')).toMatchObject({ reached: 'asked' });
         expect(readFileSync(join(dir, 'instruction.log'), 'utf8')).toBe(readFileSync(join(ROOT, 'src/defaults/courses/decision/prepare.md'), 'utf8'));
+        if (source === 'built-in') {
+          const ctx = JSON.parse(readFileSync(context, 'utf8'));
+          expect(ctx).toHaveProperty('graph');
+          expect(ctx).not.toHaveProperty('fetched_course');
+          expectProtocolContext(ctx, 'claim');
+        }
       } finally {
         runner.stop();
       }

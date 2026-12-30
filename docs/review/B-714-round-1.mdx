@@ -1,0 +1,11 @@
+---
+title: "B-714 review round 1"
+description: "Disposition of the unknown-host, harness-note and program-path findings on the doctor's preflight."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1088#pullrequestreview-6532664625)
+on `40de939c123ead1e1c4c9a4bfe68b52cca40aac3`. Verdict: approve, with one should-fix and two nits.
+
+- [Hosts gh cannot address](https://github.com/immediately-run/baton/pull/1088#discussion_r5075710156) (should-fix): fixed. For a host other than github.com or a local proxy, doctor first asks `gh` whether it holds a login for that host. Without one the row is `unchecked`; with one the read decides. A host with a port, an SSH alias and a self-hosted forge are test cases. `ssh.github.com` is read as github.com.
+- [Harness note lost without `llm-call`](https://github.com/immediately-run/baton/pull/1088#discussion_r5075710164) (nit): fixed by moving the note to the `runner config` row, which every runner report has.
+- [Program named by its path](https://github.com/immediately-run/baton/pull/1088#discussion_r5075710169) (nit): fixed. The note compares program names without their directory. Doctor still runs only a bare known name, and never prints a path.

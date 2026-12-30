@@ -9,10 +9,10 @@ description: "A design, not built: a leg that needs a person parks — its claim
 rule it would change is in [Amends](#amends). The session's plan, with the whole workflow this
 proposal is one piece of, is [the human-attention plan](../../docs/plans/human-attention.mdx).
 
-It would supersede Parts 2 and 4 of [owner-question routing](owner-question-routing.md) and its
-decisions D3 to D5, and reuse what [B-521](../../tickets/archive/B-521.mdx) built for Part 3 (#731, re-landed
-as #817). B-522, B-523 and B-524 are unbuilt; the plan recommends holding them until the owner rules
-on this proposal.
+It would replace the arrival fallback and `needs_person` routing now implemented by
+B-522 and B-523, and reuse [B-521](../../tickets/archive/B-521.mdx)'s questions from
+outputs. [Owner-question routing](owner-question-routing.md) still has one migration
+pending (B-524). Whether to fold that migration into park and reply remains open.
 
 ## The goal
 
@@ -45,9 +45,10 @@ The owner, in the human-attention design session (2026-12-09 to 2026-12-12):
   harness's UI. Baton tracks nothing of the conversation. Fieldhouse's FLDH-68 makes a joinable
   opencode leg leave its question pending and raise `interact`; the ntfy delivery runner sends the
   leg page's link (R-FH-81).
-- **`needs_person`** ([R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1), not built, B-523): an `error.needs-person` from a leg that
-  declares it ends the claim and queues the named person's leg, the error's message as the
-  question.
+- **`needs_person`** ([R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1), B-523): if the named person leg leaves the
+  run's departure station, `error.needs-person` ends the claim and queues that leg with
+  the error detail as the question. A missing declaration or a different departure
+  leads to a non-retryable failure.
 - **The leg archive** (Fieldhouse, `sandbox/e2b/executor/archive.mjs`) already exports each
   opencode session (`opencode session export`) and Claude Code's transcripts on every leg end.
 
@@ -57,7 +58,7 @@ So a leg has three ways to wait on a person, and they differ in what they hold:
 |---|---|---|
 | Ends into a person's leg | nothing: no claim, no sandbox | nothing lost but the agent's context; the next leg starts from the branch and the hand-off |
 | `interact` | a claim (against the runner's concurrency), a sandbox (4 GiB on bering's KVM host), any capacity seat ([R-BTN-178](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11)); the model quota idles | at the run's deadline (`deadline_s`, 3 h for create-pr's `implement` and `fix`) Baton takes the claim back; the question, never stored in Baton, is lost with the work in progress |
-| `needs_person` (unbuilt) | nothing | as a person's leg |
+| `needs_person` | nothing | as a person's leg |
 
 The person sees three things where there is one: a leg waiting on them.
 
@@ -147,16 +148,15 @@ it will be.
 
 ### 3. Conversation legs
 
-A course may declare a leg **conversational** (`"conversation": true`): a leg that is a dialogue
-with a person — a design discussion, a bug investigation. It parks at the end of every turn of its
-agent's, never runs autonomously, and is resumed either by a runner, with the person's reply, or
-by a person's own session claim ([R-BTN-372](../BATON_SPEC/09-claims.md#sec-9-1)) when the person wants to drive it from their own
-harness. Claude Code cloud sessions already behave this way: an idle session's machine pauses and
-the conversation resumes later. A conversation leg ends by its result like any other leg, for
-example "file the tickets this design needs" or "done".
+A course may declare a leg **conversational** (`"conversation": true`) for a
+specific factory task, such as reproducing a reported failure with the person
+who saw it. The leg parks after each agent turn and never runs autonomously.
+A runner can resume it with the person's reply, or the person can take a
+[session claim](../BATON_SPEC/09-claims.md#sec-9-1) in their own harness.
+The leg ends when it reports its result.
 
-Whether the first version makes conversations tickets at all, or only lists a person's idle Claude
-Code sessions in [the sitting](decision-sitting.md), is an open decision (D4 below).
+The [decision sitting](decision-sitting.md) lists work awaiting a reply. Ordinary
+design conversations stay in the person's harness (D4 below).
 
 ### 4. Rehydration: the executor's part
 
@@ -194,7 +194,7 @@ as H1 with H2 as its later step.
 - `interact` as a way of asking ([R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1)'s raise, its condition and its delivery). Joining a live
   leg to watch or steer it stays ([R-BTN-374](../BATON_SPEC/08-runners.md#sec-8-3), the leg page, Spotter); it just no longer means "this
   leg is waiting".
-- `needs_person` and the routing of `error.needs-person` (B-523, unbuilt): a leg that needs a
+- `needs_person` and the routing of `error.needs-person` (B-523): a leg that needs a
   person parks. An autonomous leg that cannot go on still raises `error.needs-person`, a
   non-retryable failure as today.
 - `kind: person` legs, once the standard courses move their options to `replies`. Built courses
@@ -230,7 +230,7 @@ Needs-you entry.
 | An `implement` leg on bering needs a design choice at 02:00 | raises `interact`; holds its claim and sandbox until `deadline_s`; the claim is taken back and the question is lost | parks (after a few minutes if urgent); holds nothing; the morning's reply resumes the same conversation |
 | A review whose open findings are the owner's | queues `decide` (B-521) | parks with fix, retest and accept as its replies; a tap applies the arrival |
 | The owner wants to talk a review finding through before choosing | not possible in Baton: a person leg takes one option | replies with text; the review leg resumes, answers, and parks again with its replies |
-| A design discussion the owner leaves at 18:00 | a Claude Code session outside Baton | a conversation leg parks; tomorrow's sitting lists it |
+| An unrelated design discussion the owner leaves at 18:00 | the person's harness keeps the session | unchanged; no entry in tomorrow's sitting |
 
 ## Silent failures and the tests that catch them
 
@@ -277,16 +277,15 @@ When adopted, in the same PR as its tickets' spec change:
 ## Decisions for the owner
 
 - **D1 — supersede owner-question routing's Parts 2 and 4 (D3 to D5) with park and reply, and hold
-  B-522, B-523 and B-524?** Recommended: yes. B-521's built parts are reused.
+  B-524?** Recommended: yes. B-521's built parts are reused.
 - **D2 — rehydration (H1) as the way a parked leg continues, H2 deferred, H3 rejected?**
   Recommended: yes, after the spike.
 - **D3 — discussing a leg from another harness:** bering's legs run opencode, a sitting runs
   Claude Code. Load the opencode transcript into Claude Code as context (lossy); reply through the
   leg's own harness only (text replies, no live discussion outside it); or run conversation legs on
   Claude Code.
-- **D4 — conversations as tickets** from the first version, or list idle Claude Code sessions in the
-  sitting first? Recommended: list them first; make conversations tickets when one must hand work to
-  the factory.
+- **D4 — ordinary conversations: settled by [product scope](../../docs/context/product.mdx#where-baton-starts).**
+  Leave idle sessions with their harness. Bring the prescribed work to Baton when it is ready.
 - **D5 — free-text replies.** Recommended: yes, `text` on every reply; without it an `implement`
   leg's open question ("which API?") has to be cut down to a fixed list.
 - **D6 — the ticket source's question and git answer** ([R-BTN-116](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)'s `url` and `answer:`): keep as

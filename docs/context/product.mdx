@@ -1,19 +1,91 @@
 ---
 title: What Baton is
-description: Baton's product definition and value proposition — combining people, deterministic tools and AI agents into one explicit process for their work, software first, what Baton owns, and what it deliberately is not.
+description: How Baton coordinates a software factory from prescribed work through delivery, and where production verification and outcome evaluation belong.
 nav: Product
 order: 1
 tags: [context]
 ---
 
-<Lede>Work is now done by people, deterministic tools and AI agents together, building software
-first among it. Baton combines them into one explicit process, with each trusted for what it is,
-so a team can change how it works and know whether the change worked.</Lede>
+<Lede>Baton orchestrates a software factory. A ticket says what to change.
+Baton coordinates the people, tools and agents that deliver it and keeps the evidence
+operators need to judge the result.</Lede>
+
+## Where Baton starts
+
+The team decides what to build. People can explore a problem, write a proposal and
+settle a specification in their usual agent harness, such as OpenCode. The ticket
+source holds the prescribed work. Baton takes responsibility for coordinating its
+implementation, including any questions that arise along the way.
+
+For example, choosing a new checkout design belongs in the team's design discussion.
+If an implementation uncovers two incompatible interpretations of a refund rule,
+Baton can bring that question to the owner and let the work continue after the answer.
+The harness hosts the conversation. Baton tracks the decision the ticket needs.
+
+The same boundary applies when the factory discovers work. A production check can
+identify a regression against an agreed expectation. A team can prescribe how to
+respond in advance, or ask a person to decide. Detecting the regression confers
+no authority to change production.
+
+## Where a course ends
+
+The course defines what completion means. A merged PR may finish a repository change.
+For a deployed service, merge is usually a place to wait for evidence. A release
+can be healthy and still fail to solve the user's problem. A useful change can also
+cause an outage.
+
+| Question | Example evidence |
+|---|---|
+| **Delivery:** did the intended change reach its destination? | The deployed revision and the environment or users that received it. |
+| **Health:** did it operate within the agreed limits? | Error rate and latency under representative traffic during a defined observation window. |
+| **Value:** did it achieve the intended result? | A previously failing customer journey succeeds, a measured outcome improves, or the responsible person evaluates the result. |
+
+For production work, agree on the checks and the evidence that will count before
+implementation. Keep the delivery ticket open for **bounded operational verification**.
+Give the check a deadline and a way to resolve missing evidence. If no traffic reached
+the new version, an empty error log cannot establish health. Waiting for observations
+should consume no runner slot.
+
+**Longer-term evaluation proceeds independently.** For example, a checkout change
+could require a successful production purchase and an hour of healthy traffic to
+finish delivery. A linked evaluation can then measure checkout completion over the
+next month. Work that only needs the verified release can proceed.
+
+**Make dependencies say which result matters.** A report can wait for the experiment
+to finish, whatever it concludes. Expanding the rollout may require a favorable
+result. A negative result finishes the experiment and leaves expansion blocked.
+Likewise, reverting a rollout can finish the delivery attempt while leaving work
+that needs the change in production blocked.
+
+Keep the [standard `create-pr` course](../standard-courses.mdx) focused on the
+repository change. The [proposed delivery course](../../spec/proposals/production-delivery.md)
+would invoke it on a child ticket, then coordinate deployment, verification and
+monitoring on the parent. **Parent and child are roles of tickets in a call.**
+The same delivery course could run on its own or as part of a larger release.
+Its checks and outcomes mean the same thing either way.
+
+A team could keep a single request in Linear while
+Baton tracks the child, or publish child tickets alongside the parent in Dibber.
+
+## What belongs in the product
+
+Ask what a capability helps a software factory deliver, verify or recover from.
+Use general mechanisms in core so teams can choose their own forge, harness,
+deployment tools and monitoring systems. Support for unrelated workflows is
+incidental. Building a general workflow orchestrator or a daily conversation
+harness is outside Baton's scope.
+
+Production monitoring belongs here when it helps the factory answer the questions
+above. Existing instruments can collect metrics and logs. Baton's role is to connect
+observations to the affected work, show when evidence is missing, and coordinate
+the response the course calls for. An operator should be able to follow a regression
+from the deployed revision back to its ticket, tests and review. This is a direction
+for development; the [investigation design](../../spec/proposals/operational-evidence.md)
+describes proposed reads of the factory record.
 
 ## The problem
 
-Three kinds of actor do the work today, building software first and, more and more, triage,
-research and operations beside it. They differ in exactly the ways that matter:
+Three kinds of actor work together to deliver software:
 
 | | Cost and availability | How far it can be trusted | Predictability |
 |---|---|---|---|
@@ -53,9 +125,9 @@ Baton puts people, tools and agents on one course, under the same leases, rules 
   operator leg in their own session or by joining a runner's run of it, or by answering a person leg, the one way a course
   waits on a person (R-BTN-116). Tools take part through the attestations they write — a check
   run, a build, a provider's remaining quota — and through the legs runners run with them.
-- **Trust that matches the actor.** An attestation counts for what its writer is worth, and the
-  arena's policy says whose count: a review only as a separate read-only run of the exact head, a human gate
-  only by a human-only key. Course history, attestations, the policy, grants and owner bars live
+- **Trust that matches the actor.** The arena's policy says whose attestations count.
+  For example, a team can require a human decision before changing that policy.
+  Course history, attestations, the policy, grants and owner bars live
   in Baton, where no push can write them. Some of it is copied into git for people to read, and
   some of it is in git nowhere. If Baton loses that state, it fails closed: the work is reviewed
   and approved again, never restored from git (the owner, 2026-10-28).
@@ -64,14 +136,13 @@ Baton puts people, tools and agents on one course, under the same leases, rules 
   harness, a linter in place of a review — can be tied to what happened next. Baton makes such
   experiments possible and attributable; running them, and judging when a result is significant,
   is the factory's work, not Baton's.
-- **Scarce resources, scheduled on purpose.** One fenced lease per ticket: a runner claims a ticket
-  and keeps it by heartbeat, a runner that goes silent loses the claim when its lease runs out, and
-  a fence stops a revived one from writing. Capabilities and their seats say who can take what, so
-  no runner finds out after claiming that it could not do the work. *Needs you* lists everything
+- **Scarce resources, scheduled on purpose.** A runner keeps its lease by heartbeat.
+  When it falls silent, expiry and fencing govern when another runner can take over.
+  Declared capabilities and available seats help match runners to work. A declaration
+  can go stale, for instance when a provider exhausts a quota. *Needs you* lists everything
   waiting on a person, so attention goes only where nothing cheaper will do.
-- **Gates protect the lock; the rest is advice.** Baton refuses only what would make cooperating
-  runners collide, or take work they have said they cannot do: a second holder, a missing
-  capability or seat, a barred tag. Everything else it offers in a default order that a runner may override, and every override is logged.
+- **Check eligibility before ranking work.** A runner must pass the gates for a leg.
+  Among eligible choices, Baton's suggested order is advice a runner may override.
 - **A live view.** Workers, claims, timelines, what is ready, what is blocked and what needs a
   person, all on one dashboard, along with the course's own record of how long things take. Advice
   is never older than the last write Baton accepted for the runner reading it. Fleet-wide views
@@ -85,21 +156,71 @@ trusted runners decide what lands, and the forge lets only them and a human land
 ([BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8)). The policy can declare this today;
 the trusted runners that enforce it are [proposed, not built](../../spec/proposals/security.md).
 
+## Investigating the work
+
+An operator joining mid-incident should be able to pick up the investigation without finding
+the person who was on duty. Design the record and its reads around five questions:
+
+| Question | What the operator needs |
+|---|---|
+| What is happening? | Current claims, queue movement, capacity and the age of the observations. |
+| How did we get here? | A path from the affected tickets to attempts, decisions and outside events. |
+| Why isn't work moving? | The gate that refused an offer, a reported failure, or a clear account of what remains unknown. |
+| What changed? | The revisions, rules and runner declarations in force then and now, where recorded. |
+| Did the intervention help? | What was tried, which tickets it affected, and what happened to them afterwards. |
+
+For example, a retry can lift a hold while the ticket still waits for an eligible runner.
+Check for an offer, a claim, a leg start, a finish and another hold separately. The operator
+can then decide what to try next and how much credit to give the retry.
+
+The dashboard supports visual exploration and decisions. The CLI supports direct operation
+and scripts. The [planned Model Context Protocol (MCP) interface](../../spec/proposals/operational-evidence.md)
+lets the operator's own agent follow the same evidence and consult other sources it can
+access. A team can choose its agent, model and forge independently. Monitoring and ordinary
+operation must continue when no agent is connected.
+
 ## From one machine to a factory
 
-Baton scales from one person running a few agents on their own machine to a software factory with
-a threat model of its own. Both ends run the same core. What differs is the arena's
-**policy**: one versioned document, held in Baton and never read from git, that decides who lands
-what, who approves what, and whose attestations count (BATON_SPEC [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8)).
+**Use whatever resources meet the work's requirements.** One Baton server should
+serve all three of these arenas at once. These examples describe the product goal;
+the [executor proposal](../../spec/proposals/checks-and-executors.md#sec-2-3)
+identifies what still needs building.
+
+| Arena | How the same change could run |
+|---|---|
+| Personal project | One laptop runner implements, runs the test command, reviews and merges. If the author reviews its own work, the record identifies a self-review. |
+| Short-lived cloud workspace | An existing Codex or Claude session handles every eligible agent leg. Its runner invokes the required tools and hands off unfinished work when the session ends. |
+| Production service | A different model family reviews the exact change in a fresh context. Tests run in an isolated environment. Only an authorized actor can land it. |
+
+Keep the standard `create-pr` course usable with one runner. A course sets the
+minimum requirements intrinsic to its work. An arena can strengthen them. A
+specialized course that requires independent review keeps that requirement even
+in a personal arena. A team should be able to add stricter execution requirements
+to a standard course without maintaining a fork of its graph.
+
+If a different review model is **required**, wait and explain what is missing
+when its quota runs out. If it is **preferred**, use another eligible reviewer
+and report what actually ran. Reusing an existing checkout or session is an
+optimization. Every leg must still be able to start from its recorded inputs
+and hand-off. A laptop going to sleep must not take the only copy of a decision
+needed by the next leg with it.
+
+Each arena's **policy** is one versioned document held in Baton
+([R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8)). Sharing a server
+does not grant a laptop access to a production arena. Keep the production runner's
+credentials and environment out of reach of less trusted work. The deployment
+has to enforce that separation.
 
 - **The simple end.** The `cooperative` preset and the standard courses: leases, courses and the
   live view, for runners that cooperate. At this end, owner bars and positions are a
   coordination record, not a boundary, and no guarantee is required.
-- **The strict end.** The `protected` and `protected-hardware` presets turn the same state into a
-  boundary, where the deployment keeps repository code out of its runners' reach and gives each
-  leg only credentials confined to its claim; under the default `builtin` executor Baton makes no
-  security promise ([BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8)). Trusted runners (proposed, not built) land only what the policy's attestations allow. Reviews count only
-  as separate `reads_only` runs of the exact head, and human gates are satisfied only by a human-only key or a dashboard session that acts as `human`. A deployment
+- **The strict end.** The `protected` and `protected-hardware` presets describe
+  policy choices. Protection depends on the deployment meeting
+  [BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8), including a fresh
+  environment for every leg. Under `builtin` or an executor that hands work to
+  the session hosting the runner, Baton makes no security promise. The
+  [trusted runner design](../../spec/proposals/security.md) for deciding what
+  lands is proposed. A deployment
   that depends on Baton requires named **guarantees**, such as `control-paths-human`,
   `independent-review`, `tickets-approved` and `human-gates`, and lists them as **floors**. Baton
   then refuses any policy change that would break one of them, and stops the arena while one
@@ -107,17 +228,15 @@ what, who approves what, and whose attestations count (BATON_SPEC [R-BTN-188](..
 - **Everything between.** A preset is a starting point, not a mode: an owner applies one, then
   tunes it knob by knob. No rule reads a preset's name.
 
-The courses Baton ships assume no particular architecture, and they serve the simpler end. A
-factory whose guarantees rest on its own architecture writes the courses that rely on it and keeps
-them itself: immediately.run's courses are Fieldhouse's (the owner, 2026-10-29).
+The courses Baton ships assume no particular architecture. A factory maintains
+its own courses when they depend on its architecture. Fieldhouse maintains
+immediately.run's courses (the owner, 2026-10-29).
 
 ## Who it is for
 
-Teams of people, agents or both whose work needs one process: software first, on shared
-repositories, and beside it any work that mixes people, tools and agents under rules, such as
-triage, research and operations. They range from a solo developer with a handful of agents to a
-factory of several dozen runners. It also serves the operator, who needs
-to see at a glance what the team is doing and what it needs from a person.
+Software teams range from a solo developer with a handful of agents to a factory of
+several dozen runners. Operators need to see what the team is doing, which changes
+need attention and what evidence supports each decision.
 
 ## What it is not
 

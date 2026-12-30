@@ -78,6 +78,10 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
 
 ## 2. MCP
 
+The first planned use is [read-only investigation](operational-evidence.md). That proposal
+describes selecting a subset of eligible reads at mint or consent and verifying their outputs.
+It uses the credential and protocol below. Broader powers remain separate grants.
+
 - R-BTN-130 (proposed) — Baton serves MCP to one kind of credential, the MCP credential.
   - **One record.** An MCP credential is one `mcp_keys` row: one repository, an immutable `id`
     never reused, a name unique among the repository's live MCP credentials, the action ids

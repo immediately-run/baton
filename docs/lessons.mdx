@@ -942,8 +942,9 @@ commit between releases. The `runner:` capability that would have kept those leg
 hand, and B-437 typed none. Bering was restarted on `6ffa5c94` the same morning, the handoff records.
 
 **Same-commit tests do not cover version skew; compatibility declarations must be computed, not maintained.** What
-changed: [the protocol-skew proposal](../spec/proposals/protocol-skew.md) and its tickets, B-476 to B-479. *Status: still
-true until B-477 and B-479 land.*
+changed: [computed protocol needs](../spec/BATON_SPEC/05-courses.md#sec-5-5) and
+[previous-runner tests](../spec/scenarios/S-BTN-452.md) landed. The
+[remaining canary proposal](../spec/proposals/protocol-skew.md) covers changes in meaning.
 
 ## 2026-12-04 — The supervisor's own test runs compete with the legs for memory
 
@@ -992,7 +993,7 @@ true.*
 
 Evidence: the histories of B-400, B-371, B-501 and B-394 (no `decision-opened` row for any
 `review-question-<n>` or `fix-question-<n>`); the `baton sync` run of 2026-12-05 15:16 UTC, which
-checked out `.baton-cli` at `d8f10fc0`; [the owner-question routing proposal](../spec/proposals/owner-question-routing.md), *Verified*.
+checked out `.baton-cli` at `d8f10fc0`; [the original investigation](https://github.com/immediately-run/baton/blob/5476290ad4def77d794840c0858cdb4bd76e5705/spec/proposals/owner-question-routing.md#verified-2026-12-06-from-the-tickets-history-and-the-syncs-logs).
 
 **A course behaviour split between the runner and the sync is live only when both run it: the
 runners moved to newer CLIs and the sync's pin did not, so B-437's review question and B-449's fix
@@ -1200,6 +1201,61 @@ with nine groups reproduced identical empty refusals after a recent manual
 request and after eight calls. The operator saw the same suggestion to check
 both. The original cause could not be recovered. The observer now reports
 bounded reasons and the dashboard explains that ranking needs two calls.
+
+## 2026-12-27 — Check the home course pin when a runner reports stale skills
+
+**For a course stored in the home repository, check the course file at the
+runner's pinned commit.** After [B-643](https://github.com/immediately-run/baton/pull/1073)
+raised Baton's `create-pr` floor to 9, vltava2 logged `stale-skills` and the
+server listed it under `restart_needed`. Its CLI was `00b6e40e6`, but its
+explicit course pin `baf54e9fd4` still selected version 7.
+
+The [rollout](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-1325-vltava2-runner-repinned-to-the-v9-course.mdx)
+moved both pins to `c4033ab01`. Check both processes after a restart:
+`baton-ops.py start` launches the supervisor from `approvals.json`'s `initial`
+build, while the supervisor prefers the stored controller target when present.
+[B-624](../tickets/B-624.mdx) tracks the rollout.
+
+## 2026-12-27 — An expired lease can block supervisor startup
+
+**The supervisor checks the previous lease before its controller can send
+a new heartbeat.** On bering, the last accepted heartbeat was three days old.
+After recovery of the stale claims and an unbound `upgrade.sock`, startup
+still failed with `runner upgrade refused`. The deadline calculated from
+`last_ok + lease − 240 s` had passed.
+
+During [recovery](https://github.com/immediately-run/hq/pull/430), a timed
+`baton run` on the same installation obtained a fresh heartbeat. That command
+can claim work. In this case it took none and had stopped before the
+supervisor restarted. No code change; no ticket yet for this startup failure.
+
+## 2026-12-27 — The same source pin can select two different courses
+
+**For a built-in course, compare the CLI commit with the source commit
+and check the resolved graph against the arena.** [Fieldhouse #132](https://github.com/immediately-run/fieldhouse/pull/132)
+selected `15e8a935e/create-pr`. On bering, CLI `c4033ab01` fetched that
+commit's checked-in v7 course, which routed a fix to tests. The matching
+CLI `15e8a935e` selected its built-in v9 course, which routed a fix to
+review, as the server did. Both passed the arena's version floor of three
+and required the same capabilities.
+
+The Fieldhouse service now runs the matching CLI. Runner 155 declared v9
+and passed the server's capability checks for `FLDH-102`, `FLDH-118` and
+`FLDH-132`. Check the declaration for the specific session in each arena:
+a machine grant can make a session visible there even when its course list
+is empty.
+
+## 2026-12-27 — A supervised runner checks its course pin twice
+
+**Update `--course-commit` and the build's `retained` list together in
+`approvals.json`.** During [HQ's v9 rollout](https://github.com/immediately-run/hq/pull/391),
+bering's first restart failed with `incompatible runner installation`.
+The new HQ commit was present locally, but only the old one was listed
+alongside `settlement`. The [supervisor preflight](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/hostSupervisor.mjs#L57-L69)
+checks membership and verifies each retained commit in the home checkout.
+Once the runner had drained, replacing the old entry with the full SHA of
+[the HQ merge](https://github.com/immediately-run/hq/commit/8a902bf25298e027ce0786175096e8e11ffa75c5)
+let runner 153 start and claim R3-1449.
 
 ## 2026-12-27 — A green test marker changed the commit the merge agent checked
 

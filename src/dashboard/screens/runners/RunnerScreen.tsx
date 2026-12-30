@@ -14,9 +14,9 @@ import { sinceOf, SPANS, windowWords, type RunnerAnswer } from './types';
 import './runners.css';
 
 /** The window's choices: links that put `?since=` in the URL, so a reload keeps the window. */
-export function WindowPicker({ path, since }: { path: string; since: string | null }) {
+export function WindowPicker({ path, since, spans = SPANS }: { path: string; since: string | null; spans?: readonly string[] }) {
   const current = since ?? SPANS[0];
-  const all = (SPANS as readonly string[]).includes(current) ? SPANS : [...SPANS, current];
+  const all = spans.includes(current) ? spans : [...spans, current];
   return (
     <nav className="window-picker" aria-label="Window">
       <span className="mut">window</span>
@@ -46,12 +46,12 @@ export function RunnerScreen({ params }: ScreenProps) {
         return (
           <>
             <PageHeader title={<><Text value={row.hostname} /> / <Text value={row.session_name} /></>} sub={<>Runner <Text mono value={row.runner_id} /> · <Link to={list}>all runners</Link></>}>
-              <WindowPicker path={here} since={since} />
+              <WindowPicker path={here} since={since} spans={['1h', '6h', ...SPANS]} />
             </PageHeader>
             <div className="runner-one">
               <RunnerCard repository={repository} row={row} now={now} heading={<>Runner <Text mono value={row.runner_id} /></>} notBuilt={data.not_built} />
             </div>
-            <Section title="Timeline" hint={<>the last {windowWords(data.window.until - data.window.since)} · claims as bars, activities nested</>}>
+            <Section title="Timeline" hint={<>the last {windowWords(data.window.until - data.window.since)} · UTC · claims as bars, activities below</>}>
               <Timeline repository={repository} window={data.window} notBuilt={data.not_built} />
             </Section>
             <Section title="Earlier attempts" count={data.attempts.length} hint="on its live ticket’s leg">

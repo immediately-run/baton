@@ -1,0 +1,13 @@
+---
+title: B-711 review round 1
+description: Findings and fixes for the direct person-answer refusal clarification.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1096#pullrequestreview-6538058152)
+of `25f378da373b3bdbf6decf44dd63f028bc8ae020`: changes requested (one blocker).
+
+- [Blocking](https://github.com/immediately-run/baton/pull/1096#discussion_r5080189231):
+  Fixed. R-BTN-109 limits `not-eligible` to R-BTN-116's structural checks. S-BTN-67 verifies
+  `invalid-params` when a bounded refinement requires a different `reached` value.
+- [Nit](https://github.com/immediately-run/baton/pull/1096#discussion_r5080189235):
+  Fixed. S-BTN-67 also verifies `not-eligible` for an unrelated schema and an unbounded refinement.

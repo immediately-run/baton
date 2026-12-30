@@ -1,0 +1,50 @@
+---
+id: B-756
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-756 — Materialize the approved brief for an internal child on any runner
+description: A replacement runner needs the same approved instructions even when no file exists in the source.
+depends_on: [B-755]
+project: baton
+---
+
+**Depends on:** B-755.
+
+**Spec:** [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Approval by version](../spec/proposals/ticket-ownership.md#approval-under-protected). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A replacement runner needs the same approved instructions even when no file exists in the source.
+
+### What to build
+
+1. Implement the versioned reader interface and capability negotiation on the runner. Resolve a repository brief at a pinned revision and an external issue via a tracker fixture. Verify the approved reference, content and digest before materializing the ordinary local ticket text.
+2. Block on absent, changed, revoked or inaccessible input and explain how to reconcile and renew approval. Clean up transient files. Leave the feature disabled until dispatch integration.
+
+### Trust
+
+Only the configured reader may resolve the reference. Never follow a ticket-supplied endpoint or expose body, credentials or signed links in core, history or logs.
+
+### Invariants
+
+Preserve [R-BTN-38](../spec/BATON_SPEC/09-claims.md#sec-9-1) and [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) at the launcher boundary.
+
+### Tests
+
+Add `S-BTN-492` — materialize the approved brief for an internal child on any runner. Use disposable fixtures.
+
+- Two unrelated hosts read byte-identical approved input with no tracker file for the child. Edit the parent after approval and test version history present and missing.
+- Switch the reader, corrupt a digest, revoke approval or use a legacy runner. Verify no unapproved bytes reach a leg.
+
+### Exit criteria
+
+- [ ] A disposable runner can reproduce the approved brief after takeover and refuses an unverifiable version.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

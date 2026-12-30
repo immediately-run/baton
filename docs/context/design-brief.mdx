@@ -14,8 +14,9 @@ two clicks.</Lede>
 [`docs/design/baton-dashboard-v2.html`](../design/baton-dashboard-v2.html) (self-contained; its
 overview in [`baton-dashboard-v2-overview.png`](../design/baton-dashboard-v2-overview.png)),
 built by the BATON-UI-V2 project ([`tickets/projects/baton-ui-v2.mdx`](../../tickets/projects/baton-ui-v2.mdx)).
-The mockup draws the *content* of the screens and their visual language; the dashboard's
-*organization* is the entity tree below, which the owner set when handing the mockup over.
+The mockup illustrates the screens and their visual language. Start with the
+[dashboard information architecture and UX rules](ux.mdx) for navigation, the order of
+information on a page and the mapping between public labels and internal concepts.
 
 ## Who uses it
 
@@ -48,12 +49,9 @@ follows them.
 8. **Is the instance healthy?** Capacity — request rate and live counts against the
    envelope — and the instance view runners rank from (shared resources and their readings).
 
-These are answered on the entity screens of [BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4):
-the overview strip on every arena screen — running now · ready · needs you — and Conditions
-(1); Board (2); Runners (3); a runner's page (4); Board and Tickets (5); Courses (6); Sync (7);
-the tenant screens `/state`, `/instances` and `/resources` (8). Running, Ready and Needs you
-are no longer screens of their own (the owner, 2026-11-09): the task answers stay one glance
-away on the strip, and each screen is one entity.
+The overview strip links directly to the work it counts. The [navigation map](ux.mdx#where-to-go)
+groups the questions by destination. [BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4)
+owns the underlying screens, routes and access rules.
 
 ## What it does
 
@@ -83,8 +81,7 @@ key's confirmation ([R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4)).
   ([BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4)).
 - **One entity per screen.** The dashboard is a walk down the tree the REST API, the CLI and MCP
   already draw: sign in (`/login`), pick an arena (`/`), then one entity per screen under
-  `/repositories/{r}/…` — Board, Tickets, Goals, Courses, Conditions, Runners, the credentials,
-  the governance knobs, Sync — and the tenant screens for an administrator. Every screen is
+  `/repositories/{r}/…`, plus the tenant screens for an administrator. Every screen is
   drawn from that entity's REST reads, and its controls are the registry actions `ui.view`
   places there (R-BTN-129), so what a session sees and what it can do come from one definition.
   A control whose answer depends on the arena's policy is drawn only where the read says

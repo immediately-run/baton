@@ -53,6 +53,7 @@
     "test/integration/S-BTN-222.runner-half.test.ts",
     "test/integration/S-BTN-229.runner-half.test.ts",
     "test/integration/S-BTN-335.executor-placement.test.ts",
+    "test/integration/S-BTN-472.idle-exit.test.ts",
     "test/integration/S-BTN-384.executor-lifecycle.test.ts",
     "test/integration/S-BTN-64.runner-half.test.ts",
     "test/integration/S-BTN-77.runner-half.test.ts",

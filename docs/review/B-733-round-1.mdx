@@ -1,0 +1,20 @@
+---
+title: B-733 review round 1
+description: Findings and fixes for the system administration dashboard review.
+---
+
+[Review round 1](https://github.com/immediately-run/baton/pull/1110#pullrequestreview-6544374036)
+reviewed `cd93eda88e3537c3d229e1c832d993903dc5c4ed`. Verdict: changes.
+
+- [Blocking: retired IDs](https://github.com/immediately-run/baton/pull/1110#discussion_r5085419078).
+  Registry now says IDs stay reserved until the retired records are purged. Removed the
+  contradictory badge tooltip and updated the regression assertion.
+- [Blocking: availability](https://github.com/immediately-run/baton/pull/1110#discussion_r5085419084).
+  Instances now explains that only availability reports set state. The fixture shows a newer
+  measurement alongside the older report that sets state, and unknown state with measurements alone.
+- [Should-fix: Dibber recommendation](https://github.com/immediately-run/baton/pull/1110#discussion_r5085419091).
+  Instance settings shows the effective Dibber recommendation in its own row, with the read field
+  and CLI flag in details and in the spec mapping.
+- [Nit: theme test](https://github.com/immediately-run/baton/pull/1110#discussion_r5085419096).
+  The State test now runs once and describes its DOM assertions. It does not claim to verify
+  browser contrast or theme rendering.

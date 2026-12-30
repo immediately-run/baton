@@ -1,0 +1,76 @@
+---
+id: B-735
+status: orchestrator
+topics: [baton]
+owns: {}
+prs:
+  - https://github.com/immediately-run/baton/pull/1086
+tags: [BUG, roadmap-item]
+title: B-735 — A check that never finishes does not hold a ticket for good
+depends_on: []
+project: baton
+description: "Since create-pr version 9, merge waits until every check of every linked PR has finished. A check that is open by design, such as review-gate in three of hq's repositories, stops their tickets for good. An arena names such checks and they no longer count."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-28, in a Claude Code cloud session, asked "Shall I file this in Baton and open a PR that makes it ignore `review-gate`?": "File and fix it".
+
+**Spec:** [BATON_SPEC §4.1](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1) ([R-BTN-51](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1), the settings), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses). The work adds the scenario [S-BTN-473](../spec/BATON_SPEC/15-verification.md#scenarios).
+
+**Depends on:** none.
+
+**Related:** B-255 (a PR in another repository is gated by its own CI), B-427 (the pre-merge gate), B-517 (the shared GraphQL document).
+
+### Why
+
+`hq` moved to version 9 of `create-pr` on 2026-12-27 at 21:05 UTC. Two approved tickets with green tests have waited at `reviewed` for `merge` on `ci` since the sync of 2026-12-28, 02:06 UTC:
+
+| Ticket | PR | `build-test` | `verdict` | `review-gate` |
+|---|---|---|---|---|
+| R3-1449 | [backend 123](https://github.com/immediately-run/immediately-run-backend/pull/123) | success | success | in progress |
+| IR-402 | [backend 148](https://github.com/immediately-run/immediately-run-backend/pull/148) | success | success | in progress |
+
+A workflow in the backend, the site and the SDK posts `review-gate`. It stays in progress until a review carries a record that Baton's reviews don't write. So it never finishes on a PR of a Baton ticket, and that is by design of that workflow.
+
+Two places count it:
+
+- **The sync.** `siblingCiOf` in `src/defaults/course-pr.ts` reads a check without a conclusion as running, so `merge` waits, and so does a review after a fix.
+- **The merge stub.** `runAgent` in `src/defaults/stub-runtime.ts` refuses to start unless `mappedHomePr` and `liveSiblingCi` are green. Changing only the sync would offer a leg that fails every time.
+
+### What to build
+
+1. `ignored_checks` in the home repository's `.baton/baton.json`: an array of exact check names. A check with such a name neither holds nor fails a PR, at home or in another repository. Every other check counts as today.
+2. The sync and the leg stubs read the list with one function. The stubs read it at the signed revision that `agent_command` uses.
+3. Read a check's name over REST, and only for a PR where some check has not passed. The shared GraphQL document has no names, and a forge gate admits it by its hash.
+4. Refuse a malformed list with a message that names the setting.
+
+### What not to do
+
+- No name built into Baton. Which check is open by design is the arena's knowledge.
+- Do not ignore a check because it has been open for long. A slow CI would then merge untested.
+- Do not change the workflows of other repositories.
+- Do not refresh the generated bundles here (B-598).
+
+### Trust
+
+The list weakens a gate, so only the home repository's default branch decides it, through a `.baton/` change that a person lands. A PR's own branch, a ticket and another repository can't add a name. Check names come from the forge and are only compared.
+
+### Invariants
+
+- A PR whose only checks are ignored still waits, as one without any check does.
+- Without the setting the sync sends the same requests as before.
+
+### Exit criteria
+
+- [ ] With an open ignored check and every other check green, the sync offers `merge` and the stub merges: for a home PR and for one in another repository.
+- [ ] An open or red check that isn't on the list still holds or fails the PR, and a name in another case ignores nothing.
+- [ ] A malformed list fails the sync and the leg.
+- [ ] The document in `src/shared/githubSyncQueries.mjs` keeps its id.
+
+### After the merge
+
+For `hq` to use it, three steps are left: refresh the committed course bundles in Baton, move `hq`'s pins to that commit, and add `"ignored_checks": ["review-gate"]` to `hq`'s `.baton/baton.json`.
+
+## Status
+
+_filed 2026-12-28._

@@ -46,6 +46,12 @@ try {
   // The runner bundle and its leg wrapper load: `run` reaches its credential check (§6.4) and
   // stops there, so nothing contacts a Baton. The environment is cleared of any real credential.
   const env = { PATH: process.env.PATH, HOME: dir };
+  // S-BTN-97: the same public term as the Runners screen, with no home, key or server.
+  const lookup = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['vocabulary', 'show', 'Runners'],
+    { cwd: app, env: { ...env, BATON_URL: 'invalid' }, encoding: 'utf8' });
+  if (lookup.status !== 0 || !lookup.stdout.includes('Implementation: runner, runner_id') || !lookup.stdout.includes('baton runner status ID')) {
+    fail(`packed vocabulary lookup: ${lookup.stdout}${lookup.stderr}`);
+  }
   // Match loadCourse: the leg is outside the consumer's node_modules ancestry.
   const script = join(mkdtempSync(join(dir, 'baton-legs-')), 'leg.mjs');
   writeFileSync(script, `import { LegError } from '@immediately-run/baton/leg';

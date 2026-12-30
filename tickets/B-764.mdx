@@ -1,0 +1,52 @@
+---
+id: B-764
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-764 — Evaluate bounded functional and health observations for one rollout
+description: Healthy-looking metrics with no exposure can hide a regression. The delivery decision must use the right traffic and interval.
+depends_on: [B-761]
+project: baton
+---
+
+**Depends on:** B-761.
+
+**Spec:** [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for), [Decisions before implementation](../spec/proposals/production-delivery.md#before-implementation). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+Healthy-looking metrics with no exposure can hide a regression. The delivery decision must use the right traffic and interval.
+
+### What to build
+
+1. Implement a course-side evidence reader and pure evaluator. Match each accepted sample to its artifact, population, rollout generation and time window. Evaluate the prescribed functional journey, exposure minimum, duration and health limits independently.
+2. Return passed, failed, still waiting or decision required with bounded reasons, evidence references and next observation time. Resolve the deadline explicitly when evidence is stale, incomplete or contradictory. A replacement cannot complete an earlier window.
+3. Reset the evidence window after remediation. Provide a deterministic sample adapter and boundary examples, leaving telemetry collection to the deployment.
+
+### Trust
+
+Admit observations only from the required writers. Deduplicate observations and reject invalid units, timestamps and population mixing. No raw telemetry goes to Baton.
+
+### Invariants
+
+Use [R-BTN-32](../spec/BATON_SPEC/02-deployments.md#sec-2-1) for time in core fixtures and [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) for checked evidence pointers. No side effects in the evaluator.
+
+### Tests
+
+Add `S-BTN-500` — evaluate bounded functional and health observations for one rollout. Use disposable fixtures.
+
+- Use a fake clock at window and deadline boundaries with zero traffic, partial exposure, stale and out-of-order samples, duplicate counts, a failing journey and a breached limit.
+- Change revision or generation midway. Later healthy data cannot rescue the original observation; remediation requires fresh checks.
+- Reject changed thresholds mid-window and observations tied to a different attempt or plan digest.
+
+### Exit criteria
+
+- [ ] Only sufficient matching traffic, a successful functional check and healthy observations for the full interval can yield a pass.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

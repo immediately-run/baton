@@ -1,86 +1,103 @@
 ---
 name: baton-cloud-runner
-description: Host a Baton process-mode runner in this Claude Code cloud session — run the preflight script once, then keep a watcher background task re-armed below the harness's 2-hour cap, never doing a leg yourself, and stop the runner on request. Use when asked to host, run, watch or stop the Baton cloud runner from a cloud session.
+description: Host one bounded run of a Baton process-mode runner in this Claude Code cloud session — preflight, start, watch until the runner exits by itself, report what it did, stop. Never do a leg yourself. Use when asked to host, run, watch or stop the Baton cloud runner from a cloud session.
 ---
 
-# Hosting the Baton cloud runner
+# Hosting one run of the Baton cloud runner
 
 This session is a Claude Code cloud container; Baton calls that a `cloud` host (BATON_SPEC §8.1).
-It can host a process-mode runner: a plain `baton run` process whose legs are headless
-`claude -p` children, like any process-mode runner. The session's own part is only **hosting** —
-starting it, keeping watch under the harness's 2-hour background-task cap, and stopping it. The
-deterministic half (the preflight and the detached start) is the package's script:
+It can host a process-mode runner: a plain `baton run` process that claims and works legs like any
+other. A run is short. The runner leaves by itself once Baton has had nothing for it for a while,
+or at its end time, and then this session's part is over. That part is only **hosting**:
+preflight, start, watch, report. The package's script does the first two:
 
 ```sh
 bash node_modules/@immediately-run/baton/scripts/cloud-runner.sh --home <a clean checkout> [--check]
 ```
 
-An operator links this skill into the repository once:
+In a checkout of Baton itself the script is `scripts/cloud-runner.sh`. An operator links this skill
+into another repository once:
 `ln -s ../../node_modules/@immediately-run/baton/skills/baton-cloud-runner .claude/skills/`.
 
 ## Before starting
 
-- The environment must carry the owner's secrets: `BATON_KEY` (the registered machine key),
-  `BATON_HOSTNAME` (the name it is registered under) and `GH_TOKEN` (the GitHub write identity
-  the legs' PRs ride on), with `CLAUDE_CODE_SESSION_ID` naming this session. If one is missing,
-  the script names it and exits — report that line, do not improvise a key.
+- The environment must carry what its owner set: `BATON_HOSTNAME` (the name the key is registered
+  under), `GH_TOKEN` (the GitHub identity the legs use) and a credential for Baton. The credential
+  is `BATON_KEY_FILE`, `BATON_KEY` or `BATON_TOKEN`. `BATON_TOKEN` may be a placeholder: the
+  environment's proxy can add the real credential to requests to Baton, and this session never
+  sees it. If something is missing, the script names it and exits. Report that line. Do not ask
+  the user for a key.
 - Never run `baton runner register --token` to make a key: the container is reclaimed, and the
-  key with it. The key is the environment's secret, the owner's to place.
+  key with it.
 
-## Start
+## 1. Preflight
 
-1. Run the script once with `--check`. It probes the key, `claude -p`, `gh`, a dry-run push and
-   the checkout, and prints what it would start. Any failure exits non-zero naming itself —
-   report the line and stop; a check that fails is not a thing to work around.
-2. Then run it without `--check`. It starts `baton run --harness claude-code` **detached**
-   (its own session, `setsid nohup`), writes the runner's pid and log under
-   `~/.cache/immediately-run/baton/cloud-runner/` (`runner.pid`, `runner.log`) and returns.
-3. Start the watcher below as a **background task** — never in the foreground, and never the
-   runner itself as a background task: the harness kills a background task at its 2-hour cap,
-   and a cap killing the runner kills a leg mid-flight.
+Run the script with `--check`. It checks Baton's answer to the credential, GitHub access, a
+dry-run push and the checkout, and prints what it would start. A failure exits non-zero and names
+itself. Report the line and stop; do not work around it.
 
-The capabilities the runner declares are only what the script checked (`llm-call,create-pr`) —
-never the grant's wider default. Do not widen them by hand.
+The defaults are one leg, `run-tests`, which starts no agent and needs no model; an idle limit of
+300 seconds; and an end time four hours ahead. Change them only when the user asks, with
+`--legs a,b`, `--exit-when-idle-s <seconds>` and `--until <instant with a time zone>`. Any leg
+other than `run-tests` may start an agent, so the preflight then checks everything the key is
+granted. It tests a model only for `llm-call`, or for a name that `runner.json` has a check for. An
+`unchecked` row does not stop the script and is not a pass: tell the user about each one before you
+start the runner.
 
-## The watcher
+## 2. Start
 
-Run as a background task (it exits on its own; the cap is the backstop, never the plan):
+Run the script again without `--check`, with the same flags. It starts the runner **detached** and
+returns. The pid and the log are `runner.pid` and `runner.log` in
+`~/.cache/immediately-run/baton/cloud-runner/`. If it says that the runner has already finished,
+go to step 4. Never run `baton run` itself as a background task: the harness stops those at a
+limit, and that would kill a leg in flight.
+
+## 3. Watch until it exits
+
+Run this as a background task:
 
 ```sh
 D="$HOME/.cache/immediately-run/baton/cloud-runner"; PID="$(cat "$D/runner.pid")"; \
 for i in $(seq 1 200); do kill -0 "$PID" 2>/dev/null || { echo "gone"; tail -n 8 "$D/runner.log"; exit 0; }; sleep 30; done; \
-echo "alive after 100 minutes"
+echo "still running after 100 minutes"
 ```
 
-200 × 30 s = 100 minutes, below the 2-hour cap. On each watcher exit, exactly one of:
+- **`still running after 100 minutes`**: start the same watcher again. The watcher stops before
+  the harness's two-hour limit on background tasks; the runner is not affected.
+- **`gone`**: the run is over. Go to step 4.
 
-- **`gone`** — the runner's pid is dead. The tail carries the runner's death line (R-BTN-72: a
-  runner's death always leaves a line — its claim, its leg and its last beat). Report that one
-  line to the user. Then: if this is the **second** death within the past hour, do **not**
-  start the runner again — report both deaths and stop hosting. Otherwise (the user still wants
-  the runner hosted) run the script once more and re-arm the watcher, noting the death time.
-- **`alive after 100 minutes`** — re-arm: start the same watcher background task again. Nothing
-  else to do; the runner heartbeats on its own.
+## 4. Report, and stop
 
-Track the death times of this hosting run (the watcher's exit times that printed `gone`) so the
-twice-in-an-hour rule is a fact, not an impression.
+Read the run's outcome from the log:
 
-## Stopping, on the user's request
+```sh
+grep -E "claimed |finished: reached| (done|suspended:\S+|released:\S+) at |script bug|draining|exiting" \
+  "$HOME/.cache/immediately-run/baton/cloud-runner/runner.log"
+```
+
+Tell the user which tickets it claimed and where each one ended, why the runner left, and its exit
+code. A `draining` line gives the reason when it was idleness or a signal; with no such line it was
+the end time. `code 0` is a run that ended as planned. For any other
+code, or a log with no `exiting` line, quote the last line of the log and say that the run died.
+
+Then stop. Do **not** start a second runner, whether the first ended well or died, unless the user
+asks for one.
+
+## Stopping early, on the user's request
 
 ```sh
 kill -TERM "$(cat "$HOME/.cache/immediately-run/baton/cloud-runner/runner.pid")"
 ```
 
-Then wait for the pid to exit (poll `kill -0` — a SIGTERM drains: the current leg completes and
-the claim ends at its boundary; give it minutes, not seconds), and report the log's last line.
-Do not start it again unless asked.
+The runner finishes its current leg, ends the claim and exits. That takes minutes, not seconds, so
+leave the watcher running, and report as in step 4 when it says `gone`.
 
 ## Never
 
-- **Never do a leg yourself** — no claiming, advancing, ending or working a ticket from this
-  session; the runner's `claude -p` children do that, one at a time. This session only hosts.
-- **Never print or echo `BATON_KEY`, `BATON_KEY_FILE`'s contents or `GH_TOKEN`** — not in a
-  probe, a debug line or a command that dumps the environment. Name the variable, never its
-  value.
-- Never run the runner as the harness's background task (the 2-hour cap), and never restart a
-  runner that died twice in an hour.
+- **Never do a leg yourself**: no claiming, advancing, ending or working a ticket from this
+  session. The runner does that.
+- **Never print a credential**: not `BATON_KEY`, `BATON_TOKEN`, the contents of `BATON_KEY_FILE`
+  or `GH_TOKEN`, in a probe, a debug line or a command that dumps the environment. Name the
+  variable, never its value.
+- Never edit the `runner.json` the host already has. If the preflight says its `mask_env` lacks a
+  name, report that line.

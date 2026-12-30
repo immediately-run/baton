@@ -4,6 +4,7 @@
 import { Component, createRef, Fragment, type ReactNode } from 'react';
 import { ReadGate } from '../../app/Refusal';
 import { useRead } from '../../lib/reads';
+import { Definition } from '../../lib/Definition';
 import { Text } from '../../lib/Text';
 import { Band, Empty, PageHeader, Section } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
@@ -96,6 +97,7 @@ export function RunnersScreen({ params }: ScreenProps) {
   return (
     <>
       <PageHeader title="Runners" sub="Sessions visible on this repository and the work they are doing now." />
+      <Definition term="Runners" />
       <ReadGate read={read} entity="repository" id={repository}>
         {(data) => {
           return (

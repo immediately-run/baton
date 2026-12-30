@@ -11,7 +11,7 @@ import { Link, navigate, pathOf, pathOrNull, useSearch } from '../../app/router'
 import { ExtLink } from '../../lib/links';
 import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
-import { CliLine, KeyValues, PageHeader, RelTime, Section, Table, UtcTime } from '../../lib/ui';
+import { KeyValues, PageHeader, RelTime, Section, Table, UtcTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 import { WindowPicker } from '../runners/RunnerScreen';
 import { sinceOf, windowWords } from '../runners/types';
@@ -20,6 +20,7 @@ import { CourseFocus, selection } from './CourseFocus';
 import { RefusedNotice } from './CoursesScreen';
 import { LegTable } from './LegTable';
 import { FactoryHealth } from './FactoryHealth';
+import { StationWaits } from './StationWaits';
 import { RecoveryPlan } from './Recovery';
 import { fileLeg, localOf, seconds, type CourseAnswer, type CourseLeg, type CourseStation, type CourseTicket, type Durations } from './types';
 import './courses.css';
@@ -79,7 +80,7 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
           { head: 'End', cell: (r) => <><Text value={r.outcome} />{r.end != null ? <> · <Text mono value={r.end} /></> : null}</> },
           { head: 'Session', cell: (r) => (r.session_url != null ? <ExtLink href={r.session_url} kind="session" showHost /> : <span className="mut">—</span>) },
           { head: 'Transcripts', cell: (r) => (r.transcripts?.length ? r.transcripts.map((t, i) => <span key={i}>{i ? ', ' : ''}<Text mono value={`${t.repo}:${t.path}`} /></span>) : <span className="mut">—</span>) },
-          { head: 'Log', cell: (r) => <>{r.log_dir != null ? <Text mono value={r.log_dir} /> : <span className="mut">no directory recorded</span>} <CliLine>baton leg log <Text value={r.ticket_id} /> <Text value={r.leg} /></CliLine></> },
+          { head: 'Log', cell: (r) => r.log_dir != null ? <Text mono value={r.log_dir} /> : <span className="mut">no directory recorded</span> },
         ]}
       />
     </div>
@@ -139,6 +140,7 @@ function Body({ repository, course, first, since }: { repository: string; course
     <>
       <RefusedNotice course={first} />
       <p className="course-line">Activity window {windowWords(first.window.until - first.window.since)}</p>
+      {first.station_waits && <StationWaits report={first.station_waits} />}
       <details className="course-detail" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
       <summary>Course map and configuration</summary>
       <dl className="course-tiles">

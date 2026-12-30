@@ -205,8 +205,8 @@ process for development and CI. Nothing crosses a tenant.
     independent of retained history size. The budget scales with the live fleet; it does not cap
     how many live runners receive their history fields or bound the cost of the roster itself.
   - The dashboard shows each figure against the envelope (current counts, rates as 5-minute means).
-    The alarm logs `capacity` when a figure crosses 80% upward and again when it falls back,
-    and raises `baton.capacity` while it is over. The envelope refuses nothing; R-BTN-149's
+    The alarm logs `capacity` when a figure reaches or exceeds 80% from below and again when it
+    falls below 80%, and raises `baton.capacity` while it is at or above 80%. The envelope refuses nothing; R-BTN-149's
     caps do. `npm run test:load` checks the envelope against the stated workload and budgets (§15).
   - Beyond the envelope the answer is another Baton: arenas partition across Batons
     (R-BTN-56).

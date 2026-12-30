@@ -1,0 +1,52 @@
+---
+id: B-779
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-779 — Reuse one attached cloud session across eligible legs and hand off safely
+description: A short-lived Codex or Claude session can finish several legs. Its disappearance must leave another eligible runner able to continue without private context.
+depends_on: [B-776, B-47]
+project: baton
+---
+
+**Depends on:** B-776, B-47.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Executor records](../spec/proposals/checks-and-executors.md#sec-2-6). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A short-lived Codex or Claude session can finish several legs. Its disappearance must leave another eligible runner able to continue without private context.
+
+### What to build
+
+1. Build on [B-47](B-47.mdx)’s executor and channel. Add the policy-aware continuation check and per-run handle lifecycle for an attached host. End prior authority and access before reuse. Refuse continuity across incompatible scope, context, audience or arena boundaries.
+2. Run a permissive multi-leg example from one attached host. Keep lease, channel validation, deterministic commands and hand-offs under runner control. Use separate eligible contexts for blind passes or a fresh reviewer, and pause at person legs. A hosted chat alone is insufficient.
+3. Exercise loss, stop and takeover: reconcile effects, fence old work and resume on a different runner without relying on chat memory. Document required host capabilities and show a reproducible local session adapter. Leave provider installation and account provisioning outside this ticket.
+
+### Trust
+
+An autonomous agent acts under a runner grant, never a personal key. The attached host cannot satisfy protected fresh-environment assumptions. Where revocation or confinement cannot be ensured, refuse reuse.
+
+### Invariants
+
+Preserve [R-BTN-38](../spec/BATON_SPEC/09-claims.md#sec-9-1) portable leg boundaries, [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) host responsibilities and [lease fencing](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+### Tests
+
+Add `S-BTN-515` — reuse one attached cloud session across eligible legs and hand off safely. Use disposable fixtures.
+
+- Complete a compatible course in one session, then interrupt it after each leg, including a lost lease after an external write. A second host finishes once; old handles cannot submit moves.
+- Reject replay on a new channel and crossing a private arena boundary. Require an actual test result, separate blind passes and a person answer when the course calls for them.
+- Exercise the shipped PR gate and separate blind contexts. Preserve host selection, credential masking and bounded lifetime. Reuse executor recovery and fencing.
+
+### Exit criteria
+
+- [ ] The documented example runs unattended through every eligible leg, hands off incompatible work and survives session loss with intact attribution.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

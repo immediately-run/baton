@@ -295,6 +295,29 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     if (keyDir) rmSync(keyDir, { recursive: true, force: true });
   });
 
+  it('S-BTN-476: the sync course loader warns on a tied to_end without refusing the course', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'baton-to-end-'));
+    gitInit(dir);
+    mkdirSync(join(dir, '.baton/courses/create-pr'), { recursive: true });
+    mkdirSync(join(dir, 'tickets'));
+    writeFileSync(join(dir, 'tickets/T-1.mdx'), '---\nid: T-1\ntitle: One\n---\n');
+    writeFileSync(join(dir, '.baton/baton.json'), JSON.stringify({ default_course: 'create-pr' }));
+    const course = {
+      version: 7, min_runner_version: 3, start: 'filed', start_leg: 'implement', end: ['done'],
+      stations: { filed: {}, underway: {}, done: {} },
+      legs: { implement: { from: ['filed'], to: ['underway', 'done'] }, finish: { from: ['underway'], to: 'done' } },
+    };
+    writeFileSync(join(dir, '.baton/courses/create-pr/course.json'), JSON.stringify(course));
+    const factsFile = join(dir, '.baton/facts.json');
+    writeFileSync(factsFile, '[]');
+    commitAll(dir);
+    const { transport, seen } = recording();
+    const logs: string[] = [];
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: (line) => logs.push(line) })).toBe(0);
+    expect(logs).toContain('baton: warning: course create-pr: all non-end stations have to_end=1; to_end does not distinguish them in the default order');
+    expect(seen.some((r) => new URL(r.url).pathname === '/v1/sync/board')).toBe(true);
+  });
+
   it('S-BTN-189: sync reads the Dibber store at the posted commit, not the worktree', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
@@ -1522,7 +1545,10 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(ctx)).rejects.toThrow('no open PR on a branch matching claude/A-1-* for ticket A-1 exists in the checkout’s repository');
       // B-256 (S-BTN-231): the failure says what an agent that exited 0 last said — nothing, here — and an
       // agent that explained itself (2026-11-16's "already delivered" legs) is quoted, both streams.
-      await expect(stub.run(ctx)).rejects.toThrow(/or the leg fails here; the agent printed nothing$/);
+      const quiet = await stub.run(ctx).catch((error: Error) => error.message);
+      expect(quiet).toMatch(/or the leg fails here; the agent printed nothing\n/);
+      expect(failureDetail(quiet, [])).toMatch(/^the implement agent exited 0, but no open PR on a branch matching claude\/A-1-\*/);
+      expect(failureDetail(quiet, [])).not.toContain('the agent printed nothing');
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo working; echo A-1 is already delivered on main, so no PR; echo provider said: insufficient balance >&2"' }));
       const explained = { ...ctx, snapshot: { sha: commitAll(root) } };
       // Exact diagnostic text needs a controlled environment: the stream masker can redact
@@ -1532,7 +1558,8 @@ describe('baton repo init, through the built CLI', () => {
         try { await run(${JSON.stringify(explained)}); }
         catch (error) { process.stdout.write(error.message); }
       `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
-      expect(diagnostic).toMatch(/no open PR on a branch matching claude\/A-1-\*[^\n]*; last stderr:\n {2}provider said: insufficient balance; last stdout:\n {2}working\n {2}A-1 is already delivered on main, so no PR$/);
+      expect(diagnostic).toMatch(/no open PR on a branch matching claude\/A-1-\*[^\n]*; last stderr:\n {2}provider said: insufficient balance; last stdout:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n/);
+      expect(failureDetail(diagnostic, [])).toMatch(/^the implement agent exited 0, but no open PR .* \| A-1 is already delivered on main, so no PR$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('the checkout’s repository (exit 1: no git remotes found)') });
@@ -1750,9 +1777,10 @@ esac
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
     execFileSync('git', ['-C', root, 'remote', 'add', 'origin', origin]);
     try {
-      // The B-259 shape (2026-11-23): the agent refuses to merge over red CI, says so, exits 0.
+      // The agent names the PR but leaves it open, returning success; the check fails.
       const agent = join(fakeBin, 'agent');
-      writeFileSync(agent, '#!/bin/sh\necho "CI is red twice on S-BTN-41, not merging PR 9"\nseq 30 | sed "s/^/harness-line-/" >&2\n', { mode: 0o755 });
+      const address = 'https://github.com/example/project/pull/9';
+      writeFileSync(agent, `#!/bin/sh\necho '${address}'\nseq 30 | sed 's/^/harness-line-/' >&2\n`, { mode: 0o755 });
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: agent }));
       const ticketText = '---\nid: A-1\nstatus: in-progress\n---\n';
       writeFileSync(join(root, 'tickets', 'A-1.md'), ticketText);
@@ -1761,16 +1789,36 @@ esac
       const stubPath = join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs');
       const stub = await load(stubPath);
       const ctx = { ticket: { id: 'A-1' }, leg: 'merge', checkout: root, snapshot };
-      writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
+      const open = (ref: string) => writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, head: { ref, sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
+      open('claude/A-1-kit');
       writeFileSync(join(fakeBin, 'merged'), '[]');
       // Exact diagnostic text must not depend on which literal prefixes the host masks.
-      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      const readFailure = (env: NodeJS.ProcessEnv = {}) => execFileSync(process.execPath, ['--input-type=module', '-e', `
         const { run } = await import(${JSON.stringify(pathToFileURL(stubPath).href)});
         try { await run(${JSON.stringify(ctx)}); }
         catch (error) { process.stdout.write(error.message); }
-      `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
-      expect(diagnostic).toMatch(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; last stderr:\n {2}harness-line-11\n[\s\S]*harness-line-30; last stdout:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+      const diagnostic = readFailure();
+      expect(diagnostic).toMatch(/the merge agent exited 0, but A-1 has a PR still open — not merged: #9 \(claude\/A-1-kit\)[^\n]*; last stderr:\n {2}harness-line-11\n[\s\S]*harness-line-30; last stdout:\n/);
+      expect(failureDetail(diagnostic, [])?.split(' | ')).toEqual([
+        expect.stringContaining('A-1 has a PR still open — not merged: #9 (claude/A-1-kit)'), address,
+      ]);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
+
+      // Both raw parts exceed the limit. Each fake secret starts before its cut and ends after it.
+      const findingSecret = 'FINDING_SENSITIVE_VALUE';
+      const answerSecret = 'ANSWER_SENSITIVE_VALUE';
+      const findingPrefix = 'the merge agent exited 0, but A-1 has a PR still open — not merged: #9 (';
+      const branchStart = 'claude/A-1-'.padEnd(90 - findingPrefix.length, 'f');
+      open(`${branchStart}${findingSecret}${'f'.repeat(150)}`);
+      writeFileSync(agent, `#!/bin/sh\necho 'answer:${'a'.repeat(83)}${answerSecret}${'a'.repeat(210)}'\n`);
+      // The runner is deliberately not given the literals: the stub must redact before cutting.
+      const detail = failureDetail(readFailure({ FINDING_SECRET: findingSecret, ANSWER_SECRET: answerSecret }), []);
+      const finding = `${findingPrefix}${branchStart}***`;
+      const answer = `answer:${'a'.repeat(83)}***`;
+      expect(detail).toBe(`${finding.padEnd(98, 'f')}… | ${answer.padEnd(97, 'a')}…`);
+      expect(detail?.length).toBeLessThanOrEqual(200);
+
       rmSync(join(fakeBin, 'open'));
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('could not be read') });
       // Merged, none open: the position.
@@ -2000,6 +2048,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     const origin = mkdtempSync(join(tmpdir(), 'baton-gate-origin-'));
     const bin = mkdtempSync(join(tmpdir(), 'baton-gate-bin-'));
+    const clone = mkdtempSync(join(tmpdir(), 'baton-gate-clone-'));
     const courseFile = join(root, '.baton', 'courses', 'create-pr', 'course.json');
     const courseBefore = readFileSync(courseFile, 'utf8');
     const path = process.env.PATH;
@@ -2047,6 +2096,11 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('checkout', '-q', 'main');
       expect(await stub.run(ctx('reviewed'))).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: fixed });
       // S-BTN-447: the merge leg quotes the tested candidate, not its checkout or the PR body.
+      // The default branch moved without conflict, so neither parent has the candidate's tree.
+      g('checkout', '-q', '--detach', main);
+      writeFileSync(join(root, 'base-only.txt'), 'Present only on the default branch\n');
+      const base = commitAll(root);
+      g('push', '-q', 'origin', 'HEAD:refs/heads/main');
       g('checkout', '-q', 'claude/A-1-gate');
       const courseWithChange = JSON.parse(courseBefore);
       const cap = courseWithChange.legs.review.max_runs;
@@ -2061,9 +2115,15 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(marker).toBe(preMerge.marker);
       const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: marker, outcome: 'finished' }] }];
       const courseMerge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
+      // Another host's runner has only what the refs reach, not the gate's scratch merge.
+      const tree = /^Baton-Tested-Tree: (\w+)$/m.exec(g('show', '-s', '--format=%B', marker))![1];
+      execFileSync('git', ['clone', '-q', '--no-local', origin, clone], { stdio: 'ignore' });
+      expect(g('cat-file', '-t', tree)).toBe('tree');
+      expect(spawnSync('git', ['-C', clone, 'cat-file', '-e', tree]).status).not.toBe(0);
+      const refs = g('ls-remote', '--heads', 'origin');
       vi.stubEnv('GH_TOKEN', 'test-token');
       const repo = `${'a'.repeat(39)}/${'b'.repeat(100)}`;
-      for (const [number, anchor] of [[42, '#issuecomment-7745218650'], [123456789, '#issuecomment-9007199254740991']] as const) {
+      for (const [number, anchor, checkout] of [[42, '#issuecomment-7745218650', clone], [123456789, '#issuecomment-9007199254740991', root]] as const) {
         const home = { forge: 'github', path: repo, webBase: `https://github.com/${repo}` };
         const commentUrl = `${home.webBase}/pull/${number}${anchor}`;
         const post = vi.fn(async (_body: string) => Response.json({ html_url: commentUrl }));
@@ -2076,17 +2136,17 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
           if (pathname === `/repos/${repo}/issues/${number}/comments` && init?.method === 'POST') return post(JSON.parse(String(init.body)).body);
           throw new Error(`unexpected forge request: ${url}`);
         }));
-        const handoff = await courseMerge.run({ ...ctx('reviewed'), forge_home: home, previous_attempts }).catch((error: unknown) => error);
+        const handoff = await courseMerge.run({ ...ctx('reviewed'), checkout, forge_home: home, previous_attempts }).catch((error: unknown) => error);
         expect(handoff).toMatchObject({ type: 'error.blocked', message: expect.stringContaining(commentUrl) });
         expect(failureDetail(handoff.message, [])).toBe(number === 42 ? commentUrl :
           `Person must land .baton/ changes. Course diff: open home PR #${number} and append ${anchor}`);
         expect(post).toHaveBeenCalledExactlyOnceWith(
-          `Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${main}\`; PR head: \`${marker}\`\n\n` +
+          `Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${base}\`; PR head: \`${marker}\`\n\n` +
           `## Resolved course diff\n\n\`\`\`text\ncreate-pr.legs.review.max_runs: ${cap} -> ${cap + 1}\n\`\`\``,
         );
-        expect(g('ls-remote', '--heads', 'origin', 'claude/A-1-gate')).toContain(marker);
-        expect(g('ls-remote', '--heads', 'origin', 'main')).toContain(main);
+        expect(g('ls-remote', '--heads', 'origin')).toBe(refs);
       }
+      g('push', '-q', 'origin', `--force-with-lease=refs/heads/main:${base}`, `${main}:refs/heads/main`);
       g('push', '-q', 'origin', `--force-with-lease=refs/heads/claude/A-1-gate:${marker}`, `${fixed}:refs/heads/claude/A-1-gate`);
       // The course file at the snapshot names another script — `test_script`, default `test`.
       writeFileSync(courseFile, `${JSON.stringify({ ...JSON.parse(courseBefore), test_script: 'verify' }, null, 2)}\n`);
@@ -2215,6 +2275,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('remote', 'remove', 'origin');
       rmSync(origin, { recursive: true, force: true });
       rmSync(bin, { recursive: true, force: true });
+      rmSync(clone, { recursive: true, force: true });
       writeFileSync(courseFile, courseBefore);
     }
   }, 120_000);
@@ -2234,6 +2295,8 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       chmodSync(join(root, 'push.sh'), 0o755);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'true' }));
       const quiet = { sha: commitAll(root) };
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'node -e \'console.log("Done.")\'' }));
+      const saidDone = { sha: commitAll(root) };
       const question = 'Which of these fixes should we ship?';
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: `node -e 'console.log("needs-person ${question}")'` }));
       const asking = { sha: commitAll(root) };
@@ -2249,6 +2312,8 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       // From the gate's red, at fixed or pr-open: the agent exited 0 and pushed nothing — no fix.
       await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation`);
       await expect(stub.run(ctx('pr-open', quiet))).rejects.toThrow('the fix leg pushed nothing');
+      const noPush = await stub.run(ctx('fixed', saidDone)).catch((error: Error) => error.message);
+      expect(failureDetail(noPush, [])).toBe(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation — no position (B-231) | Done.`);
       // S-BTN-391: a final question interrupts even a red-head fix that could not push.
       const asked = await stub.run(ctx('fixed', asking)).catch((error: unknown) => error);
       expect((asked as Error).message).toBe(question);
@@ -3102,7 +3167,7 @@ setTimeout(() => clearInterval(timer), 5000);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: noAnswer }));
       const none = { sha: commitAll(root) };
       await expect((await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none }))
-        .rejects.toThrow(/the review agent printed no verdict .*the verdict is coming/);
+        .rejects.toThrow(/the review agent printed no verdict [^\n]*\| the verdict is coming$/);
     } finally {
       restore();
       writeFileSync(settingsFile, before);
@@ -3367,12 +3432,16 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       // A failing agent's last stderr line names why it died.
       writeFileSync(agent, '#!/bin/sh\necho "boom: no quota left" >&2\nexit 3\n');
       const failedCtx = { ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
-      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      const readFailure = () => execFileSync(process.execPath, ['--input-type=module', '-e', `
         const { run } = await import(${JSON.stringify(pathToFileURL(fix).href)});
         try { await run(${JSON.stringify(failedCtx)}); }
         catch (error) { process.stdout.write(error.message); }
       `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
-      expect(diagnostic).toMatch(/exited with code 3; last stderr:\n {2}boom: no quota left$/);
+      const diagnostic = readFailure();
+      expect(diagnostic).toMatch(/exited with code 3; last stderr:\n {2}boom: no quota left\n/);
+      expect(failureDetail(diagnostic, [])).toBe('the agent exited with code 3');
+      writeFileSync(agent, '#!/bin/sh\necho working\necho "No fix written."\nexit 3\n');
+      expect(failureDetail(readFailure(), [])).toBe('the agent exited with code 3 | No fix written.');
     } finally {
       err.mockRestore();
       writeFileSync(settingsFile, before);
@@ -3822,6 +3891,33 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     // The author's permission is read once for both PRs; the NONE author's never (R-BTN-139).
     // B-517: both owned PRs' detail in one request of the shared document.
     expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/r/pulls?state=all&page=2', 'graphql o/r 1,3', '/repos/o/r/collaborators/x/permission']);
+  });
+
+  it('S-BTN-473: a check the arena ignores is in no fact, and its name is read only where a check holds or fails the PR', async () => {
+    const checks = (n: number, ...runs: [string, string | null][]) => ({
+      [`/repos/o/r/commits/s${n}/check-runs`]: { check_runs: runs.map(([name, conclusion]) => ({ name, conclusion })) },
+      [`/repos/o/r/pulls/${n}/commits`]: [], [`/repos/o/r/pulls/${n}/reviews`]: [], [`/repos/o/r/issues/${n}/comments`]: [],
+    });
+    serve({
+      '/repos/o/r/pulls?state=all': [1, 2, 3, 4, 5].map((n) => pr(n, `claude/A-1-${n}`, 'open')),
+      ...checks(1, ['test', 'success'], ['review-gate', null]),
+      ...checks(2, ['test', null], ['review-gate', 'failure']),
+      ...checks(3, ['test', 'success'], ['lint', 'skipped']),
+      ...checks(4, ['review-gate', null]),
+      ...checks(5, ['test', 'failure'], ['Review-Gate', null]),
+      [`/repos/o/r/commits/${'a'.repeat(40)}/check-runs`]: { check_runs: [{ name: 'test', conclusion: 'success' }, { name: 'review-gate', conclusion: null }] },
+    });
+    let headChecks: ((oid: string) => Promise<(string | null)[]>) | undefined;
+    const facts = await githubFacts(dir, () => {}, () => true, [], { ignoredChecks: new Set(['review-gate']), homeChecks: (read) => { headChecks ??= read; } });
+    expect(facts.map((f) => f.checks)).toEqual([['success'], [null], ['success', 'skipped'], [], ['failure', null]]);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', 'graphql o/r 1,2,3,4,5',
+      '/repos/o/r/commits/s1/check-runs', '/repos/o/r/commits/s2/check-runs', '/repos/o/r/commits/s4/check-runs', '/repos/o/r/commits/s5/check-runs']);
+    // The default branch's own checks, which a shared red waits for, are read the same way.
+    expect(await headChecks!('a'.repeat(40))).toEqual(['success']);
+    calls.length = 0;
+    const all = await githubFacts(dir, () => {}, () => true);
+    expect(all.map((f) => f.checks)).toEqual([['success', null], [null, 'failure'], ['success', 'skipped'], [null], ['failure', null]]);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', 'graphql o/r 1,2,3,4,5']);
   });
 
   it('reads each other repository a live ticket names, and only those, tagging every fact with its repository (B-29)', async () => {
@@ -4388,6 +4484,35 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
     expect(JSON.parse(readFileSync(join(root, '.baton', 'courses', 'bug-report', 'course.json'), 'utf8')).start).toBe('reported');
   });
 
+  it('S-BTN-231: an invalid answer with a JSON-escapable secret is masked in the diagnostic and detail', () => {
+    const agent = join(root, 'invalid-answer.sh');
+    const settingsFile = join(root, '.baton', 'baton.json');
+    const before = readFileSync(settingsFile, 'utf8');
+    const review = join(root, '.baton', 'courses', 'review-pr', 'legs', 'review.mjs');
+    const secret = 'fixture"quoted\\secret';
+    try {
+      writeFileSync(agent, '#!/bin/sh\nprintf "invalid answer: %s\\n" "$FIXTURE_SECRET"\n', { mode: 0o755 });
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: agent }));
+      const ctx = { ticket: { id: 'R-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
+      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { run } = await import(${JSON.stringify(pathToFileURL(review).href)});
+        try { await run(${JSON.stringify(ctx)}); }
+        catch (error) {
+          if (error.type !== 'error.contract-output') throw error;
+          process.stdout.write(error.message);
+        }
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH, FIXTURE_SECRET: secret } });
+      expect(failureDetail(diagnostic, [])).toBe('the review agent printed no verdict (approve or changes) as its last line | invalid answer: ***');
+      expect(diagnostic).toContain('last stdout:\n  invalid answer: ***');
+      expect(diagnostic).not.toContain(secret);
+      expect(diagnostic).not.toContain(JSON.stringify(secret).slice(1, -1));
+    } finally {
+      writeFileSync(settingsFile, before);
+      rmSync(agent, { force: true });
+      commitAll(root);
+    }
+  });
+
   it('a stub hands its agent the instructions read at the snapshot, the course, the leg and the ticket file; an outcome leg checks the last line', async () => {
     const agent = join(root, 'agent.sh');
     writeFileSync(agent, '#!/bin/sh\nhead -n 1 "$BATON_INSTRUCTIONS" > "$(dirname "$0")/agent.seen"\necho "$BATON_COURSE $BATON_LEG $BATON_TICKET_FILE" >> "$(dirname "$0")/agent.seen"\necho "$OUTCOME"\n');
@@ -4408,7 +4533,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       process.env.OUTCOME = 'new-cause';
       expect(await stub.run({ ticket: { id: 'B-1' }, checkout: root, snapshot })).toEqual({ reached: 'new-cause', next: 'file' });
       process.env.OUTCOME = 'maybe';
-      await expect(stub.run({ ticket: { id: 'B-1' }, checkout: root, snapshot })).rejects.toThrow('the dedupe agent printed no outcome (new-cause or duplicate) as its last line — its last line was "maybe"');
+      await expect(stub.run({ ticket: { id: 'B-1' }, checkout: root, snapshot })).rejects.toThrow('the dedupe agent printed no outcome (new-cause or duplicate) as its last line | maybe');
       // A PR course's commenting leg may name the PR after its answer (B-29); anything else after it is refused.
       const review = await load(join(root, '.baton', 'courses', 'review-pr', 'legs', 'review.mjs'));
       process.env.OUTCOME = 'approve https://github.com/o/site/pull/7';
@@ -4432,7 +4557,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       expect(await review.run({ ticket: { id: 'R-1' }, checkout: root, snapshot })).toEqual({ suspend: true, reached: 'changes-requested', next: 'review', verdict: 'changes', pr: 'https://github.com/o/site/pull/7' });
       // A value word mid-line only is not an answer: a stray mention never stands for a verdict.
       process.env.OUTCOME = 'My verdict: approve';
-      await expect(review.run({ ticket: { id: 'R-1' }, checkout: root, snapshot })).rejects.toThrow('the review agent printed no verdict (approve or changes) as its last line — its last line was "My verdict: approve"');
+      await expect(review.run({ ticket: { id: 'R-1' }, checkout: root, snapshot })).rejects.toThrow('the review agent printed no verdict (approve or changes) as its last line | My verdict: approve');
       // A leg with no answer names its PR by a last line that is a URL alone; any other last line names none.
       const conclude = await load(join(root, '.baton', 'courses', 'review-pr', 'legs', 'conclude.mjs'));
       process.env.OUTCOME = 'https://github.com/o/site/pull/7';

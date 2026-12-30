@@ -26,6 +26,8 @@ for bearer credentials. The OIDC audience preserves the configured spelling, inc
 explicit port, and removes only a trailing slash so it matches `BATON_ORIGIN`.
 
 Doctor checks the runner's arena grant, not the capabilities of an already running session.
+`--capabilities a,b` narrows the check to the names the runner will declare, plus those its executor
+provides. Use it when the runner will not take the legs the other names are for.
 List the names of all secret-shaped environment variables in the host's `runner.json` `mask_env`
 (not their values). Both runner launch scripts use this preflight; `--check` does not start a runner.
 Doctor and runner startup select the executor in this order: `--executor`, `BATON_EXECUTOR`,
@@ -41,11 +43,25 @@ cancellation where supported and use the host logger for diagnostics.
 Doctor discards executor log text and child output.
 
 For other names, set `capabilities[].check` in `runner.json` to an argument vector. It runs
-without a shell in the config directory, outside the checkout. The builtin `llm-call` check
-prompts Claude or OpenCode with the configured model flag, if one is present. For custom
-agent commands or models resolved by a wrapper, supply a named host check. The builtin
-`create-pr` check runs `gh auth status` and tries a dry-run push
-without creating the scratch ref.
+without a shell in the config directory, outside the checkout.
+
+The builtin executor has a check of its own for two names, used when `runner.json` has none:
+
+- **`llm-call`** prompts Claude or OpenCode with the configured model flag, if one is present. A
+  failed row names the program and whether it is missing, timed out, exited with an error or gave
+  another answer. It never shows what the program printed. For custom agent commands or models
+  resolved by a wrapper, supply a named host check.
+- **`create-pr`** has two parts, and both must pass. *Forge login* reads `origin`'s repository with
+  `gh api`. It ignores `gh auth status`, which judges the stored token and is wrong when a proxy
+  adds the real credential. It is `unchecked` when `origin` names no repository that `gh` can read,
+  such as a local path or gitlab.com, or a host that `gh` holds no login for, such as an SSH alias
+  or a self-hosted forge; supply a named host check there. *Dry-run push* pushes to `origin`
+  without creating the scratch ref, because reading a repository does not show that the runner can
+  push to it.
+
+A leg runs the checkout's `agent_command`, which wins over `--harness`. When you name a harness and
+the checkout runs another program, the `runner config` row says so: install that program, or change
+`agent_command`.
 
 The owner's freshness limit defaults to 900 seconds; set `--sync-interval-s` to the actual
 schedule. The unsigned webhook probe checks Baton's route, not end-to-end forge delivery.

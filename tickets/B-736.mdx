@@ -1,0 +1,78 @@
+---
+id: B-736
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-736 — Explain hold and backoff in the dashboard and CLI vocabulary
+depends_on: []
+parent: B-720
+order: 1084
+project: baton-ui-v2
+repos: [baton]
+description: The shared vocabulary needs to explain why a hold prevents new offers and how backoff delays another attempt.
+---
+
+The [B-720 review](https://github.com/immediately-run/baton/pull/1079#pullrequestreview-6528382338)
+found that the shared vocabulary does not explain `hold` or `backoff`. Someone deciding
+whether to intervene needs to distinguish a pause that stops new offers from a delay
+before another attempt.
+
+**Depends on:** none.
+
+**Spec:** [Public vocabulary](../spec/proposals/dashboard-first-use.md#1-public-vocabulary),
+[UX guide](../docs/context/ux.mdx#public-words-and-internal-concepts) and
+[CLI vocabulary](../spec/BATON_SPEC/11-people.md#sec-11-3).
+
+### What to build
+
+1. Define Hold and Backoff in the shared vocabulary used by the dashboard and
+   `baton vocabulary show`. Distinguish an existing assignment from eligibility
+   for new work. A delay ending does not guarantee a runner will start.
+2. Cover the active ticket hold and unhold commands and the owner's retry settings
+   in the CLI inventory. Check the planned hold, unhold and retry policy payloads
+   with local fixtures. Use the grammar that ships at implementation time.
+3. Regenerate the two checked vocabulary mappings and update the owning rule and
+   scenario. Leave condition-specific choices and their effects to the Inbox work.
+
+### Trust
+
+No new input. Lookup reads reviewed local metadata only. The tests inspect
+plans without submitting an action or loading credentials.
+
+### Invariants
+
+Keep the single grammar and permission checks in
+[R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3). Explain the existing
+[R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) retry policy without
+changing scheduling, confirmation, attempt counts or wire names.
+
+### Scope of the cited rules
+
+**Not needed:** B-23 — Definitions do not read streamed logs.
+
+**Not needed:** B-353 — Lookup does not run the selector.
+
+**Not needed:** B-355 — The distinction between a hold and a delay needs no selection replay.
+
+**Not needed:** B-330 — Lookup does not list operator work.
+
+**Not needed:** B-332 — The examples never request a session.
+
+**Not needed:** B-11 — The retry settings parser already exposes the backoff fields.
+
+**Not needed:** B-523 — No change to routing questions to people.
+
+**Not needed:** B-549 — Account exhaustion and capability withdrawal are separate from ticket eligibility.
+
+### Exit criteria
+
+- [ ] Both terms resolve through the shared definition control and the packed CLI
+      without credentials. A missing term or missing input fails the inventory test.
+- [ ] Extend [S-BTN-97](../spec/scenarios/S-BTN-97.md) with the parser and lookup
+      cases. `npm run typecheck`, `npm test` and `npm run check:package` pass.
+
+## Status
+
+_filed 2026-12-28._

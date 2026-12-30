@@ -35,6 +35,7 @@ import type { PostedControl, PostedAttestation } from '../core/board';
 import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
+import { ignoredChecks } from './ignored-checks';
 import { FORGE_SHAPES } from '../core/forges';
 import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
@@ -375,7 +376,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
   let homeChecks: ((head: string) => Promise<(string | null)[]>) | undefined;
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs ? await readForgeFacts(root, log, owns, [...siblings.values()], {
-    ...record, home: forgeHome, outside, mentionSince,
+    ...record, home: forgeHome, outside, mentionSince, ignoredChecks: ignoredChecks(batonJson),
     homeChecks: (read) => { homeChecks = read; },
   }) : [];
   const commits: MentionCommit[] = [];
@@ -494,11 +495,16 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
-    if (!validateCourse(course, arena).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
+    const graph = validateCourse(course, arena).length ? null : graphOf(course);
+    if (graph) {
+      const distances = new Set([...graph.toEnd].filter(([station]) => !graph.ends.has(station)).map(([, distance]) => distance));
+      if (distances.size === 1) log(`baton: warning: course ${c.id}: all non-end stations have to_end=${[...distances][0]}; to_end does not distinguish them in the default order`);
+    }
+    if (graph && [...graph.legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
       attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses, readings));
     }
-    if (outside && !validateCourse(course, arena).length) attestations.push(...outsideAttestations({
-      tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
+    if (outside && graph) attestations.push(...outsideAttestations({
+      tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph, patterns: matchPatterns(branchPatterns), repository,
       record: outside, commits, mentionSince, ticketDir: settings.items ?? 'tickets', ownPr: owns,
       filingCommit: (path) => gitText(root, 'log', '--diff-filter=A', '--format=%H', '--', path).split('\n').filter(Boolean).at(-1) ?? null,
     }));

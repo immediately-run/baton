@@ -1,0 +1,51 @@
+---
+id: B-758
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-758 — Discover authoritative forge evidence for create-pr without a tracker file
+description: A PR still needs independent forge evidence when its ticket never appears in a board post.
+depends_on: [B-756, B-757]
+project: baton
+---
+
+**Depends on:** B-756, B-757.
+
+**Spec:** [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Calls and settlement](../spec/proposals/conditions.md#sec-3), [Cancellation](../spec/proposals/conditions.md#sec-4). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A PR still needs independent forge evidence when its ticket never appears in a board post.
+
+### What to build
+
+1. Teach the PR runner and sync reader to discover authorized internal work by its recorded identity and repository scope. Resolve branches, PRs, checks, revision and merge or already-delivered evidence with the same authority as a filed ticket. Keep the job-output shortcut out of this path.
+2. Expose the lookup to the runner and sync reader through the existing typed evidence path. Use internal fixtures only. Keep activation and cancellation out of this change.
+3. Exercise the standard PR scripts against a scripted forge. Preserve manual merge, confirmed work, failed checks and the distinction between an observed merge and closure.
+
+### Trust
+
+A runner report alone cannot establish merge. Check the approved version, allowed repositories and forge subject. A merged child remains historical evidence when its parent is cancelled.
+
+### Invariants
+
+Preserve [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) signatures, [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) limits and [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) outputs across the two creation paths.
+
+### Tests
+
+Add `S-BTN-494` — discover authoritative forge evidence for create-pr without a tracker file. Use disposable fixtures.
+
+- Run a Linear-like parent with no subissues through implement, tests, review, fix and merge. Compare with a source-backed child. Lose a reply and restart the sync reader.
+- Test an old runner, wrong PR, missing reader, missing checks, a manual merge and an unconfirmed revision. No tracker write or automatic revert occurs.
+
+### Exit criteria
+
+- [ ] The fileless fixture gets the same authoritative PR evidence as an ordinary filed child. Unsupported readers cannot establish delivery.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

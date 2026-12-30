@@ -1,7 +1,7 @@
 # Baton
 
-**Coordination for software built by people, tools and AI agents together, with rules that hold
-no matter who does the work.**
+**Baton orchestrates a software factory.** It coordinates the people, tools and AI agents
+that implement, test, review and deliver the changes your team specifies in tickets.
 
 Your agents can open fifty pull requests tonight. You can review five. Most agent tooling answers
 by making one engineer faster: more agents per person, more output per person. But every change
@@ -16,6 +16,16 @@ record hold whether a person, a script or an agent does the work.
 
 Baton is open source (Apache-2.0). It runs on Cloudflare or as a local process, works with any git
 forge or a plain git server, and works with any agent you can start from a command line.
+
+One server can coordinate a laptop project and a production service in separate
+arenas. [From one machine to a factory](docs/context/product.mdx#from-one-machine-to-a-factory)
+explains how the same course can use different resources and which guarantees
+depend on the deployment.
+
+The default `create-pr` course takes a change through merge. For a production service,
+you may need to know which revision reached users, whether it stayed healthy and whether
+it solved their problem. [Where a course ends](docs/context/product.mdx#where-a-course-ends)
+explains how those questions shape Baton's development.
 
 ## Why Baton
 
@@ -54,6 +64,14 @@ Where each ticket has been, who held it and what evidence exists are kept in Bat
 repository the agents write to. Tickets and code stay in git, where they belong. If Baton ever
 loses its own state, it fails closed: work is reviewed and approved again, never restored from a
 place an agent could have edited.
+
+### Investigate a stalled queue
+
+If work stopped overnight, follow the queue to the affected tickets, check which runners
+could take them and compare the last attempts. After a retry, check whether work actually
+started or the ticket returned to a hold. Baton supplies the [operational evidence](docs/context/product.mdx#investigating-the-work);
+you and your agents can combine it with CI and runner logs. A [read-only MCP interface](docs/plans/mcp-investigation.mdx)
+for this investigation is planned.
 
 ### Built for the team, not one engineer
 

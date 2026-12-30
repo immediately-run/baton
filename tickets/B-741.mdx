@@ -1,0 +1,51 @@
+---
+id: B-741
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-741 — Account for occupied runner time by key and arena
+depends_on: []
+project: baton
+description: Equal claim counts can hide hours of unequal service. The scheduler needs elapsed occupancy including unfinished claims and a record of which arenas could use the capacity.
+---
+
+**Spec:** [Sharing a runner key](../spec/proposals/arena-fairness.md#r-btn-380-accounting), [S-BTN-481](../spec/proposals/scenarios.md#sharing-a-runner-key), [BATON_SPEC §3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) and [§9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1).
+
+**Depends on:** none.
+
+**Not needed:** B-352 — accounting observes claims independently of how the next leg was selected.
+
+**Not needed:** B-580 — charge by the current holder's key under either ceiling representation. Dispatch requires equal effective ceilings before the migration.
+
+**Not needed:** B-582 — no refusal message is used to measure occupancy.
+
+### Why
+
+Equal claim counts can hide hours of unequal service. The scheduler needs elapsed occupancy including unfinished claims and a record of which arenas could use the capacity.
+
+### What to build
+
+1. Model short traces of parallel starts, ends, retries and changing demand before fixing the state transitions. Archive the design model and compare a simple reference calculation with the incremental implementation.
+2. Add the append-only migration, deterministic weighted flow calculation, settlement and read projection. Couple them to the existing claim lifecycle and weight changes. Accept the bounded runner, ticket and capacity observations from the next ticket in the grant transaction. Keep occupancy and alternatives separate. Do not change selection here.
+3. Keep bounded history for the report. Cover installation with open claims, export and restore, grant changes, retirement, purge, retention and clock discontinuities. Keep idle polling independent of history size.
+
+### Trust
+
+Use committed server counts, the registry and the core clock. No runner supplies a duration, balance, weight or eligibility verdict. Keep derived records out of ticket sources.
+
+### Invariants
+
+R-BTN-4, R-BTN-32 and R-BTN-196: count through reap, use one clock and never move scheduling state on a read. No new gate.
+
+### Exit criteria
+
+- [ ] On both hosts compare generated traces to the reference, including simultaneous events, unequal and zero weights, pauses, a single-slot gap, fractional carry and a capped competitor. Replace that competitor after 100 hours; its former peer owes no catch-up to the newcomer.
+- [ ] Replay and roll back grants, end a chained claim, abandon another and restart mid-interval. Charges survive exactly once. Covered target and actual totals agree. Repeat 100-hour versus one-hour claims on a single place and preserve equal time. Two arenas sharing one specialist cannot jointly earn more than one place.
+- [ ] Demonstrate bounded reads with retained history and unchanged claim, idle and alarm budgets. Cover key replacement, mode changes, shadow adoption and reuse of a purged arena id.
+- [ ] Promote the implemented part of the proposal and S-BTN-481 to the owning spec sections and scenario file with their tests. Keep remaining work and builders on the proposal pages. Use disposable fixtures; no deployment or fleet changes.
+
+## Status
+
+_filed 2026-12-29._

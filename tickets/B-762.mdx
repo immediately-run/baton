@@ -1,0 +1,52 @@
+---
+id: B-762
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-762 — Resolve the exact release candidate from a create-pr result
+description: Delivery needs to know which artifact contains the change, including when a person confirmed that the work was already present.
+depends_on: [B-761]
+project: baton
+---
+
+**Depends on:** B-761.
+
+**Spec:** [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for), [Decisions before implementation](../spec/proposals/production-delivery.md#before-implementation). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+Delivery needs to know which artifact contains the change, including when a person confirmed that the work was already present.
+
+### What to build
+
+1. Implement a bounded course-side lookup keyed by invocation, recorded child and repository. Use the actual `create-pr` graph: `merged` and `confirmed` have no declared end outputs. Resolve the matching PRs and revisions through admitted forge and release readers, including manual merges and changes across repositories. Join all required revisions to artifact provenance.
+2. For confirmed existing work require evidence of the actual revision and check which delivery steps remain. Distinguish an absent, withdrawn or refused child from insufficient release evidence. Produce a bounded candidate or an explicit wait or decision reason.
+3. Expose a typed interface for the delivery graph. Test with the actual standard course signature and scripted authoritative readers; no new child outputs or graph changes.
+
+### Trust
+
+Validate writer, repository, revision membership and artifact digest. Ignore a PR title, ticket status or unattested runner assertion as proof. Reading evidence grants no deploy permission.
+
+### Invariants
+
+Preserve [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) output pointers and [R-BTN-1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) authority per fact. Keep the existing standard PR end stations unchanged.
+
+### Tests
+
+Add `S-BTN-498` — resolve the exact release candidate from a create-pr result. Use disposable fixtures.
+
+- Cover merged, confirmed, withdrawn, wrong repository, missing artifact and mismatched head. A sibling PR missing from the release cannot satisfy the complete set.
+- Rebuild one commit into two artifacts. Never attribute one artifact’s exposure to the other.
+- Use a manual merge and a confirmed change without a new PR across two repositories. Refuse a revision associated only by title or a stale invocation.
+
+### Exit criteria
+
+- [ ] Only the intended, evidenced revision set yields a concrete candidate. Already-present code cannot skip outstanding verification.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

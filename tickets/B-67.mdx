@@ -21,6 +21,7 @@ depends_on:
   - B-57
   - B-60
   - B-563
+  - B-618
 ---
 
 **Brief:** the ticket plan for the current-state spec (PR #71, 2026-10-20), §2's B-67. The
@@ -37,8 +38,9 @@ role; API keys are runner, owner and administrator credentials); [§5.2](../spec
 **Depends on:** B-56 (the debugger, `hitl.decision` and `baton decision list` on the conditions
 route), B-57 (`baton.queue-over` and the other listings as conditions), ~~B-66 (people keep a
 channel: `ask`, `deliver`, `announce`),~~ B-60 ~~(`max_duration` read as a `start` timer, which this
-ticket stops reading)~~, [B-563](B-563.mdx) (the courier removed: phase 3 and phase 4's courier
-half, which moved there). Phase 4 is the last step of the conditions migration.
+ticket stops reading)~~, [B-563](B-563.mdx) (phase 3's courier warning), and [B-618](B-618.mdx)
+(phase 4's courier removal, including the routes that still use the notice tables). Phase 4 is
+the last step of the conditions migration.
 
 ### Requires
 

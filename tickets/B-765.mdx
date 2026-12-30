@@ -1,0 +1,52 @@
+---
+id: B-765
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-765 — Wait for rollout observations without holding a runner
+description: Polling health in a claimed leg consumes the only laptop runner and loses the deadline when its session stops.
+depends_on: [B-761, B-353]
+project: baton
+---
+
+**Depends on:** B-761, B-353.
+
+**Spec:** [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+Polling health in a claimed leg consumes the only laptop runner and loses the deadline when its session stops.
+
+### What to build
+
+1. Build a course component using selector `wait.until` and `wait.on` with durable inline inputs for the pending reference, next check, plan digest, exception route and absolute deadline. Release the claim outside `short_waits`. Reuse existing time and decision mechanisms.
+2. Resume on eligible evidence or the scheduled check, coalescing repeats. Preserve the deadline over restart and ordinary retries. Route an unresolved deadline to one explicit decision and prevent a tight retry loop.
+3. Test with a small course and scripted evaluator results. Do not introduce a second scheduler or keep a model session open.
+
+### Trust
+
+Only the accepted observation subject can resume evaluation. Signals prompt a fresh read and never decide the outcome. A decision requires the configured answerer.
+
+### Invariants
+
+[R-BTN-38](../spec/BATON_SPEC/09-claims.md#sec-9-1) permits hand-off and [R-BTN-32](../spec/BATON_SPEC/02-deployments.md#sec-2-1) controls the clock. Preserve [R-BTN-178](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11) capacity accounting while a ticket waits. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-501` — wait for rollout observations without holding a runner. Use disposable fixtures.
+
+- With a single runner, start another ticket during the wait. Restart, reorder duplicate notifications and advance the clock to the deadline on both stores.
+- An absent sample, late sample and simultaneous timeout produce one decision and no automatic pass; cancellation prevents a stale wake-up.
+- Let the deadline become due with no runner available. Restart and verify the next eligible selector processes the overdue decision once without extending the deadline.
+
+### Exit criteria
+
+- [ ] No claim or seat is consumed during observation waits, and the original deadline remains effective across hand-offs.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

@@ -6,7 +6,7 @@ owns: {}
 prs: []
 tags: [roadmap-item]
 title: B-625 — Delegated decision rules in the arena policy, answered by Baton in code
-depends_on: []
+depends_on: [B-603]
 project: better-model-utilization
 description: "The owner delegates whole decision classes in sessions (on 2026-12-13: merge any open PR with no conflicts that passes CI, .baton included), and Baton cannot read them, so a supervisor applies them by judgment. The arena policy carries delegated rules; Baton answers a decision of that kind from its own record when every fact holds, naming the policy version."
 repos: [baton]
@@ -17,7 +17,7 @@ order: 1350
 
 **Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8)), [BATON_SPEC §7.2](../spec/BATON_SPEC/07-conditions.md#sec-7-2) (asking a person).
 
-**Depends on:** none.
+**Depends on:** B-603.
 
 **Related:** B-599 (whether a PR may merge is decided in code), B-474 (the merge stub asks the owner to land a control-path PR), B-427 (the gate before first review and before merge), B-544 (Needs you).
 

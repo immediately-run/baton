@@ -1,0 +1,10 @@
+---
+title: "B-718 review round 1"
+description: "Disposition of the stale-answer and frozen-refusal findings on the runner's idle exit."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1084#pullrequestreview-6532624053)
+on `96294ab5c0c6a959b23c47e4ba18022dbdea6c05`. Verdict: approve, with one should-fix and one nit.
+
+- [Stale answer](https://github.com/immediately-run/baton/pull/1084#discussion_r5075676600) (should-fix): fixed. An answer counts only if the runner held no work when it asked, not only when the answer arrives. This covers every order in which a claim can end during a request, so `roomMade` is not needed. R-BTN-72 and S-BTN-472 state it, and a test holds the refusal back until the claim has ended.
+- [Frozen refusal](https://github.com/immediately-run/baton/pull/1084#discussion_r5075676611) (nit): fixed by counting it. The ticket defines idle as an answer that grants nothing, so `frozen` and `not-cut-over` count. The log line and the retry are as before.

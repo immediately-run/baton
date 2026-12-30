@@ -17,11 +17,11 @@ import { courseReader, refreshHome, runMain, servedCourses } from '../../src/run
 import { Runner } from '../../src/runner/runner';
 import { claimItem, course, cutover, ORIGIN, placed, register, rows, setClock, setRepositoryDefaultBranch, syncCall, syncToken, ticket, TOKENS } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
+import { expectProtocolContext } from '../lib/protocolContext';
+import { incidentLauncher as historical } from '../lib/historicalPins.mjs';
 
 const settings = '.baton/baton.json';
 const root = resolve(import.meta.dirname, '../..');
-const historical = 'f7a69036ba7e5f2eb4074d336cfcb49329d060c7';
-const hasHistorical = spawnSync('git', ['-C', root, 'cat-file', '-e', `${historical}^{commit}`]).status === 0;
 const localCourse = '.baton/courses/create-pr';
 const gate = `${localCourse}/legs/run-tests.mjs`;
 const graph = { ...relay, legs: { ...relay.legs, build: { ...relay.legs.build, requires: undefined } } };
@@ -86,12 +86,14 @@ const built = `export async function run() { return { suspend: true, reached: 'b
 
 it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the course at startup (%s)', async (mode) => {
   const ran = join(dir, 'ran');
+  const context = join(dir, 'claim-context.json');
   const instructions = path(source, 'build').replace(/\.mjs$/, '.md');
   writeFileSync(instructions, 'pinned instructions');
   writeFileSync(join(source, settings), JSON.stringify({ courses: [{ id: 'relay' }] }));
   writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify({ ...graph, version: 1 }));
   writeFileSync(path(source, 'build'), `import { readFileSync, writeFileSync } from 'node:fs';
     ${built.replace('run() {', `run(ctx) {
+      writeFileSync(${JSON.stringify(context)}, JSON.stringify({ ...ctx, signal: ctx.signal instanceof AbortSignal, raise: typeof ctx.raise === 'function' }));
       writeFileSync(${JSON.stringify(ran)}, readFileSync(ctx.instructions, 'utf8') + '\\n' + ctx.snapshot.sha);`)}
   `);
   const a = commit(source);
@@ -126,6 +128,9 @@ it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the c
       expect(existsSync(ran)).toBe(false);
     } else {
       expect(readFileSync(ran, 'utf8')).toBe(`pinned instructions\n${b}`);
+      const ctx = JSON.parse(readFileSync(context, 'utf8'));
+      expect(ctx).toMatchObject({ course_sha: a, course: 'relay' });
+      expectProtocolContext(ctx, 'claim');
       expect(await rows('SELECT version FROM runner_courses')).toEqual([{ version: 1 }]);
       expect(lines).toContain(`baton: course pin: relay ${a}; CLI ${mode === 'explicit pin' ? start : a}`);
     }
@@ -170,7 +175,7 @@ it.each(['committed', 'regenerated'] as const)('S-BTN-430 fetches a tag-only pin
   }
 });
 
-it.each(['unmarked bundle', ...(hasHistorical ? ['incident launcher'] : [])])('S-BTN-430 refuses a pinned historical local %s', async (kind) => {
+it.each(['unmarked bundle', 'incident launcher'])('S-BTN-430 refuses a pinned historical local %s', async (kind) => {
   mkdirSync(join(source, localCourse, 'legs'), { recursive: true });
   const courseFile = join(source, localCourse, 'course.json');
   writeFileSync(courseFile, JSON.stringify({ ...graph, test_script: 'old' }));

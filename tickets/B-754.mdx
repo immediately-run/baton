@@ -1,0 +1,52 @@
+---
+id: B-754
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-754 — Create internal children atomically with the spawning result
+description: An internal child must have a durable parent invocation even when the caller never receives the response.
+depends_on: [B-751, B-750, B-508]
+project: baton
+---
+
+**Depends on:** B-751, B-750, B-508.
+
+**Spec:** [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Calls and settlement](../spec/proposals/conditions.md#sec-3). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+An internal child must have a durable parent invocation even when the caller never receives the response.
+
+### What to build
+
+1. Extend the accepted-end transaction and Baton-created ticket storage. Preflight the current claim, position, declarations, approved creation path, external-origin restrictions, ancestor rules and depth, count and arena caps. Recheck against current policy at commit. Use additive versioned storage.
+2. Allocate ordinary arena ticket ids, persist the ordered child slots and input digest, provenance and pinned publication decision, and enter the parent wait together. Keep the new path disabled for normal callers until all dispatch gates exist.
+3. Keep the original run binding independently of claim rows through the parent lifetime and replay window, including after child closure. A new authorized holder checks for an accepted end before starting a fresh run. Return the original ids on a proven replay, refuse conflicts and lost bindings. A crash before commit has no effect; a deliberate correction gets a new run.
+
+### Trust
+
+Derive actor, driver and parent from the authenticated operation. A child receives no claim or permissions from the parent. Never expose a partial batch to the scheduler.
+
+### Invariants
+
+[R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) limits positions and generations. Keep trigger job numbering separate. [R-BTN-25](../spec/BATON_SPEC/09-claims.md#sec-9-8) applies across lost replies. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-490` — create internal children atomically with the spawning result. Use disposable fixtures.
+
+- On both stores inject failure between allocations, race two replies, retry after child closure, and change a digest. Assert no orphan, duplicate or unbound wait.
+- Reject an expired holder, forbidden descendant, external job without spawning permission and over-depth batch without advancing the parent.
+- Race takeover with a late original end and test expired binding refusal. A closed call child retains ordinary ticket history independently of job retention.
+
+### Exit criteria
+
+- [ ] A successful end produces one complete invocation; any failed check produces no child, wait or usable authorization.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._
