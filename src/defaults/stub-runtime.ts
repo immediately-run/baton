@@ -20,7 +20,7 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, branchMatches, isReviewRound, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readSiblingHeads, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, homeFixUnchanged, liveSiblingCi, mappedHomePr, MultipleHomePrs, readSiblingHeads, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
@@ -483,7 +483,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.workdir), ctx.item.home ? settings.repos?.[ctx.item.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
+  let preparedFix: { branch: string; oid: string; start: string; number?: number; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
   let siblingHeadsBefore: Awaited<ReturnType<typeof readSiblingHeads>>;
   let siblingPushed: (() => Promise<boolean>) | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
@@ -574,7 +574,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const lastRed = !recorded?.defaultRed ? recorded : undefined;
       const now = lastRed ? gitAt(ctx.workdir, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
-      preparedFix = { branch, oid: merged, start: head, conflict: resolution,
+      preparedFix = { branch, oid: merged, start: head, number: 'number' in selected ? selected.number : undefined, conflict: resolution,
         mayWait: !!oid && !resolution && outcome === 'clean' && (ctx.station === 'reviewed' || !!ownerFix)
           && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed
@@ -955,16 +955,21 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         throw new LegError('error.blocked', 'the fix leg did not move any mapped sibling PR head with red CI (B-231)');
       }
       if (preparedFix) {
-        const { branch, oid, mustPush, conflict } = preparedFix;
+        const { branch, oid, start, number, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.workdir, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid) {
-          const before = siblingHeadsBefore;
-          const after = before && await readSiblingHeads({ ...prAsk, repositories: otherRepos,
-            prRefs: [...prAsk.prRefs, ...ticketPrRefs(ticketTextOf(ctx))] }, legRun);
-          // A new or moved mapped PR goes back to review, as does uncertainty about a sibling.
-          if (!otherRepos.length || (before && after && [...after].every(([pr, head]) => before.get(pr) === head))) {
+          let unchanged = otherRepos.length === 0;
+          if (otherRepos.length && siblingHeadsBefore && number !== undefined) {
+            const afterAsk = { ...prAsk, prRefs: [...prAsk.prRefs, ...ticketPrRefs(ticketTextOf(ctx))] };
+            const before = siblingHeadsBefore;
+            const after = await readSiblingHeads({ ...afterAsk, repositories: otherRepos }, legRun);
+            // A new or moved mapped PR, or an incomplete forge read, goes back to review.
+            unchanged = !!after && [...after].every(([pr, head]) => before.get(pr) === head)
+              && await homeFixUnchanged(afterAsk, legRun, { number, start, oid });
+          }
+          if (unchanged) {
             // Sync matches this unchanged fix to a completed review before asking the owner.
             return { reached: 'fixed', next: ctx.hasDecisionLeg ? 'decide' : null, suspend: true, fixHead,
               outputs: [fixStartOutput(FIX_START, { repository: ctx.forge_home?.path ?? homeSlug(ctx.workdir) ?? 'origin', sha: preparedFix.start })],

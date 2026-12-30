@@ -1807,6 +1807,49 @@ it.each([
 });
 
 it.each([
+  { mode: 'new mapped home PR', next: 'review' },
+  { mode: 'unread home forge', next: 'review' },
+  { mode: 'new unrelated home PR', next: 'decide' },
+])('S-BTN-309 (B-740): a mixed-repository fix goes to $next after a $mode', async ({ mode, next }) => {
+  await setup(true, 3, true);
+  const original = forge!.pr;
+  const homeHead = original.head.sha;
+  const otherBranch = mode === 'new mapped home PR' ? 'claude/T-1-second' : 'claude/T-2-unrelated';
+  const otherCheckout = join(dir, 'other-home-branch');
+  gitText(dir, 'clone', '-q', '-b', branch, remote, otherCheckout);
+  identity(otherCheckout);
+  gitText(otherCheckout, 'switch', '-qc', otherBranch);
+  const agentWrote = join(otherCheckout, 'fixed.txt');
+  if (mode !== 'unread home forge') {
+    forge!.prs.push({ ...original, number: 8, html_url: PR_URL.replace(/7$/, '8'),
+      get state() { return existsSync(agentWrote) ? 'open' : 'closed'; },
+      head: { ...original.head, ref: otherBranch,
+        get sha() { return gitText(remote, 'rev-parse', otherBranch); } } });
+  } else {
+    vi.stubEnv('TEST_HOME_UNREADABLE_WHEN', agentWrote);
+  }
+  vi.stubEnv('TEST_FIX_SIBLING_CHECKOUT', otherCheckout);
+
+  const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: true });
+  expect(existsSync(agentWrote)).toBe(true);
+  expect(gitText(remote, 'rev-parse', branch)).toBe(homeHead);
+  expect(result).toMatchObject({ reached: 'fixed', next, fixHead: homeHead });
+});
+
+it.each([false, true])('S-BTN-309 (B-740): a mixed-repository fix does not count preparation (forge caught up: %s)', async (caughtUp) => {
+  await setup(true, 3, true);
+  const initialHead = forge!.pr.head.sha;
+  const base = pushFiles('main', { 'base.txt': 'New on main\n' });
+  if (caughtUp) Object.defineProperty(forge!.pr.head, 'sha', { get: () => gitText(remote, 'rev-parse', branch) });
+  vi.stubEnv('TEST_FIX_NOOP', '1');
+
+  const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: true });
+  const head = gitText(remote, 'rev-parse', branch);
+  expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([initialHead, base]);
+  expect(result).toMatchObject({ reached: 'fixed', next: 'decide', fixHead: head });
+});
+
+it.each([
   { siblingDraft: true, conclusion: null },
   { siblingDraft: true, conclusion: 'failure' },
   { siblingDraft: false, conclusion: null },

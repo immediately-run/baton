@@ -33,8 +33,8 @@ async function request(path, method = 'GET', body) {
   return json;
 }
 try {
-  if (process.env.TEST_FORGE_UNREADABLE || (useSibling && process.env.TEST_SIBLING_UNREADABLE_WHEN
-    && existsSync(process.env.TEST_SIBLING_UNREADABLE_WHEN))) throw new Error('fixture forge unavailable');
+  const unreadableWhen = useSibling ? process.env.TEST_SIBLING_UNREADABLE_WHEN : process.env.TEST_HOME_UNREADABLE_WHEN;
+  if (process.env.TEST_FORGE_UNREADABLE || (unreadableWhen && existsSync(unreadableWhen))) throw new Error('fixture forge unavailable');
   if (group === 'api') {
     const args = process.argv.slice(2);
     const endpoint = args.find((arg) => arg.startsWith(`repos/${repo}`));
