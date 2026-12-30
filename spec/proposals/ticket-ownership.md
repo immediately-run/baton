@@ -4,7 +4,7 @@ description: "A recommendation, not built: one owner per ticket field across eve
 ---
 # Proposal — who owns a ticket: Baton its course state, the store the work
 
-**Status:** tickets: none yet
+**Status:** scheduled — [B-755](../../tickets/B-755.mdx), [B-756](../../tickets/B-756.mdx), [B-760](../../tickets/B-760.mdx)
 
 A recommendation. An **arena** is the unit Baton
 coordinates — one ticket source, its configuration and everything Baton owns about its tickets
@@ -14,6 +14,9 @@ coordinates — one ticket source, its configuration and everything Baton owns a
 [human intent and autonomy](../../docs/context/human-intent.mdx), which says what changes when a
 person, not an agent, drives an act. Nothing here changes a rule yet; every rule and
 page it would change is in [Amends](#amends).
+
+The scheduled work covers approval and versioned inputs for internal children
+and their later publication. The remaining ownership changes are still proposals.
 
 ## The goal
 

@@ -2,7 +2,7 @@
 title: "Proposal: executors and the runner designs not built"
 description: "Proposed executor and runner designs for BATON_SPEC §8 and §9, including cloud sessions, execution requirements, context refresh, recovery and leg logs."
 ---
-**Status:** scheduled — [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx)
+**Status:** scheduled — [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx), [B-770](../../tickets/B-770.mdx), [B-771](../../tickets/B-771.mdx), [B-772](../../tickets/B-772.mdx), [B-773](../../tickets/B-773.mdx), [B-774](../../tickets/B-774.mdx), [B-775](../../tickets/B-775.mdx), [B-776](../../tickets/B-776.mdx), [B-777](../../tickets/B-777.mdx), [B-778](../../tickets/B-778.mdx), [B-779](../../tickets/B-779.mdx), [B-780](../../tickets/B-780.mdx)
 
 Its parts move into BATON_SPEC §8 or §9 when built.
 
@@ -82,7 +82,7 @@ from the recorded work, reconciling external effects first. Work never saved
 may need repeating. A session must not carry a previous leg's authority or
 another arena's private context into the next leg.
 
-**Requirements and evidence (proposed extension, no builder yet).** A course
+**Requirements and evidence (proposed extension).** A course
 states what its result requires. Arena policy may add constraints. Apply both
 at admission and check the evidence required for the result to count. Neither
 the caller nor a scarce resource can waive either. Rank eligible options by

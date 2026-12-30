@@ -5,7 +5,7 @@ description: "Call create-pr, follow the resulting revision into production and 
 
 # A course for production delivery
 
-**Status:** proposed; tickets: none yet.
+**Status:** scheduled — [B-761](../../tickets/B-761.mdx), [B-762](../../tickets/B-762.mdx), [B-763](../../tickets/B-763.mdx), [B-764](../../tickets/B-764.mdx), [B-765](../../tickets/B-765.mdx), [B-766](../../tickets/B-766.mdx), [B-767](../../tickets/B-767.mdx), [B-768](../../tickets/B-768.mdx), [B-769](../../tickets/B-769.mdx)
 
 The [product direction](../../docs/context/product.mdx#where-a-course-ends) is settled:
 keep `create-pr` focused and compose it into a larger course for production work.
