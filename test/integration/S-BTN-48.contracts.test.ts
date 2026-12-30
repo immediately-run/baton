@@ -1,6 +1,6 @@
 // S-BTN-48, both hosts: the core resolves and stores envelopes, not artifact bytes.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adminSession, advance, claimItem, course, cutover, endClaim, Git, placed, register, rows, sessionCall, setAdminKeys, setClock } from '../helpers';
+import { adminSession, advance, claimItem, course, cutover, endClaim, Git, placed, register, rows, seedRepositoryWebBase, sessionCall, setAdminKeys, setClock } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const schema = 'std:git.commit@1';
@@ -48,8 +48,7 @@ describe('S-BTN-48 core contracts', () => {
     expect((await send(link)).status).toBe(200);
     expect(await show('T-1')).toMatchObject({ output_links: [link] });
     expect(await show('T-2')).not.toHaveProperty('output_links');
-    // Model a changed home host without changing the historical output.
-    await rows(`UPDATE repositories SET web_base = ? WHERE id = 'docs'`, `https://new.test/${github}`);
+    await seedRepositoryWebBase('docs', `https://new.test/${github}`);
     expect(await show('T-1')).not.toHaveProperty('output_links');
   });
 

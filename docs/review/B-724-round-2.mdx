@@ -1,0 +1,12 @@
+---
+title: B-724 review round 2
+description: Fixture-boundary finding and fix for the ticket evidence test.
+---
+
+[Review round 2](https://github.com/immediately-run/baton/pull/1111#pullrequestreview-6564760940)
+reviewed `5d3b255fe6f7135a98e4f2821d1ebcedc3624324`. Verdict: changes.
+
+- [Blocking: raw SQL write in the scenario](https://github.com/immediately-run/baton/pull/1111#discussion_r5101714750).
+  The test now uses a shared seeder to change the repository web base. It still
+  records the output through the runner API and checks that `ticket.show` omits
+  the previously visible link once its host is out of reach.
