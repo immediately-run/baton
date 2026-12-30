@@ -148,8 +148,10 @@ open world, extended from the position to every Baton-owned fact.
   and first leg queued, before any store holds it. What such a ticket is — what its legs read,
   whether its store gets a file and who writes it, the one overdue condition, withdrawal before
   the file, its provenance and what Baton keeps — is the one design in the
-  [Baton-created tickets proposal](baton-born-tickets.md#4-baton-created-tickets) §4, which jobs
-  and episodes share.
+  [Baton-created tickets proposal](baton-born-tickets.md#sec-4) §4, which jobs
+  and episodes share. The [extension to calls](baton-born-tickets.md#sec-4-5)
+  applies child creation approvals even when the calling course keeps the child
+  entirely inside Baton.
 - **A ticket created in the store is imported.** One the sync finds that Baton has never seen is
   placed at its course's start, as a first post is today (R-BTN-39), under the id its Dibber file
   carries. A tracker's issue gets a new Baton id, written back to the issue once the tracker's

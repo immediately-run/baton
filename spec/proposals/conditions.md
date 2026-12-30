@@ -36,17 +36,18 @@ with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-
 ## 3. Calls
 
 The [production delivery example](production-delivery.md#which-tickets-appear-in-the-tracker)
-also needs children tracked only in Baton. The filing path below covers children
-with source records. Admission and evidence for a call without a source write
-still need design.
+also needs children tracked only in Baton. For that proposed extension,
+[Baton-created tickets §4.5](baton-born-tickets.md#sec-4-5) replaces source filing
+with creation at the spawning leg's accepted end. Both paths use the same
+completion table.
 
-- R-BTN-165 (proposed): a call leg waits for the children a runner leg filed.
+- R-BTN-165 (proposed): a call leg waits for the children of one spawning run.
   - **The leg.** A call leg is `"kind": "call"` ([courses](courses.md#2-course-file-fields-the-validator-does-not-accept)):
-    no claim runs it. It waits, at the station it leaves, on the children filed by the run that
+    no claim runs it. It waits, at the station it leaves, on the children of the run that
     reached that station, and arrives, as a fact leg does, at the first entry of `call.settles`,
     a **completion table** `{<station>: <completion>, …}` checked in order, that holds. Its `to`
     lists exactly those stations. A question to a person is not a call: it is a person's leg (§1).
-  - **Filing the children.** The runner leg before it declares `spawns` (R-BTN-111), whose
+  - **Filing through the source.** The runner leg before it declares `spawns` (R-BTN-111), whose
     `course` names the course or courses it may file. Its script writes the children to the
     ticket source through its `file` export, each child's id taken as R-BTN-131's allocator says,
     each naming a course its `spawns` allows and `called_by: {leg, run}`, and returns `spawned`

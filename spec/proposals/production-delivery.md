@@ -23,7 +23,7 @@ child's history intact.
 
 For example, a team wants to reduce checkout failures:
 
-| Ticket | Work | What finishes it |
+| Ticket | Work | Example outcome |
 |---|---|---|
 | D-40 | Deliver the checkout fix | The intended revision reaches production, the failing journey works and the bounded health checks pass. |
 | D-41, child of D-40 | Implement the change on `create-pr` | The existing course reaches its confirmed end. D-40 still needs evidence of the revision to deploy. |
@@ -58,14 +58,12 @@ for deployment and verification. A sync that lists only the Linear parent must
 leave its internal child alone. If a team later publishes that child, match it by
 its existing identity so the next sync updates the same ticket.
 
-**What still needs design.** Today's spawning rule requires the source record
-first. The [call proposal](conditions.md#3-calls) also assumes a runner files it.
-The [Baton-created ticket design](baton-born-tickets.md#4-baton-created-tickets)
-allows optional source records for starts, jobs and episodes. Applying that model
-to a called PR course requires a way to admit the child without a source write,
-preserve creation approvals and tell the runner exactly which version of the work
-to read. A team that forbids child issues must never fall back to writing one on
-failure. If the required approval or evidence cannot be obtained, stop and say why.
+**How this would work.** Today's spawning rule requires the source record first.
+The [call proposal](conditions.md#sec-3) describes that path.
+[Baton-created tickets §4.5](baton-born-tickets.md#sec-4-5) proposes the internal
+path, including how to retry the same invocation, approve the child and read a
+stable version of the work. Neither path permits a failed source write to change
+the publication policy.
 
 Keeping a child inside Baton changes where its ticket lives. Its branch, commits,
 PR and checks remain on the forge. The parent still needs independently verifiable
@@ -104,13 +102,36 @@ Monitoring systems retain raw telemetry. The course should use evidence referenc
 and bounded observations within [R-BTN-33](../BATON_SPEC/01-what-baton-is.md#sec-1).
 No production credentials or logs belong in a ticket's hand-off to a child.
 
+## What downstream work requires
+
+Use completion alone when any finished attempt will do. Under
+[R-BTN-120](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), `done: true`
+matches a ticket closed as done at **any** end station. The default Markdown source
+uses that test for `depends_on`. A withdrawal does not satisfy it.
+
+When work requires a specific outcome, require the corresponding station or
+equivalent verified evidence. For example, suppose the courses distinguish these
+end stations:
+
+| Consumer | Prerequisite | What stays blocked |
+|---|---|---|
+| Write up the experiment | D-42 is `done` | The report waits for a conclusion, positive or negative. |
+| Expand the rollout | D-42 is at `favorable` | A negative or inconclusive result leaves expansion blocked. |
+| Use the delivered fix | D-40 is at `verified` | Ending at `reverted` or `stopped` leaves this work blocked. |
+
+These are illustrative station names. A source could post
+`{ticket: "D-40", at: ["verified"]}` in `depends_at`. A `reached` test looks anywhere
+in the path and could match a step before a rollback. Even a successful final station
+records a past observation. When an action requires the revision to **still be live**,
+check fresh deployment evidence before acting.
+
 ## Before implementation
 
-- Decide how the arena and course express whether a called child can be published,
-  how the child receives a stable brief from a mutable parent, and how the
-  deployment recovers internal children after loss of Baton state.
-- Decide how the parent identifies the same invocation after a lost filing response,
-  and how cancellation affects a child that has already merged.
+- Define the declaration and validation for the publication policy in
+  [§4.5](baton-born-tickets.md#sec-4-5), the input reference format and the
+  authorized reader for a versioned tracker brief.
+- Specify how to reconcile a cancelled parent with a child that has already
+  merged. Cancellation alone gives no authority to revert the change.
 - Define the evidence contract for a release containing several changes, a partial
   rollout and a revision superseded during observation. A later healthy release
   cannot by itself prove an earlier revision was healthy.

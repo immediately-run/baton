@@ -50,7 +50,10 @@ waiting, handing each a ticket it may prefer; Baton reserves nothing for it (R-B
 between them. Defined in `course.json`; changed by a commit.
 
 **Station.** A place a ticket rests between legs (`filed`, `reviewed`, `merged`). An **end
-station** finishes the ticket.
+station** finishes the ticket. **Completion** tells a dependent that the work
+finished. The **outcome** tells it how the work ended. A prerequisite that needs
+a particular result must name it or check the corresponding evidence
+([R-BTN-120](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)).
 
 **Leg.** One edge of the course (`implement`, `review`, `merge`). The ticket's **queued leg** is
 the one it runs next.
@@ -349,14 +352,18 @@ It meets `human-operator`, so a person may work an operator leg in their own ses
 
 The next entries describe the decided design, not yet built.
 
-**Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#12-decisions)).
+**Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#sec-12)).
 A ticket Baton creates from a person's start (`course.start`), a trigger or an issue occurrence,
 with no ticket-source record unless its course asks for one; canary episodes are never written
 even if the course asks ([issues decision 1](../../spec/proposals/issues.md#13-decisions),
 [§5.4](../../spec/proposals/issues.md#54-episodes-the-issue-tickets)).
 
-**Parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
-[§3](../../spec/proposals/baton-born-tickets.md#3-terms)). A definition in git of a trigger and
+**Called child** ([proposed extension](../../spec/proposals/baton-born-tickets.md#sec-4-5)).
+A separate ticket for a course invocation. It can have its own source record or
+live only in Baton. A call ties it to the spawning run of its parent ticket.
+
+**Parent** in the trigger design ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#sec-12),
+[§3](../../spec/proposals/baton-born-tickets.md#sec-3)). A definition in git of a trigger and
 the jobs it makes, kept in a ticket source or declared as an arena parent.
 
 **Arena parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),

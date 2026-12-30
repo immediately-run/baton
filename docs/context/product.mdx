@@ -49,9 +49,13 @@ should consume no runner slot.
 **Longer-term evaluation proceeds independently.** For example, a checkout change
 could require a successful production purchase and an hour of healthy traffic to
 finish delivery. A linked evaluation can then measure checkout completion over the
-next month. Work that only needs the release can proceed. A decision about expanding
-the rollout may still need the evaluation. A negative result can complete the
-experiment while showing that the change failed to deliver the expected benefit.
+next month. Work that only needs the verified release can proceed.
+
+**Make dependencies say which result matters.** A report can wait for the experiment
+to finish, whatever it concludes. Expanding the rollout may require a favorable
+result. A negative result finishes the experiment and leaves expansion blocked.
+Likewise, reverting a rollout can finish the delivery attempt while leaving work
+that needs the change in production blocked.
 
 Keep the [standard `create-pr` course](../standard-courses.mdx) focused on the
 repository change. The [proposed delivery course](../../spec/proposals/production-delivery.md)
