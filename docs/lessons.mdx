@@ -1372,3 +1372,14 @@ For #1110 the tested base and approved marker were the two parents of
 the GitHub CI preview. We recorded that evidence and left the successful
 write alone. [Condition 2705](https://baton.immediately.run/repositories/baton/conditions/2705)
 arose during verification, twelve seconds after the recorded merge.
+
+## 2026-12-30 — A sync posted after two claims ended but began before them
+
+**Check when Baton handed out the observation before relying on its post time.**
+[Observation 3301](https://github.com/immediately-run/baton/actions/runs/52691380513)
+began at 06:03:00 UTC and posted at 06:04:58. B-731 and B-732 ended claims
+5385 and 5386 between those times. Both then showed `awaiting-sync`.
+For B-732, `tickets check --claimable` and `leg why` both said ready.
+The [claim gate](https://github.com/immediately-run/baton/blob/edc3fd8082a4f37d2d6d27fb9ebda569b92fa927/src/core/gates.ts#L295)
+requires a newer observation than the one recorded at claim end. We waited
+to take a claim and requested [one shared refresh](https://github.com/immediately-run/baton/actions/runs/52691838758).
