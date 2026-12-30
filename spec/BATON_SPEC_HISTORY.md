@@ -18,6 +18,14 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-30 — Proposal inventory and implementation references.**
+  Rules changed: none.
+  Retired the [legacy runner cutover design](history/B-410.md). Separated the remaining
+  protocol, runner recovery, operator and owner-question work from the implemented paths.
+  Documented the existing session and operator fields from migrations 0200 and 0201 in §13.
+  The [original proposal pages](https://github.com/immediately-run/baton/tree/5476290ad4def77d794840c0858cdb4bd76e5705/spec/proposals)
+  preserve the numbered designs and decision records cited by earlier tickets.
+
 - **2026-12-29 — R-BTN-79, R-BTN-130: operational evidence.** Clarified §1 and linked the proposed read-only
   investigation workflow from R-BTN-79 and R-BTN-130. Aligned the registry decision with
   R-BTN-130's personal and delegated credentials. No change to permissions, endpoints,

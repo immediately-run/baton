@@ -13,10 +13,9 @@ forbid inside it. So Baton's aim is not to straitjacket people: it is to make mi
 and deterministic workflows **predictable, observable and safe**. This page says how Baton tells
 the two apart and what changes when a person drives (the owner, 2026-11-25 and 2026-11-26).</Lede>
 
-The rules here are the owner's decisions and stand now. Most of the mechanisms that carry them —
-a person's MCP credential, session claims, people — are
-[proposed, not built](#what-is-built-and-what-is-proposed); until they are, a rule that names
-them is the design those mechanisms follow.
+The rules here are the owner's decisions and stand now. Owner keys already support session
+claims in the CLI. See [what is built and what is proposed](#what-is-built-and-what-is-proposed)
+for the remaining credentials and ways to participate.
 
 ## 1. The key decides who drives, never the channel
 
@@ -46,7 +45,7 @@ The channel says nothing about it:
   configuration does not outlive the work it was made for. No long-lived bearer key is
   human-driven. A person who owns no key signs in with the forge to get a session.
 - **A person's own session holds a claim without becoming a runner.** A session claim is held
-  from the person's CLI, which keeps its lease and installs the `pre-push` fence, or over MCP;
+  from the owner's CLI, which keeps its lease and installs the `pre-push` fence, or, as proposed, over MCP;
   it is human-driven and takes only legs whose course allows sessions (BATON_SPEC
   [R-BTN-372](../../spec/BATON_SPEC/09-claims.md#sec-9-1)).
 - **A runner is always agent-driven.** A runner key carries a runner. `human-operator` is a
@@ -169,10 +168,11 @@ team is a pull from Needs you, or one push to a channel the team already shares.
 - **Built:** runner keys and their grants; owner and administrator keys; dashboard sessions for
   administrators (owners' and members' are specified, not built: R-BTN-155, R-BTN-204); the `human-operator` capability; `human_only` keys and the policy's human-only lists;
   the policy's human identity (the knob `human_identity` until B-560 moves it into
-  `forge_identities`). Session claims and join requests are specified, not built (R-BTN-372,
-  R-BTN-374).
+  `forge_identities`); operator legs and owner-key CLI session claims (R-BTN-121, R-BTN-372);
+  roster synchronization and reads (R-BTN-66).
 - **Specified, not built:** MCP ([people and dashboard](../../spec/proposals/people-and-dashboard.md)), with one
-  MCP credential record whose driver is a person or an agent; people, their linked identities and the roster
+  MCP credential record whose driver is a person or an agent; member and MCP claims,
+  join requests (R-BTN-374); people, their linked identities and forge sign-in
   ([R-BTN-206](../../spec/BATON_SPEC/11-people.md#sec-11-5)); creating
   then claiming a ticket at once
   ([ticket ownership](../../spec/proposals/ticket-ownership.md)); interventions split by driver
