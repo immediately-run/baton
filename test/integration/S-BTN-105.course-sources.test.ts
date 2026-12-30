@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { legacyCourse as LEGACY } from '../lib/historicalPins.mjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { call as hostCall } from '#host';
@@ -28,8 +29,6 @@ const headerPairs = (headers: Pick<Headers, 'forEach'>): [string, string][] => {
 const T0 = Date.parse('2026-10-18T12:00:00Z');
 const ROOT = resolve(import.meta.dirname, '../..');
 const SHA = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const LEGACY = '17ae8cce1411b71c413a123e54e4030b967a6e13';
-const hasLegacy = spawnSync('git', ['-C', ROOT, 'cat-file', '-e', `${LEGACY}^{commit}`]).status === 0;
 
 let dir: string;
 let minutes = 0;
@@ -170,8 +169,7 @@ export async function run(ctx, standard) {
     expect(await rows('SELECT ticket_id FROM ticket_stations')).toEqual([]);
   });
 
-  // Use the actual historical commit when present; CI's shallow checkout may not have it.
-  it.skipIf(!hasLegacy)('S-BTN-110 adapts the verified legacy pin for an entry-only home', async () => {
+  it('S-BTN-110 adapts the verified legacy pin for an entry-only home', async () => {
     const upstream = join(dir, '.git', 'fixture-upstream');
     git('init', '--bare', '-q', '-b', 'main', upstream);
     execFileSync('git', ['-C', ROOT, 'push', '-q', upstream, `${LEGACY}:refs/heads/main`]);
