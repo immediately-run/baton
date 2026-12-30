@@ -1,0 +1,56 @@
+---
+id: B-742
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-742 — Choose one eligible arena across sessions for each free place
+depends_on: [B-741]
+project: baton
+description: Comparing offers for one runner at a time leaves arena-specific sessions competing on poll timing. A key needs one comparison before any session refills a place.
+---
+
+**Spec:** [Sharing a runner key](../spec/proposals/arena-fairness.md#choosing-the-next-claim), [S-BTN-482](../spec/proposals/scenarios.md#sharing-a-runner-key), [BATON_SPEC §3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) and [§9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1).
+
+**Depends on:** B-741.
+
+**Not needed:** B-352 — take the actual queued leg through the existing matcher, including any selection rules in force.
+
+**Not needed:** B-580 — require equal effective ceilings across the key's grants while still stored there. Never raise one.
+
+**Not needed:** B-582 — admission calls the current ceiling check directly.
+
+**Not needed:** B-332 — preserve join semantics when supported; coordination creates no join requests.
+
+**Not needed:** B-543 — use the existing effective urgency, without a new inheritance mechanism.
+
+### Why
+
+Comparing offers for one runner at a time leaves arena-specific sessions competing on poll timing. A key needs one comparison before any session refills a place.
+
+### What to build
+
+1. Reuse matching to collect up to 32 distinct passing tickets per runner and arena. Implement parallel-demand matching, rematching, scarcity-aware placement, approximation flags and retention of active alternatives. Compare selection and measured limits with an independent reference within the contractual candidate bounds.
+2. Implement the signed advice read and separate fenced commit, recovery and observation routes, including schema validation, authorization, idempotency, stale advice, the single-runner path and atomic accounting. Report the scopes actually considered.
+3. Keep ordinary recommendations and overrides compatible. Test query bounds, cache expiry, the short and projected paths, and load at the tenant envelope.
+
+### Trust
+
+A machine may narrow its own current declarations. Validate membership, version, restrictions and every gate against server facts. Only the winning authenticated runner can take its own claim; no reply conveys authority.
+
+### Invariants
+
+R-BTN-4, R-BTN-45, R-BTN-61 and R-BTN-87: preserve fencing, both ceilings, advice overrides, ordinary ordering and performance budgets.
+
+### Exit criteria
+
+- [ ] Reproduce the four-place refill race and a one-place key. Show equal and 2:1 service with unequal job lengths; exercise duplicate sessions, courses, urgency, filtered legs and a zero weight. Reverse the flexible and specialist runner ids and vary grant timing.
+- [ ] Race two decisions with a hold, revoked grant, stale incarnation, expired block, another claim and lost reply. Close an empty round and distinguish losing from idle. No duplicate grant or charge, cross-key disclosure or consumed attempt on stale advice.
+- [ ] Stagger cleanup by a second on the flexible runner at 3:1. It serves the smaller arena about half the time. With one runner serving two alternatives and another serving neither, the alternatives share at most one place.
+- [ ] Both hosts give the reference answers at the maximum roster size. Test full expedite, recovery beyond the first 200, mixed ceilings and server downgrade. Ordinary ordering, soak evidence and ceiling refusals retain their semantics.
+- [ ] Promote the implemented part of the proposal and S-BTN-482 to the owning spec sections and scenario file with their tests. Keep remaining work and builders on the proposal pages. Use disposable fixtures; no deployment or fleet changes.
+
+## Status
+
+_filed 2026-12-29._
