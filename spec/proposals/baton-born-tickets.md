@@ -326,7 +326,9 @@ ticket, block the dependent action. A closed child alone proves no successful
 delivery. Withdrawal, refusal and an already delivered change need explicit
 handling in the calling course.
 
-**Recovery checks for implementation.** Exercise a lost end reply, a changed
+**Recovery checks for implementation.** Import and withdraw a source-backed child
+before its parent enters the wait. With all children already closed, check that
+the parent settles once on entry without another child event. Exercise a lost end reply, a changed
 parent brief, an omitted child across repeated syncs, a rejected approval and a
 completed PR followed by a failed rollout. Export and restore the invocation and
 child together. After a restore, reconcile the recorded revision with the forge

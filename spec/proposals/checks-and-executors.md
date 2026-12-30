@@ -178,7 +178,7 @@ noticed (R-BTN-46), and the next claimant re-reads git before it writes (R-BTN-2
   `"max_context": <fraction>` (0.1–0.95) and `"max_refreshes"` (default 3; capped by the owners'
   `retry` ceiling, R-BTN-122).
   - Context use is reported on the leg's channel (R-BTN-106) by `baton leg yield --context
-    <fraction>` or `ctx.yield(fraction)`, under every executor (R-BTN-107) — the shipped
+    <fraction>` or `ctx.yield(fraction)`, under every executor (R-BTN-107) — the proposed
     `session` executor reports its cloud session's use there from the provider's reading.
     Nothing reported means never refreshed (logged once per session); legs under the proposed
     `attached` executor are never refreshed (logged once per leg).

@@ -83,14 +83,22 @@ completion table.
     - A run that files no child reports an outcome other than the call leg's station; a
       `spawned` end that names no children is refused.
     - The table's last entry is `{"of": "all", "closed": true, …}`, which holds once
-      every child has closed, so a call always settles; the validator (R-BTN-69) and `baton
+      every child has closed; the validator (R-BTN-69) and `baton
       course test` refuse a table without it.
   - **Settling.**
-    - Baton evaluates the table, in table order, in each transaction that changes the station of
-      one of the run's children. The first entry that holds settles the call.
+    - In the transaction that enters the wait, bind the invocation's full child
+      list and evaluate the table against the current positions and recorded
+      closures, including withdrawals. A child can finish before the parent
+      reaches the wait. Evaluate again in each transaction that admits a child
+      or changes a child's position or closure while that invocation waits.
+    - Use table order. The first entry that holds settles the call once. No
+      entry holds over an empty selection. A reported child still awaiting
+      admission cannot satisfy a predicate or be silently omitted from `all`.
+      If a filing cannot be reconciled (including `spawned-unposted`), surface
+      the discrepancy for resolution; do not infer completion from its absence.
     - Baton records the position (the entry's station and `next`), with `next_source: baton`,
-      and logs `call-settled {station, children}`, only while the ticket is still at the call
-      leg's station.
+      and logs `call-settled {station, children}` only while the ticket is waiting
+      on that invocation. A late update cannot settle a later visit to the same station.
     - The position stands (R-BTN-39). The CLI's station-function library exports
       `settleCall(course, leg, children)`, which applies the same table, for a course's implied
       station.
