@@ -483,7 +483,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const observation = core.observations.observe(REPO).observation;
     const tickets = Object.keys(stations).map(ticket);
     // checked as the sync route checks a post, then judged by the core's own board()
-    const p = checkPayload({ registry, ...(capability_types == null ? {} : { capability_types }), sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
+    const p = checkPayload({ registry, capability_types, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
     return (await core.board(repo, p)) as Record<string, unknown>;
   };
   const placedAt = (g: Graph, path: Step[], queued?: string) => {

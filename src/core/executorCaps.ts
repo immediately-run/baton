@@ -12,7 +12,7 @@ export function executorTypesOf(json: unknown): string[] {
   return Object.entries(types).filter(([, def]) => (def as { from?: unknown } | null)?.from === 'executor').map(([type]) => type).sort();
 }
 
-/** Null means the arena has not synced its own declarations yet. */
+/** Null means no arena declaration is in force. */
 export function arenaCapabilityTypes(store: Pick<Store, 'exec'>, repository: string): CapabilityTypes | null {
   const row = store.exec<{ capability_types: string | null }>('SELECT capability_types FROM board_head WHERE repository_id = ?', repository).toArray()[0];
   return row?.capability_types == null ? null : JSON.parse(row.capability_types) as CapabilityTypes;
@@ -22,7 +22,7 @@ export function arenaCapabilityTypes(store: Pick<Store, 'exec'>, repository: str
 export function executorTypes(store: Pick<Store, 'exec'>, repository: string): Set<string> {
   const types = arenaCapabilityTypes(store, repository);
   if (types) return new Set(executorTypesOf({ capability_types: types }));
-  // Preserve the gates of pre-upgrade snapshots until the next accepted registry.
+  // Without an arena declaration, the accepted course files supply the gates.
   return new Set(store.exec<{ executor_types: string }>('SELECT executor_types FROM courses WHERE repository_id = ?', repository)
     .toArray().flatMap((r) => JSON.parse(r.executor_types) as string[]));
 }

@@ -7,12 +7,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { ORIGIN, course as courseEntry, cutover, Git, keyCall, placed, register, rows, setAdminKeys, setClock, syncCall, ticket, TOKENS } from '../helpers';
+import { ORIGIN, course as courseEntry, cutover, Git, keyCall, placed, setAdminKeys, setClock, syncCall, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { Runner } from '../../src/runner/runner';
 import { BatonApi } from '../../src/runner/api';
 import { builtinExecutor, type Brief, type Executor, type Handle } from '../../src/runner/executor';
 import { inferenceNeeds } from '../../src/runner/home';
+import { executorTypes } from '../../src/core/executorCaps';
 import { signedRequest } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 
@@ -47,7 +48,7 @@ const SCRIPTS: Record<string, string> = {
 };
 
 /** A scratch home checkout: the course, its leg scripts, the settings naming them. */
-function writeHome(course: unknown = COURSE, arena: object = { capability_types: TYPES }): { home: string; sha: string } {
+function writeHome(course: unknown = COURSE, arena: object = { capability_types: TYPES }, otherCourses: Record<string, unknown> = {}): { home: string; sha: string } {
   const home = mkdtempSync(join(tmpdir(), 'baton-64-'));
   const g = (...a: string[]) => execFileSync('git', ['-C', home, ...a], { encoding: 'utf8' });
   g('init', '-q', '-b', 'main');
@@ -57,7 +58,8 @@ function writeHome(course: unknown = COURSE, arena: object = { capability_types:
     writeFileSync(join(home, path), text);
   };
   write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(course, null, 2)}\n`);
-  write('.baton/baton.json', `${JSON.stringify({ ...arena, courses: [{ id: 'roadmap-pr', version: 3 }] }, null, 2)}\n`);
+  for (const [id, file] of Object.entries(otherCourses)) write(`.baton/courses/${id}/course.json`, `${JSON.stringify(file)}\n`);
+  write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'roadmap-pr', version: 3 }], ...arena }, null, 2)}\n`);
   for (const [name, text] of Object.entries(SCRIPTS)) write(`.baton/courses/roadmap-pr/legs/${name}.mjs`, text);
   g('add', '-A');
   g('-c', 'user.email=b4@test', '-c', 'user.name=b4 test', 'commit', '--no-gpg-sign', '-qm', 'courses');
@@ -134,6 +136,42 @@ describe('S-BTN-64 (the runner half): the executor\'s needs (R-BTN-107)', () => 
     const { home, sha } = writeHome(course, arena);
     try {
       expect(inferenceNeeds(home, sha, 'roadmap-pr')).toEqual(expected);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.each([undefined, 'executor'] as const)('agrees with the server after a clear (course inference from: %s)', async (from) => {
+    expect(await git.post()).toMatchObject({ status: 200 });
+    const gate = () => withCore((core) => [...executorTypes(core.store, 'docs')]);
+    expect(await gate()).toEqual(['inference']);
+    const { description, values } = TYPES.inference;
+    const course = { ...COURSE, capability_types: { inference: { description, values, ...(from ? { from } : {}) } } };
+    const { home, sha } = writeHome(course, {});
+    try {
+      git.registry = [courseEntry(4, 3, { course })];
+      expect(await git.post({ capability_types: null })).toMatchObject({ status: 200 });
+      expect(await gate()).toEqual(from ? ['inference'] : []);
+      expect(inferenceNeeds(home, sha, 'roadmap-pr')).toEqual(from ? ['inference:codegen-implement', 'inference:review'] : []);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.each([true, false])('after a clear, another course gates inference only if registered (registered: %s)', async (registered) => {
+    expect(await git.post()).toMatchObject({ status: 200 });
+    const { description, values } = TYPES.inference;
+    const served = { ...COURSE, capability_types: { inference: { description, values } } };
+    const other = { ...COURSE, capability_types: TYPES, capability_roles: { coder: ['inference:other'] } };
+    const registry = [courseEntry(4, 3, { course: served })];
+    if (registered) registry.push(courseEntry(3, 3, { id: 'other', course: other }));
+    const { home, sha } = writeHome(served, { courses: registry.map(({ id, version }) => ({ id, version })) }, { other });
+    try {
+      git.registry = registry;
+      expect(await git.post({ capability_types: null })).toMatchObject({ status: 200 });
+      expect(await withCore((core) => [...executorTypes(core.store, 'docs')])).toEqual(registered ? ['inference'] : []);
+      // The runner serves roadmap-pr only: discover its needs, not those of any other course.
+      expect(inferenceNeeds(home, sha, 'roadmap-pr')).toEqual(registered ? ['inference:codegen-implement', 'inference:review'] : []);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

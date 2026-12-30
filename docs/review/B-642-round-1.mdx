@@ -1,0 +1,11 @@
+---
+title: B-642 review round 1
+description: Runner discovery after a capability declaration is cleared.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/971#pullrequestreview-6426160294) of `29b8cbd4417eb033399d4f97ec1331720707e5d2`: **changes**, one blocker.
+
+- [Blocking: inference discovery consulted only the served course](https://github.com/immediately-run/baton/pull/971#discussion_r4989771518). Fixed: any registered course can keep inference executor-provided after a clear. S-BTN-64 covers a runner serving only the course that does not declare it executor-provided, and checks that an unlisted file has no effect.
+- [Should-fix: a rewritten line with a branch-backed registry change is refused before being held](https://github.com/immediately-run/baton/pull/971#discussion_r4989771522). Unchanged: the held path applies placement refreshes against the old head, so it checks their registry against the one in force. Separating a hold from that refresh would change the existing handling of declaration replacements as well as clears.
+- **Should-fix: stale courses read comment.** Fixed to describe both unset and cleared declarations.
+- [Nit: deploy the server before upgrading sync pins](https://github.com/immediately-run/baton/pull/971#discussion_r4989771528). The PR's rollout note records the upgrade order. The sync still sends an explicit `null` because omission preserves an existing declaration.
