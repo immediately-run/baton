@@ -28,15 +28,15 @@ Three more things slowed the replay. Board sync rows (`arrival-unapplied`) fille
 
 ### What to build
 
-1. Serve the claim's end detail on a `leg-abandoned` history row, read from the claim, so existing rows show it too. Serve it on the claim's last run in `leg.runs`.
+1. Serve the claim's end detail on a `leg-abandoned` history row, read from the claim, so existing rows show it too. Serve it in `leg.runs` on the run the claim ended in.
 2. Let `ticket.history` return only the kinds of row asked for, with `kind=`.
 3. Let `repo.runners` return only live runners, and `repo.queue-health` return a summary or one ticket.
-4. Keep a test gate's own finding as the reported reason. When a suite outlives the gate's time limit, the error names the limit first and then quotes the suite's last lines. The runner reports only an error's last line, so three runs on 2026-12-29 that each stopped after about 61 minutes were recorded with unrelated test output. Repeat the finding below the quoted output. B-734 ([PR #1103](https://github.com/immediately-run/baton/pull/1103)) does the same for agent legs.
+4. Keep a test gate's own finding as the reported reason. When a suite outlives the gate's time limit, the error names the limit first and then quotes the suite's last lines. The runner reports only an error's last line, so three runs on 2026-12-29 that each stopped after about 61 minutes were recorded with unrelated test output. (Their logs were not checked; the length fits a host limit of 3,600 seconds.) Repeat the finding below the quoted output. B-734 ([PR #1103](https://github.com/immediately-run/baton/pull/1103)) does the same for agent legs. An arena gets this only when its course bundles are next refreshed.
 5. Leave every read's answer as it is when none of the new parameters is given, apart from the added detail.
 
 ### Trust
 
-No new input is stored. The detail is text a runner reported, already limited to 200 characters without control characters or markup when it arrives, and already masked by the runner. The readers of a ticket's history already see the same text on `ticket.show`. It is returned as data and drawn with `textContent`.
+No new input is stored. The detail is text the claim's holder reported, or in a few cases a line Baton wrote itself. What a holder reports is limited to 200 characters without control characters or markup when it arrives, and a runner masks its secrets first. No new class of reader gains it: `course.show` and `runner.show` already serve it to every reader of the arena, for at most seven days. What changes is how long: a ticket's history is kept until 90 days after it closes. It is returned as data and drawn with `textContent`.
 
 ### Invariants
 

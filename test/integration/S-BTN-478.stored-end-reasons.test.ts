@@ -59,6 +59,23 @@ describe('S-BTN-478 stored end reasons', () => {
     expect((await owned.json() as Answer).rows).toEqual(history);
   });
 
+  it('never shows a run the detail of another end of its claim', async () => {
+    const claim = await failReview('the first end');
+    const rewrite = (sql: string) => withCore((c) => { c.store.exec(sql, claim); });
+    const seen = async () => [
+      (await get('/tickets/T-1/history?kind=leg-abandoned')).json.rows[0].detail?.end_detail,
+      (await get('/tickets/T-1/legs/review/runs')).json.runs[0].detail,
+    ];
+    expect(await seen()).toEqual(['the first end', 'the first end']);
+    // A holder's own completion after Baton gave the claim up rewrites the claim, not the row.
+    await rewrite("UPDATE claims SET status = 'completed', end_reason = 'suspended:reviewed', end_detail = 'all good' WHERE id = ?");
+    expect(await seen()).toEqual([undefined, undefined]);
+    // A released completion keeps the completion's detail under the release's reason.
+    await rewrite("UPDATE claims SET status = 'released', end_reason = 'released:requested' WHERE id = ?");
+    await rewrite('UPDATE claim_legs SET finished_at = abandoned_at, abandoned_at = NULL WHERE claim_id = ? AND leg = \'review\'');
+    expect(await seen()).toEqual([undefined, undefined]);
+  });
+
   it('says nothing where no detail was reported', async () => {
     await failReview();
     expect((await get('/tickets/T-1/history?kind=leg-abandoned')).json.rows[0].detail).toEqual({ end_reason: 'released:cannot-finish:spec' });

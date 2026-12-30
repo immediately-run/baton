@@ -712,7 +712,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   - Read with `GET /v1/repositories/{repository}/tickets/{ticket}/history?before=&limit=&kind=` (at
     most 200 a page; `kind` keeps only the kinds named) by the principals that may read the
     ticket's blocks, and on the dashboard's ticket view. A `leg-abandoned` row is served with the
-    end detail its claim holds, as data a runner reported.
+    end detail its claim holds for that end, as data.
 
 - **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of
