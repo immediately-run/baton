@@ -11,7 +11,8 @@ import { previewPrerequisites, holdOrigin, type HoldPreviewScope } from './holdP
 import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
 import { holdPosition } from './heldPosition';
-import { intakeRecovery } from './intakeRecovery';
+import { intakeRecovery, reconcileIntakeContinuation } from './intakeRecovery';
+import type { Queues } from './queues';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
 import type { CapacityGroup, OfferCheck } from '../shared/courseMetrics';
@@ -101,7 +102,7 @@ export interface Ctx {
   history: Pick<History, 'record' | 'discrepancy' | 'recordEndDetail'>;
   flow: CourseFlow;
   /** R-BTN-79: aggregate course intake. */
-  intake: (repo: string, course: string) => 'open' | 'closed';
+  intake: Queues['intake'];
   queueHealth: Pick<QueueHealth, 'queuedFor'>;
   /** R-BTN-108: a schema by id for a repository — the `std:` library's or the repository's. */
   schema: (repo: string, id: string) => Schema | null;
@@ -371,7 +372,9 @@ const GATE_REFUSAL_CODES: Readonly<Partial<Record<number | string, ErrorCode>>> 
 type ProjectedGate = {
   state: GateLeg['state']; hold: number; retry_after: number | null;
   blocks: NonNullable<GateContext['blocks']>; attestationBlocks: AttestationBlock[];
+  intakeClosed: boolean;
 };
+type ProjectedIntake = { closed: boolean; continuation: string | null };
 
 const gateRefusalCode = (rule: number | string): ErrorCode => GATE_REFUSAL_CODES[rule] ?? 'not-eligible';
 const SCHEDULING_REFUSALS = new Set<ErrorCode>([
@@ -1342,16 +1345,14 @@ export class Claims {
   }
 
   /** R-BTN-79: legacy intake advice for new filings, after expedite and recovery exceptions. */
-  private intakeClosed(item: ItemFacts): boolean {
+  private intakeClosed(item: ItemFacts, projected?: ProjectedIntake): boolean {
     if (item.expedite || !item.station) return false;
-    return this.isIntakeClosed(item, item.station.station, item.station.next_leg, item.station.path) && !this.inheritsExpedite(item.id);
+    return this.isIntakeClosed(item, item.station.station, item.station.next_leg, item.station.path, projected) && !this.inheritsExpedite(item.id);
   }
 
-  private isIntakeClosed(item: GateTicket & { id: string }, station: string, leg: string | null, path?: Step[]): boolean {
+  private isIntakeClosed(item: GateTicket & { id: string }, station: string, leg: string | null, path?: Step[], projected?: ProjectedIntake): boolean {
     const g = this.c.stations.graph(item.repository, item.course);
     if (g?.start !== station || g.thresholds.size) return false;
-    const continuations = this.legacyContinuations(item.repository, item.course, g);
-    if (!continuations) return false;
     // An unchanged reconciliation records a self-loop. It must not turn a
     // previously empty filing into an admission for the restored first leg.
     const steps = path ?? this.item(item.id)?.station?.path;
@@ -1359,7 +1360,9 @@ export class Claims {
     // S-BTN-45. An empty path can still have outstanding work. Only the exact
     // continuation bypasses legacy intake advice. Never exempt its displaced
     // leg, a posted choice, or a retry still awaiting the alarm.
-    return continuations.get(item.id) !== leg;
+    if (projected) return projected.closed && (projected.continuation === null || projected.continuation !== leg);
+    const continuations = this.legacyContinuations(item.repository, item.course, g);
+    return continuations !== null && continuations.get(item.id) !== leg;
   }
 
   private legacyContinuations(repo: string, course: string, graph: Graph) {
@@ -1445,7 +1448,7 @@ export class Claims {
   private offerGates(w: RunnerFacts, item: ItemFacts, leg: string, missingCapabilities?: (names: string[]) => void, projection?: ProjectedGate) {
     const v = this.gate(w, item, leg, 'claim', { missingCapabilities, projection, from: projection ? item.station?.station : undefined });
     if (!v.ok) return v;
-    if (this.intakeClosed(item)) return { code: 'intake' } as const;
+    if (projection?.intakeClosed ?? this.intakeClosed(item)) return { code: 'intake' } as const;
     if (!this.canOffer(item.id)) return { code: 'floor-broken' } as const;
     return null;
   }
@@ -3675,8 +3678,9 @@ export class Claims {
     const now = this.c.now();
     const override = this.override(id);
     const lift = this.retryLiftsHold(id, choice.type);
-    const position = this.c.outsideWork?.projectPending(id, lift, now);
-    if (!position) throw new BatonError('not-found', 'ticket has no live position');
+    const pending = this.c.outsideWork?.projectPending(id, lift, now);
+    if (!pending) throw new BatonError('not-found', 'ticket has no live position');
+    const { nextSource, ...position } = pending;
     const condition = this.rows<{ raised_at: number }>('SELECT raised_at FROM conditions WHERE id = ?', choice.id)[0];
     const course = this.rows<{ version: number; course_json: string }>('SELECT version, course_json FROM courses WHERE repository_id = ? AND id = ?', repo, item.course)[0];
     const timerCandidate = this.timedRetryCandidates(now, id)[0];
@@ -3690,15 +3694,21 @@ export class Claims {
     const gates = this.c.blocks.previewGateBlocks(id, repo, item.course, leg);
     const graph = this.stations.graph(repo, item.course);
     const attestations = leg ? legAttestationBlocks(this.c.store, graph, id, leg, now, this.c.policies.current(repo)?.policy.attestations ?? {}) : [];
+    // The lift clears both retry continuation forms. Reconciliation may create a new
+    // continuation and move the ticket to another queue before ordinary intake is checked.
+    const intake = lift && graph && position.station === graph.start && !graph.thresholds.size ? {
+      closed: this.c.intake(repo, item.course, { ticket: id, leg }) === 'closed',
+      continuation: reconcileIntakeContinuation(graph, position.station, leg, nextSource, position.displaced, position.evidence.length > 0),
+    } : undefined;
     // The ordinary lift records hold: 0 before pending work. Retry replay in that work cannot see charges before the lift.
     const projection = { state: ready, hold: lift ? 0 : override?.hold ?? 0, retry_after: lift ? null : override?.retry_after ?? null,
-      blocks: gates, attestationBlocks: attestations };
+      blocks: gates, attestationBlocks: attestations, intakeClosed: this.intakeClosed(projectedItem, intake) };
     const prerequisites = leg ? previewPrerequisites(this.c.store, id, leg, scope.read) : null;
     const barriers = new Set<string>();
     if (projection.hold) barriers.add('held');
     if (leg && ready !== 'ready') barriers.add('not-ready');
     if (gates.length || attestations.some(b => b.binds === 'gate')) barriers.add('blocked');
-    if (this.intakeClosed(projectedItem)) barriers.add('intake');
+    if (projection.intakeClosed) barriers.add('intake');
     if (frozen) barriers.add('frozen');
     if (!this.cutOver(id)) barriers.add('not-cut-over');
     for (const { status } of this.rows<{ status: string }>(`SELECT DISTINCT status FROM claims WHERE ticket_id = ? AND

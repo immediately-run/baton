@@ -15,7 +15,8 @@ the wrong course and a skipped withdrawal provide no witness, even if the gate a
 empty selection.
 The timer is separate from the preview: its deadline is inclusive and its spent allowance does
 not renew. Renumbering and refunded attempts remain governed by the ordinary retry record.
-
+With legacy intake closed, a retry preview offers a newly queued reconciliation but not an
+ordinary filing. Answering an already timed retry removes its earlier intake exemption.
 A `fix` eligible to ask the owner compares the home head against its post-preparation baseline. For a ticket spanning repositories it also compares the mapped open PRs before and after its agent runs, including the home mapping. With an unchanged home branch, a moved sibling head, a new mapped PR in either repository, or an incomplete forge read sends `fixed` to `review`. Preparation alone does not count even if the home forge catches up during the run. An unchanged comparison still sends `fixed` to `decide`; an unrelated PR's push does not count (B-740).
 
 **Rules:** R-BTN-203, R-BTN-39, R-BTN-69, R-BTN-96, R-BTN-122, R-BTN-131, R-BTN-139, R-BTN-147, R-BTN-188, R-BTN-191

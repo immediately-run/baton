@@ -281,7 +281,7 @@ export class BatonCore {
     this.queueHealth = new QueueHealth(store);
     this.waits = new Waits({ store, now: () => this.now() });
     this.claims = new Claims({ store, flow: this.flow, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
-      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
+      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course, projected) => this.queues.intake(repo, course, projected), queueHealth: this.queueHealth,
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),

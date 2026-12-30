@@ -405,7 +405,7 @@ export class OutsideWork {
       }
       if (decision.kind !== 'apply') continue;
       applied.add(a.ref);
-      pos = { ...pos, station: a.reached, next_leg: decision.next, handoff_url: null, changed_at: now,
+      pos = { ...pos, station: a.reached, next_leg: decision.next, next_source: 'baton', handoff_url: null, changed_at: now,
         path: JSON.stringify([...JSON.parse(pos.path) as Step[], { leg: a.leg, reached: a.reached }]) };
       displaced = undefined;
       changed = true;
@@ -423,18 +423,18 @@ export class OutsideWork {
       if (plan.restore) {
         const restore = this.restoration(current, displaced, plan.restore, true);
         if (restore) {
-          pos = { ...current, next_leg: restore.leg };
+          pos = { ...current, next_leg: restore.leg, next_source: 'baton' };
           displaced = undefined;
           changed = true;
         }
       } else if (plan.queue) {
         displaced = { station: current.station, leg: current.next_leg! };
-        pos = { ...current, next_leg: plan.queue };
+        pos = { ...current, next_leg: plan.queue, next_source: 'baton' };
         changed = true;
       }
     }
     const fallback = !terminal && pos.next_leg && g?.legs.get(pos.next_leg)?.reconciles && displaced?.station === pos.station ? displaced : null;
-    return { station: pos.station, leg: terminal ? null : pos.next_leg, path: JSON.parse(pos.path) as Step[], terminal, changed,
+    return { station: pos.station, leg: terminal ? null : pos.next_leg, nextSource: pos.next_source, path: JSON.parse(pos.path) as Step[], terminal, changed,
       displaced: displaced ?? null, fallback, reconcile, pending, evidence: [...evidence.values()]
         .sort((a, b) => a.found_at - b.found_at || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0))
         .map(({ ref, kind }) => ({ ref, kind })) };

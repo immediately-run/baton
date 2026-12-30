@@ -158,6 +158,42 @@ it('separates a ready leg from an offer when another claim uses the only seat', 
   expect(await claimItem('vm-a', runner.secret, { ticket_id: previewId })).toMatchObject({ json: { code: 'capacity-full' } });
 });
 
+it.each([false, true])('projects closed intake after a retry (unweighed evidence: %s)', async (evidence) => {
+  const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs,
+    implement: { ...CREATE_PR_COURSE.legs.implement, max_queue: 1 } } };
+  const { git, runner } = await previewExhaustion(graph);
+  expect(await git.add('B-167').add('B-168').post({
+    attestations: evidence ? classify(facts166).filter(a => a.type === 'std:evidence@1') : [],
+  })).toMatchObject({ status: 200 });
+  const intake = () => withCore(core => core.queues.intake('docs', 'roadmap-pr'));
+  expect(await intake()).toBe('closed');
+  const answer = await retryAnswer();
+  const leg = evidence ? 'reconcile' : 'implement';
+  const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(prediction.projected).toMatchObject({ station: 'filed', leg, ready: true, offer: evidence ? 'available' : 'unavailable' });
+  expect(prediction.projected.barriers.includes('intake')).toBe(!evidence);
+  await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)));
+  expect(await intake()).toBe('closed');
+  expect(await placement()).toEqual([{ station: 'filed', next_leg: leg }]);
+  expect(await recommended(runner.id)).toEqual(evidence ? [previewId] : []);
+  if (evidence) expect(await claimItem('vm-a', runner.secret)).toMatchObject({ status: 200, json: { ticket_id: previewId, legs: [leg] } });
+});
+
+it('drops the timed retry intake exemption when the owner answers retry', async () => {
+  const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs,
+    implement: { ...CREATE_PR_COURSE.legs.implement, max_queue: 1 } } };
+  const { git, runner } = await previewExhaustion(graph);
+  expect(await git.add('B-167').add('B-168').post()).toMatchObject({ status: 200 });
+  await setClock(previewTime + 120_000);
+  await tick();
+  expect(await recommended(runner.id)).toEqual([previewId]);
+  const answer = await retryAnswer();
+  const prediction = await withCore(core => core.previewHold(previewId, answer, previewScope));
+  expect(prediction.projected).toMatchObject({ leg: 'implement', ready: true, offer: 'unavailable', barriers: expect.arrayContaining(['intake']) });
+  await withCore(core => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', previewId, answer)));
+  expect(await recommended(runner.id)).toEqual([]);
+});
+
 it.each([false, true])('uses ordinary runner admission at the fault backoff boundary (expired: %s)', async (expired) => {
   const { git, runner } = await previewExhaustion();
   const until = previewTime + 300_000;
