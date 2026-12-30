@@ -1,0 +1,17 @@
+---
+title: "PR #1135: proposal housekeeping, round 1"
+description: "Independent review of the migration, protocol transitions and person-leg routing examples."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1135#issuecomment-8215381552)
+of `52e8ff94da03d0e2fa144f3ca237035b73458ae7` by a fresh-context subagent.
+**Verdict: changes requested.**
+
+1. **Test waivers.** The migration still described `retest` as a waiver. Corrected
+   [B-524](../../tickets/B-524.mdx), the migration record, the proposal and
+   [S-BTN-392](../../spec/scenarios/S-BTN-392.md) to preserve B-529's restriction.
+2. **Protocol transitions.** Restored the proposed retirement of rule 9 and the
+   consolidation of unsupported diagnostics in [protocol skew](../../spec/proposals/protocol-skew.md).
+3. **Routing.** Qualified the arrival fallback and the departure required for
+   `needs_person` in [owner questions](../../spec/proposals/owner-question-routing.md)
+   and [park and reply](../../spec/proposals/park-and-reply.md).
