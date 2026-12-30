@@ -24,6 +24,7 @@ describe('the timeline layout (B-211)', () => {
     expect(day.ticks.every((t) => t.at % (3 * H) === 0)).toBe(true);
     expect(ticksOf(T0 - 7 * 24 * H, T0, 960).step).toBe(24 * H);
     expect(ticksOf(T0 - 2 * H, T0, 960).step).toBe(H);
+    expect(ticksOf(T0 - H, T0, 960).step).toBe(10 * 60_000);
     expect(ticksOf(T0, T0, 960).ticks).toEqual([]);
   });
 
@@ -53,7 +54,42 @@ describe('the timeline layout (B-211)', () => {
     expect(l.bars[2].width).toBe(3);
     expect(l.bars[1].segments[0].width).toBeGreaterThanOrEqual(3);
     expect(l.bars[1].segments[0].x + l.bars[1].segments[0].width).toBeLessThanOrEqual(960);
-    expect(l.depth).toBe(2);
+    expect(l.laneDepths).toEqual([2]);
+  });
+
+  it('S-BTN-287: packs simultaneous claims by time, reusing rows without changing the read order', () => {
+    const claims = [
+      { claim_id: 3, started_at: 20, ended_at: null },
+      { claim_id: 1, started_at: -10, ended_at: 50 },
+      { claim_id: 2, started_at: 0, ended_at: 20 },
+      { claim_id: 4, started_at: 30, ended_at: 40 },
+      { claim_id: 5, started_at: 50, ended_at: 90 },
+    ];
+    const layout = timelineLayout({ since: 0, until: 100 }, claims, 100);
+    expect(layout.bars.map(b => [b.claim.claim_id, b.lane])).toEqual([[3, 1], [1, 0], [2, 1], [4, 2], [5, 0]]);
+    expect(layout.laneDepths).toEqual([0, 0, 0]);
+  });
+
+  it('S-BTN-287: reserves the visible width of tiny marks, including activities at a claim boundary', () => {
+    const layout = timelineLayout({ since: 0, until: 100 }, [
+      { claim_id: 1, started_at: 0, ended_at: 20, activities: [{ id: 'condition', started_at: 20, ended_at: 20 }] },
+      { claim_id: 2, started_at: 21, ended_at: 22 },
+      { claim_id: 3, started_at: 22, ended_at: 23 },
+      { claim_id: 4, started_at: 23, ended_at: 98 },
+      { claim_id: 5, started_at: 99, ended_at: null },
+    ], 100);
+    expect(layout.bars.map(b => b.lane)).toEqual([0, 1, 2, 0, 1]);
+    expect(layout.laneDepths).toEqual([1, 0, 0]);
+  });
+
+  it('S-BTN-287: reuses a fractional boundary at an exact handoff but keeps a millisecond overlap separate', () => {
+    const min = 60_000;
+    const lanes = (start: number) => timelineLayout({ since: 0, until: H }, [
+      { claim_id: 1, started_at: 12 * min, ended_at: 31 * min },
+      { claim_id: 2, started_at: start, ended_at: 47 * min },
+    ], 976).bars.map(b => b.lane);
+    expect(lanes(31 * min)).toEqual([0, 0]);
+    expect(lanes(31 * min - 1)).toEqual([0, 1]);
   });
 });
 

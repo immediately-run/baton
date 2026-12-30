@@ -1,0 +1,193 @@
+---
+title: "Read-only investigation through MCP"
+description: "A phased plan to test real incidents, improve Baton's operational evidence and connect an operator's own agent safely."
+tags: [plans, mcp]
+---
+
+<Lede>An operator joining a stalled queue should be able to ask their own agent what
+happened, challenge its explanation, and check what changed after someone intervened.
+Every material claim should lead back to a record or identify the evidence still needed.</Lede>
+
+**Decision, 2026-12-29.** Prioritise [operational evidence](../context/product.mdx#investigating-the-work).
+Keep deterministic detection, the dashboard and the CLI useful on their own. Maintain the
+[private observer](../recovery-observer.mdx) for existing users and freeze new model features.
+The [evidence proposal](../../spec/proposals/operational-evidence.md) defines the intended
+behaviour. This plan proposes milestones and release criteria. No MCP endpoint ships today.
+
+## Sequence and cost
+
+| Phase | Deliverable | Incremental engineering effort |
+|---|---|---|
+| 0 | Incident inventory, evidence gaps and baseline | 2–4 days |
+| 1 | Local read-only experiment and comparative replay | 3–6 days |
+| 2 | Shared evidence improvements selected by the replay | 1–3 weeks |
+| 3 | Registry-backed remote MCP for scoped automation | 2–4 weeks after the registry prerequisite |
+| 4 | Personal OAuth connections and dashboard handoff | 4–7 weeks including integration, subject to identity prerequisites |
+| 5 | Field evaluation and decision on the private observer | 3–5 days of work across at least two weeks of observation |
+
+These are planning ranges for one engineer familiar with Baton, including tests and review.
+Budget **5–10 engineering days for the first decision**. Through phase 5 the rows total
+roughly **9–17 engineer-weeks**, excluding unfinished shared prerequisites, deployment
+approvals and time waiting for field evidence. The largest uncertainty is the registry
+and identity work. Check Baton's ticket histories and current PRs before scheduling;
+re-estimate at the end of phase 1. Do not add a full registry rewrite to an estimate
+that already includes landed work.
+
+Run phases 0 and 1 first. After the experiment, evidence and registry work can proceed
+in parallel on separate changes. Phase 3 needs the selected reads and their authorisation.
+Start identity work independently; a personal connection needs both phase 3 and the
+identity prerequisites. Evaluate real personal use before retiring anything.
+
+## Phase 0. What evidence would have settled the question?
+
+Select **20–30 distinct investigations** from the [factory intervention records](https://github.com/immediately-run/hq/tree/main/factory/interventions).
+Include ordinary waits, incidents with no established cause, repeated failures and
+interventions with measurable outcomes. Keep linked reports of one incident together.
+These six are starting points for the curator. Their titles and resolutions disclose
+answers; keep this page and the source reports out of the replaying agent's context.
+
+| Incident | Question for the investigator | Evidence to look for |
+|---|---|---|
+| [Fourteen held tests](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-1255-fourteen-held-tickets-fill-baton-s-test-queue.mdx) and [B-627 follow-up](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-2000-bering-b-627-base-moved.mdx) | What stopped the last attempt, and is it still the blocker? | Previous leg, run, tested revisions, contemporaneous log and later PR state. |
+| [Review queue](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-0918-thirteen-held-reviews-closed-baton-s-intake.mdx) | Which tickets merit a fresh check before retrying? | Hold origin, prior retries, subsequent holds, fixes and outside merges. |
+| [Runner 123, December 25](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-25-0421-runner-123-reaped-while-its-container-was-paused.mdx) | What explains the missed heartbeats? | Lease timeline and host lifecycle. |
+| [Runner 123, December 26](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-26-1421-runner-123-reaped-after-its-heartbeat-script-exited.mdx) | Is this the same failure as yesterday? | Messages, heartbeat process exit and host evidence. |
+| [HQ sync](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-26-1935-hq-sync-over-its-500-request-cap.mdx) | Why did confirmations stop, and when did they resume? | Last accepted sync, external job failures, deployed pin and later confirmations. |
+| [R3-1417](https://github.com/immediately-run/hq/blob/main/factory/interventions/2026-12-27-1015-r3-1417-required-a-capability-no-runner-had.mdx) | Could any visible runner take the work? | Requirements, declarations, offer refusals and fleet coverage. |
+
+For each, record the question, decision time in UTC, permitted audience, expected facts,
+acceptable unknowns, action actually taken and follow-up window. Classify **each required
+fact**: available in Baton (name the read and field), held externally (name the source
+and access needed), lost after observation, or never recorded. Flag what cannot be
+determined. Rank gaps by incidents affected, time spent and consequences of guessing.
+
+Create sanitised, time-bounded fixtures and a separate answer key. Withhold later evidence
+until the evaluation step. Label synthetic reconstructions and exclude them from claims
+about historical performance. Keep private records in their approved location; commit
+only safe fixtures. Reserve at least five independent cases for a final blind evaluation.
+
+**Exit:** a reviewed inventory, prioritised gap list, frozen scoring rubric and a baseline
+using today's dashboard and available CLI/API reads. Record cases that cannot be replayed.
+
+## Phase 1. Can an agent investigate better with these reads?
+
+Build a disposable local stdio MCP adapter over the fixtures and an isolated Baton test
+instance. Use existing read handlers or an isolated, fixed-target reader. Give the agent
+no signing key, shell, arbitrary URL fetch or generic API proxy. No production connection
+or new credential type is needed. Derive descriptions and schemas from the registry
+where available. Discard the adapter when the native endpoint takes over.
+
+Start with this candidate set of [registered actions](../../spec/proposals/people-and-dashboard.md#1-the-action-registry).
+Select only the reads justified by phase 0. The table is a guide for testing, never a
+second authorisation list. MCP derives tool names from action IDs.
+
+| Step | Candidate reads |
+|---|---|
+| Scope the incident | `repo.board`, `course.show` with summary, `repo.queue-health`, `repo.sync` |
+| Find affected work | `course.show` detail, `repo.blocked`, `condition.list`, `condition.show` |
+| Explain a ticket | `ticket.show`, `ticket.blocks`, `leg.why`, `ticket.history` |
+| Compare attempts and capacity | `repo.runners`, `runner.show`, `leg.runs` where permitted |
+| Check outcomes | Course metrics, decision references and subsequent ticket history |
+
+Give the client a short investigation guide: establish scope and time, cite facts by
+subject and run, test a competing explanation, state uncertainty, propose the smallest
+next check and say what outcome to watch. Try follow-ups without restarting the session.
+
+Replay **5–10 development cases** with the same model, prompts, evidence, external fixtures
+and budgets through the CLI/API and MCP in separate sessions. Compare the private
+observer's recommendation where applicable. Repeat with external evidence unavailable.
+Record correctness, citations, useful next check, unsupported claims, operator minutes,
+elapsed time, calls, bytes, tokens and cost. Distinguish missing evidence from failure
+to find evidence that was available.
+
+**Exit:** demonstrate a cited diagnosis, a justified “unknown” and evaluation of an
+intervention. Proceed if MCP improves actionable answers or reduces operator work at
+comparable accuracy. If the interface adds little, keep the useful read improvements
+and reassess before funding remote access. Any unintended write or disclosure stops rollout.
+
+## Phase 2. Preserve the facts that mattered
+
+For each high-impact gap, prefer an existing query, then a shared projection, then a new
+source observation. Coordinate with [B-546](../../tickets/B-546.mdx) on reasons,
+[B-548](../../tickets/B-548.mdx) on refusals, [B-23](../../tickets/B-23.mdx) on log
+references and [B-728](../../tickets/B-728.mdx) on historical diagnostics.
+
+1. Make summary counts traceable to bounded sets of subjects. Add filters, timestamps,
+   provenance, coverage and continuation to reads where the inventory shows a need.
+2. Preserve the specific failed check, relevant revisions and safe run references when
+   a final output line loses them. Compare the earlier and current facts independently.
+3. Trace an exact retry or park decision through claims, starts, finishes and renewed
+   holds. Expose relevant version changes and gaps alongside before/after windows.
+4. Document how a separately authorised client follows a reference to CI, a forge or
+   archived logs. Exercise the same investigation with no external connector.
+
+**Exit:** replay the affected cases and show which gaps closed. Verify legacy inputs,
+redaction, retention bounds, pagination, equal timestamps and mixed revisions on both
+hosts. Measure response sizes and query time against the phase 1 baseline. Keep raw
+logs, transcripts, ticket bodies and model explanations outside core.
+
+## Phase 3. Serve read-only MCP remotely
+
+First reconcile [B-422](../../tickets/B-422.mdx) and [PR #1032](https://github.com/immediately-run/baton/pull/1032)
+with [B-124](../../tickets/B-124.mdx) and [B-423](../../tickets/B-423.mdx). Reuse the
+shared registry, output schemas and target-aware authorisation. B-423 currently depends
+on B-422. If a smaller first delivery is necessary, agree and record a split before
+implementation; keep one permission check and leave unrelated CLI migration and write
+scenarios with their original owners.
+
+Deliver the [stateless HTTP endpoint](../../spec/proposals/people-and-dashboard.md#2-mcp),
+discovery and read calls, then the scoped credential lifecycle, revocation and retirement.
+Use delegated credentials only for named automation. Exercise an unattended read-only
+client against one arena. Keep detection independent of polling by that client.
+
+**Exit:** on both hosts, verify output parity, scope and revocation on every page,
+bounded responses, protocol errors, quotas and denial of writes. Test a new action added
+after minting, mixed roles, changed permissions, stale results and hostile report text.
+Run `npm test`, `npm run typecheck` and `npm run check:actions`. Track deferred portions
+of S-BTN-101–103 separately; a read-only release cannot close write scenarios.
+
+## Phase 4. Connect a person's agent
+
+Review the remaining prerequisites in [B-73](../../tickets/B-73.mdx): tenant origin
+([B-45](../../tickets/B-45.mdx)), sessions and membership ([B-76](../../tickets/B-76.mdx),
+[B-338](../../tickets/B-338.mdx)), forge identity and roster ([B-483](../../tickets/B-483.mdx),
+[B-484](../../tickets/B-484.mdx)). Check what has landed before assigning work.
+
+Implement [personal OAuth](../../spec/BATON_MCP_OAUTH_SPEC.md) including discovery,
+consent to the selected investigation reads, token rotation, expiry and revocation.
+Show the approved arena, data categories and client. Deliver the
+[dashboard handoff](../../spec/proposals/operational-evidence.md#dashboard-handoff),
+connection guide and example questions. Keep ordinary decisions on their existing paths.
+Do not substitute a delegated bearer for a person's OAuth connection.
+
+**Exit:** verify S-BTN-137 and G-BTN-157, then have a person complete B-73's real-client
+checks with a local client and hosted connector. Revoke a session during an investigation,
+confirm access ends, and verify that a copied question alone gives no access. Exercise
+the dashboard without MCP, without the observer and with a changed incident.
+
+## Phase 5. Decide what to keep
+
+Run the reserved cases blind and a limited, opt-in field trial. Use an independent
+reviewer and the phase 0 rubric. Score a justified unknown separately from a resolved
+cause. Report counts and individual failures alongside medians, including unanswerable
+cases and external evidence costs. Compare like incidents and the same follow-up windows.
+
+**Proposed release bar:** no unauthorised disclosure or mutation, every material
+diagnosis traceable to evidence, and no loss of deterministic detection. Require at
+least the baseline rate of correct, actionable answers and lower median operator time,
+or more correct answers at no additional operator time. Extend the trial if the sample
+cannot support that judgment. Keep model scoring out of CI.
+
+If the bar is met, review manual ranking and automatic suggestions separately with the
+owner. Check whether automatic suggestions provided useful warning before anyone connected.
+Remove a path only after demonstrating equivalent coverage and documenting migration,
+journal retention and rollback. Disable inference first and verify the dashboard,
+alarms and [model-free supervision](../factory-watch.mdx) still work. Retire bindings,
+budget management and private infrastructure only after the rollback window. If the
+trial falls short, withdraw the new connection, preserve existing operation and address
+the measured gaps.
+
+**Separate decision:** [intervention sessions](../../spec/proposals/intervention-sessions.md),
+session claims, writable automation and autonomous remediation are outside this estimate.
+The investigation is complete when a reader can explain the evidence and evaluate the
+outcome of a separately authorised act.

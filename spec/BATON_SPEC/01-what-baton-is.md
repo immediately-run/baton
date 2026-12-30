@@ -16,6 +16,13 @@ contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-B
 collects information (the sync, readings, claims) and recommends legs. Nothing else supervises a
 leg's process. One Baton is one tenant (§2).
 
+**Operational evidence.** People and agents can reconstruct progress from Baton's record
+and consult the sources in R-BTN-1 for facts held elsewhere. Baton detects conditions and
+measures outcomes (R-BTN-79, R-BTN-163). The reader interprets them. A reported explanation
+has its writer's standing (R-BTN-181); a diagnosis grants no permission (R-BTN-186).
+The [proposed investigation reads](../proposals/operational-evidence.md) extend how readers
+can follow this record within R-BTN-33's storage limits.
+
 **Names.** A **ticket** is the unit Baton hands out, `<repository id>:<local id>` to Baton
 (R-BTN-47). A **course** is the process it follows: **stations**, where a ticket rests and a
 hand-off is written, joined by **legs**, one step each (§5). A **claim** is a runner's lease

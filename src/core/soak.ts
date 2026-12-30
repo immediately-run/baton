@@ -4,6 +4,7 @@ import { graphOf, resolveLeg, type Graph } from './graph';
 import { BatonError } from './http';
 import { windowOf } from './reads/window';
 import { schedulingVersion } from './stateVersion';
+import { WAIT_HISTORY_MS } from './stationWaits';
 
 const DAY = 86_400_000;
 const HOUR_S = 3600;
@@ -111,6 +112,7 @@ export class Soak {
     if (this.prunedDay !== day) {
       const cutoff = day * DAY - KEEP - interval - SOAK_SAMPLE_JITTER_MS;
       this.store.exec('DELETE FROM queue_hours WHERE hour < ?', day * DAY - 8 * DAY);
+      this.store.exec('DELETE FROM station_waits WHERE ended < ?', day * DAY - WAIT_HISTORY_MS);
       this.store.exec('DELETE FROM soak_capacity WHERE at < ?', cutoff);
       this.store.exec('DELETE FROM soak_position_observations WHERE at < ?', cutoff);
       this.store.exec(`DELETE FROM soak_positions WHERE at < ? AND EXISTS (

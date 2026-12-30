@@ -26,6 +26,10 @@ rules that find their causes ([Evidence](#evidence-2026-11-21)).
 
 ## The goal
 
+[Read-only investigation](operational-evidence.md) can establish what happened before anyone
+decides to intervene. It requires no intervention ticket or claim. Starting a session under
+this proposal is a separate act with its own authority and record.
+
 The owner, 2026-11-21:
 
 > The overall design of Baton favors explicit flow control (via predefined courses), however

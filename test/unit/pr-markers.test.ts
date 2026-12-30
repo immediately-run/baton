@@ -68,7 +68,7 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     expect(gateOfBranch([head], [])).toBe('open');
   });
 
-  it('reopens the gate on a base-only advance and counts a fresh marker atop the old one', () => {
+  it('S-BTN-439: keeps first-review green on a base-only advance and counts a fresh marker atop the old one', () => {
     const first = { ...green, message: `${green.message}\nBaton-Tested-Base: ${sha('e')}` };
     const red = { ...green, sha: sha('c'), parent: first.sha, at: 3, message: `${msg('red', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
     const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
@@ -77,8 +77,10 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
       facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], reviews: [], commits }],
       closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id].next_leg;
     expect(route([head, first], sha('e'))).toBe('review');
-    expect(route([head, first], sha('f'))).toBe('run-tests');
+    expect(route([head, first], sha('f'))).toBe('review');
     expect(route([head, first, red], sha('f'))).toBe('fix');
+    expect(route([head, first, red], sha('e'))).toBe('review'); // the red tested a different base
+    expect(route([head, first, red], sha('d'))).toBe('run-tests'); // no fallback to older green
   });
 
   it('requires a current gate result even after approval (S-BTN-230)', () => {

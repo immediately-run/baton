@@ -114,6 +114,15 @@ outside Baton would not meet them either:
 - **The record.** Every act is recorded with who drove it and the proof it carried. Allowed never
   means invisible: an act a person made directly is as findable afterwards as one a runner made.
 
+### Investigating with an agent
+
+In the [proposed investigation workflow](../../spec/proposals/operational-evidence.md), either
+driver can hold a read-only grant. Asking “which tickets should I retry?” authorises no
+retry. A handoff from the dashboard carries references only. The client must authenticate,
+and Baton checks the reader's access afresh. A decision to act requires a separate authorised
+command with the usual attribution and proof. External sources such as CI have their own
+permissions; a reference confers none.
+
 ## 4. An agent-driven act beyond its scope
 
 Today Baton refuses it (`forbidden`). Where an intervention runs agent-driven
