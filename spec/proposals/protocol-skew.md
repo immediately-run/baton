@@ -27,9 +27,17 @@ it cannot tell you which runners are online.
 **Version checks.** [Rule 9](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)
 still compares the checkout's course version with `min_runner_version` and can refuse a
 claim with `stale-skills`. Protocol matching alone did not retire that check.
-[B-553](../../tickets/B-553.mdx) tracks the naming and client cutoff. Keep the existing
-wire forms until the [client floor](../BATON_SPEC/11-people.md#sec-11-3) permits removal;
-see also [B-548](../../tickets/B-548.mdx) for the staged refusal fields.
+[B-553](../../tickets/B-553.mdx) calls for renaming the refusal to `course-too-old`
+while keeping the field. The longer-term proposal is to retire rule 9, the field and
+the refusal together. That step still needs a replacement for the
+[course change rules](../BATON_SPEC/05-courses.md#sec-5-7) that require raising the
+minimum version when removing a station or leg.
+
+**Diagnostics.** The proposed consolidation of `released:unsupported`, `unsupported`
+and `baton.unsupported` under `missing-capability` remains open. Keep the message id
+and which side lacks it visible. The [staged refusal fields](../../tickets/B-548.mdx)
+and [client floor](../BATON_SPEC/11-people.md#sec-11-3) govern compatibility during
+the transition.
 
 **Part 7: a live canary.** A change in meaning can leave a message's shape unchanged.
 The proposed runner would exercise the protocol at startup and daily, before taking real

@@ -45,9 +45,10 @@ The owner, in the human-attention design session (2026-12-09 to 2026-12-12):
   harness's UI. Baton tracks nothing of the conversation. Fieldhouse's FLDH-68 makes a joinable
   opencode leg leave its question pending and raise `interact`; the ntfy delivery runner sends the
   leg page's link (R-FH-81).
-- **`needs_person`** ([R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1), B-523): an `error.needs-person` from a leg that
-  declares it ends the claim and queues the named person's leg, the error's message as the
-  question.
+- **`needs_person`** ([R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1), B-523): if the named person leg leaves the
+  run's departure station, `error.needs-person` ends the claim and queues that leg with
+  the error detail as the question. A missing declaration or a different departure
+  leads to a non-retryable failure.
 - **The leg archive** (Fieldhouse, `sandbox/e2b/executor/archive.mjs`) already exports each
   opencode session (`opencode session export`) and Claude Code's transcripts on every leg end.
 

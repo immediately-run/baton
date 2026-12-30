@@ -25,6 +25,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   Documented the existing session and operator fields from migrations 0200 and 0201 in §13.
   The [original proposal pages](https://github.com/immediately-run/baton/tree/5476290ad4def77d794840c0858cdb4bd76e5705/spec/proposals)
   preserve the numbered designs and decision records cited by earlier tickets.
+  [Review round 1](../docs/review/pr-1135-round-1.mdx) corrected the pending B-524
+  migration to respect B-529, narrowed the routing examples and restored the open
+  protocol transitions. Subsequent review is recorded on [PR #1135](https://github.com/immediately-run/baton/pull/1135).
 
 - **2026-12-29 — R-BTN-79, R-BTN-130: operational evidence.** Clarified §1 and linked the proposed read-only
   investigation workflow from R-BTN-79 and R-BTN-130. Aligned the registry decision with
@@ -5622,8 +5625,11 @@ working until the stated condition holds, then removes it.
   Baton's own (R-BTN-116): id `decide-<n>`; a review question's built from the review run's
   output (`source: output`), the others with `source: migrated`, `decide`'s `label` as text. A review question's options become `fix-<i>`,
   `review-rounds`' `round` and the fix question's `review` become `retest`, `merge` becomes
-  `accept`, `run-tests-unreachable`'s `skip` becomes `retest`, the moved question carrying the waiver as one built from a `gate-question` does, and `fix`
-  stays `fix`; `owner` and `park` have no counterpart and are left out. An answered decision is
+  `accept`, and `fix` stays `fix`; `owner` and `park` have no counterpart and are left out.
+  For `run-tests-unreachable`, replace `skip` with an ordinary `retest` option. The
+  migration offers no `waive-tests` and grants no waiver: only a `run-tests` output
+  naming the exact heads can offer that option ([B-529](history/B-529.md)).
+  An answered decision is
   history and moves nothing: a ticket an earlier `park` answer held stays held. The sync stops
   posting `stations[].decisions`, and core refuses a post carrying one (§4.4) only once every
   sync posting to it runs a CLI that posts none: Baton's own sync is pinned (`baton-sync.yml`) to
