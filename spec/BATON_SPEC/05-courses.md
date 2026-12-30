@@ -643,6 +643,10 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.5 Contracts, schemas and views
 
+A course has the same signature whether a ticket starts independently or as
+another ticket's child (R-BTN-111, R-BTN-86). The parent relation belongs to the
+tickets. See [the proposed call semantics](../proposals/conditions.md#sec-3).
+
 - **R-BTN-82 (leg contracts: declared inputs and outputs, as pointers, checked by the runner).** `status: built`
   - **A contract** is optional, per leg: `version` (an integer, raised whenever its inputs or
     outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108)

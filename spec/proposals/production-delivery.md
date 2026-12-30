@@ -15,18 +15,34 @@ closure rule changes here.
 
 ## One ticket for each course invocation
 
-Keep the top-level ticket from the ticketing system on the delivery course
-throughout. When that course needs a repository change, create a
-child on `create-pr`. The child owns its branch, PR, review rounds and merge result.
-The parent owns the production outcome. A failed deployment leaves the merged
-child's history intact.
+Keep each ticket on its own course throughout a call. When a delivery needs a
+repository change, create a child on `create-pr`. The child owns its branch, PR,
+review rounds and merge result. The delivery ticket owns the production outcome.
+A failed deployment leaves the merged child's history intact.
 
-For example, a team wants to reduce checkout failures:
+The same delivery course can itself be called. For example:
+
+```text
+Release ticket
+  ├─ Delivery ticket for checkout
+  │    └─ create-pr ticket for the checkout fix
+  └─ Delivery ticket for search
+       └─ create-pr ticket for the search fix
+```
+
+Each delivery ticket is a child in one call and a parent in another. The release
+waits for the delivery outcomes. If both PRs merge but search rolls back, only
+checkout has a verified deployment. The release can make that distinction without
+knowing how either delivery used `create-pr`. Both `delivery` and `create-pr`
+use the same definitions here as when started directly.
+See [how calls compose](conditions.md#sec-3).
+
+For a team that starts checkout delivery directly, the tickets might look like this:
 
 | Ticket | Work | Example outcome |
 |---|---|---|
 | D-40 | Deliver the checkout fix | The intended revision reaches production, the failing journey works and the bounded health checks pass. |
-| D-41, child of D-40 | Implement the change on `create-pr` | The existing course reaches its confirmed end. D-40 still needs evidence of the revision to deploy. |
+| D-41, child of D-40 | Implement the change on `create-pr` | The PR merges. D-40 still needs evidence of the revision to deploy. |
 | D-42, linked evaluation | Measure checkout completion over the next month | The team evaluates the result against the baseline. This can finish after D-40, even if the hypothesis proves false. |
 
 Use ordinary legs within D-40 for steps that share its lifecycle. A separate course
@@ -43,7 +59,7 @@ corrections to a ticket's course.
 
 ## Which tickets appear in the tracker
 
-The parent remains the requester's record in the ticketing system. Each child
+The top-level ticket remains the requester's record in the ticketing system. Each child
 needs a Baton identity, but the team may need a different policy for publishing
 it to the ticket source. For the same example:
 

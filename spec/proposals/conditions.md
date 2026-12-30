@@ -35,6 +35,21 @@ with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-
 
 ## 3. Calls
 
+**Courses compose through their signatures.** Parent and child describe two
+tickets in one call. Neither role is a course kind, a flag or a separate entry
+point. For the same course version, a direct start and a call use the same start
+station, input contract, graph, conditions and end outputs (R-BTN-111). The
+caller supplies the input and decides which outcomes satisfy its wait. The
+called course need not know which course invoked it.
+
+A called ticket can in turn call another course. At every level, check the
+declared `spawns` contract, admission policy, prerequisites and ticket limits.
+The relationship confers no extra authority. A call waits only on its immediate
+children. A grandchild's result can affect the outer call only through the
+intermediate ticket's own outcome. A course meant to run independently should
+declare the inputs it needs in its signature. An explicit prerequisite on a
+parent still applies when a ticket starts independently.
+
 The [production delivery example](production-delivery.md#which-tickets-appear-in-the-tracker)
 also needs children tracked only in Baton. For that proposed extension,
 [Baton-created tickets §4.5](baton-born-tickets.md#sec-4-5) replaces source filing

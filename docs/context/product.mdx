@@ -60,7 +60,11 @@ that needs the change in production blocked.
 Keep the [standard `create-pr` course](../standard-courses.mdx) focused on the
 repository change. The [proposed delivery course](../../spec/proposals/production-delivery.md)
 would invoke it on a child ticket, then coordinate deployment, verification and
-monitoring on the parent. A team could keep a single request in Linear while
+monitoring on the parent. **Parent and child are roles of tickets in a call.**
+The same delivery course could run on its own or as part of a larger release.
+Its checks and outcomes mean the same thing either way.
+
+A team could keep a single request in Linear while
 Baton tracks the child, or publish child tickets alongside the parent in Dibber.
 
 ## What belongs in the product

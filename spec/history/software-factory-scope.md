@@ -25,6 +25,11 @@ description: "Why production verification belongs in Baton and ordinary design c
   [delivery proposal](../proposals/production-delivery.md) separates course
   ownership from whether the child also appears in the source.
 
+  On composition, the owner: “There should be no fundamental difference between
+  "parent" and "child" courses: this ensures composability.” The
+  [call design](../proposals/conditions.md#sec-3) assigns those roles to tickets
+  for one invocation. A course keeps its signature when used at another level.
+
   [Review round 1](../../docs/review/pr-1136-round-1.mdx) raised the case of a
   reverted release satisfying a completion prerequisite. The owner agreed to
   “distinguish dependencies on completion from dependencies on a particular

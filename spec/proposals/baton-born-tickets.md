@@ -104,9 +104,9 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 | Term | Meaning |
 |---|---|
 | **Baton-created ticket** | A ticket Baton creates from a start (`course.start`), a trigger (§5), an issue occurrence or a course call (§4.5). Its ticket-source record is optional. |
-| **Called child** | One ticket on a course invoked by a leg of another ticket. The calling ticket is its parent under R-BTN-86. Only the trigger design uses “parent course” in the narrower sense of §5.1. |
+| **Called child** | A ticket created by a course call. Its parent is the invoking ticket (R-BTN-86). The child may itself invoke another course. |
 | **file** | A ticket's file or record in the ticket source (R-BTN-74). Optional for a Baton-created ticket. |
-| **parent** | A definition, in git, of a trigger and the jobs it makes (§5). It is a ticket in the ticket source, or an **arena parent**, which the arena's `.baton/baton.json` declares (§5.1). |
+| **trigger parent** | In the trigger sections, “parent” means the definition of a trigger and the jobs it makes (§5). It is a ticket in the ticket source, or an **arena parent** declared in `.baton/baton.json` (§5.1). |
 | **job** | A Baton-created child of a parent (R-BTN-86): one firing. ("Run" stays core's word for one execution of a leg, R-BTN-63.) |
 | **trigger** | What starts a job: a fire time, an HTTP request, a broker message, or a person's start (§5.2). |
 | **trigger key** | The idempotency key of one trigger, scoped to its parent and source (§5.3). |
@@ -131,8 +131,9 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   ticket-ownership proposal), a trigger (§5), an occurrence (the issues proposal)
   or a call requesting an internal child (§4.5). For a called child, §4.5 supplies
   the key, admission, input and evidence rules.
-- **One idempotency key.** Every request that creates one carries `key`, the caller's, which Baton
-  keeps with the digest of the request's body: a start's for 24 hours, scoped to its caller; a
+- **One idempotency key.** For a call, Baton derives the key from the invocation
+  and child slot (§4.5). For starts and triggers, Baton keeps the caller's `key`
+  with the digest of the request's body: a start's for 24 hours, scoped to its caller; a
   trigger's for its parent's `key_window`, scoped to its parent and source (§5.3). The same key
   with the same digest answers the first outcome and creates nothing; with another digest it is
   `refused: key-conflict`, never a `duplicate`.
@@ -271,6 +272,10 @@ landed before deployment. The parent stays open through production checks.
 **Choose one creation path before starting work.** The arena's policy and the
 calling course must agree on whether to publish a child. Pin that choice to the
 invocation. A caller cannot turn off a required publication or approval.
+An internal ticket can make a further call under the same rules. Evaluate the
+publication constraints on every call, preserving any prohibition on publishing
+the request's descendants. The absence of a tracker record for the caller does
+not change the called course's signature.
 
 | Path | Who creates the child | What a later sync does |
 |---|---|---|
@@ -330,20 +335,23 @@ never recreate a PR or repeat a deployment just because the tracker has no child
 
 ## 5. Parents and triggers
 
-### 5.1 A parent
+### 5.1 A trigger parent
 
-A parent is either:
+A trigger parent is either:
 
-- **a ticket in the ticket source** on a **parent course**; or
+- **a ticket in the ticket source** whose course file declares a trigger; or
 - **an arena parent**: one the arena's `.baton/baton.json` declares under `parents`, with no
   ticket. Its id is the key it is declared under, by the ticket-id rule (§12.3), and Baton refuses a
   board post carrying a ticket with that id, `refused: reserved-id`, as it does a job's
   (§4.1), so its jobs' ids (`<parent id>.j<n>`) never collide. The issues proposal's canary
   parents are arena parents (§11).
 
-A parent course declares `jobs` and no legs. It is validated with the course file (an
-addition to R-BTN-69). A calling course has legs. Its `spawns` declaration
-names the children it can request (§4.5). `jobs` creates children from triggers.
+The trigger definition declares `jobs` and has no legs. For a ticket, the kit
+validates this definition in the course file (R-BTN-69). This is what
+[B-508](../../tickets/B-508.mdx) calls a “parent course”. It defines when to
+start work. The course named by `jobs.course` runs that work and may itself
+call other courses subject to §6.4. A course call uses `spawns` (§4.5) and
+needs no trigger definition.
 
 ```json
 "jobs": {
@@ -424,7 +432,7 @@ names the children it can request (§4.5). `jobs` creates children from triggers
     security proposal's part 6 defines it), for that parent only.
   - For `manual`, a person R-BTN-181 admits for the label the trigger declares (an owner, a
     member whose `answers` hold it, R-BTN-204, or a human-only key),
-    `{"kind": "manual", "asks": <label>}` (a label as R-BTN-116's `asks`; a parent course has no
+    `{"kind": "manual", "asks": <label>}` (a label as R-BTN-116's `asks`; a trigger definition has no
     person leg to carry one).
   - Never a delegated key (R-BTN-186), and never a runner that holds a claim.
 - **The answer is the outcome** (§8.4) and, when a job started, its id. Results are never
@@ -514,9 +522,10 @@ receiver that is up but receives nothing.
   model, *Authority and data*), as it does a ticket's body, and an agent leg reads it as untrusted
   text.
 - **Jobs of `http` and `message` parents are marked `origin: external`.** The policy
-  (R-BTN-188) may restrict the courses and runner classes that serve them. Such a job may
-  not file children (R-BTN-86) or send trigger requests unless its course declares
-  `"external_may_spawn": true`. Its chains are bounded by R-BTN-149's generations.
+  (R-BTN-188) may restrict the courses and runner classes that serve them. Such a job
+  needs `"external_may_spawn": true` on its course to file children (R-BTN-86),
+  request internal children (§4.5) or send trigger requests. Its chains are
+  bounded by R-BTN-149's generations.
 
 ## 7. The content store
 
@@ -672,7 +681,7 @@ The parent's page always shows:
 
 ## 11. What this changes
 
-- **R-BTN-69**: a parent course declares `jobs` and no legs (§5.1).
+- **R-BTN-69**: the trigger definition declares `jobs` and no legs (§5.1).
 - **R-BTN-74**: the ticket source holds the files of tickets that have one. A Baton-created ticket may
   have none, and until a post shows one is read from Baton's record, not through `read`, with
   Baton's version (§4.1). One writer, `file(ticket)`, writes the file a course's `record` asks for
@@ -699,14 +708,14 @@ The parent's page always shows:
 - **R-BTN-82, R-BTN-83**: a job's outputs are attested by its holder and digest-checked, not
   confirmed from git (§4.3).
 - **R-BTN-86, R-BTN-111, R-BTN-165**: §4.5 extends calls to children with no
-  source record, including their input, reporting and settlement. An `origin: external` job files none
-  unless its course allows it (§6.4).
+  source record, including their input, reporting and settlement. The restrictions on
+  jobs with `origin: external` apply to both creation paths (§6.4).
 - **R-BTN-87, R-BTN-149**: the envelope counts trigger requests, and a tenant-wide cap, the 1,000
   open jobs answering `refused: capacity`, joins R-BTN-149's per-repository caps (§8). §2.3's
   *Admission*, whose rate limits are not built, gains the front's trigger rates (§8.1).
 - **R-BTN-88**: the new export sections (§4.4).
 - **R-BTN-199**: a per-parent kind, `job-<h>`, which Baton takes itself (§4.1).
-- **R-BTN-205**: a parent course's verdict carries `jobs` beside `wait`, and its `ctx` carries
+- **R-BTN-205**: a schedule selector's verdict carries `jobs` beside `wait`, and its `ctx` carries
   `jobs` (§5.4).
 - **R-BTN-167**: a parent's wait raises no `baton.stalled` (§5.4).
 - **R-BTN-89**: a series becomes a schedule parent, whose jobs
@@ -717,7 +726,7 @@ The parent's page always shows:
   broader topic, so "job" keeps one meaning (§3).
 - **The ruling of 2026-10-15.**
   - Its first half stands in part: Baton computes no schedule, and only compares times with its
-    clock; the cron and time zone are data in git (the parent course or ticket, §5.1), and fire
+    clock; the cron and time zone are data in git (the trigger definition or ticket, §5.1), and fire
     times are computed by the selector. But fire times are no longer written to git: Baton stores
     the selector's list (§5.4).
   - Its second half is replaced: recurring work was to be a series of child tickets written to git,
@@ -808,15 +817,15 @@ evidence for internal tickets. It is outside the scheduled trigger work above.
 
 ## 14. An example: a weekly check and a webhook
 
-1. **The arena** declares two courses:
+1. **The arena** declares a course and its schedule:
    - `model-check`, the jobs' course: legs `run`, `report`;
-   - `weekly`, a parent course with
+   - `weekly`, a schedule definition with
      `"jobs": {"course": "model-check", "trigger": {"kind": "schedule", "cron": "0 3 * * 1", "tz": "Europe/Paris"}, "expect_every": "8d"}`.
 2. **The ticket source** holds `B-50.mdx` on course `weekly`. After the merge and the next sync,
    a runner's selector returns the next 100 Mondays at 03:00. Baton starts `B-50.j1` on the first,
    and a runner claims its `run` leg like any other.
 3. **A webhook.**
-   - The arena declares a parent course `on-deploy`, with
+   - The arena declares an HTTP trigger `on-deploy`, with
      `"trigger": {"kind": "http"}, "expect_every": "never"`, and the ticket `OPS-3` on it.
    - The owner grants a runner key the duty `receiver:OPS-3`, and starts `baton receive OPS-3` on a host
      with no agent legs, with the webhook secret and the store credential in that host's
