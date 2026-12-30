@@ -68,10 +68,10 @@ describe('S-BTN-478 stored end reasons', () => {
     ];
     expect(await seen()).toEqual(['the first end', 'the first end']);
     // A holder's own completion after Baton gave the claim up rewrites the claim, not the row.
-    await rewrite("UPDATE claims SET status = 'completed', end_reason = 'suspended:reviewed', end_detail = 'all good' WHERE id = ?");
+    await rewrite("UPDATE claims SET status = 'completed', end_reason = 'suspended:reviewed', end_detail = 'all good', ended_at_sha = '' WHERE id = ?");
     expect(await seen()).toEqual([undefined, undefined]);
     // A released completion keeps the completion's detail under the release's reason.
-    await rewrite("UPDATE claims SET status = 'released', end_reason = 'released:requested' WHERE id = ?");
+    await rewrite("UPDATE claims SET status = 'released', end_reason = 'released:requested', ended_at_sha = NULL WHERE id = ?");
     await rewrite('UPDATE claim_legs SET finished_at = abandoned_at, abandoned_at = NULL WHERE claim_id = ? AND leg = \'review\'');
     expect(await seen()).toEqual([undefined, undefined]);
   });
