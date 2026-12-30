@@ -25,8 +25,9 @@ export interface Store {
   exec<T = Row>(query: string, ...params: unknown[]): Cursor<T>;
   /** Several statements with no parameters: a migration file. */
   script(sql: string): void;
-  /** Run `fn` as one transaction (nestable): its writes commit together or not at all. */
-  transaction<T>(fn: () => T): T;
+  /** Run `fn` as one transaction: its writes commit together or not at all.
+   * With `outermost`, refuse to run `fn` inside an existing transaction. */
+  transaction<T>(fn: () => T, options?: { outermost?: boolean }): T;
 }
 
 /** The one alarm (§3): when it next fires, and setting that. */
