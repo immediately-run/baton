@@ -1,0 +1,51 @@
+---
+id: B-769
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-769 — Prove nested release delivery with one tracker issue or editable children
+description: A release calling checkout and search deliveries needs their separate production results. Two merged PRs can still yield one reverted delivery.
+depends_on: [B-767]
+project: baton
+---
+
+**Depends on:** B-767.
+
+**Spec:** [Tracker choices](../spec/proposals/production-delivery.md#which-tickets-appear-in-the-tracker), [Calls and settlement](../spec/proposals/conditions.md#sec-3), [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A release calling checkout and search deliveries needs their separate production results. Two merged PRs can still yield one reverted delivery.
+
+### What to build
+
+1. Wire the opt-in delivery course to both approved publication paths. Add a runnable release example invoking the same delivery version twice in parallel; each invokes the ordinary PR course. Preserve independent invocation identities, policy limits and direct-start behavior.
+2. Run the example with an editable Dibber fixture and an external tracker fixture listing only a top-level issue. Verify the internal delivery tickets can call their own internal children. Check typed results and call wait release at both depths.
+3. Document a reproducible operator walkthrough using existing ticket, child and history reads to trace a rollout through its release and PR evidence. Limit changes to delivery publication configuration, the example and its tests and guide.
+
+### Trust
+
+Use disposable readers with policy-admitted observations. A parent relationship cannot grant a credential, cross arena boundaries or override a prohibition on descendant publication.
+
+### Invariants
+
+Keep [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) depth and parent constraints and [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) course signatures. A grandchild result cannot directly satisfy the outer wait.
+
+### Tests
+
+Add `S-BTN-505` — prove nested release delivery with one tracker issue or editable children. Use disposable fixtures.
+
+- Merge both changes but roll back search; the release cannot report two verified deliveries. Compare the direct and nested checkout path with the same inputs.
+- Repeat tracker sync and lose a reply between levels. Check one PR per invocation, no extra issue under internal policy, and editable linked children under source-first policy.
+
+### Exit criteria
+
+- [ ] Both fixture paths run end to end using the same definitions, with visible evidence and correct release decisions even after recovery.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

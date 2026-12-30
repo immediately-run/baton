@@ -45,9 +45,11 @@ anything out by hand.
      person returns to the walk. One session per discussion keeps one ticket's text out of another
      ticket's answers.
    - **Skip** — the entry stays.
-4. **Also listed:** the person's idle conversations from earlier days (park and reply's D4).
-5. **Summary**, short, for a phone: what was answered, what is the person's to do by hand (a reply
+4. **Summary**, short, for a phone: what was answered, what is the person's to do by hand (a reply
    that needs `[human]` proof, with its link), what is still open.
+
+The sitting covers decisions about factory work. The person's harness keeps their
+other conversations, including unfinished design discussions.
 
 ### Where it runs
 

@@ -1,0 +1,52 @@
+---
+id: B-771
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-771 — Record attributed execution observations for runs and review passes
+description: To check model independence Baton needs evidence of the work actually performed, including fixes and individual review passes.
+depends_on: [B-770]
+project: baton
+---
+
+**Depends on:** B-770.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Executor records](../spec/proposals/checks-and-executors.md#sec-2-6). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+To check model independence Baton needs evidence of the work actually performed, including fixes and individual review passes.
+
+### What to build
+
+1. Add versioned, bounded observation records using the existing attestation and run-history paths. Bind each to arena, ticket, course version, leg, run, attempt, pass, revision and applicable policy. Include the relevant family, context, environment and control references, writer, observation time and validity.
+2. Accept reports only for matching subjects and authorized writer types. Store declaration and independently admitted observation separately. Specify deduplication, conflict, retention, export and missing-value behavior. Use additive migrations and compatible reads.
+3. Support one hosting session across distinct run handles. Preserve the link to contributing writer and fix attempts, delegated work and blind passes. Use fixture producers; the actual runner reports are a follow-up.
+
+### Trust
+
+Authenticate the source and verify the subject using [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8). Reject arbitrary text and cross-arena references. Never accept a raw session link, credential, prompt or transcript. Record completeness only against an independently admitted inventory of contributors. Absent inventory means unknown. Imported observations are audit data until revalidated.
+
+### Invariants
+
+Keep [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) bounded. [R-BTN-1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) separates the authoritative observation from a copy or runner claim. The record grants no execution privileges. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-507` — record attributed execution observations for runs and review passes. Use disposable fixtures.
+
+- Round-trip old and new records on both stores. Exercise missing, duplicated, stale, conflicting and cross-ticket evidence with two passes and a later fix.
+- Reuse a hosting session across runs. They retain separate identities while context reuse remains visible. Purged evidence becomes unknown.
+- Drop a contributor from the report and restore from export. Neither an incomplete set nor an imported observation is independent evidence.
+
+### Exit criteria
+
+- [ ] Consumers can distinguish the source and subject of each contribution or see a precise gap. Existing clients continue to read old runs.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._
