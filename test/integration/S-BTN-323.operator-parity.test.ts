@@ -1,6 +1,7 @@
 // S-BTN-323 / G-BTN-174 (R-BTN-186): key equivalents of session writes on both hosts.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ACTIONS, keyCaller, listsSession, matchAction } from '../../src/core/actions';
+import { validate } from '../../src/shared/schema.mjs';
 import { ORIGIN, captureDispatches, claimRow, keyCall, register, rows, seedScopeFinding } from '../helpers';
 import { call } from '#host';
 import { grantedRunner } from '../lib/fleet';
@@ -48,7 +49,10 @@ describe('S-BTN-323 session writes have key equivalents', () => {
     for (const verb of ['reap', 'fence-clear']) {
       expect((await send(surface, `claims/${claimId}/${verb}`, { confirm: 'true' })).json.code).toBe('confirm-required');
       expect((await keyCall(f.owner, `/v1/admin/claims/${claimId}/${verb}`, { confirm: true })).json.code).toBe('forbidden');
-      expect((await send(surface, `claims/${claimId}/${verb}`, { confirm: true })).status).toBe(200);
+      const reply = await send(surface, `claims/${claimId}/${verb}`, { confirm: true });
+      expect(reply.status).toBe(200);
+      const action = ACTIONS.find(({ id }) => id === (verb === 'reap' ? 'claim.force-reap' : 'claim.fence-clear'))!;
+      expect(validate(reply.json, action.id, () => action.output ?? null)).toEqual([]);
     }
     expect(await claimRow(claimId)).toMatchObject({ status: 'reaped', fence_pending: 0 });
     expect((await send(surface, `claims/${claimId}/fence-clear`, { confirm: true })).json.code).toBe('conflict');

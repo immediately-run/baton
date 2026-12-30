@@ -7,7 +7,6 @@ import type { ForgeSecretEntry } from './forgeSecrets';
 import { FORGE_HOST, MAX_WEBHOOK_PUSHER } from './validate';
 import { at, DELIVERY_ID, MAX_DELIVERY, MAX_EMAIL, numericForgeId, pickDelivery, str, verifyDeliveryHmac, type Delivery } from './webhook';
 
-export const FORGE_NOTIFY_ROUTE = /^\/v1\/forges\/([^/]+)\/notify$/;
 type NotificationForge = 'github' | 'gitlab' | 'gitea';
 export interface ForgeNotification { forge: NotificationForge; host: string | null; delivery: Delivery }
 

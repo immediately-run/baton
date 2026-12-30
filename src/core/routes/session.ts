@@ -2,9 +2,11 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { repositoryOf } from '../registry';
 import { authenticated } from './principal';
-import { GIT_BRANCH, GIT_REPO } from '../validate';
+import { checkSessionClaim, GIT_BRANCH, GIT_REPO } from '../validate';
+import { matchAction, type Action } from '../actions';
+import { authorize } from '../reads/kit';
 
-type SessionCore = Pick<BatonCore, 'store' | 'claims' | 'conditions' | 'admin' | 'sql'>;
+type SessionCore = Pick<BatonCore, 'store' | 'claims' | 'conditions' | 'admin' | 'registry'>;
 
 /**
  * `/v1/session/*` (R-BTN-372, B-328): a person's session claim, signed with their own key — an
@@ -17,57 +19,49 @@ export async function sessionRoute(core: SessionCore & Parameters<typeof authent
   const principal = await sessionPrincipal(core, req0);
   const fp = principal.cred;
   const req = principal.req;
-  const p = url.pathname;
+  const hit = req.method === 'HEAD' ? null : matchAction(req.method, url.pathname);
+  const action = hit?.action;
+  const claim = hit?.params.claim;
+  if (claim !== undefined && !/^\d+$/.test(claim)) return null;
+  const id = Number(claim);
+  const owner = { kind: 'key', role: 'owner', cred: fp } as const;
+  const access = { core, store: core.store };
   const tx = <T>(f: () => T): T => core.store.transaction(f);
-  const owned = (ticket: string) => {
-    if (!core.admin.owns(fp, repositoryOf(ticket))) throw new BatonError('forbidden', `your key owns no arena of ${ticket} (R-BTN-372)`);
-  };
-  if (req.method === 'POST' && p === '/v1/session/claims') {
+  if (action?.id === 'session.claim') {
     const body = await readJson(req);
-    const ticket = (body as { ticket_id?: unknown } | null)?.ticket_id;
-    // The validator speaks for a malformed body; the admission for a well-formed one.
-    if (typeof ticket === 'string' && ticket.includes(':')) owned(ticket);
+    const raw = (body as { ticket_id?: unknown } | null)?.ticket_id;
+    // Keep scope refusals ahead of the other body checks when the request names an arena.
+    const ticket = typeof raw === 'string' && raw.includes(':') ? raw : checkSessionClaim(body).ticket_id;
+    authorize(owner, action, { repository: repositoryOf(ticket), access,
+      refuse: () => new BatonError('forbidden', `your key owns no arena of ${ticket} (R-BTN-372)`) });
     return json(tx(() => core.claims.sessionClaim(fp, body)));
   }
-  const held = (id: number) => {
-    const c = core.sql<{ ticket_id: string; person: string | null }>('SELECT ticket_id, person FROM claims WHERE id = ?', id)[0];
-    if (!c || c.person !== fp) throw new BatonError('not-holder', 'you do not hold that claim');
-    owned(c.ticket_id);
-  };
-  const state = /^\/v1\/session\/claims\/(\d+)$/.exec(p);
-  if (req.method === 'GET' && state) {
-    held(Number(state[1]));
-    return json(core.claims.sessionState(Number(state[1])));
+  const held = (action: Action) => authorize(owner, action, { sessionClaim: id, access });
+  if (action?.id === 'session.state') {
+    held(action);
+    return json(core.claims.sessionState(id));
   }
-  const renew = /^\/v1\/session\/claims\/(\d+)\/renew$/.exec(p);
-  if (req.method === 'POST' && renew) {
-    const id = Number(renew[1]);
-    return json(tx(() => { held(id); return core.claims.sessionRenew(fp, id); }));
+  if (action?.id === 'claim.renew') {
+    return json(tx(() => { held(action); return core.claims.sessionRenew(fp, id); }));
   }
-  const advance = /^\/v1\/session\/claims\/(\d+)\/advance$/.exec(p);
-  if (req.method === 'POST' && advance) {
-    const id = Number(advance[1]);
+  if (action?.id === 'session.advance') {
     const body = await readJson(req);
     return json(tx(() => {
-      held(id);
+      held(action);
       return core.claims.sessionMove(fp, id, () => ({ ...core.claims.advance({ person: fp }, id, body), session: core.claims.sessionState(id) }));
     }));
   }
-  const end = /^\/v1\/session\/claims\/(\d+)\/end$/.exec(p);
-  if (req.method === 'POST' && end) {
-    const id = Number(end[1]);
+  if (action?.id === 'session.end') {
     const body = await readJson(req);
     return json(tx(() => {
-      held(id);
+      held(action);
       return core.claims.sessionMove(fp, id, () => ({ ...core.claims.end({ person: fp }, id, body), session: core.claims.sessionState(id) }));
     }));
   }
-  const conditions = /^\/v1\/session\/claims\/(\d+)\/conditions$/.exec(p);
-  if (req.method === 'POST' && conditions) {
-    const id = Number(conditions[1]);
+  if (action?.id === 'session.conditions') {
     const body = await readJson(req);
     return json(tx(() => {
-      held(id);
+      held(action);
       return core.claims.sessionMove(fp, id, () => core.conditions.report({ person: fp }, id, body));
     }));
   }

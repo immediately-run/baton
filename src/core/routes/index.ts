@@ -13,7 +13,8 @@ import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncRoute } from './sync';
 import { ownerBranchHolder, sessionRoute } from './session';
-import { sharedOperatorRoute } from '../actions';
+import { matchAction, matchActions, sharedOperatorRoute } from '../actions';
+import { authorize } from '../reads/kit';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
   try {
@@ -33,15 +34,18 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
 
     const path = url.pathname;
+    const action = matchAction(req.method, path)?.action;
     if (!path.startsWith('/v1/runner/') && req.headers.has('X-Baton-Credential') && legacyPathsRetired(core.store)) {
       throw new BatonError('unauthenticated', 'legacy runner authentication is retired');
     }
     const sync = await syncRoute(core, req, url);
     if (sync) return sync;
-    if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
+    if (matchActions(req.method, path).some(({ action }) => action.id === 'human-key.add' || action.id === 'human-key.revoke')) {
+      return await humanKeysRoute(core, req, path);
+    }
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
     if (read) return read;
-    if (req.method === 'POST' && path === '/v1/admin/repositories/purge') return await purgeRoute(core, req);
+    if (action?.id === 'admin.repo.purge') return await purgeRoute(core, req, action);
     if (sharedOperatorRoute(req.method, path)) {
       if (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
         const principal = await personPrincipal(core, req);
@@ -83,14 +87,16 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     const sequence = await sequenceRoute(core, req, url);
     if (sequence) return sequence;
     if (path.startsWith('/v1/courier/')) return await courierRoute(core, req, url);
-    if (req.method === 'POST' && url.pathname === '/v1/register') {
+    if (action?.id === 'runner.register') {
       const auth = req.headers.get('Authorization') ?? '';
       const renewal = req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key');
       const token = renewal ? req.headers.get('Baton-Registration-Token') : /^Baton-Token (.+)$/.exec(auth)?.[1];
       if (!token) throw new BatonError('unauthenticated', 'a registration token is required');
       const caller = renewal ? await authenticated(core, req) : { req, cred: null };
       const body = await readJson(caller.req);
-      return json(await new RegistrationTokens(core.store, () => core.now()).register(token, body, caller.cred, await core.admin.registrationKeyInUse(), () => requireOwnerWrite(core.ownerState)));
+      return json(await new RegistrationTokens(core.store, () => core.now()).register(token, body, caller.cred,
+        await core.admin.registrationKeyInUse(), () => requireOwnerWrite(core.ownerState),
+        () => authorize({ kind: 'protocol', role: 'token' }, action, 'instance')));
     }
     const probe = await probeRoute(core, req, url);
     if (probe) return probe;

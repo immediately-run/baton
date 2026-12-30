@@ -1,5 +1,5 @@
 import type { BatonCore } from '../baton';
-import { matchAction } from '../actions';
+import { matchAction, type Action } from '../actions';
 import { authorize } from '../reads/kit';
 import { BatonError, json, readJson, servedDibberVersions } from '../http';
 import { settleDibberNotices } from '../dibber';
@@ -12,7 +12,7 @@ import { RunnerCredentialCutover } from '../runnerCredentialCutover';
 
 type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'admin' | 'config' | 'conditions' | 'runners'>;
 
-export async function purgeRoute(core: BatonCore, req: Request): Promise<Response> {
+export async function purgeRoute(core: BatonCore, req: Request, action: Action): Promise<Response> {
   const admins = await core.admin.adminFingerprints();
   // This action accepts only an administrator's credential, never a dashboard session.
   const { req: verified } = await authenticated(core, req, (fp) => admins.get(fp) ?? null).catch((e: unknown) => {
@@ -21,6 +21,7 @@ export async function purgeRoute(core: BatonCore, req: Request): Promise<Respons
     }
     throw e;
   });
+  authorize({ kind: 'key', role: 'admin' }, action, 'instance');
   const id = checkRepositoryPurge(await readJson(verified));
   const now = core.now();
   purgeRetiredRepository(core.store, id, now);
@@ -36,13 +37,18 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   const body = () => readJson(req);
   const optionalBody = async () => req.body ? body() : null;
   const seg = pathSegment;
-  if (!administrator) throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
+  // Only the read-table dispatcher expands GET to HEAD.
+  const hit = m === 'HEAD' ? null : matchAction(m, p);
+  const action = hit?.action;
+  if (action) authorize({ kind: 'key', role: administrator ? 'admin' : 'owner' }, action, 'instance');
+  // Keep the existing refusal for non-administrators on unknown admin paths.
+  else if (!administrator) throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
   const actor = `admin:${fp}`;
-  if (m === 'GET' && p === '/v1/admin/runner-credential-cutover') {
+  if (action?.id === 'admin.runner-credential-cutover.show') {
     core.runners.refreshLegacyCredentials();
     return json(new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).inventory());
   }
-  if (m === 'POST' && p === '/v1/admin/runner-credential-cutover') {
+  if (action?.id === 'admin.runner-credential-cutover.apply') {
     const b = await body();
     const inUse = await core.admin.registrationKeyInUse();
     core.runners.refreshLegacyCredentials();
@@ -52,8 +58,8 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // src/core/reads/tenant.ts (B-202), answered before this route is reached.
   // B-118, B-216 (R-BTN-57, R-BTN-179): the state in one request for a terminal —
   // `stateView()`, built by the functions the entity reads use, so the two cannot drift.
-  if (m === 'GET' && p === '/v1/admin/state') return json(stateView(core));
-  if (m === 'GET' && p === '/v1/admin/doctor') {
+  if (action?.id === 'admin.state.show') return json(stateView(core));
+  if (action?.id === 'admin.doctor') {
     const config = core.config;
     const names = ['BATON_ORIGIN', 'OIDC_ISSUER', 'OIDC_JWKS_URL'] as const;
     const settings: Record<string, boolean> = Object.fromEntries(names.map((name) => [name, !!config[name]?.trim()]));
@@ -65,12 +71,12 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
     }
     return json({ settings, owners: core.sql<{ repository_id: string; fingerprint: string }>('SELECT repository_id, fingerprint FROM repository_owners WHERE revoked_at IS NULL') });
   }
-  if (m === 'POST' && p === '/v1/admin/repositories') return json(await core.admin.repositories(actor, await body()));
-  if (m === 'POST' && p === '/v1/admin/probes') return json(await core.admin.addProbe(actor, await body()));
+  if (action?.id === 'admin.repo.set') return json(await core.admin.repositories(actor, await body()));
+  if (action?.id === 'admin.probe.add') return json(await core.admin.addProbe(actor, await body()));
   // R-BTN-76: external resources, their account instances, and a reading by hand.
-  if (m === 'POST' && p === '/v1/admin/resources') return json(core.resources.addResource(actor, await body()));
-  if (m === 'POST' && p === '/v1/admin/instances') return json(core.resources.addInstance(actor, await body()));
-  if (m === 'POST' && p === '/v1/admin/readings') {
+  if (action?.id === 'admin.resource.set') return json(core.resources.addResource(actor, await body()));
+  if (action?.id === 'admin.instance.set') return json(core.resources.addInstance(actor, await body()));
+  if (action?.id === 'admin.reading.set') {
     const b = await body();
     // R-BTN-76, R-BTN-151: a reading, or `{instance, clear}` to end the readings in force there.
     if (b && typeof b === 'object' && !Array.isArray(b) && (b as { clear?: unknown }).clear !== undefined) return json(core.resources.clear(actor, b));
@@ -78,36 +84,38 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   }
   // R-BTN-178: a capability's capacity, set or cleared without a confirmation (B-551); the
   // capacities and their seats are read by `admin.capacity.list` (src/core/reads/tenant.ts).
-  if (m === 'PUT' && p === '/v1/admin/capacities') return json(core.resources.setCapacity(actor, await body()));
+  if (action?.id === 'admin.capacity.set') return json(core.resources.setCapacity(actor, await body()));
   // B-4 (R-BTN-113, §13.1): the instance settings — `link_hosts`, `session_hosts` and
   // the version recommendations, each given replacing its own whole.
-  if (m === 'PUT' && p === '/v1/admin/settings') return json(core.instance.set(actor, await body(),
+  if (action?.id === 'admin.settings.set') return json(core.instance.set(actor, await body(),
     (dibber) => settleDibberNotices(core.store, core.conditions, servedDibberVersions(core.config, dibber))));
   // R-BTN-88 (§4.8, R3-1258): the move — freeze, unfreeze, seal, export, import. An
   // administrator's alone, and the writes a freeze refuses do not touch them: the
   // administrator drives the move through it.
-  const hit = matchAction(m, p);
-  const action = hit?.action;
   if (action?.id === 'admin.freeze') {
-    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(core.store.transaction(() => core.ownerState.freeze(actor)));
   }
-  if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
-  if (m === 'POST' && p === '/v1/admin/seal') return json(core.store.transaction(() => core.ownerState.seal(actor)));
-  if (m === 'GET' && p === '/v1/admin/export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
-  if (m === 'POST' && p === '/v1/admin/import') {
+  if (action?.id === 'admin.unfreeze') {
+    return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
+  }
+  if (action?.id === 'admin.seal') {
+    return json(core.store.transaction(() => core.ownerState.seal(actor)));
+  }
+  if (action?.id === 'admin.export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
+  if (action?.id === 'admin.import') {
     const b = await body();
     return json(await core.ownerState.import(actor, b, new Set((await core.admin.adminFingerprints()).keys())));
   }
-  if (m === 'POST' && p === '/v1/admin/grants') {
+  if (action?.id === 'admin.grant.add') {
     const b = await body();
     const repo = checkRepositoryId((b as { repository?: unknown } | null)?.repository);
     return json(await core.admin.grant(actor, repo, b, 'admin'));
   }
   if (action?.id === 'admin.key.revoke') {
-    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(await core.admin.revokeKey(actor, seg(hit!.params.fingerprint), await optionalBody()));
   }
-  if (m === 'POST' && p === '/v1/admin/login-links') return json(await core.admin.loginLink(fp));
+  if (action?.id === 'admin.open') {
+    return json(await core.admin.loginLink(fp));
+  }
   return null;
 }

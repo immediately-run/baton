@@ -1,0 +1,17 @@
+---
+title: B-422 review round 2
+description: Findings and disposition for the owner-route migration and the remaining registry work.
+---
+
+[Baton #1032](https://github.com/immediately-run/baton/pull/1032) was reviewed at
+`d2ff1e6f129f3b6674f77a170e2ea9cbdb424553`. The
+[review](https://github.com/immediately-run/baton/pull/1032#pullrequestreview-6543514592)
+returned changes: five blockers remained; the round-1 should-fix was closed.
+
+| Finding | Disposition |
+|---|---|
+| [Registry and output contracts incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5084717684) | Partial: added contracts for 17 owner routes. Other surfaces and required outputs across the entire registry remain. |
+| [Dispatch and inventory incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5084717691) | Partial: owner dispatch uses registry ids; `check:actions` now rejects literal `/v1/owner/` dispatch and detects the loss of each migrated handler. Other surfaces still need migration before the route-literal check can retire. |
+| [Authorization and caller parity incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5084717699) | Partial: removed the per-id owner authorization selection. Repository reach, the break-glass exception and SSH-only sync-key proof now go through `authorize` for owner routes. Policy approver checks are unchanged. Global caller parity and unscoped compatibility dispatch remain. |
+| [CLI generation and grammar](https://github.com/immediately-run/baton/pull/1032#discussion_r5084717708) | Open: no command table or generated CLI dispatch. The R-BTN-197 floor applies to removing the existing spellings, not to building the table. |
+| [Gate and rule promotion](https://github.com/immediately-run/baton/pull/1032#discussion_r5084717719) | Open: S-BTN-100 adds signature and target coverage for the registered sync-key write. The end-to-end gate and vocabulary are not promoted while the other surfaces remain incomplete. |

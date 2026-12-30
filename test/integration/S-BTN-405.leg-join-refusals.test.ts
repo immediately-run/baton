@@ -12,6 +12,19 @@ import { LINK, mint, report, runningLeg } from '../lib/legJoin';
 const AT = Date.parse('2026-12-07T12:00:00Z');
 
 describe('S-BTN-405 no join for a caller the link is not disclosed to', () => {
+  it('keeps unsupported methods on protocol endpoints private', async () => {
+    for (const [path, method] of [
+      ['/v1/leg-join/keys', 'POST'],
+      ['/v1/human-keys', 'GET'],
+      ['/v1/github/webhook', 'GET'],
+      ['/v1/forges/docs/notify', 'GET'],
+    ]) {
+      const response = await call(path, { method });
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get('Cache-Control'), path).toContain('no-store');
+    }
+  });
+
   it('refuses every key and a request without a session, recording nothing', async () => {
     const { f, runner, claim } = await runningLeg(AT);
     await report(runner);

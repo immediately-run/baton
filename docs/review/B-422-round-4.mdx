@@ -1,0 +1,19 @@
+---
+title: B-422 review round 4
+description: Disposition of the administrator regressions and remaining registry findings.
+---
+
+[Baton #1032](https://github.com/immediately-run/baton/pull/1032) was reviewed at
+`cbde840f6d8e17e9461708075bc0e40a8feadd1c`. The
+[review](https://github.com/immediately-run/baton/pull/1032#pullrequestreview-6546082660)
+returned changes: two regressions and five prior blockers.
+
+| Finding | Disposition |
+|---|---|
+| [S-BTN-306 refusal](https://github.com/immediately-run/baton/pull/1032#discussion_r5086781830) | Fixed. The scenario and its test assert the exact registry refusal as well as `403 forbidden`. The administrator write still succeeds. |
+| [B-203 source check](https://github.com/immediately-run/baton/pull/1032#discussion_r5086781845) | Fixed. The positive assertions verify registry matching and the administrator handler; the negative assertions rule out duplicate reads in that handler. |
+| [Registry and output contracts incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5086781853) | Partial. Added contracts for the six session claim routes. Other contracts are still missing and `output` is still optional. |
+| [Dispatch and inventory incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5086781858) | Partial. Session claim dispatch now uses registry IDs, and the check detects lost handlers and literal session claim routes. Other legacy surfaces and the API check remain. |
+| [Authorization and caller parity incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5086781865) | Partial. Session claims use `authorize` for owner scope and claim ownership; another owner of the same arena is refused as a non-holder. The legacy operator target, own scope and global spec parity test remain. |
+| [CLI generation and grammar](https://github.com/immediately-run/baton/pull/1032#discussion_r5086781873) | Open. No CLI migration or version-floor change. |
+| [Gate and rule promotion](https://github.com/immediately-run/baton/pull/1032#discussion_r5086781877) | Open. S-BTN-100 gained session claim coverage, not full parity. G-BTN-120 and the vocabulary still describe work that is not complete. |

@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { ACTIONS, actionsFor, admitsSession, bodyMatches, checkActions, keyReadable, listsSession, matchAction, matchActions, sessionReadable, type Action } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { authorize } from '../../src/core/reads/kit';
+import type { BatonCore } from '../../src/core/baton';
+import { validate } from '../../src/shared/schema.mjs';
 
 const SCREEN_IDS = SCREENS.map((s) => s.id);
 const byId = (id: string) => ACTIONS.find((a) => a.id === id)!;
@@ -19,8 +21,8 @@ describe('the action table', () => {
   });
 
   it('check:actions fails a view naming no screen, and a view on an entry no session can call', () => {
-    const nowhere: Action = { ...byId('ticket.hold'), id: 'fixture.nowhere', ui: { ...byId('ticket.hold').ui, view: ['repository/nowhere'] } };
-    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', callers: [{ principal: 'owner', scope: 'repository' }], ui: { view: ['repository/board'] } };
+    const nowhere: Action = { ...byId('ticket.hold'), id: 'fixture.nowhere', delegated: false, ui: { ...byId('ticket.hold').ui, view: ['repository/nowhere'] } };
+    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', delegated: false, callers: [{ principal: 'owner', scope: 'repository' }], ui: { view: ['repository/board'] } };
     expect(checkActions([nowhere], SCREEN_IDS).errors).toEqual(['fixture.nowhere: ui.view names no screen: repository/nowhere']);
     expect(checkActions([keyed], SCREEN_IDS).errors).toEqual(['fixture.keyed: ui.view is set on an entry whose callers list no session']);
     // …and an id outside the grammar, or listed twice.
@@ -46,6 +48,17 @@ describe('the action table', () => {
   it('S-BTN-100: a destructive entry must declare its required confirmation', () => {
     const stop: Action = { ...byId('leg.stop'), input: { type: 'object', properties: {} } };
     expect(checkActions([stop], SCREEN_IDS).errors).toEqual(['leg.stop: destructive actions must require confirm: true']);
+  });
+
+  it('S-BTN-100: delegated keys read as owners and cannot loosen another caller’s tightening', () => {
+    for (const [id, delegated, expected] of [
+      ['repo.board', false, true], ['actions.list', true, false], ['ticket.resolve', true, false],
+      ['ticket.hold', 'own', true], ['owner.bar.lift', true, 'own'],
+    ] as const) {
+      expect(checkActions([{ ...byId(id), delegated }], SCREEN_IDS).errors).toEqual([
+        `${id}: delegated must be ${expected} (R-BTN-186)`,
+      ]);
+    }
   });
 });
 
@@ -77,6 +90,15 @@ describe('matching a request', () => {
     expect(bodyMatches(undefined, null)).toBe(true);
   });
 
+  it('S-BTN-100: human-key enrollment and revocation select disjoint actions', () => {
+    const path = '/v1/human-keys';
+    const revoke = { fingerprint: 'key', revoke: true, confirm: true };
+    expect(matchAction('POST', path, { public_key: 'key', signature: 'proof' })?.action.id).toBe('human-key.add');
+    expect(matchAction('POST', path, revoke)?.action.id).toBe('human-key.revoke');
+    expect(matchAction('POST', path, null)).toBeNull();
+    expect(validate({ ...revoke, confirm: false }, 'human-key.revoke', () => byId('human-key.revoke').input).length).toBeGreaterThan(0);
+  });
+
   it('what the front asks: a session read, a key read', () => {
     for (const p of ['/v1/repositories', '/v1/actions', '/v1/repositories/docs/board', '/v1/repositories/docs/schemas', '/v1/owner/docs/grants', '/v1/owner/docs/policy/log', '/v1/ui/session',
       // B-202: the tenant reads admit an administrator's session.
@@ -93,12 +115,29 @@ describe('matching a request', () => {
 
 describe('what a session may call', () => {
   it('S-BTN-100: an action listing a caller still refuses an inaccessible target', () => {
-    const owner = { kind: 'key', role: 'owner' } as const;
-    const admin = { kind: 'key', role: 'admin' } as const;
-    expect(authorize(owner, byId('repo.board'), 'repository')).toMatchObject({ scope: 'repository' });
+    const owner = { kind: 'key', role: 'owner', cred: 'owner-of-docs' } as const;
+    const admin = { kind: 'key', role: 'admin', cred: 'admin' } as const;
+    const access = {
+      core: {
+        registry: { live: (id: string) => ['docs', 'foreign'].includes(id) ? { id } : null },
+        admin: { owns: (fp: string, id: string) => fp === owner.cred && id === 'docs' },
+      },
+      store: null,
+    } as unknown as Pick<BatonCore, 'store'> & { core: Pick<BatonCore, 'admin' | 'registry'> };
+    const target = (repository: string) => ({ repository, access });
+    expect(authorize(owner, byId('repo.board'), target('docs'))).toMatchObject({ scope: 'repository' });
     expect(() => authorize(owner, byId('repo.board'), 'instance')).toThrow();
-    expect(() => authorize(admin, byId('repo.board'), 'inaccessible')).toThrow(/not yours or does not exist/);
-    expect(() => authorize(owner, byId('admin.freeze'), 'repository')).toThrow(/not this caller's/);
+    expect(() => authorize(owner, byId('owner.bar.add'), target('foreign'))).toThrow(/not yours or does not exist/);
+    expect(() => authorize(admin, byId('repo.board'), target('missing'))).toThrow(/not yours or does not exist/);
+    expect(() => authorize(owner, byId('admin.freeze'), target('docs'))).toThrow(/not this caller's/);
+  });
+
+  it('S-BTN-100: the owner bar schema permits explicit null expiry', () => {
+    const schema = byId('owner.bar.add').input;
+    const body = { course: 'test', tag: 'family:agent', applies: 'claim', reason: 'maintenance' };
+    expect(validate({ ...body, ends_at: null }, 'fixture', () => schema)).toEqual([]);
+    expect(validate({ ...body, ends_at: 123 }, 'fixture', () => schema)).toEqual([]);
+    expect(validate({ ...body, ends_at: 'never' }, 'fixture', () => schema)).not.toEqual([]);
   });
 
   it('an administrator’s session: every entry listing its role; an owner’s: its own, never an administrator’s', () => {
@@ -119,6 +158,7 @@ describe('what a session may call', () => {
     expect(none.some((a) => a.callers[0].scope === 'repository')).toBe(false);
     // The answer carries the matching caller alone, and never `delegated`.
     const marked: Action = { ...byId('repo.board'), delegated: true };
-    expect(actionsFor('owner', { ownsRepository: true }, [marked])).toEqual([{ ...byId('repo.board'), callers: [{ principal: 'session', roles: ['administrator', 'owner'], scope: 'repository' }] }]);
+    const { delegated: _delegated, ...listed } = marked;
+    expect(actionsFor('owner', { ownsRepository: true }, [marked])).toEqual([{ ...listed, callers: [{ principal: 'session', roles: ['administrator', 'owner'], scope: 'repository' }] }]);
   });
 });

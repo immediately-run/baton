@@ -8,7 +8,7 @@
 //      a request with no principal are `unauthenticated`; a session that ended is
 //      `unauthenticated`;
 //   3. the registry lists each read for an administrator's session alone, with no `ui.view`
-//      (a read is no control), and `GET /v1/admin/state` is still the key's only;
+//      (a read is no control), and the terminal and maintenance reads are key-only;
 //   4. a sealed Baton still serves them (R-BTN-88: an administrator's reads alone).
 // Owner sessions do not exist yet (B-76): the entries' callers refuse them by construction.
 // Runs on both hosts.
@@ -21,6 +21,7 @@ import { call as hostCall } from '#host';
 const T0 = Date.parse('2026-11-20T12:00:00Z');
 const READS = ['/v1/admin/repositories', '/v1/admin/capacities', '/v1/admin/instances', '/v1/admin/resources', '/v1/admin/settings', '/v1/admin/tenant', '/v1/admin/sessions'];
 const IDS = ['admin.repo.list', 'admin.capacity.list', 'admin.instance.list', 'admin.resource.list', 'admin.settings.show', 'admin.tenant', 'admin.session.list'];
+const KEY_ONLY_IDS = ['admin.state.show', 'admin.doctor', 'admin.runner-credential-cutover.show', 'admin.export'];
 
 let admin: TestKey;
 let owner: TestKey;
@@ -69,19 +70,25 @@ describe('S-BTN-301 the tenant reads’ callers (B-202)', () => {
     for (const path of READS) expect([path, (await sessionCall(cookie, path)).status]).toEqual([path, 401]);
   });
 
-  it('the registry lists each for an administrator’s session alone, and the state read stays the key’s', async () => {
+  it('the registry lists the tenant reads only to administrator sessions, not the key-only reads', async () => {
     for (const id of IDS) {
       const entry = ACTIONS.find((a) => a.id === id)!;
       expect([id, entry.effect, entry.http.method, entry.ui]).toEqual([id, 'read', 'GET', undefined]);
       expect([id, sessionCaller(entry, 'administrator') != null, sessionCaller(entry, 'owner')]).toEqual([id, true, null]);
       expect([id, entry.callers.map((c) => c.principal).sort()]).toEqual([id, ['administrator', 'session']]);
     }
-    expect(ACTIONS.filter((a) => a.effect === 'read' && a.http.path.startsWith('/v1/admin/')).map((a) => a.id).sort()).toEqual([...IDS].sort());
+    expect(ACTIONS.filter((a) => a.effect === 'read' && a.http.path.startsWith('/v1/admin/')).map((a) => a.id).sort()).toEqual([...IDS, ...KEY_ONLY_IDS].sort());
     const listed = (await (await sessionCall(cookie, '/v1/actions')).json()) as { actions: { id: string }[] };
     for (const id of IDS) expect([id, listed.actions.some((a) => a.id === id)]).toEqual([id, true]);
-    // `GET /v1/admin/state` admits no cookie (B-203 and B-216 settle it).
-    expect((await sessionCall(cookie, '/v1/admin/state')).status).toBe(401);
-    expect((await read(admin, '/v1/admin/state')).status).toBe(200);
+    for (const id of KEY_ONLY_IDS) {
+      const entry = ACTIONS.find((a) => a.id === id)!;
+      expect([id, entry.callers, entry.ui]).toEqual([id, [{ principal: 'administrator', scope: 'instance' }], undefined]);
+      expect([id, listed.actions.some((a) => a.id === id)]).toEqual([id, false]);
+      expect([id, (await sessionCall(cookie, entry.http.path)).status]).toEqual([id, 401]);
+      expect([id, (await read(owner, entry.http.path)).status]).toEqual([id, 403]);
+      // The export cannot succeed until sealed; the other terminal reads are available now.
+      if (id !== 'admin.export') expect([id, (await read(admin, entry.http.path)).status]).toEqual([id, 200]);
+    }
   });
 
   it('a sealed Baton still serves them to an administrator', async () => {

@@ -1,0 +1,17 @@
+---
+title: B-422 review round 5
+description: Disposition of the five registry blockers and the sync protocol migration.
+---
+
+[Baton #1032](https://github.com/immediately-run/baton/pull/1032) was reviewed at
+`5dd93f35367b4f80e93806d6e4b00d4d9c31e5cd`. The
+[review](https://github.com/immediately-run/baton/pull/1032#pullrequestreview-6549079515)
+returned changes: five prior blockers and no new findings.
+
+| Finding | Disposition |
+|---|---|
+| [Registry and output contracts incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5089212206) | Partial. Registered the seven R-BTN-93 sync routes with request and response schemas. Other entries still lack schemas and `output` is still optional. |
+| [Dispatch and inventory incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5089212211) | Partial. The sync protocol routes dispatch by registry id; the inventory rejects new literal sync routes and checks removal of each migrated branch. The separate roster service and webhook handlers, other legacy surfaces, CLI, and old API route check remain. |
+| [Authorization and caller parity incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5089212219) | Partial. The sync routes use `authorize` for repository binding and machine grants, with the existing credential verifiers intact. The legacy operator target, `own` scope, and full spec parity still need work. |
+| [CLI generation and grammar](https://github.com/immediately-run/baton/pull/1032#discussion_r5089212229) | Open. No CLI migration or version-floor change. |
+| [Gate and rule promotion](https://github.com/immediately-run/baton/pull/1032#discussion_r5089212241) | Open. S-BTN-100 adds the sync routes' caller, response and dispatch checks, but this is not full parity. G-BTN-120 and the vocabulary are unchanged. |

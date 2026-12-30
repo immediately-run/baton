@@ -1,0 +1,17 @@
+---
+title: B-422 review round 7
+description: Disposition of the registry findings after migrating the remaining bootstrap routes and resolving operator targets.
+---
+
+[Baton #1032](https://github.com/immediately-run/baton/pull/1032) was reviewed at
+`18d819e0a53a0cc2b69a5148b3a5caecf8016bc8`. The
+[review](https://github.com/immediately-run/baton/pull/1032#pullrequestreview-6550789524)
+returned changes: five prior blockers and no new findings.
+
+| Finding | Disposition |
+|---|---|
+| [Registry and output contracts incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5090621903) | Partial. Add input and output metadata for the migrated routes and output schemas for reap, fence clear, completion resolution, cutover, adoption confirmation, held-post acceptance, scope resolution, retry answers and leg joins. Other entries still have no output. |
+| [Dispatch and inventory incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5090621911) | Partial. The human-key, plain-git roster, GitHub App webhook, forge notification, join-key and dashboard session probe dispatches use registry ids and have dispatch-removal checks. Remaining runner and other unregistered paths, CLI dispatch and the old API route check are still open. |
+| [Authorization and caller parity incomplete](https://github.com/immediately-run/baton/pull/1032#discussion_r5090621916) | Partial. Remove the operator pseudo-target: legacy dashboard resync resolves its arena from the body, while unscoped owner messages and scope resolutions use `authorize` on the repositories the effect reaches. `own` scope and full caller parity remain open. |
+| [CLI generation and grammar](https://github.com/immediately-run/baton/pull/1032#discussion_r5090621922) | Open. No CLI grammar or client-version cut in this patch. |
+| [Gate and rule promotion](https://github.com/immediately-run/baton/pull/1032#discussion_r5090621932) | Open. S-BTN-100 adds coverage for this slice, not full parity. Do not promote G-BTN-120 or change the vocabulary to imply full generation. |

@@ -64,7 +64,7 @@ export class RegistrationTokens {
     });
   }
 
-  async register(token: string, raw: unknown, current: string | null, keyInUse: (id: string) => boolean, writable: () => void) {
+  async register(token: string, raw: unknown, current: string | null, keyInUse: (id: string) => boolean, writable: () => void, authorizeToken: () => void) {
     const tokenId = registrationTokenId(token);
     if (!tokenId) throw new BatonError('unauthenticated', 'a registration token is required');
     const { name, publicKey } = registrationBody(raw);
@@ -83,6 +83,7 @@ export class RegistrationTokens {
       if (!equalBytes(bytes.encode(hash), bytes.encode(t?.secret_hash ?? '0'.repeat(64))) || !t || t.revoked_at != null || t.expires_at <= now) {
         throw new BatonError('unauthenticated', 'unknown, expired or revoked registration token');
       }
+      authorizeToken();
       if ((api || apiKey) && !t.api_keys) throw new BatonError('forbidden', 'this repository does not allow API-key runners');
       const held = this.store.exec<{ id: string; registration_token_id: string | null; expires_at: number | null; label: string | null }>(`SELECT id, registration_token_id, expires_at, label FROM credentials WHERE hostname = ? AND kind IN ('runner', 'token')
         AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`, name, now, now - 7 * DAY_MS).toArray();

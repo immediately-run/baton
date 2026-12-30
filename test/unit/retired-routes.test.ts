@@ -11,6 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { matchAction } from '../../src/core/actions';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const SRC = join(ROOT, 'src');
@@ -63,9 +64,16 @@ describe('B-203: the retired routes are named nowhere under src/', () => {
   it('the administrator route has no GET branch for the registry or the capacities: the reads dispatcher answers them', () => {
     const core = readFileSync(join(SRC, 'core', 'routes', 'admin.ts'), 'utf8');
     expect(core).not.toMatch(/m === 'GET' && p === '\/v1\/admin\/(repositories|capacities)'/);
-    // Their writes, and the state's read, are the route's still.
-    expect(core).toMatch(/m === 'POST' && p === '\/v1\/admin\/repositories'/);
-    expect(core).toMatch(/m === 'PUT' && p === '\/v1\/admin\/capacities'/);
-    expect(core).toMatch(/m === 'GET' && p === '\/v1\/admin\/state'\) return json\(stateView\(core\)\)/);
+    expect(core).not.toContain("action?.id === 'admin.repo.list'");
+    expect(core).not.toContain("action?.id === 'admin.capacity.list'");
+    for (const [method, path, id] of [
+      ['POST', '/v1/admin/repositories', 'admin.repo.set'],
+      ['PUT', '/v1/admin/capacities', 'admin.capacity.set'],
+      ['GET', '/v1/admin/state', 'admin.state.show'],
+    ]) {
+      expect(matchAction(method, path)?.action.id).toBe(id);
+      expect(core).toContain(`action?.id === '${id}'`);
+    }
+    expect(core).toContain("if (action?.id === 'admin.state.show') return json(stateView(core))");
   });
 });

@@ -4,12 +4,13 @@
 import { hasGrant } from '../grants';
 import type { SessionLinkView } from '../links';
 import { BatonError } from '../http';
-import { callerFor, type Action, type ActionPrincipal, type Caller, type SessionRole } from '../actions';
+import { callerFor, keyCaller, type Action, type ActionPrincipal, type Caller, type Principal, type SessionRole } from '../actions';
 import { checkCursor, configuredCursorKey, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
 import { liveness } from '../stateVersion';
 import { runnerKeyAllowed } from '../runnerKeyPolicy';
 import type { BatonCore } from '../baton';
 import type { Config, Row, Store } from '../ports';
+import { repositoryOf } from '../registry';
 
 /** Who reads (B-192). A session authorizes with its minting key's role (R-BTN-155): `id` is
  *  that key's fingerprint, and `repositories` the ones an owner's session reaches — null for an
@@ -78,11 +79,88 @@ export type ReadRoute = {
 /** The principal as an ETag's and a cursor's caller: one caller's are never another's. */
 export const callerKey = (p: ReadPrincipal): string => (p.kind === 'session' ? `session:${p.role}:${p.id}` : `key:${p.role}:${p.cred}`);
 
-/** R-BTN-129: check the caller and, for a repository-scoped action, the resolved live target. */
-export function authorize(principal: ActionPrincipal, action: Action, target: 'instance' | 'repository' | 'inaccessible'): Caller {
-  if (target === 'inaccessible') throw notYours();
-  const caller = callerFor(action, principal, target === 'repository');
+type RepositoryAccess = { core: Pick<BatonCore, 'admin' | 'registry'>; store: Store };
+type RepositoryTarget = {
+  repository: string;
+  access: RepositoryAccess;
+  refuse?: () => BatonError;
+  ownerProof?: { signed: boolean; breakGlass: boolean };
+  /** Sequence calls check the grant before validating the body and credential policy after. */
+  runnerGrantOnly?: true;
+};
+type SessionClaimTarget = {
+  sessionClaim: number;
+  access: RepositoryAccess;
+};
+/** R-BTN-93: a verified sync credential is either bound to one arena or a signed machine
+ *  key whose grant must be checked on the arena it named. Neither is a dashboard reader. */
+export type SyncPrincipal = { kind: 'sync'; binding: { repository: string } | { runner: string } };
+type SyncTarget = { repository: string; store: Store; refuse?: () => BatonError };
+/** Protocol endpoints with their own proof verifier and no arena in the route. */
+type ProtocolPrincipal = { kind: 'protocol' } & (
+  { role: Extract<Principal, 'public' | 'token' | 'probe' | 'human' | 'webhook'> }
+  | { role: 'forge' | 'roster-service'; repository: string });
+type ProtocolTarget = 'instance' | { repository: string };
+
+/** R-BTN-129: resolve reach for a concrete repository even if the caller has instance scope. */
+export function authorize(principal: ReadPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget): Caller;
+export function authorize(principal: ActionPrincipal, action: Action, target: 'instance'): Caller;
+export function authorize(principal: SyncPrincipal, action: Action, target: SyncTarget): Caller;
+export function authorize(principal: ProtocolPrincipal, action: Action, target: ProtocolTarget): Caller;
+export function authorize(principal: ActionPrincipal | ReadPrincipal | SyncPrincipal | ProtocolPrincipal, action: Action, target: RepositoryTarget | SessionClaimTarget | SyncTarget | ProtocolTarget): Caller {
+  if (principal.kind === 'protocol') {
+    const caller = keyCaller(action, principal.role);
+    const allowed = 'repository' in principal
+      ? caller?.scope === 'repository' && typeof target === 'object' && 'repository' in target && target.repository === principal.repository
+      : caller?.scope === 'instance' && target === 'instance';
+    if (!caller || !allowed) {
+      throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
+    }
+    return caller;
+  }
+  if (principal.kind === 'sync') {
+    const caller = keyCaller(action, 'sync');
+    if (caller?.scope !== 'repository' || typeof target !== 'object' || !('store' in target)) {
+      throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
+    }
+    const { repository, store } = target;
+    if ('runner' in principal.binding) {
+      if (!hasGrant(store, principal.binding.runner, repository)) {
+        throw new BatonError('forbidden', `the key is not granted on ${repository} (R-BTN-58)`);
+      }
+    } else if (principal.binding.repository !== repository) throw (target.refuse ?? notYours)();
+    return caller;
+  }
+  if (typeof target === 'object' && 'store' in target) {
+    throw new BatonError('forbidden', `${action.id} requires a sync principal`);
+  }
+  const caller = callerFor(action, principal, target !== 'instance');
   if (!caller) throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
+  if (typeof target === 'object' && 'sessionClaim' in target) {
+    const claim = target.access.store.exec<{ ticket_id: string; person: string | null }>(
+      'SELECT ticket_id, person FROM claims WHERE id = ?', target.sessionClaim).toArray()[0];
+    if (caller.scope !== 'claim-holder' || principal.kind !== 'key' || principal.role !== 'owner' || !('cred' in principal) || !claim || claim.person !== principal.cred) {
+      throw new BatonError('not-holder', 'you do not hold that claim');
+    }
+    const repository = repositoryOf(claim.ticket_id);
+    if (!canRead(target.access, principal, repository)) throw new BatonError('forbidden', `your key owns no arena of ${claim.ticket_id} (R-BTN-372)`);
+    return caller;
+  }
+  if (typeof target === 'object') {
+    if (!('access' in target)) throw notYours();
+    const proof = target.ownerProof;
+    const recovery = principal.kind === 'key' && principal.role === 'owner' && proof?.signed && proof.breakGlass && action.breakGlass;
+    const allowed = recovery || ('id' in principal || 'cred' in principal) && (target.runnerGrantOnly && principal.kind === 'key' && principal.role === 'runner'
+      ? hasGrant(target.access.store, principal.cred, target.repository)
+      : canRead(target.access, principal, target.repository));
+    if (!allowed) {
+      throw (target.refuse ?? notYours)();
+    }
+    if (action.signedOnly && !proof?.signed) throw new BatonError('forbidden', 'sync key changes require a signed owner key (R-BTN-93)');
+  }
+  if (caller?.scope === 'claim-holder' || caller?.scope === 'own') {
+    throw new BatonError('forbidden', `${action.id} requires a holder or own-record check`);
+  }
   return caller;
 }
 
@@ -93,7 +171,7 @@ export const notYours = (): BatonError => new BatonError('forbidden', 'this repo
 /** May `principal` read `repository`? An administrator — a key or a session — every live one;
  *  an owner key the ones it owns; an owner's session the ones its key still owns (written for
  *  B-76: no owner session exists yet); a runner key the ones a live grant binds it to. */
-export function canRead(cx: ReadCtx, principal: ReadPrincipal, repository: string): boolean {
+export function canRead(cx: RepositoryAccess, principal: ReadPrincipal, repository: string): boolean {
   if (!cx.core.registry.live(repository)) return false;
   if (principal.kind === 'session') {
     if (principal.role === 'administrator') return true;
