@@ -16,12 +16,13 @@ already work:
 | Path | Rule and coverage |
 |---|---|
 | A result names a person leg and supplies the question in an inline output (B-521). | [R-BTN-116](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4), [S-BTN-389](../scenarios/S-BTN-389.md) |
-| At a non-end station, the holder ends its claim at an arrival with no queued leg. The end request can omit a verdict or supply `verdict.attention` (B-522). | [R-BTN-83](../BATON_SPEC/05-courses.md#sec-5-3), [S-BTN-390](../scenarios/S-BTN-390.md) |
+| At a non-end station, the holder ends its claim at an arrival with no leg queued and no valid continuation, or supplies `verdict.attention` in that end request (B-522). | [R-BTN-83](../BATON_SPEC/05-courses.md#sec-5-3), [S-BTN-390](../scenarios/S-BTN-390.md) |
 | A run raises `error.needs-person` from a station the declared `needs_person` leg leaves (B-523). | [R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1), [S-BTN-391](../scenarios/S-BTN-391.md) |
 
+On a completed end without `attention`, a valid runner `next` takes precedence.
 The B-522 fallback queues the first eligible person leg with runs left. Its default
 question is “what next?” Completed self-loops and ends made by core do not trigger it.
-The [general selector contract](../BATON_SPEC/09-claims.md#sec-9-1) remains planned.
+The [general selector contract](../BATON_SPEC/05-courses.md#sec-5-3) (R-BTN-205) remains planned.
 
 ## Remaining cutover (part 5, D6)
 
