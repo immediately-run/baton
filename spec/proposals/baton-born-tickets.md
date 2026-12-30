@@ -179,6 +179,11 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
 
 ### 4.2 Its file is optional, and nothing waits for it
 
+For the related case of a source-backed delivery ticket calling `create-pr`
+without creating a second tracker issue, see
+[production delivery](production-delivery.md#which-tickets-appear-in-the-tracker).
+That extension to calls is outside the three creation paths in §4.1.
+
 - **When a file is written.** A course may declare
   `"record": "never" | "on-failure" | "always"` (default `never`). A start's course that wants the
   store to hold its tickets declares `always`.
@@ -685,8 +690,10 @@ and is open to review like any other text here.
    was an HTTP endpoint on Baton itself. *Accepted.*
 6. **The numbers** in §5, §6, §7 and §8, and the shares of the envelope, as starting defaults,
    revisited after the first load test. *Accepted.*
-7. **Scope.** This proposal builds orchestration for any work, but the standard courses stay
-   software's (the owner, 2026-12-03, on `product.mdx`: "software first"). *Accepted.*
+7. **Scope.** The [software factory decision](../history/software-factory-scope.md)
+   supersedes the original “software first” direction. Justify a trigger with a
+   factory need, such as checking a rollout or responding to a regression. The
+   scheduling, receiver and ticket identity designs remain available for those uses.
 8. **Edits to a Baton-created ticket's file** (§4.2). *Decided: creation order makes no difference.*
    Once a Baton-created ticket has a file, an issue ticket's included, the fields the ticket source
    owns sync as any ticket's do. Baton's own record (position, history, claims, leases, an

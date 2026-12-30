@@ -965,6 +965,10 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.8 The standard courses
 
+The [proposed production delivery course](../proposals/production-delivery.md)
+would call `create-pr` and continue through deployment, verification and monitoring.
+It is not among the shipped courses.
+
 - **R-BTN-131 (the standard courses).** `status: partly B-28 B-356 B-464 B-521` A standard course is one the baton repository ships
   with the CLI, under `src/defaults/`: `create-pr` (the default), `review-pr`, `bug-report`,
   `draft-ticket`, `decision`, `build-app`, `create-spec` and `spec-to-tickets`. An arena

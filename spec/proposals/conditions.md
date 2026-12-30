@@ -35,6 +35,11 @@ with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-
 
 ## 3. Calls
 
+The [production delivery example](production-delivery.md#which-tickets-appear-in-the-tracker)
+also needs children tracked only in Baton. The filing path below covers children
+with source records. Admission and evidence for a call without a source write
+still need design.
+
 - R-BTN-165 (proposed): a call leg waits for the children a runner leg filed.
   - **The leg.** A call leg is `"kind": "call"` ([courses](courses.md#2-course-file-fields-the-validator-does-not-accept)):
     no claim runs it. It waits, at the station it leaves, on the children filed by the run that

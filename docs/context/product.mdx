@@ -1,19 +1,83 @@
 ---
 title: What Baton is
-description: How Baton coordinates people, tools and agents and gives operators the evidence to investigate delays and evaluate changes.
+description: How Baton coordinates a software factory from prescribed work through delivery, and where production verification and outcome evaluation belong.
 nav: Product
 order: 1
 tags: [context]
 ---
 
-<Lede>Baton coordinates people, deterministic tools and AI agents in one explicit process.
-It gives operators the evidence to reconstruct what happened, investigate why work stopped
-and check whether a change helped.</Lede>
+<Lede>Baton orchestrates a software factory. A ticket says what to change.
+Baton coordinates the people, tools and agents that deliver it and keeps the evidence
+operators need to judge the result.</Lede>
+
+## Where Baton starts
+
+The team decides what to build. People can explore a problem, write a proposal and
+settle a specification in their usual agent harness, such as OpenCode. The ticket
+source holds the prescribed work. Baton takes responsibility for coordinating its
+implementation, including any questions that arise along the way.
+
+For example, choosing a new checkout design belongs in the team's design discussion.
+If an implementation uncovers two incompatible interpretations of a refund rule,
+Baton can bring that question to the owner and let the work continue after the answer.
+The harness hosts the conversation. Baton tracks the decision the ticket needs.
+
+The same boundary applies when the factory discovers work. A production check can
+identify a regression against an agreed expectation. A team can prescribe how to
+respond in advance, or ask a person to decide. Detecting the regression confers
+no authority to change production.
+
+## Where a course ends
+
+The course defines what completion means. A merged PR may finish a repository change.
+For a deployed service, merge is usually a place to wait for evidence. A release
+can be healthy and still fail to solve the user's problem. A useful change can also
+cause an outage.
+
+| Question | Example evidence |
+|---|---|
+| **Delivery:** did the intended change reach its destination? | The deployed revision and the environment or users that received it. |
+| **Health:** did it operate within the agreed limits? | Error rate and latency under representative traffic during a defined observation window. |
+| **Value:** did it achieve the intended result? | A previously failing customer journey succeeds, a measured outcome improves, or the responsible person evaluates the result. |
+
+For production work, agree on the checks and the evidence that will count before
+implementation. Keep the delivery ticket open for **bounded operational verification**.
+Give the check a deadline and a way to resolve missing evidence. If no traffic reached
+the new version, an empty error log cannot establish health. Waiting for observations
+should consume no runner slot.
+
+**Longer-term evaluation proceeds independently.** For example, a checkout change
+could require a successful production purchase and an hour of healthy traffic to
+finish delivery. A linked evaluation can then measure checkout completion over the
+next month. Work that only needs the release can proceed. A decision about expanding
+the rollout may still need the evaluation. A negative result can complete the
+experiment while showing that the change failed to deliver the expected benefit.
+
+Keep the [standard `create-pr` course](../standard-courses.mdx) focused on the
+repository change. The [proposed delivery course](../../spec/proposals/production-delivery.md)
+would invoke it on a child ticket, then coordinate deployment, verification and
+monitoring on the parent. A team could keep a single request in Linear while
+Baton tracks the child, or publish child tickets alongside the parent in Dibber.
+
+## What belongs in the product
+
+Ask what a capability helps a software factory deliver, verify or recover from.
+Use general mechanisms in core so teams can choose their own forge, harness,
+deployment tools and monitoring systems. Support for unrelated workflows is
+incidental. Building a general workflow orchestrator or a daily conversation
+harness is outside Baton's scope.
+
+Production monitoring belongs here when it helps the factory answer the questions
+above. Existing instruments can collect metrics and logs. Baton's role is to connect
+observations to the affected work, show when evidence is missing, and coordinate
+the response the course calls for. An operator should be able to follow a regression
+from the deployed revision back to its ticket, tests and review. This is a direction
+for development; the [investigation design](../../spec/proposals/operational-evidence.md)
+describes proposed reads of the factory record.
 
 ## The problem
 
-Three kinds of actor do the work today, building software first and, more and more, triage,
-research and operations beside it. They differ in exactly the ways that matter:
+Three kinds of actor work together to deliver software:
 
 | | Cost and availability | How far it can be trusted | Predictability |
 |---|---|---|---|
@@ -136,11 +200,9 @@ them itself: immediately.run's courses are Fieldhouse's (the owner, 2026-10-29).
 
 ## Who it is for
 
-Teams of people, agents or both whose work needs one process: software first, on shared
-repositories, and beside it any work that mixes people, tools and agents under rules, such as
-triage, research and operations. They range from a solo developer with a handful of agents to a
-factory of several dozen runners. It also serves the operator, who needs
-to see at a glance what the team is doing and what it needs from a person.
+Software teams range from a solo developer with a handful of agents to a factory of
+several dozen runners. Operators need to see what the team is doing, which changes
+need attention and what evidence supports each decision.
 
 ## What it is not
 

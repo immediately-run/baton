@@ -1,0 +1,26 @@
+---
+title: "Product scope: coordinating a software factory"
+description: "Why production verification belongs in Baton and ordinary design conversations stay in the user's harness."
+---
+
+# Product scope
+
+- **2026-12-30 — Software delivery and production outcomes.**
+  Rules changed: none.
+  The owner: “Baton's tradeoffs are designed to make it particularly suited to
+  orchestrating a software factory.” This supersedes the general orchestration goal
+  in [Baton-created tickets, decision 7](../proposals/baton-born-tickets.md#12-decisions).
+  “Baton's responsibility starts where the ticketing system's ends: implementation
+  of prescribed work.” The [product guidance](../../docs/context/product.mdx)
+  leaves routine design conversations with the harness. No shipped course is retired.
+
+  The owner agreed to keep the original ticket open for bounded operational
+  verification while longer-term evaluation proceeds independently, and said:
+  “I'd like to retain the focused create-pr course and create a larger course which
+  invokes create-pr and then moves on to deployment, verification and monitoring.”
+  The owner agreed to a child ticket for `create-pr`: “The top-level ticket
+  (originating from the ticketing system) may be easily edited (dibber) or may
+  require child tickets to be tracked in baton only (eg: a high-level ticket
+  coming from Linear which invokes the create-pr course).” The
+  [delivery proposal](../proposals/production-delivery.md) separates course
+  ownership from whether the child also appears in the source.

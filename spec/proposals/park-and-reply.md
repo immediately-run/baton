@@ -147,16 +147,15 @@ it will be.
 
 ### 3. Conversation legs
 
-A course may declare a leg **conversational** (`"conversation": true`): a leg that is a dialogue
-with a person — a design discussion, a bug investigation. It parks at the end of every turn of its
-agent's, never runs autonomously, and is resumed either by a runner, with the person's reply, or
-by a person's own session claim ([R-BTN-372](../BATON_SPEC/09-claims.md#sec-9-1)) when the person wants to drive it from their own
-harness. Claude Code cloud sessions already behave this way: an idle session's machine pauses and
-the conversation resumes later. A conversation leg ends by its result like any other leg, for
-example "file the tickets this design needs" or "done".
+A course may declare a leg **conversational** (`"conversation": true`) for a
+specific factory task, such as reproducing a reported failure with the person
+who saw it. The leg parks after each agent turn and never runs autonomously.
+A runner can resume it with the person's reply, or the person can take a
+[session claim](../BATON_SPEC/09-claims.md#sec-9-1) in their own harness.
+The leg ends when it reports its result.
 
-Whether the first version makes conversations tickets at all, or only lists a person's idle Claude
-Code sessions in [the sitting](decision-sitting.md), is an open decision (D4 below).
+The [decision sitting](decision-sitting.md) lists work awaiting a reply. Ordinary
+design conversations stay in the person's harness (D4 below).
 
 ### 4. Rehydration: the executor's part
 
@@ -230,7 +229,7 @@ Needs-you entry.
 | An `implement` leg on bering needs a design choice at 02:00 | raises `interact`; holds its claim and sandbox until `deadline_s`; the claim is taken back and the question is lost | parks (after a few minutes if urgent); holds nothing; the morning's reply resumes the same conversation |
 | A review whose open findings are the owner's | queues `decide` (B-521) | parks with fix, retest and accept as its replies; a tap applies the arrival |
 | The owner wants to talk a review finding through before choosing | not possible in Baton: a person leg takes one option | replies with text; the review leg resumes, answers, and parks again with its replies |
-| A design discussion the owner leaves at 18:00 | a Claude Code session outside Baton | a conversation leg parks; tomorrow's sitting lists it |
+| An unrelated design discussion the owner leaves at 18:00 | the person's harness keeps the session | unchanged; no entry in tomorrow's sitting |
 
 ## Silent failures and the tests that catch them
 
@@ -284,9 +283,8 @@ When adopted, in the same PR as its tickets' spec change:
   Claude Code. Load the opencode transcript into Claude Code as context (lossy); reply through the
   leg's own harness only (text replies, no live discussion outside it); or run conversation legs on
   Claude Code.
-- **D4 — conversations as tickets** from the first version, or list idle Claude Code sessions in the
-  sitting first? Recommended: list them first; make conversations tickets when one must hand work to
-  the factory.
+- **D4 — ordinary conversations: settled by [product scope](../../docs/context/product.mdx#where-baton-starts).**
+  Leave idle sessions with their harness. Bring the prescribed work to Baton when it is ready.
 - **D5 — free-text replies.** Recommended: yes, `text` on every reply; without it an `implement`
   leg's open question ("which API?") has to be cut down to a fixed list.
 - **D6 — the ticket source's question and git answer** ([R-BTN-116](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)'s `url` and `answer:`): keep as

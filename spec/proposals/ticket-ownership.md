@@ -296,10 +296,12 @@ fields?, claim?}`.
   start leg's claim at once — no runner is offered it, so nothing races — and works it with the
   person ([Session claims](#session-claims)).
 
-The first users are a reworked `bug-report` (its first leg `describe-bug`) and `new-feature`, a new
-course (its first leg `specify`): **interactive agent legs**, joinable, with a deadline, which raise
-`interact` when a runner holds them and are worked directly when a person's session does. Both
-declare `"record": "always"`, so the store holds each ticket they start.
+The proposed `bug-report` example starts a bounded investigation of a reported failure.
+Its `describe-bug` leg is joinable, with a deadline, and raises `interact` when a
+runner holds it. With `"record": "always"`, the store holds each ticket it starts.
+The earlier `new-feature` example would have put an ordinary specification discussion
+on a `specify` leg. That discussion stays in the person's harness under the
+[current product scope](../../docs/context/product.mdx#where-baton-starts).
 
 ## Session claims
 

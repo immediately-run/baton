@@ -27,10 +27,19 @@ rely on it.
 | `create-spec` | designs a specification in conversation with the owner, reviews it adversarially, addresses blocking findings in a second conversation, adjudicates what three rounds leave open, merges | converse, review, address, adjudicate, merge | `merged` |
 | `spec-to-tickets` | takes a merged specification a one-sentence request names, decomposes it into child tickets — one per section, each with tests and exit criteria from the spec's words — checks the set against the spec's coverage, and files the children under the request | decompose, check, file | `filed` |
 
+**Choosing a course.** Use `create-pr` when the work you want Baton to coordinate
+ends at the repository. Its merge checks cannot tell you whether the change reached
+production or how it behaved there. The [proposed delivery course](../spec/proposals/production-delivery.md)
+would call `create-pr` and follow the change into production. It is not shipped.
+
+`create-spec`, `draft-ticket` and `spec-to-tickets` remain available. Teams can
+also do that work in their usual harness and bring the resulting tickets to Baton.
+Everyday design discussions need no course or claim.
+
 `create-pr` is the default. It replaced the `pr` course, which an arena scaffolded before
 keeps until it switches. Its operator legs (BATON_SPEC [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6)) are `implement` and `fix`,
 each allowing a person's session claim ([R-BTN-372](../spec/BATON_SPEC/09-claims.md#sec-9-1)), so an `OP` ticket waits for a person only
-there; not built, B-329.
+there.
 
 The default order within a course and arena is [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)'s, an open join request ([R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3)) placed after expedite.
 
