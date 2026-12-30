@@ -95,6 +95,7 @@ export interface TicketShow extends TicketRow {
   resume: { end_reason: string; ended_at: number; branches: string[]; prs: string[] } | null;
   web_url: string | null;
   evidence?: { ref: string; kind: string }[];
+  output_links?: string[];
   allowed: string[];
 }
 

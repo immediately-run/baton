@@ -59,6 +59,9 @@ includes `detail.reported_leg` only if the reporting claim's last run finished.
 `ticket.show` includes `ready_position` for ready tickets, one-based in the repository
 queue before filtering. Its `labels` maps `stations` and `legs` by exact id for
 the current position, report, claim and selection where the course supplies captions.
+Its optional `output_links` contains distinct HTTPS pointers from the ticket's 16
+most recent HTTPS output records, restricted to current ticket pointer reach
+(R-BTN-82). It contains no output values and implies no verification.
 In `leg.runs`, `outcome` is `finished`, `abandoned`, `running` or `null` for an
 unknown result; `end` remains the end reason of the whole claim.
 

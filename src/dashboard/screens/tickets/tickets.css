@@ -346,7 +346,7 @@
   min-height: 24px;
 }
 
-.tp-timeline .tp-timeline > li {
+.tp-timeline > li:not(.tp-single-repeat) .tp-timeline > li {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -362,6 +362,12 @@
   gap: 4px 16px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.tp-timeline > li.tp-single-repeat {
+  display: block;
+  padding: 0;
+  border: 0;
 }
 
 .tp-event-time {

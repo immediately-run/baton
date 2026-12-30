@@ -13,9 +13,12 @@ sequence even after paging and refresh. The CLI accepts `--stream overrides`.
 When the active and queued legs match, show the leg once with its custom
 caption and literal id. Use only a known repository queue position or link
 to that queue. A ticket's source and structured evidence precede the timeline.
-Repeated failures retain individual details, actors and times behind a count
-and time range. A decision or changed cause interrupts the group. A new matching
-failure keeps keyboard focus and the expanded event. Runs show start, end,
+The summary links to recorded HTTPS output pointers within current ticket reach,
+even before history loads; URLs in event messages are not evidence. Adjacent
+unapplied arrivals for the same leg, station and cause retain individual details
+behind a count and time range. Decisions and changed causes interrupt a group.
+The first matching arrival on refresh and additional matches from an earlier
+page preserve the retained event's focus and open disclosure. Runs show start, end,
 duration and outcome separately from the whole claim's end reason.
 
 **Rules:** R-BTN-81, R-BTN-112, R-BTN-113, R-BTN-155

@@ -841,16 +841,17 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   Show the recorded end and time for a closed ticket, with gaps explicit.
 
   By the title, show the ticket source and available structured evidence
-  (hand-off, reported PRs, evidence references and loaded output pointers).
+  (hand-off, reported PRs, evidence references and recorded output links).
   Apply §12.3's link checks, distinguish unavailable links and keep log paths as
   text. Never scan messages for links, ingest ticket bodies or fetch forge data.
   Keep raw records and CLI examples in named disclosures.
 
   Merge the two paged history streams with attempts newest first (R-BTN-81).
-  Group only adjacent repeats of the same kind, leg, outcome and cause. Keep
-  decisions and overrides separate. Give the count and time range, and retain
+  Group only adjacent unapplied arrivals for the same leg, station and cause.
+  Keep run failures, decisions and overrides separate. Give the count and time range, and retain
   individual messages, failures, timestamps, actors, ids and details when expanded.
-  Preserve focus on retained events across refresh. Run rows show start, end,
+  Preserve focus on retained events across refresh and keep expanded events open
+  as their group grows during refresh or paging. Run rows show start, end,
   duration and outcome when known; label the claim's end reason separately.
 
 - **The screens.** `src/core/screens.ts` is the one table of screens: each has an id (`root`,

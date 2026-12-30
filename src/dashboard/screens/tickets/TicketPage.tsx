@@ -10,7 +10,7 @@ import { PostedDecisions } from '../conditions/PostedDecisions';
 import { TICKET_VIEW, TicketControls } from './TicketControls';
 import type { BlocksAnswer, ChildrenAnswer, LegRun, RunsAnswer, TicketShow } from './types';
 import { TicketLabel, TicketLink } from '../../lib/TicketLabel';
-import { duration, outputLinks, Pointers, TicketTimeline, useHistory } from './TicketTimeline';
+import { duration, Pointers, TicketTimeline, useHistory } from './TicketTimeline';
 import { TicketMetadata, TicketStatus } from './TicketStatus';
 import './tickets.css';
 
@@ -107,7 +107,7 @@ function Body({ t, base, repository, blocks, kids }: { t: TicketShow; base: stri
   return (
     <div className="tp-page">
       <PageHeader title={<TicketLabel id={t.ticket_id} title={t.title} />} sub={<Link to={pathOf('repository/tickets', { repository })}>All tickets</Link>} />
-      <TicketStatus ticket={t} repository={repository} blocks={blocks} outputs={outputLinks(history.rows)} />
+      <TicketStatus ticket={t} repository={repository} blocks={blocks} />
       {t.decisions?.length ? <Section title="Waiting for an answer" tone="warn" count={t.decisions.length}>
         <PostedDecisions decisions={t.decisions} repository={repository} view={TICKET_VIEW} />
       </Section> : null}

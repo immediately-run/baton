@@ -7,6 +7,8 @@
 import { offerCapacity } from '../courseMetrics';
 import { BatonError } from '../http';
 import { MISSING_NEXT, NO_LEG_QUEUED } from '../conditions';
+import { pointerAllowed } from '../contractPointers';
+import { pointerReach } from '../contracts';
 import { qualify, repositoryOf, TICKET_ID } from '../validate';
 import type { PostedDependency } from '../ticketRequirement';
 import { sessionCaller, ACTIONS } from '../actions';
@@ -16,6 +18,7 @@ import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, t
 
 /** `?q=` is matched, never interpreted: a bounded substring of an id or a title. */
 const Q_MAX = 200;
+const OUTPUT_LINK_LIMIT = 16;
 
 /** Enrich only the returned rows, not every stranded ticket on the board. */
 function withRestarts(cx: ReadCtx, rows: TicketRow[]): TicketRow[] {
@@ -134,6 +137,13 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const waits = (JSON.parse(deps?.depends_at ?? '[]') as PostedDependency[])
     .filter((d) => !d.leg && 'done' in d && d.done).map((d) => d.ticket);
   const needs = cx.core.blocks.outsideNeeds(id);
+  // S-BTN-465: the summary reads recorded pointers, not history prose or output values.
+  // Recheck current ticket reach: it may have changed since the output was recorded.
+  const outputs = cx.sql<{ uri: string }>(`SELECT uri FROM leg_outputs
+    WHERE ticket_id = ? AND uri GLOB 'https://*'
+    ORDER BY recorded_at DESC, leg, run DESC, name LIMIT ?`, id, OUTPUT_LINK_LIMIT);
+  const reach = outputs.length ? pointerReach(cx.core.store, repo, id) : null;
+  const output_links = reach ? [...new Set(outputs.map(o => o.uri).filter(uri => pointerAllowed(uri, reach)))] : [];
   return {
     ...shown,
     ...(needs.length ? { outside_needs: needs } : {}),
@@ -159,6 +169,7 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       ...(row.protocol_refusals ? { protocol_refusals: row.protocol_refusals } : {}),
     } : {}),
     ...detail,
+    ...(output_links.length ? { output_links } : {}),
     evidence: cx.sql('SELECT ref, kind FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL ORDER BY found_at, ref', id),
     decisions: openDecisions(cx, call.principal, repo, id),
     allowed: allowedOn(cx, call.principal, repo, detail.overrides.hold),

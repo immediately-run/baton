@@ -1,6 +1,7 @@
 // S-BTN-48, both hosts: the core resolves and stores envelopes, not artifact bytes.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { advance, claimItem, course, cutover, endClaim, Git, placed, register, rows, setClock } from '../helpers';
+import { adminSession, advance, claimItem, course, cutover, endClaim, Git, placed, register, rows, sessionCall, setAdminKeys, setClock } from '../helpers';
+import { makeKey } from '../lib/sshKeys';
 
 const schema = 'std:git.commit@1';
 const sha = 'a'.repeat(40);
@@ -25,6 +26,33 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-48 core contracts', () => {
+  it('S-BTN-465: ticket.show exposes the recorded HTTPS output only while it is in reach', async () => {
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setAdminKeys(admin);
+    const cookie = await adminSession(admin);
+    const show = async (id: string) => {
+      const res = await sessionCall(cookie, `/v1/repositories/docs/tickets/${id}`);
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const { secret } = await register('vm-a');
+    const { claim_id } = (await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' })).json;
+    expect((await advance('vm-a', secret, claim_id, { leg: 'plan' })).status).toBe(200);
+    const [{ web_base, github }] = await rows<{ web_base: string; github: string }>(`SELECT web_base, github FROM repositories WHERE id = 'docs'`);
+    const link = `https://${new URL(web_base).host}/${github}/commit/${sha}`;
+    const send = (uri: string) => advance('vm-a', secret, claim_id, {
+      leg: 'apply', reached: 'planned', outputs: [{ name: 'plan', schema, uri, digest: `sha256:${'a'.repeat(64)}` }],
+    });
+    expect((await send('https://unlisted.test/out')).json).toMatchObject({ rule_code: 'output-invalid' });
+    expect(await show('T-1')).not.toHaveProperty('output_links');
+    expect((await send(link)).status).toBe(200);
+    expect(await show('T-1')).toMatchObject({ output_links: [link] });
+    expect(await show('T-2')).not.toHaveProperty('output_links');
+    // Model a changed home host without changing the historical output.
+    await rows(`UPDATE repositories SET web_base = ? WHERE id = 'docs'`, `https://new.test/${github}`);
+    expect(await show('T-1')).not.toHaveProperty('output_links');
+  });
+
   it('stores input-missing before offering the consumer', async () => {
     expect(await rows("SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-2'"))
       .toEqual([{ state: 'waiting', waiting_on: 'input-missing' }]);

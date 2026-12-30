@@ -53,8 +53,9 @@ const READS: Record<string, Route> = {
   [`${BASE}/history`]: { rows: [
     { id: 9, at: NOW - HOUR, kind: 'leg-started', leg: 'leg-b', run: 2, run_id: 'r_01RUN', detail: null, rationale: { ranking: HOSTILE } },
     { id: 8, at: NOW - 2 * HOUR, kind: 'leg-finished', leg: 'leg-a', run: 1, reached: 'station-b', next_leg: 'leg-b', detail: {
-      inputs: [{ name: 'spec', uri: 'git:example-org/docs@abc:spec.md', digest: 'sha256:1111' }],
-      outputs: [{ name: 'result', uri: 'https://github.com/example-org/docs/pull/9' }, { name: 'elsewhere', uri: 'https://evil.example/x' }, { name: 'blob', uri: 's3://bucket/key' }],
+      inputs: [{ name: 'spec', uri: 'git:example-org/docs@abc:spec.md', digest: 'sha256:1111' },
+        { name: 'result', uri: 'https://github.com/example-org/docs/pull/9' },
+        { name: 'elsewhere', uri: 'https://evil.example/x' }, { name: 'blob', uri: 's3://bucket/key' }],
     } },
   ], next_before: 8 },
   [`${BASE}/history?before=8`]: { rows: [{ id: 3, at: NOW - 9 * HOUR, kind: 'position-confirmed', reached: 'station-a', detail: { note: HOSTILE } }] },
@@ -151,26 +152,48 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(status.textContent).toContain('No evidence link available');
   });
 
-  it('groups adjacent equal failures, retaining messages, boundaries, focus and a decision between groups', async () => {
-    const row = (id: number) => ({ id, at: NOW - (10 - id) * HOUR, kind: 'leg-abandoned', leg: 'custom',
-      run_id: `run-${id}`, detail: { end_reason: 'failed', end_detail: `failure ${id}` } });
-    const rows = [row(6), row(5), { ...row(4), kind: 'decision-answered' }, row(3), row(2), { ...row(1), detail: { end_reason: 'other' } }];
-    const { routes } = serve(show({ attempts: [] }), 'administrator', { [`${BASE}/history`]: { rows } });
+  it('S-BTN-465: shows ticket.show output links even before any history is available', async () => {
+    const url = 'https://github.com/example-org/docs/pull/57';
+    serve(show({ resume: null, output_links: [url, 'https://elsewhere.test/no', 'javascript:alert(1)'] }), 'administrator', {
+      [`${BASE}/history`]: { rows: [] },
+    });
+    renderApp('/repositories/docs/tickets/T-1');
+    const status = await screen.findByRole('region', { name: 'Current status' });
+    expect(within(status).getByRole('link', { name: /^Recorded output:/ }).getAttribute('href')).toBe(url);
+    expect(within(status).getAllByRole('link').map(a => a.getAttribute('href')).join(' ')).not.toMatch(/elsewhere|javascript/);
+  });
+
+  it('groups adjacent unapplied arrivals, keeping focus from the first repeat through earlier pages', async () => {
+    const row = (id: number) => ({ id, at: NOW - (10 - id) * HOUR, kind: 'arrival-unapplied', leg: 'custom',
+      detail: { ref: `arrival-${id}`, station: 'draft', why: 'the fact does not leave the current station for that outcome' } });
+    const decision = { id: 4, at: row(4).at, kind: 'decision-answered' };
+    const changed = { ...row(1), detail: { ...row(1).detail, why: 'another cause' } };
+    const { routes } = serve(show({ attempts: [] }), 'administrator', {
+      [`${BASE}/history`]: { rows: [row(6)], next_before: 6 },
+      [`${BASE}/history?before=6`]: { rows: [row(5), decision, row(3), row(2), changed] },
+    });
     const { store } = renderApp('/repositories/docs/tickets/T-1');
     const list = await screen.findByRole('list', { name: 'Ticket events' });
-    expect(list.children).toHaveLength(4);
-    expect(list.children[1].textContent).toContain('Decision answered');
-    expect(list.children[3].textContent).toContain('Reason: other');
-    fireEvent.click(within(list).getByText('Show 2 events through #6'));
-    const event = within(list).getByText('Event details · 5');
+    const event = within(list).getByText('Event details · 6');
+    fireEvent.click(event);
     event.focus();
-    routes[`${BASE}/history`] = { rows: [row(7), ...rows] };
+    routes[`${BASE}/history`] = { rows: [row(7), row(6)], next_before: 6 };
     await act(() => store.refresh());
     expect(document.activeElement).toBe(event);
-    expect(event.closest('ol')?.closest('details')?.open).toBe(true);
-    expect(list.children[0].textContent).toContain('Latest message: failure 7');
-    expect(list.children[0].textContent).toContain('run-5');
-    expect(list.children[0].textContent).toContain('failure 5');
+    expect(event.closest('details')?.open).toBe(true);
+    const repeat = within(list).getByText('Show 2 events through #7').closest('details');
+    expect(repeat?.open).toBe(true);
+    expect(within(list).getByText('Earlier course events are not shown yet.')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier course events' }));
+    expect((await within(list).findByText('Show 3 events through #7')).closest('details')).toBe(repeat);
+    expect(repeat?.open).toBe(true);
+    expect(document.activeElement).toBe(event);
+    expect(within(list).queryByText('Earlier course events are not shown yet.')).toBeNull();
+    expect(list.children).toHaveLength(4);
+    expect(list.children[1].textContent).toContain('Decision answered');
+    expect(list.children[3].textContent).toContain('Reason: another cause');
+    expect(list.children[0].textContent).toContain('arrival-5');
   });
 
   it.each([

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { span, toMs } from '../../lib/format';
 import { ExtLink } from '../../lib/links';
 import { useRead, useReads, type Read } from '../../lib/reads';
@@ -51,7 +51,7 @@ function HistoryEvent({ row, repository }: { row: HistoryRow; repository: string
         : d?.retry_after != null ? 'Retry delayed' : 'Override changed'
     : Object.hasOwn(EVENTS, row.kind) ? EVENTS[row.kind] : null;
   const actor = row.actor ?? d?.actor ?? d?.by;
-  const reason = d?.end_reason ?? d?.hold_reason ?? d?.reason;
+  const reason = d?.end_reason ?? d?.hold_reason ?? d?.reason ?? d?.why;
   return <>
     <div><strong>{label ?? <>Unrecognized event: <Text value={row.kind} /></>}</strong>
       {row.leg ? <> · <Text mono value={row.leg} /></> : null}{row.run != null ? <> · run <Text value={row.run} /></> : null}
@@ -102,19 +102,6 @@ export function useHistory(path: string) {
   };
 }
 
-/** Only explicit output pointers on loaded pages. In particular, never scan a message for URLs. */
-export function outputLinks(rows: HistoryRow[]) {
-  const links: string[] = [];
-  for (const { detail } of rows) {
-    if (!isObj(detail) || !Array.isArray(detail.outputs)) continue;
-    for (const pointer of detail.outputs) {
-      const uri = isObj(pointer) ? pointer.uri : pointer;
-      if (typeof uri === 'string' && uri.startsWith('https://')) links.push(uri);
-    }
-  }
-  return links;
-}
-
 export function duration(start: unknown, end: unknown) {
   const a = toMs(start);
   const b = toMs(end);
@@ -125,17 +112,26 @@ export function duration(start: unknown, end: unknown) {
 // question, decision, unknown kind or missing cause is a boundary, even on a time tie.
 function repetition(row: HistoryRow) {
   const d = isObj(row.detail) ? row.detail : null;
-  if (!['leg-started', 'leg-finished', 'leg-abandoned', 'arrival-unapplied'].includes(row.kind)
-      || d?.omitted || (!row.leg && row.kind !== 'arrival-unapplied') || toMs(row.at) == null) return null;
-  const cause = d?.end_reason ?? d?.reason ?? d?.why;
-  if (!cause && (row.kind === 'leg-abandoned' || row.kind === 'arrival-unapplied')) return null;
-  return JSON.stringify([row.kind, row.leg, row.reached, row.next_leg, cause, d?.outcome, d?.cause, d?.reason, d?.why]);
+  if (row.kind !== 'arrival-unapplied' || !d?.why || d.omitted || toMs(row.at) == null) return null;
+  return JSON.stringify([row.kind, row.leg, d.station, d.why]);
+}
+
+function RepeatDetails({ summary, children }: { summary: string | null; children: ReactNode }) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (summary === null && disclosure.current) disclosure.current.open = true;
+  }, [summary]);
+  return <details ref={disclosure}><summary hidden={summary === null}>{summary}</summary>
+    <ol className="tp-timeline">{children}</ol>
+  </details>;
 }
 
 export function TicketTimeline({ base, history, attempts, repository }: {
   base: string; history: ReturnType<typeof useHistory>; attempts: TicketShow['attempts']; repository: string;
 }) {
   const overrides = useHistory(`${base}/history?stream=overrides`);
+  const previous = useRef(new Map<string, number>());
+  const nextId = useRef(0);
   const events = [
     ...[history, overrides].flatMap((stream, i) => stream.rows.map((row) => ({
       key: `${i}:${row.id}`, at: toMs(row.at), repeat: i === 0 ? repetition(row) : null, row,
@@ -161,6 +157,23 @@ export function TicketTimeline({ base, history, attempts, repository }: {
     if (event.repeat && last?.[0].repeat === event.repeat && !last.at(-1)?.cutoff) last.push(event);
     else groups.push([event]);
   }
+  // Carry a repeat group's identity through overlap, whichever end gained rows.
+  // Keep the singleton in that same structure so its event and disclosure stay mounted.
+  const identities = new Map<string, number>();
+  const used = new Set<number>();
+  let serial = nextId.current;
+  const keyedGroups = groups.map(group => {
+    if (!group[0].repeat) return { group, id: group[0].key };
+    const id = group.map(event => previous.current.get(event.key))
+      .find(key => key !== undefined && !used.has(key)) ?? serial++;
+    used.add(id);
+    for (const event of group) identities.set(event.key, id);
+    return { group, id: `repeat:${id}` };
+  });
+  useLayoutEffect(() => {
+    previous.current = identities;
+    nextId.current = serial;
+  });
   const entry = ({ key, at, body, cutoff }: typeof events[number], grouped = false) => <li key={key}>
     <div className="tp-event-time">{at == null ? 'Time not recorded' : <UtcTime at={at} />}</div>
     <div>{body}{cutoff && !grouped ? <div className="mut">{cutoff}</div> : null}</div>
@@ -169,24 +182,23 @@ export function TicketTimeline({ base, history, attempts, repository }: {
   return <Section title="Timeline" hint="Newest first · recorded events only">
     {history.error ? <ErrorNote error={history.error} what="The course history" /> : null}
     {overrides.error ? <ErrorNote error={overrides.error} what="The override history" /> : null}
-    {events.length ? <ol className="tp-timeline" aria-label="Ticket events">{groups.map(group => {
+    {events.length ? <ol className="tp-timeline" aria-label="Ticket events">{keyedGroups.map(({ group, id }) => {
       const newest = group[0];
       const oldest = group[group.length - 1];
-      if (group.length === 1 || !newest.row) return entry(newest);
+      if (!newest.repeat || !newest.row) return entry(newest);
       const row = newest.row;
       const d = isObj(row.detail) ? row.detail : null;
-      // Appending newer reports on refresh keeps the disclosure and focused event mounted.
-      return <li key={`repeat:${oldest.key}`}>
-        <div className="tp-event-time"><UtcTime at={newest.at} /> back to <UtcTime at={oldest.at} /></div>
+      const repeated = group.length > 1;
+      return <li key={id} className={repeated ? undefined : 'tp-single-repeat'}>
+        <div hidden={!repeated} className="tp-event-time"><UtcTime at={newest.at} /> back to <UtcTime at={oldest.at} /></div>
         <div>
-          <strong>{EVENTS[row.kind]} · {group.length} times</strong> <Text mono value={row.leg ?? ''} />
-          {row.reached ? <> · reached <Text mono value={row.reached} /></> : null}
-          <div><Text value={d?.end_reason ?? d?.reason ?? d?.why ?? ''} /></div>
-          {d?.end_detail != null && <div>Latest message: <Text value={d.end_detail} /></div>}
-          <details><summary>Show {group.length} events through #{row.id}</summary>
-            <ol className="tp-timeline">{group.map(event => entry(event, true))}</ol>
-          </details>
-          {oldest.cutoff && <div className="mut">{oldest.cutoff}</div>}
+          {repeated && <div><strong>{EVENTS[row.kind]} · {group.length} times</strong> <Text mono value={row.leg ?? ''} />
+            <div><Text value={d?.why ?? ''} /></div>
+          </div>}
+          <RepeatDetails summary={repeated ? `Show ${group.length} events through #${row.id}` : null}>
+            {group.map(event => entry(event, repeated))}
+          </RepeatDetails>
+          {repeated && oldest.cutoff && <div className="mut">{oldest.cutoff}</div>}
         </div>
       </li>;
     })}</ol> : !loading && !history.error && !overrides.error ? <Empty>No events recorded in the available history.</Empty> : null}

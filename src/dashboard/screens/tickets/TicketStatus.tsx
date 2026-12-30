@@ -17,7 +17,7 @@ import type { BlocksAnswer, TicketShow } from './types';
 const legName = definitionOf('leg')!.term.toLowerCase();
 const stationName = definitionOf('station')!.term;
 
-function Evidence({ ticket: t, outputs }: { ticket: TicketShow; outputs: string[] }) {
+function Evidence({ ticket: t }: { ticket: TicketShow }) {
   const links = useLinkContext();
   const refs = new Map<string, string>();
   const add = (value: unknown, name: string) => {
@@ -26,7 +26,7 @@ function Evidence({ ticket: t, outputs }: { ticket: TicketShow; outputs: string[
   add(t.station?.handoff_url, 'Hand-off');
   for (const url of t.resume?.prs ?? []) add(url, 'Reported PR');
   for (const item of t.evidence ?? []) add(item.ref, item.kind);
-  for (const url of outputs) add(url, 'Recorded output');
+  for (const url of t.output_links ?? []) add(url, 'Recorded output');
   const available = [...refs].filter(([url]) => safeHref(url, links));
   const link = ([url, name]: [string, string]) => <div key={url}>
     <ExtLink href={url} showHost><Text value={name} />: <Text value={url} /></ExtLink>
@@ -41,7 +41,7 @@ function Evidence({ ticket: t, outputs }: { ticket: TicketShow; outputs: string[
   </>;
 }
 
-export function TicketStatus({ ticket: t, repository, blocks, outputs }: { ticket: TicketShow; repository: string; blocks: Read<BlocksAnswer>; outputs: string[] }) {
+export function TicketStatus({ ticket: t, repository, blocks }: { ticket: TicketShow; repository: string; blocks: Read<BlocksAnswer> }) {
   const now = useClock();
   const links = useLinkContext();
   const states = [t.state, ...(t.reasons ?? [])];
@@ -88,7 +88,7 @@ export function TicketStatus({ ticket: t, repository, blocks, outputs }: { ticke
         ] as const : []),
         ['Ticket source', safeHref(t.web_url, links) ? <ExtLink href={t.web_url} showHost><Text mono value={t.path ?? t.web_url} /></ExtLink>
           : <>Source link unavailable{t.path ? <> · <Text mono value={t.path} /></> : null}</>],
-        ['Evidence', <Evidence ticket={t} outputs={outputs} />],
+        ['Evidence', <Evidence ticket={t} />],
       ]} />
       {!finished ? <div className="tp-reasons">
         {person ? <p><Link to={decision}>View the outstanding decision</Link>{t.decisions?.length ? <> · Asked: <Chips names={t.decisions.map(d => d.asks)} /></> : null}</p> : null}
