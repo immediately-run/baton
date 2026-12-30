@@ -66,7 +66,7 @@ source's. The design below reads a course from a course directory in any reposit
     default branch. The defaults may name `min_cli`, the leg-module version the course's code
     needs: the sync and init refuse a source above the running CLI's version, naming both. A
     runner too old for a leg is kept off it by its protocol capabilities
-    ([protocol skew](protocol-skew.md), part 2), not by `min_cli`.
+    ([R-BTN-133](../BATON_SPEC/08-runners.md#sec-8-4)), not by `min_cli`.
   - **`facts`** in the defaults names what the CLI reads for the station function: `prs`
     (R-BTN-96) and `branches` (git refs); markers are always read.
   - **Every reader goes through the snapshot:** the sync reads `.baton/baton.json` at the commit
