@@ -20,6 +20,11 @@ contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-B
 collects information (the sync, readings, claims) and recommends legs. Nothing else supervises a
 leg's process. One Baton is one tenant (§2).
 
+**Execution.** Arenas on one server have their own policies (R-BTN-188).
+Legs have stateless boundaries (R-BTN-38); the host chooses the executor
+(R-BTN-107). See [what the deployment must enforce](12-security.md#sec-12-8)
+and the [proposed ways to use cloud sessions](../proposals/checks-and-executors.md#sec-2-3).
+
 **Completion.** A course defines its end stations (R-BTN-70). A merge establishes
 neither deployment nor the effect of a change in production. For the distinction
 between delivery, bounded operational verification and longer-term evaluation, see

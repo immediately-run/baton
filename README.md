@@ -17,6 +17,11 @@ record hold whether a person, a script or an agent does the work.
 Baton is open source (Apache-2.0). It runs on Cloudflare or as a local process, works with any git
 forge or a plain git server, and works with any agent you can start from a command line.
 
+One server can coordinate a laptop project and a production service in separate
+arenas. [From one machine to a factory](docs/context/product.mdx#from-one-machine-to-a-factory)
+explains how the same course can use different resources and which guarantees
+depend on the deployment.
+
 The default `create-pr` course takes a change through merge. For a production service,
 you may need to know which revision reached users, whether it stayed healthy and whether
 it solved their problem. [Where a course ends](docs/context/product.mdx#where-a-course-ends)

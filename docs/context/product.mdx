@@ -125,9 +125,9 @@ Baton puts people, tools and agents on one course, under the same leases, rules 
   operator leg in their own session or by joining a runner's run of it, or by answering a person leg, the one way a course
   waits on a person (R-BTN-116). Tools take part through the attestations they write — a check
   run, a build, a provider's remaining quota — and through the legs runners run with them.
-- **Trust that matches the actor.** An attestation counts for what its writer is worth, and the
-  arena's policy says whose count: a review only as a separate read-only run of the exact head, a human gate
-  only by a human-only key. Course history, attestations, the policy, grants and owner bars live
+- **Trust that matches the actor.** The arena's policy says whose attestations count.
+  For example, a team can require a human decision before changing that policy.
+  Course history, attestations, the policy, grants and owner bars live
   in Baton, where no push can write them. Some of it is copied into git for people to read, and
   some of it is in git nowhere. If Baton loses that state, it fails closed: the work is reviewed
   and approved again, never restored from git (the owner, 2026-10-28).
@@ -136,14 +136,13 @@ Baton puts people, tools and agents on one course, under the same leases, rules 
   harness, a linter in place of a review — can be tied to what happened next. Baton makes such
   experiments possible and attributable; running them, and judging when a result is significant,
   is the factory's work, not Baton's.
-- **Scarce resources, scheduled on purpose.** One fenced lease per ticket: a runner claims a ticket
-  and keeps it by heartbeat, a runner that goes silent loses the claim when its lease runs out, and
-  a fence stops a revived one from writing. Capabilities and their seats say who can take what, so
-  no runner finds out after claiming that it could not do the work. *Needs you* lists everything
+- **Scarce resources, scheduled on purpose.** A runner keeps its lease by heartbeat.
+  When it falls silent, expiry and fencing govern when another runner can take over.
+  Declared capabilities and available seats help match runners to work. A declaration
+  can go stale, for instance when a provider exhausts a quota. *Needs you* lists everything
   waiting on a person, so attention goes only where nothing cheaper will do.
-- **Gates protect the lock; the rest is advice.** Baton refuses only what would make cooperating
-  runners collide, or take work they have said they cannot do: a second holder, a missing
-  capability or seat, a barred tag. Everything else it offers in a default order that a runner may override, and every override is logged.
+- **Check eligibility before ranking work.** A runner must pass the gates for a leg.
+  Among eligible choices, Baton's suggested order is advice a runner may override.
 - **A live view.** Workers, claims, timelines, what is ready, what is blocked and what needs a
   person, all on one dashboard, along with the course's own record of how long things take. Advice
   is never older than the last write Baton accepted for the runner reading it. Fleet-wide views
@@ -182,19 +181,46 @@ operation must continue when no agent is connected.
 
 ## From one machine to a factory
 
-Baton scales from one person running a few agents on their own machine to a software factory with
-a threat model of its own. Both ends run the same core. What differs is the arena's
-**policy**: one versioned document, held in Baton and never read from git, that decides who lands
-what, who approves what, and whose attestations count (BATON_SPEC [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8)).
+**Use whatever resources meet the work's requirements.** One Baton server should
+serve all three of these arenas at once. These examples describe the product goal;
+the [executor proposal](../../spec/proposals/checks-and-executors.md#sec-2-3)
+identifies what still needs building.
+
+| Arena | How the same change could run |
+|---|---|
+| Personal project | One laptop runner implements, runs the test command, reviews and merges. If the author reviews its own work, the record identifies a self-review. |
+| Short-lived cloud workspace | An existing Codex or Claude session handles every eligible agent leg. Its runner invokes the required tools and hands off unfinished work when the session ends. |
+| Production service | A different model family reviews the exact change in a fresh context. Tests run in an isolated environment. Only an authorized actor can land it. |
+
+Keep the standard `create-pr` course usable with one runner. A course sets the
+minimum requirements intrinsic to its work. An arena can strengthen them. A
+specialized course that requires independent review keeps that requirement even
+in a personal arena. A team should be able to add stricter execution requirements
+to a standard course without maintaining a fork of its graph.
+
+If a different review model is **required**, wait and explain what is missing
+when its quota runs out. If it is **preferred**, use another eligible reviewer
+and report what actually ran. Reusing an existing checkout or session is an
+optimization. Every leg must still be able to start from its recorded inputs
+and hand-off. A laptop going to sleep must not take the only copy of a decision
+needed by the next leg with it.
+
+Each arena's **policy** is one versioned document held in Baton
+([R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8)). Sharing a server
+does not grant a laptop access to a production arena. Keep the production runner's
+credentials and environment out of reach of less trusted work. The deployment
+has to enforce that separation.
 
 - **The simple end.** The `cooperative` preset and the standard courses: leases, courses and the
   live view, for runners that cooperate. At this end, owner bars and positions are a
   coordination record, not a boundary, and no guarantee is required.
-- **The strict end.** The `protected` and `protected-hardware` presets turn the same state into a
-  boundary, where the deployment keeps repository code out of its runners' reach and gives each
-  leg only credentials confined to its claim; under the default `builtin` executor Baton makes no
-  security promise ([BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8)). Trusted runners (proposed, not built) land only what the policy's attestations allow. Reviews count only
-  as separate `reads_only` runs of the exact head, and human gates are satisfied only by a human-only key or a dashboard session that acts as `human`. A deployment
+- **The strict end.** The `protected` and `protected-hardware` presets describe
+  policy choices. Protection depends on the deployment meeting
+  [BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8), including a fresh
+  environment for every leg. Under `builtin` or an executor that hands work to
+  the session hosting the runner, Baton makes no security promise. The
+  [trusted runner design](../../spec/proposals/security.md) for deciding what
+  lands is proposed. A deployment
   that depends on Baton requires named **guarantees**, such as `control-paths-human`,
   `independent-review`, `tickets-approved` and `human-gates`, and lists them as **floors**. Baton
   then refuses any policy change that would break one of them, and stops the arena while one
@@ -202,9 +228,9 @@ what, who approves what, and whose attestations count (BATON_SPEC [R-BTN-188](..
 - **Everything between.** A preset is a starting point, not a mode: an owner applies one, then
   tunes it knob by knob. No rule reads a preset's name.
 
-The courses Baton ships assume no particular architecture, and they serve the simpler end. A
-factory whose guarantees rest on its own architecture writes the courses that rely on it and keeps
-them itself: immediately.run's courses are Fieldhouse's (the owner, 2026-10-29).
+The courses Baton ships assume no particular architecture. A factory maintains
+its own courses when they depend on its architecture. Fieldhouse maintains
+immediately.run's courses (the owner, 2026-10-29).
 
 ## Who it is for
 

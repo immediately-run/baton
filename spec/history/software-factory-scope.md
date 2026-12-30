@@ -34,3 +34,12 @@ description: "Why production verification belongs in Baton and ordinary design c
   reverted release satisfying a completion prerequisite. The owner agreed to
   “distinguish dependencies on completion from dependencies on a particular
   outcome.” The proposal uses the existing predicates.
+
+- **2026-12-30 — Execution flexibility.** Rules changed: none.
+  The owner wants “the same baton server” to serve both strict arenas and
+  low-stakes work on a laptop, including a cloud Codex or Claude session doing
+  every leg where permitted. The owner agreed that a course can set minimum
+  requirements, an arena can strengthen them and standard `create-pr` should
+  remain usable with one runner. The [executor proposal](../proposals/checks-and-executors.md#sec-2-3)
+  distinguishes session reuse from the fresh environments required for §12.8's
+  security guarantees.
