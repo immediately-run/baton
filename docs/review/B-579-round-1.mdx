@@ -1,0 +1,11 @@
+---
+title: "B-579 review, round 1"
+description: "Rank course-card progress through advancing check outcomes without changing the map."
+---
+
+[Review on #1030](https://github.com/immediately-run/baton/pull/1030#pullrequestreview-6485066076)
+against `174ecd348cf2f0712a3378bb69200a764a18e493`: **changes requested**.
+
+- [Blocking: a short station line can put the end before an intermediate station](https://github.com/immediately-run/baton/pull/1030#discussion_r5037079390).
+  Fixed: the card ranks outcomes that leave a check leg's origin, while the map and its focus panel keep their visual ranks.
+  S-BTN-457 verifies the short line with a course accepted by `validateCourse`.

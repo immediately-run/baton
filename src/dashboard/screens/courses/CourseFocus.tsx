@@ -1,6 +1,6 @@
 // S-BTN-457: the table and inspector use the same pair classification as the map.
-import { placeLegs, stationRanks } from '../../lib/courseMapLayout';
-import { courseParts } from '../../lib/courseParts';
+import { placeLegs } from '../../lib/courseMapLayout';
+import { courseParts, stationRanks } from '../../lib/courseParts';
 import { Text } from '../../lib/Text';
 import { KeyValues } from '../../lib/ui';
 import { legMarks, legWords, type Picked } from './CourseGraph';

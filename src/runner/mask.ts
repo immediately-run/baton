@@ -206,7 +206,7 @@ export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, s
 }
 
 /** The end `detail` a failed leg's claim carries (§9.4, B-256): the last line of the leg's error —
- *  for an agent stub, the agent's own last line of output — masked as the log line is, then made
+ *  for an agent stub, normally its finding and the agent's last stdout line — masked, then made
  *  §10.4 free text (no control characters, none of `< > { }`) of at most 200 characters, its
  *  head kept. Null when nothing is left. Baton stores and shows it and never reads it. */
 export function failureDetail(error: string, secrets: readonly string[]): string | null {
@@ -219,10 +219,10 @@ export function refusalDetail(message: string, secrets: readonly string[]): stri
   return boundedDetail(maskLegOutput(message, secrets));
 }
 
-function boundedDetail(message: string): string | null {
+export function boundedDetail(message: string, max = FAILURE_DETAIL_MAX): string | null {
   const text = message.replace(/[\u0000-\u001f\u007f-\u009f<>{}]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (text === '') return null;
-  return text.length <= FAILURE_DETAIL_MAX ? text : `${text.slice(0, FAILURE_DETAIL_MAX - 1)}…`;
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
 /** §9.4: an end's `detail` is at most 200 characters (src/core/validate.ts `checkEnd`). */

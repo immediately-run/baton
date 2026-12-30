@@ -121,7 +121,8 @@ async function oldRunnersView(now: number) {
 /** Apply the current wire projections to the reference query's rows. */
 async function expectedRoster(now: number) {
   const expected = (await oldRunnersView(now)).map(({ lease_timeout_ms, ...w }) => ({
-    ...w, lease_timeout_s: Math.round(lease_timeout_ms / 1000), ...(w.alive ? {} : { transcript_url: null, last_report: null }),
+    ...w, protocol_capabilities: [], missing_protocol: [],
+    lease_timeout_s: Math.round(lease_timeout_ms / 1000), ...(w.alive ? {} : { transcript_url: null, last_report: null }),
   }));
   return JSON.parse(JSON.stringify(expected, withArena));
 }

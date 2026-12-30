@@ -123,6 +123,28 @@ export const stampedProtocolEntry = (id) => {
   return !optional || entry?.kind === 'ctx' ? entry : undefined;
 };
 export const protocolCapability = ({ kind, name, version }) => `runner:${kind}:${name.replace(/[_.]/g, '-')}.${version}`;
+const messagesByStem = new Map();
+for (const entry of Object.values(PROTOCOL)) {
+  const stem = protocolCapability({ ...entry, version: 1 }).slice(0, -2);
+  const entries = messagesByStem.get(stem) ?? [];
+  entries.push(entry);
+  messagesByStem.set(stem, entries);
+}
+export function protocolCapabilityLabel(capability) {
+  const ref = /^(runner:(?:std|ctx|result|channel):[a-z0-9][a-z0-9-]*)\.([1-9][0-9]*)$/.exec(capability);
+  if (!ref) return undefined;
+  const [, stem, version] = ref;
+  const entries = messagesByStem.get(stem) ?? [];
+  const exact = entries.filter((entry) => String(entry.version) === version);
+  if (exact.length === 1) return exact[0].id;
+  // The ref loses dots and underscores. Reuse a known name for a newer version only
+  // when every manifest entry with that stem agrees on the name.
+  const first = entries[0];
+  if (first && entries.every((entry) => entry.name === first.name && Number(version) > entry.version)) {
+    return `${first.kind}:${first.name}@${version}`;
+  }
+  return `unknown protocol capability ${capability}`;
+}
 export const protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== 'baseline').map(protocolCapability);
 export function runnerProtocolCapabilities(entries = Object.values(PROTOCOL)) {
   const caps = protocolCapabilities(entries);

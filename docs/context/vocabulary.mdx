@@ -15,7 +15,7 @@ For the names people see on screen and how they map to these terms, see the
 **Arena.** What one Baton coordinates as a unit: one **ticket source**; one Baton configuration
 (`.baton/`), kept in a git repository, the arena's **config repository**; everything Baton owns
 about those tickets — where each stands in its course, its history, claims and attestations; and
-the arena's owners, its policy and its grants (and, proposed, its roster and its notifier
+the arena's owners, its policy, its grants and its roster (and, proposed, its notifier
 keys). Its sync tells Baton which tickets its source holds and what git shows of them; where each
 stands is Baton's own record (R-BTN-39). One Baton serves many arenas. What an arena
 covers is its owners' choice (the owner, 2026-11-26). The arena a CLI command acts on is
@@ -213,10 +213,10 @@ session in Spotter, the leg's ACP multiplexer, as that person: `view` on an auto
 `steer` otherwise. The dashboard's Open leg page mints one and Baton records that it did, never
 the token (R-BTN-113, R-BTN-195).
 
-**Operator leg, join request** (specified, not built). An operator leg is a runner leg a person
+**Operator leg, join request.** An operator leg is a runner leg a person
 works, named in its course's `operator_legs` (or its start leg by default): where a course has
 any, the only legs where an `OP` ticket's `human-operator` counts, each open to a session claim
-(R-BTN-121). A join request is an owner's
+(R-BTN-121). A proposed join request is an owner's
 or administrator's ask, from the dashboard, that a runner run a ticket's queued operator leg for
 them to join: advice that puts the leg first after expedite, met by the one claim that serves it,
 and leading its requester to Open leg page (R-BTN-374).
@@ -330,7 +330,8 @@ work, never the lock or the record; how strongly a person must prove an act is t
 separate axis ([human intent](human-intent.mdx)). An agent leg a person joins stays agent-driven.
 Not to be confused with an **autonomous leg**, which never asks for a person (R-BTN-195).
 
-**Person, roster** ([specified, not built](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
+**Person, roster.** [People and forge sign-in](../../spec/BATON_SPEC/11-people.md#sec-11-5)
+are specified; [roster sync and reads](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1) are built.
 A person is the tenant's record of someone, for accountability and notification: their own keys
 and the identities linked to them, a forge account verified by signing in with the forge. A
 person confers no authority; roles stay on keys. An arena's **roster** is the people whose
@@ -340,9 +341,9 @@ arena chooses (`roster.source`); the arena's sync reads it from the forge and po
 says which identity — a key, a roster entry, an MCP credential — gives which power
 ([people](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 
-**Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
-rather than a runner: over MCP with their MCP credential (driver `person`), or from the person's
-CLI (`baton session claim`), which holds the lease and the `pre-push` fence and is no runner. One
+**Session claim** (R-BTN-372). A claim held by a person's own session. An owner can use
+`baton session claim` in a checkout; the CLI holds the lease and installs the `pre-push`
+fence. Member keys and personal MCP credentials are planned. One
 claim like any other, leased, on legs whose course allows sessions; fenced where the CLI holds it;
 a lapsed one is requeued, and its next claimant is told the head the lapsed claim last reported.
 It meets `human-operator`, so a person may work an operator leg in their own session.

@@ -10,8 +10,8 @@
 // agent talking; prose after it is a summary. Neither loses the round. A line whose value word
 // sits mid-line only (`"my verdict: approve"`) is not the answer: the word must open its line,
 // so a stray mention in prose never stands for a verdict nobody gave. With no such line, nothing
-// is found and the stub refuses, naming what it read — the last non-blank line — so a missing or
-// misspelled verdict still fails the leg, and the failure says why.
+// is found and the stub refuses, naming the expected answer. The stub reports what it read
+// separately as masked stdout, so a missing or misspelled verdict still fails with context.
 //
 // `strict` is the reader's old behaviour, kept for the course test kit and its fixtures: the one
 // last non-blank line must be exactly the value word, or the value word and one PR URL after it.
@@ -77,7 +77,7 @@ export function lastLine(out: string): string {
 }
 
 /**
- * The answer `out` gave, or an error naming the leg, the value it wanted and what it read. `pr`
+ * The answer `out` gave, or an error naming the leg and the value it wanted. `pr`
  * is the PR URL the answer's line names; a line that opens with the value word but carries
  * anything but one PR URL after it is its own error, so a typo'd PR never changes the leg's
  * result silently. `ask` names the ask and its values as the stub's caller wrote them.
@@ -91,5 +91,7 @@ export function requireAnswer(out: string, ask: { name: string; values: readonly
   const last = lastLine(out);
   const opened = answerOn(last, ask.values) === null && ask.values.includes(last.split(/\s+/)[0] ?? '');
   if (opened) throw new Error(`the ${leg} agent's last line names no PR URL after its ${ask.name}`);
-  throw new Error(`the ${leg} agent printed no ${ask.name} (${values}) as its last line${last === '' ? ' — its output was empty' : ` — its last line was ${JSON.stringify(last)}`}`);
+  // S-BTN-231: the caller reports the last stdout line separately, after masking it.
+  // Quoting it here would duplicate the line and could change a secret's spelling before masking.
+  throw new Error(`the ${leg} agent printed no ${ask.name} (${values}) as its last line${last === '' ? ' — its output was empty' : ''}`);
 }

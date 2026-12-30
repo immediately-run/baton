@@ -66,7 +66,7 @@ type ContextKey = 'checkout' | 'ticket' | 'leg' | 'run_id' | 'snapshot' | 'signe
   | 'can_interact' | 'reads_only' | 'review_head' | 'review_store' | 'agent_activity' | 'replay' | 'sourced_course' | 'instructions'
   | 'deadline_at' | 'runner_host' | 'inputs' | 'has_decide' | 'source_course_settings' | 'course_sha' | 'fetched_course' | 'graph';
 export function protocolCtx<K extends ContextKey>(leg: string, name: K, ctx: LegWireCtx, optional?: 'fallback'): LegWireCtx[K];
-export function protocolCtx(leg: string, name: 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx): string | undefined;
+export function protocolCtx(leg: string, name: 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx, optional?: 'fallback'): string | undefined;
 export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx, optional?: 'fallback') {
   used(leg, `${optional ? '?' : ''}ctx:${name}@1`);
   if (name === 'claim.station') return ctx.claim?.station;
@@ -98,7 +98,7 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
     get item() { return protocolCtx(leg, 'ticket', ctx); },
     get station() { return protocolCtx(leg, 'claim.station', ctx); },
     get nonce() { return protocolCtx(leg, 'claim.nonce', ctx); },
-    get offeredLeg() { return protocolCtx(leg, 'claim.offered_leg', ctx); },
+    get offeredLeg() { return protocolCtx(leg, 'claim.offered_leg', ctx, 'fallback'); },
     get legName() { return protocolCtx(leg, 'leg', ctx); },
     get runId() { return protocolCtx(leg, 'run_id', ctx, 'fallback'); },
     get pinnedSnapshot() { return protocolCtx(leg, 'snapshot', ctx); },
