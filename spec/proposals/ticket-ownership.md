@@ -304,8 +304,8 @@ declare `"record": "always"`, so the store holds each ticket they start.
 ## Session claims
 
 Placed in BATON_SPEC on 2026-12-08 as [R-BTN-372](../BATON_SPEC/09-claims.md#sec-9-1) (B-327),
-with its gates in §6.6, its fence in R-BTN-26 and its reap in §9.4 and §9.5; the CLI form is
-B-328, the MCP form B-331. One change from this design, by the owner's ruling of 2026-12-08: rule
+with its gates in §6.6, its fence in R-BTN-26 and its reap in §9.4 and §9.5. Owners can
+claim from the CLI (B-328); MCP claims remain proposed (B-331). One change from this design, by the owner's ruling of 2026-12-08: rule
 4 does not bind as written here; a session claim meets `human-operator` and every capability of a
 type declared `"from": "executor"` (R-BTN-121), so a person may work an operator leg.
 

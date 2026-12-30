@@ -1,0 +1,14 @@
+---
+title: "Load test review, round 1"
+description: "Keep large lists of ticket requirements out of the ready row on PR #1046."
+---
+
+The [independent review of #1046](https://github.com/immediately-run/baton/pull/1046#pullrequestreview-6497543902)
+requested changes to `a807327d357e4d3510d1a847fe986fbe8f3258da`.
+
+**SQLite row size.** The review identified a risk in packing a ticket's entire list
+of requirements into the same SQLite value as its other fields. The board validator
+limits each name individually. The shared board and admin read now packs only the
+fixed fields and reads the requirements as separate rows in name order. Each name
+is appended once to its ticket's list. The mixed board test checks populated and
+empty lists on both hosts.
