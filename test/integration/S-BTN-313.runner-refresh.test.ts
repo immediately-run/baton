@@ -18,11 +18,10 @@ import { Runner } from '../../src/runner/runner';
 import { claimItem, course, cutover, ORIGIN, placed, register, rows, setClock, setRepositoryDefaultBranch, syncCall, syncToken, ticket, TOKENS } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 import { expectProtocolContext } from '../lib/protocolContext';
+import { incidentLauncher as historical } from '../lib/historicalPins.mjs';
 
 const settings = '.baton/baton.json';
 const root = resolve(import.meta.dirname, '../..');
-const historical = 'f7a69036ba7e5f2eb4074d336cfcb49329d060c7';
-const hasHistorical = spawnSync('git', ['-C', root, 'cat-file', '-e', `${historical}^{commit}`]).status === 0;
 const localCourse = '.baton/courses/create-pr';
 const gate = `${localCourse}/legs/run-tests.mjs`;
 const graph = { ...relay, legs: { ...relay.legs, build: { ...relay.legs.build, requires: undefined } } };
@@ -176,7 +175,7 @@ it.each(['committed', 'regenerated'] as const)('S-BTN-430 fetches a tag-only pin
   }
 });
 
-it.each(['unmarked bundle', ...(hasHistorical ? ['incident launcher'] : [])])('S-BTN-430 refuses a pinned historical local %s', async (kind) => {
+it.each(['unmarked bundle', 'incident launcher'])('S-BTN-430 refuses a pinned historical local %s', async (kind) => {
   mkdirSync(join(source, localCourse, 'legs'), { recursive: true });
   const courseFile = join(source, localCourse, 'course.json');
   writeFileSync(courseFile, JSON.stringify({ ...graph, test_script: 'old' }));
