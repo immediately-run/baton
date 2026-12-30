@@ -6,19 +6,20 @@ import { seconds } from './types';
 const duration = (ms: number | null) => seconds(ms == null ? null : ms / 1000);
 const hours = (ms: number) => ms > 0 && ms < 360_000 ? '<0.1' : (ms / 3_600_000).toFixed(1);
 
+// The stage and next step are the literal station and leg IDs in station_waits.
 export function StationWaits({ report }: { report: StationWaitReport }) {
   const { routes, observed_since, deliveries } = report;
   const observed = observed_since != null;
   return <details className="course-detail">
-    <summary>Station waits and execution · {deliveries} {deliveries === 1 ? 'ticket' : 'tickets'} finished</summary>
+    <summary>Stage waits and execution · {deliveries} {deliveries === 1 ? 'ticket' : 'tickets'} finished</summary>
     <p className="course-line">{observed ? <>Queue observations from <UtcTime at={observed_since} />.
-      Each hour a ticket spends in a queue adds one ticket-hour. Ready means the next leg is ready and unblocked;
+      Each hour a ticket spends in a queue adds one ticket-hour. Ready means the next step is ready and unblocked;
       intake, runner availability and claim limits still apply. The arrow compares the two halves of the observed period.
       </> : 'No queue observations for this window. '}Runs cover the activity window.</p>
-    <Table label="Queue pressure by station and next leg" rows={routes}
+    <Table label="Queue pressure by stage and next step" rows={routes}
       rowKey={r => JSON.stringify([r.station, r.leg])} empty="No queues or runs observed in this window."
       columns={[
-        { head: 'Station → next leg', rowHeader: true, cell: r => <><Text mono value={r.station} /> → <Text mono value={r.leg} /></> },
+        { head: 'Stage → next step', rowHeader: true, cell: r => <><Text mono value={r.station} /> → <Text mono value={r.leg} /></> },
         { head: 'Ready hours', align: 'right', cell: r => observed ? hours(r.ticket_ms.ready) : '—' },
         { head: 'First → second half', align: 'right', cell: r => observed ? r.ready_halves_ms.map(hours).join(' → ') : '—' },
         { head: 'Other ticket-hours', cell: r => observed ? [

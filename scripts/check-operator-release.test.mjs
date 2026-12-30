@@ -30,7 +30,9 @@ it('S-BTN-97: CI compares an unpublished main push with the event before SHA', (
     packageVersion('0.1.5');
     writeFileSync(cli, source);
     const before = commit('pre-push main');
-    writeFileSync(cli, source.replace("['release-holders'], ['course'", "['release-holders'], ['new-owner-flag', 'course'"));
+    const changed = source.replace("['workflow', 'tag', 'steps'", "['new-owner-flag', 'workflow', 'tag', 'steps'");
+    expect(changed, 'the owner bar fixture must add an option').not.toBe(source);
+    writeFileSync(cli, changed);
     commit('add an owner flag');
     writeFileSync(join(origin, 'README.md'), 'Second commit in the push.\n');
     commit('unrelated follow-up');

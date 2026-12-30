@@ -18,7 +18,7 @@ export function trend(flow: Flow) {
 const series = [
   { key: 'arrivals', label: 'Entered', color: 'var(--warn)' },
   { key: 'departures', label: 'Left queue', color: 'var(--mut)' },
-  { key: 'finished', label: 'Leg finished', color: 'var(--ok)' },
+  { key: 'finished', label: 'Step finished', color: 'var(--ok)' },
 ] as const;
 
 function Chart({ points }: { points: FlowPoint[] }) {
@@ -34,7 +34,7 @@ function Chart({ points }: { points: FlowPoint[] }) {
       <text x="0" y="12">{peak}</text><text x="516" y="12" fill="var(--link)">{maxDepth}</text>
       {[8, 50, 92].map(y => <line key={y} x1="30" x2="510" y1={y} y2={y} stroke="var(--line2)" />)}
       {points.map((p, i) => <g key={p.hour} transform={`translate(${30 + i * 20},0)`}>
-        <title>{utc(p.hour)} · {p.arrivals ?? '—'} entered · {p.departures ?? '—'} left · {p.finished} finished · {p.moved} changed station · depth {p.depth ?? '—'}</title>
+        <title>{utc(p.hour)} · {p.arrivals ?? '—'} entered · {p.departures ?? '—'} left · {p.finished} finished · {p.moved} changed stage · depth {p.depth ?? '—'}</title>
         {series.map((s, j) => {
           const height = 84 * (p[s.key] ?? 0) / peak;
           return <rect key={s.key} x={2 + j * 5} y={92 - height} width="4" height={height} fill={s.color} />;
@@ -68,22 +68,22 @@ export function Throughput({ flows }: { flows: Flow[] }) {
       </select>
     </div>
     <Chart points={flow.points} />
-    <p><strong>{trend(flow)}</strong> · {flow.points.reduce((n, p) => n + p.finished, 0)} leg finishes · {flow.points.reduce((n, p) => n + p.moved, 0)} changed station</p>
-    {flow.routes.length > 0 && <p>Top next legs · {flow.routes.map(r => `${r.runs} to ${r.leg}`).join(' · ')}</p>}
+    <p><strong>{trend(flow)}</strong> · {flow.points.reduce((n, p) => n + p.finished, 0)} step finishes · {flow.points.reduce((n, p) => n + p.moved, 0)} changed stage</p>
+    {flow.routes.length > 0 && <p>Top next steps · {flow.routes.map(r => `${r.runs} to ${r.leg}`).join(' · ')}</p>}
     {known.length < flow.points.length && <p className="mut">Queue entries and exits available for {known.length} of {flow.points.length} hours.</p>}
     <details>
       <summary>Hourly figures · UTC · current hour partial</summary>
-      <p>Left includes claims and reroutes. A finished leg can still route to rework. Next legs come from recorded transitions, including those at the same station.</p>
+      <p>Left includes claims and reroutes. A finished step can still route to rework. Next steps come from recorded transitions, including those at the same stage.</p>
       {known.length < flow.points.length && <p>— means queue history is unavailable.</p>}
       <Table label="Queue changes by hour" rows={[...flow.points].reverse()} rowKey={p => String(p.hour)}
         columns={[
           { head: 'Hour', rowHeader: true, cell: p => <Text value={utcClock(p.hour)} /> },
           ...series.map(s => ({ head: s.label, cell: (p: FlowPoint) => p[s.key] ?? '—' })),
-          { head: 'Changed station', cell: p => p.moved },
+          { head: 'Changed stage', cell: p => p.moved },
           { head: 'Returns', cell: p => p.returns ?? '—' },
           { head: 'Depth', cell: p => p.depth ?? '—' },
         ]} />
     </details>
-    {known.length > 0 && <p>{returns} of {arrivals} arrivals in {known.length} measured hours had run this leg before.</p>}
+    {known.length > 0 && <p>{returns} of {arrivals} arrivals in {known.length} measured hours had run this step before.</p>}
   </section>;
 }

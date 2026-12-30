@@ -161,13 +161,13 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'repo.stats', summary: 'A course’s record on the repository: aggregates and ids over a time window.',
+    id: 'repo.stats', summary: 'A workflow’s record on the repository: aggregates and ids over a time window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/stats' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   {
-    id: 'report.soak', summary: 'Measure interventions, order, course deviations and idle capacity over a UTC window.',
+    id: 'report.soak', summary: 'Measure interventions, order, workflow deviations and idle capacity over a UTC window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/report/soak' },
     callers: REPOSITORY_READERS, input: { type: 'object', properties: {
       since: { type: 'string', description: 'Inclusive RFC 3339 instant; defaults to three days before until.' },
@@ -196,12 +196,12 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'repo.courses', summary: 'The repository’s courses as last accepted: id, version, file, capability types, roles, and a refused newer version.',
+    id: 'repo.courses', summary: 'The repository’s workflows as last accepted: id, version, file, capability types, roles, and a refused newer version.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/courses' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'repo.schemas', summary: 'Schemas of the repository’s registry by id — the standard library’s and the courses’ — each with its view.',
+    id: 'repo.schemas', summary: 'Schemas of the repository’s registry by id — the standard library’s and the workflows’ — each with its view.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/schemas' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { ids: { type: 'string', description: 'Schema ids, comma-separated, at most 50.' } }, required: ['ids'] },
@@ -218,7 +218,7 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: { runner: { type: 'string', const: 'me', description: 'A runner session’s own answer; needs its secret.' } } },
   },
   {
-    id: 'leg.why', summary: 'Why a leg cannot start.',
+    id: 'leg.why', summary: 'Why a step cannot start.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/prerequisites' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { leg: { type: 'string' }, runner: { type: 'string', const: 'me' } } },
@@ -230,16 +230,16 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: {
       before: { type: 'string', description: 'The next_before a page gave.' },
       limit: { type: 'string', description: 'Rows a page, 50 unless given.' },
-      stream: { type: 'string', const: 'overrides', description: 'Read recorded override events instead of course history.' },
+      stream: { type: 'string', const: 'overrides', description: 'Read recorded override events instead of workflow history.' },
     } },
   },
   {
-    id: 'ticket.children', summary: 'The tickets whose parent is the ticket, open and closed, each with its station and whether a block holds it.',
+    id: 'ticket.children', summary: 'The tickets whose parent is the ticket, open and closed, each with its stage and whether a block holds it.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/children' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'leg.runs', summary: 'One leg’s runs of a ticket, with the inputs a replay reads.',
+    id: 'leg.runs', summary: 'One step’s runs of a ticket, with the inputs a replay reads.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/legs/{leg}/runs' },
     callers: OWNER_READERS, input: NONE,
   },
@@ -296,7 +296,7 @@ export const ACTIONS: Action[] = [
     ui: { view: ['repository/runners/{runner}'] },
   },
   {
-    id: 'runner.wind-down', summary: 'Wind down: the runner completes its leg, then exits without claiming again.',
+    id: 'runner.wind-down', summary: 'Wind down: the runner completes its step, then exits without claiming again.',
     effect: 'write', http: { method: 'POST', path: '/v1/runners/{to_runner_id}/messages', match: { kind: 'wind-down' } },
     legacyHttp: [
       { method: 'POST', path: '/v1/admin/messages' },
@@ -318,7 +318,7 @@ export const ACTIONS: Action[] = [
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: {
       hold: { type: 'boolean', const: true },
-      stop_holder: { type: 'boolean', description: 'Also ask the current holder, if any, to release the running leg.' },
+      stop_holder: { type: 'boolean', description: 'Also ask the current holder, if any, to release the running step.' },
       confirm: CONFIRM,
     } },
     ui: { view: ['repository/tickets/{ticket}'] },
@@ -395,7 +395,7 @@ export const ACTIONS: Action[] = [
     callers: [ADMIN, OWNER, SESSION_ADMIN],
     input: { type: 'object', required: ['decision', 'answer'], properties: {
       decision: { type: 'string', const: 'baton.retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
-      station: { type: 'string', description: 'Only tickets at this station.' },
+      station: { type: 'string', description: 'Only tickets at this stage.' },
       since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
       selection: { type: 'object', contextOnly: true, required: ['course', 'leg', 'notice', 'reraised', 'reason', 'tickets'], properties: {
         reraised: { type: 'integer' },
@@ -494,7 +494,7 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'repo.needs-you', summary: 'What waits on a person in the repository: its open conditions by severity then age, its queued person legs with whether the caller may answer, and the listings that are not conditions yet.',
+    id: 'repo.needs-you', summary: 'What waits on a person in the repository: its open conditions by severity then age, its queued person steps with whether the caller may answer, and the listings that are not conditions yet.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/needs-you' },
     callers: REPOSITORY_READERS, input: NONE,
   },
@@ -510,25 +510,25 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'repo.queue-health', summary: 'Aged queued legs, refusal counts by leg and runner, and live runners visible in the repository.',
+    id: 'repo.queue-health', summary: 'Aged queued steps, refusal counts by step and runner, and live runners visible in the repository.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/queue-health' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',
+    id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s step, and a window of its claims here with their activities.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/runners/{runner}' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   // courses: one course and its tickets
   {
-    id: 'course.show', summary: 'One course of the repository: its file, each leg’s queue and state, each station’s resting tickets, its tickets a page at a time, and the window’s runs and stats.',
+    id: 'course.show', summary: 'One workflow of the repository: its file, each step’s queue and state, each stage’s resting tickets, its tickets a page at a time, and the window’s runs and stats.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/courses/{course}' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' },
       until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' },
-      summary: { type: 'string', const: '1', description: 'The course, its legs, stations and stats only: no tickets, no runs.' },
+      summary: { type: 'string', const: '1', description: 'The workflow, its steps, stages and stats only: no tickets, no runs.' },
       cursor: { type: 'string', description: 'The next_cursor a page of tickets gave.' },
     } },
   },
@@ -588,7 +588,7 @@ export const ACTIONS: Action[] = [
   {
     // B-213. The write (`attestation.add`, `POST …/attestations`) is a signed key's alone and
     // has no entry here: no session calls it (R-BTN-57; the owner's session is B-76's).
-    id: 'attestation.list', summary: 'The repository’s attestations — today a person leg’s answers — newest first, with their writers, and the types the caller may write.',
+    id: 'attestation.list', summary: 'The repository’s attestations — today a person step’s answers — newest first, with their writers, and the types the caller may write.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/attestations' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
@@ -601,11 +601,11 @@ export const ACTIONS: Action[] = [
   // legs: a person's way into a running leg's session (B-459)
   {
     // R-BTN-113: open to the callers the session link is disclosed to — owner and administrator
-    // dashboard sessions — and to no key. The dashboard's Open leg page calls it (R-BTN-195).
-    id: 'leg.join', summary: 'Mint a join: a ten-minute token that opens the running leg’s Spotter session as the caller.',
+    // dashboard sessions — and to no key. The dashboard's Open step page calls it (R-BTN-195).
+    id: 'leg.join', summary: 'Mint a join: a ten-minute token that opens the running step’s Spotter session as the caller.',
     effect: 'write', http: { method: 'POST', path: '/v1/ui/claims/{claim}/join' },
     callers: [SESSION_ANY], input: NONE,
-    // No `ui.view`: it is no control. Open leg page calls it on a click, where the read's
+    // No `ui.view`: it is no control. Open step page calls it on a click, where the read's
     // `session_join` says the running leg has a target (the Board, a ticket's page, a runner's card).
     sessionOnly: 'A join names the person a dashboard session signed in as, and R-BTN-113 discloses a leg’s session link to sessions alone.',
   },

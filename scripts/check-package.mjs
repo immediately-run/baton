@@ -11,6 +11,7 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { assertOperatorSurface } from './check-operator-surface.mjs';
+import { checkWorkflowCli } from './check-workflow-cli.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -46,6 +47,7 @@ try {
   // The runner bundle and its leg wrapper load: `run` reaches its credential check (§6.4) and
   // stops there, so nothing contacts a Baton. The environment is cleared of any real credential.
   const env = { PATH: process.env.PATH, HOME: dir };
+  checkWorkflowCli(join(app, 'node_modules', '.bin', 'baton'));
   // S-BTN-97: the same public term as the Runners screen, with no home, key or server.
   const lookup = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['vocabulary', 'show', 'Runners'],
     { cwd: app, env: { ...env, BATON_URL: 'invalid' }, encoding: 'utf8' });
@@ -124,12 +126,12 @@ export function handoff(ctx) { return ctx.ticket; }
       if (!existsSync(join(repo, f))) fail(`the installed \`baton repo init\` wrote no ${f}`);
     }
     if (!readFileSync(join(repo, '.github', 'workflows', 'baton-sync.yml'), 'utf8').includes(`ref: ${build.commit}`)) fail('the sync workflow does not pin the commit the package was built from');
-    if (existsSync(join(repo, '.baton/courses/create-pr'))) fail('the installed init copied a sourced course into the home');
+    if (existsSync(join(repo, '.baton/courses/create-pr'))) fail('the installed init copied a sourced workflow into the home');
     // B-281's `--check`, re-scoped to B-139 (the owner, 2026-11-26): the installed CLI, at the
     // home's pin, finds no home copy beside an entry-only course, and reports one read-only.
     const check = () => spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['repo', 'init', '--check'], { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
     const clean = check();
-    if (clean.status !== 0 || !/1 sourced course holds no home copies/.test(clean.stdout)) fail(`the installed CLI did not check its sourced course:\n${clean.stdout}${clean.stderr}`);
+    if (clean.status !== 0 || !/1 sourced workflow holds no home copies/.test(clean.stdout)) fail(`the installed CLI did not check its sourced workflow:\n${clean.stdout}${clean.stderr}`);
     const copy = join(repo, '.baton', 'courses', 'create-pr', 'legs', 'implement.mjs');
     const edited = 'throw new Error("the check must not execute this");\n';
     mkdirSync(dirname(copy), { recursive: true });
@@ -141,7 +143,7 @@ export function handoff(ctx) { return ctx.ticket; }
     rmSync(join(repo, '.baton', 'courses', 'create-pr'), { recursive: true });
     execFileSync('git', ['-C', repo, 'add', '.baton']);
     execFileSync('git', ['-C', repo, '-c', 'user.name=Package check', '-c', 'user.email=package@example.test', 'commit', '-qm', 'course entry']);
-    const show = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['course', 'show', 'create-pr'], { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+    const show = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['workflow', 'show', 'create-pr'], { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
     if (show.status !== 0 || !['course.json', 'legs/implement.mjs', 'legs/implement.md'].every((name) => show.stdout.includes(`--- ${name} ---`))) {
       fail(`the installed CLI did not show the bundled course: ${show.error ?? show.stderr}\n${show.stdout?.slice(0, 400)}`);
     }
@@ -157,12 +159,12 @@ export function handoff(ctx) { return ctx.ticket; }
     const baton = (args, extraEnv = {}) => execFileSync(join(app, 'node_modules', '.bin', 'baton'), args, { cwd: repo, env: { ...env, ...extraEnv }, encoding: 'utf8', maxBuffer: 64 << 20 });
     // Only the producer's build identity changes; the fixture tree is byte-identical.
     writeFileSync(buildFile, JSON.stringify({ ...build, commit: pin }));
-    baton(['repo', 'init', '--course', 'review-pr']);
+    baton(['repo', 'init', '--workflow', 'review-pr']);
     execFileSync('git', ['-C', repo, 'add', '.baton']);
     execFileSync('git', ['-C', repo, '-c', 'user.name=Package check', '-c', 'user.email=package@example.test', 'commit', '-qm', 'review-pr entry']);
-    const bundled = baton(['course', 'show', 'review-pr']);
+    const bundled = baton(['workflow', 'show', 'review-pr']);
     writeFileSync(buildFile, JSON.stringify(build));
-    const fetched = baton(['course', 'show', 'review-pr'], { GIT_CONFIG_COUNT: '1',
+    const fetched = baton(['workflow', 'show', 'review-pr'], { GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${build.repository.toLowerCase()}.git` });
     if (fetched !== bundled || !['course.json', 'sync.mjs', 'legs/review.mjs', 'legs/review.md'].every((name) => fetched.includes(`--- ${name} ---`))) {
       fail('the installed CLI did not read the same review-pr course from a different build pin');

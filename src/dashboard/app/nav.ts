@@ -9,7 +9,8 @@ export const NAV_LABEL: Record<string, string> = {
   root: 'Repositories',
   'repository/board': 'Overview',
   'repository/tickets': 'Tickets',
-  'repository/courses': 'Courses',
+  // The route and read stay courses; their stations are stages and legs are steps.
+  'repository/courses': 'Workflows',
   'repository/conditions': 'Inbox',
   'repository/queue-health': 'Queue health',
   'repository/runners': 'Runners',

@@ -23,7 +23,7 @@ const guidance = new Map([
   ['parked', 'Confirm the reason for parking with the owner before resuming.'],
   ['scope-exceeded', 'Review the scope finding with an administrator.'],
   ['non-retryable:contract-input', 'Compare the previous output with the input schema. Fix the mismatch before retrying.'],
-  ['non-retryable:contract-output', 'Check the failed output against its schema before running the leg again.'],
+  ['non-retryable:contract-output', 'Check the failed output against its schema before running the step again.'],
   ['non-retryable:capability', 'Check that a live runner has the required capabilities.'],
   ['non-retryable:spec', 'Resolve the specification problem on each ticket before retrying.'],
   ['attempts-exhausted', 'Check what repeated across attempts and whether the last error has cleared.'],
@@ -32,7 +32,7 @@ const guidance = new Map([
 export function IntakeOverview({ repository }: { repository: string }) {
   const read = useRead<{ courses: { id: string; intake: string; queues: { leg: string; depth: number; max_queue: number | null }[] }[] }>(
     `/v1/repositories/${encodeURIComponent(repository)}/courses`);
-  if (read.error) return <p className="mut">Course intake status unavailable.</p>;
+  if (read.error) return <p className="mut">Workflow intake status unavailable.</p>;
   return read.data?.courses?.filter(c => c.intake === 'closed').map(c => {
     const to = pathOrNull('repository/courses/{course}', { repository, course: c.id });
     return <div key={c.id} className="recovery">
@@ -62,7 +62,7 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
   return <details>
     <summary><strong>{group.count}</strong> · <Text value={reasons.get(group.reason) ?? group.reason} /> · oldest <RelTime at={group.oldest} /></summary>
     <p>{guidance.get(group.reason) ?? 'Compare the last attempts. A shared reason can have several causes. Verify the fix on each ticket.'}</p>
-    {!manual && different > 0 && <p>For {different} shown here, the last attempt was on a different leg. Check that leg’s history first.</p>}
+    {!manual && different > 0 && <p>For {different} shown here, the last attempt was on a different step. Check that step’s history first.</p>}
     {eligible.length > 1 && <label><input type="checkbox" checked={tickets.length === eligible.length}
       onChange={e => setPicked(e.target.checked ? eligible.map(t => t.condition_id) : [])} /> Select all {eligible.length} visible retry decisions</label>}
     <ul>{group.examples?.map(h => {
@@ -71,7 +71,7 @@ function Holds({ repository, course, leg, notice, group, onResult }: {
         {canSelect && h.decision != null && <input aria-label={`Select ${h.ticket_id}`} type="checkbox" checked={picked.includes(h.decision)}
           onChange={e => setPicked(e.target.checked ? [...picked, h.decision!] : picked.filter(id => id !== h.decision))} />}
         <TicketLink repository={repository} id={h.ticket_id} />
-        {h.last_leg && <> · last leg <Text mono value={h.last_leg} /></>}
+        {h.last_leg && <> · last step <Text mono value={h.last_leg} /></>}
         {h.last_end && <> · <Text value={h.last_end} /></>}
         {decision ? <> · <Link to={decision}>Review decision</Link></> : !manual && <> · No open decision. Review the hold on the ticket.</>}
         {h.detail && <div className="mut"><Text value={h.detail} /></div>}
@@ -148,22 +148,22 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
       : 'Intake open · check affected work'}</h3>
     {closed && !feedback && <p>Existing work and expedited tickets can continue. Offers resume automatically when every queue is within its limit.</p>}
     {stations.length > 0 && <>
-      <p>Check work leaving these stations first. A paused station defers new work targeting it, including expedited and direct claims. Running work still counts until it moves.</p>
+      <p>Check work leaving these stages first. A paused stage defers new work targeting it, including expedited and direct claims. Running work still counts until it moves.</p>
       {stations.map(s => <p key={s.station}><Text mono value={s.station} /> · {s.occupancy} admitted · pauses at {s.high_watermark} · resumes at {s.low_watermark}
         {s.occupancy != null && s.low_watermark != null && <> · <strong>{s.occupancy - s.low_watermark} fewer needed</strong></>}</p>)}
       {board && <Link to={board}>Inspect running work</Link>}
     </>}
     {course.entries?.filter(e => e.paused.length).map(e => <p key={e.leg}><Text mono value={e.leg} /> · {e.pending} pending · paused by <Text value={e.paused.join(', ')} /></p>)}
-    {course.detection_incomplete && <p>Deadlock check incomplete. Review ticket prerequisites and station occupancy.</p>}
+    {course.detection_incomplete && <p>Deadlock check incomplete. Review ticket prerequisites and stage occupancy.</p>}
     {course.deadlocks?.map(g => <p key={g.tickets.join(',')}>Deadlock · {g.tickets.length} tickets
       {g.stations.length > 0 && <> · waiting on <Text value={g.stations.join(', ')} /></>}. {g.recovery
-      ? <>Check <TicketLink repository={repository} id={g.recovery} /> first. Baton allows this ticket past the station pause; other checks still apply.</>
-      : <>Possible owner action needed. Check for a station still draining, then inspect prerequisites.</>}
+      ? <>Check <TicketLink repository={repository} id={g.recovery} /> first. Baton allows this ticket past the stage pause; other checks still apply.</>
+      : <>Possible owner action needed. Check for a stage still draining, then inspect prerequisites.</>}
       {' '}{g.tickets.filter(id => id !== g.recovery).map(id => <span key={id}><TicketLink repository={repository} id={id} /> </span>)}</p>)}
     {full.map(l => <p key={l.leg}><Text mono value={l.leg} /> · {l.slots_held} of {l.max_concurrency} slots in use. Check current assignments before starting more work.</p>)}
     {result && <div role="status">{result}</div>}
     {closed && !feedback && !over.length && <p>Queue details unavailable. {health && <Link to={health}>Check queue health</Link>}</p>}
-    {feedback && over.length > 0 && <p>Queue warnings are separate from intake. Station watermarks control admissions on this course.</p>}
+    {feedback && over.length > 0 && <p>Queue warnings are separate from intake. Stage watermarks control admissions on this workflow.</p>}
     {over.map(({ leg, from, state, queue: { depth, max_queue: limit, recovery: r } }) => limit == null ? null :
       <div key={leg} className="recovery-queue">
         <div className="recovery-counts">
@@ -186,12 +186,12 @@ export function RecoveryPlan({ repository, course, compact = false, stale, fold 
       <Investigation recovery={queue.recovery!} course={course.course.id} leg={leg} repository={repository} />
     </div>)}
     {stalled > 0 && <div>
-      <strong>{stalled} stalled on this course.</strong>{' '}
+      <strong>{stalled} stalled on this workflow.</strong>{' '}
       {sharedHost && <>All report the same host, <Text mono value={runs[0].hostname} />. Check its health first. </>}
       Check runner activity and external waits before retrying.{' '}
       {board && <Link to={board}>Inspect running work</Link>}
       {!compact && <ul>{runs.map(run => <li key={run.claim_id}>
-        <TicketLink repository={repository} id={run.ticket_id} /> · <Text value={run.leg ?? 'no active leg'} /> on <Text value={run.hostname} />
+        <TicketLink repository={repository} id={run.ticket_id} /> · <Text value={run.leg ?? 'no active step'} /> on <Text value={run.hostname} />
       </li>)}</ul>}
       {!compact && stalled > runs.length && <p>Showing {runs.length} of {stalled} stalled claims.</p>}
     </div>}

@@ -192,7 +192,7 @@ it.runIf(process.env.BATON_E2B_CUSTODY).each(['granted', 'revoked'])('B-653: pac
     tree: bundleDigest(dirname(target)), executor: `pinned:${bundle}@sha256:${bundleDigest(bundle)}`,
     cli: true, protocol: 1, schema: 2, format: 1, retained: [head],
     argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--session', session,
-      '--url', origin, '--course-commit', head!, '--beat-every-ms', '500', '--lease-timeout-s', '11400'] };
+      '--url', origin, '--workflow-commit', head!, '--beat-every-ms', '500', '--lease-timeout-s', '11400'] };
   writeFileSync(join(root, 'idle/approvals.json'), JSON.stringify({ initial: target, builds: [build] }), { mode: 0o600 });
   const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir, BATON_TOKEN: TOKENS['vm-a'],
     E2B_LEG_SECRETS: providerConfig, BATON_RUN_TESTS_TIMEOUT_S: '5400', HOST_ONLY: 'private' };
@@ -298,7 +298,7 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with tw
   const build = { sha256: createHash('sha256').update(readFileSync(initial)).digest('hex'),
     executor: `pinned:${bundleDir}@sha256:${bundleDigest(bundleDir)}`, cli: true, protocol: 1, schema: 2, format: 1,
     retained: [originalPin, nextPin], argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--url', origin,
-      '--course-commit', originalPin, '--concurrency', '4', '--beat-every-ms', '500'] };
+      '--workflow-commit', originalPin, '--concurrency', '4', '--beat-every-ms', '500'] };
   const approvals = new Map([initial, target, broken].map((path) => [path, { ...build,
     sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
     argv: build.argv.map((v) => path === target && v === originalPin ? nextPin : v) }]));

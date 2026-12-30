@@ -52,4 +52,4 @@ What you will see of it:
   leg without a marker; a timeout produces no marker. Excess output is red.
 
 For custom logic beyond selecting the command, override the run function with
-`npx baton repo init --course create-pr --override run-tests`.
+`npx baton repo init --workflow create-pr --override run-tests`.

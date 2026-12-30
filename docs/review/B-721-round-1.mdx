@@ -1,0 +1,13 @@
+---
+title: B-721 review round 1
+description: Addressed three blockers and one help formatting nit in the workflow CLI cutover.
+---
+
+- Reviewed head: `7d5681e156f0cf5d2d8960286ce0e97605ffdc4a`.
+- Forge review: [PR #1109, round 1](https://github.com/immediately-run/baton/pull/1109#pullrequestreview-6544944281).
+- Verdict: changes requested. All four findings addressed for the next round.
+
+1. [Blocking: mixed-version supervised handoff](https://github.com/immediately-run/baton/pull/1109#discussion_r5085876143). Documented the drain-and-restart cutover and rollback, including the persisted controller target, and updated the argv example. Live handoff checks remain unchanged.
+2. [Blocking: help bypassed retired flags](https://github.com/immediately-run/baton/pull/1109#discussion_r5085876151). Runner and request help now waits for the argument scan. Installed CLI fixtures exercise refusal and distinguish flag positions from values and request text.
+3. [Blocking: initialization coverage](https://github.com/immediately-run/baton/pull/1109#discussion_r5085876162). The installed CLI test checks each step file as it is created by its own invocation.
+4. [Nit: runner options alignment](https://github.com/immediately-run/baton/pull/1109#discussion_r5085876173). Aligned help descriptions.

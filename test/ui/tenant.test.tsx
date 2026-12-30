@@ -272,7 +272,7 @@ describe('the tenant screens, part two (B-215)', () => {
     expect(needs.querySelector('.count')?.textContent).toBe('2');
     const bands = [...needs.querySelectorAll('.band-warn')].map((b) => b.textContent);
     expect(bands[0]).toContain(`Runner vm-a / ${HOSTILE} runs client 0.9.0, below the recommended 1.4.0`);
-    expect(bands[1]).toContain(`Runner ${HOSTILE} / s-7 declares no course`);
+    expect(bands[1]).toContain(`Runner ${HOSTILE} / s-7 declares no workflow`);
     // The hostile values are text: no element of theirs exists.
     expect(needs.querySelector('img, script')).toBeNull();
     expectNoControl(container);
@@ -300,7 +300,7 @@ describe('the tenant screens, part two (B-215)', () => {
     expect(rows[1][3]).toBe('2026-11-20 23:00 UTC');
     expect(rows[2][0]).toContain(HOSTILE);
     expect(cliLines(container)).toEqual([COMMANDS.open.line]);
-    expect(screen.getByText(/not runner sessions or links to a running leg/)).toBeDefined();
+    expect(screen.getByText(/not runner sessions or links to a running step/)).toBeDefined();
     expect(screen.getByText(/there is no command that revokes one session/)).toBeDefined();
     const note = screen.getByText(/last use and its client’s address are not recorded yet/).closest('.band') as HTMLElement;
     expect(within(note).getByText('B-76')).toBeDefined();

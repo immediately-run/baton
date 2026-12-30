@@ -963,12 +963,12 @@ export class Sidecar {
     try {
       needs = await this.o.legNeeds(courses);
     } catch (e) {
-      this.o.log(`baton: the course's leg needs could not be read (${msg(e)})`);
+      this.o.log(`baton: could not read the workflow’s step requirements (${msg(e)})`);
       return;
     }
     const short = [...new Set(needs)].filter((n) => !held.has(n));
     if (!short.length) return;
-    this.o.log(`baton: this runner declared ${declared}, which lacks ${short.join(', ')} — a leg requiring it refuses rule 4 (missing-capability), so this runner can never claim one: declare what the machine holds (--capabilities) within what the owner granted`);
+    this.o.log(`baton: this runner declared ${declared}, which lacks ${short.join(', ')} — a step requiring it refuses rule 4 (missing-capability), so this runner can never claim one: declare what the machine holds (--capabilities) within what the owner granted`);
   }
 
   private loseLease(because: string): void {
@@ -989,7 +989,7 @@ export class Sidecar {
    *  and the next beat reports its fence. The runner's lease and its other claims run on. */
   private loseClaim(x: HeartbeatClaim): void {
     const id = x.heartbeatLeg?.claimId ?? x.claimId;
-    this.o.log(`baton: Baton no longer lists claim ${id ?? '?'} on ${x.heartbeatLeg?.ticket ?? x.ticket} — its leg stops at once, no hand-off; this runner's other claims run on (R-BTN-6)`);
+    this.o.log(`baton: Baton no longer lists claim ${id ?? '?'} on ${x.heartbeatLeg?.ticket ?? x.ticket} — its step stops at once, no hand-off; this runner's other claims run on (R-BTN-6)`);
     if (id != null && !this.fences.includes(id)) this.fences.push(id);
     x.fence();
   }

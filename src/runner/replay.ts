@@ -1,8 +1,8 @@
-// replay.ts — `baton leg replay`'s entry (BATON_SPEC §9.8 R-BTN-84; B-190): re-run one recorded
+// replay.ts — `baton step replay`'s entry (BATON_SPEC §9.8 R-BTN-84; B-190): re-run one recorded
 // leg run on a runner, without a claim and writing nothing to Baton. What it does, in the order
 // the rule states it:
 //
-//   baton leg replay <ticket> <leg> [--run <n> | --run-id <id>] [--against <sha>] [--accept-moved]
+//   baton step replay <ticket> <step> [--run <n> | --run-id <id>] [--against <sha>] [--accept-moved]
 //                    [--home <dir>] [--url <url>] [-i KEY] [--env NAME]… [--report <file>]
 //                    [--executor <source>] [--timeout-s <s>]
 //
@@ -60,14 +60,14 @@ const QUALIFIED = /^([A-Za-z0-9][A-Za-z0-9._-]{0,63}):([A-Za-z0-9][A-Za-z0-9._-]
 /** A course id, as the spec's grammar takes it (§12.3). */
 const LEG_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
-export const REPLAY_USAGE = `baton leg replay <repository>:<ticket> <leg> [--run <n> | --run-id <id>] [--against <sha>]
+export const REPLAY_USAGE = `baton step replay <repository>:<ticket> <step> [--run <n> | --run-id <id>] [--against <sha>]
                 [--accept-moved] [--home <dir>] [--url <url>] [-i KEY] [--env NAME]…
                 [--report <file>] [--executor <source>] [--timeout-s <seconds>]
-  re-run one recorded leg run without a claim; nothing is written to Baton (R-BTN-84). The run
+  re-run one recorded step run without a claim; nothing is written to Baton (R-BTN-84). The run
   is read with an owner's or administrator's key (-i KEY, else BATON_KEY_FILE). --home is the checkout
-  whose git holds the course's scripts and the ticket's code (default: $BATON_HOME, else .);
+  whose git holds the workflow's scripts and the ticket's code (default: $BATON_HOME, else .);
   --env names one more variable the replay environment keeps (a model provider's key), beside
-  PATH, LANG, TZ, TERM and an isolated HOME — nothing else of the runner's own reaches the leg.`;
+  PATH, LANG, TZ, TERM and an isolated HOME — nothing else of the runner's own reaches the step.`;
 
 export interface ReplayArgs {
   repository: string;
@@ -132,14 +132,14 @@ export function parseReplayArgs(argv: string[], env: NodeJS.ProcessEnv = process
       if (!Number.isInteger(v) || v < 1) throw new Error('--timeout-s must be a positive number of seconds');
       out.timeoutS = v;
     } else if (a === '--help' || a === '-h') throw new Error(REPLAY_USAGE);
-    else if (a.startsWith('-')) throw new Error(`${a} is not a flag of \`baton leg replay\` (see --help)`);
+    else if (a.startsWith('-')) throw new Error(`${a} is not a flag of \`baton step replay\` (see --help)`);
     else positional.push(a);
   }
   if (out.run != null && out.runId != null) throw new Error('--run and --run-id name one run; give one');
   const q = QUALIFIED.exec(positional[0] ?? '');
   if (!q) throw new Error('the ticket is <repository>:<id>');
-  if (positional.length !== 2) throw new Error('baton leg replay takes <repository>:<ticket> <leg>');
-  if (!LEG_ID.test(positional[1])) throw new Error('the leg is a leg id of the ticket\'s course');
+  if (positional.length !== 2) throw new Error('baton step replay takes <repository>:<ticket> <step>');
+  if (!LEG_ID.test(positional[1])) throw new Error('the step is a step id of the ticket\'s workflow');
   const key = requireIdentityFile(out.key, 'an owner or administrator key file', env);
   return { repository: q[1], ticket: q[2], leg: positional[1], ...out, key, envNames: [...new Set(out.envNames)] };
 }
@@ -258,7 +258,7 @@ export interface ReplayIo {
   fetch?: (home: string, branch: string, ref: string) => void;
 }
 
-/** `baton leg replay`'s entry: everything below `parseReplayArgs`, returning the process's exit
+/** `baton step replay`'s entry: everything below `parseReplayArgs`, returning the process's exit
  *  code — 0 the replay ran, 1 the replay was refused before the leg ran (no run, off-branch, an
  *  unsafe leg, a moved ticket, a tampered input) or the leg ran and failed, 2 a usage error
  *  (thrown, as the CLI prints it). The report is written either way, masked. */
@@ -473,7 +473,7 @@ async function readRuns(a: ReplayArgs, io: ReplayIo): Promise<RunsRead> {
   const transport = io.transport ?? ((req) => fetch(req));
   const res = await transport(new Request(target, { method: 'GET', headers, redirect: bearer ? 'error' : 'follow', signal: AbortSignal.timeout(30_000) }));
   const json = await res.json().catch(() => null) as (Partial<RunsRead> & { message?: string }) | null;
-  if (!res.ok) throw new Error(`reading the leg's runs failed (${res.status}: ${json?.message ?? 'no message'}) — the key must be an owner's or an administrator's (§14)`);
+  if (!res.ok) throw new Error(`reading the step's runs failed (${res.status}: ${json?.message ?? 'no message'}) — the key must be an owner's or an administrator's (§14)`);
   return { runs: json?.runs ?? [], default_branch: json?.default_branch, pointer_reach: json?.pointer_reach, home_path: json?.home_path };
 }
 
@@ -486,7 +486,7 @@ function courseAt(home: string, sha: string): string {
   const parsed = JSON.parse(file) as { courses?: { id?: unknown }[] };
   const ids = (parsed.courses ?? []).map((c) => c.id).filter((id): id is string => typeof id === 'string');
   if (ids.length === 1) return ids[0];
-  throw new Error(`the snapshot names ${ids.length} courses (${ids.join(', ') || 'none'}) — the run's record names which (§14), and does not here`);
+  throw new Error(`the snapshot names ${ids.length} workflows (${ids.join(', ') || 'none'}) — the run's record names which (§14), and does not here`);
 }
 
 /** Read the ticket as the run read it: the source at the RECORDED snapshot (else the CLI's

@@ -47,7 +47,7 @@ describe('B-98 round 4: the fixes reach the real command', () => {
     try {
       // Opens with `#`, so it must be quoted; carries a backslash, which a JSON escape would double.
       const said = '#4 then C:\\dir\\sub must stay literal';
-      expect((await run(dir, ['--course', 'create-spec', said])).code).toBe(0);
+      expect((await run(dir, ['--workflow', 'create-spec', said])).code).toBe(0);
       const text = git(origin, 'show', 'main:tickets/B-1.mdx');
       expect(text).toContain('description: "');
       expect(text).not.toContain('\\\\\\\\');
@@ -66,7 +66,7 @@ describe('B-98 round 4: the fixes reach the real command', () => {
       git(dir, 'add', '-A');
       git(dir, 'commit', '-q', '-m', 'no courses');
       git(dir, 'push', '-q', 'origin', 'main');
-      const r = await run(dir, ['--course', 'create-spec', 'A sentence.']);
+      const r = await run(dir, ['--workflow', 'create-spec', 'A sentence.']);
       expect(r.threw).toMatch(/^origin\/main: /);
       expect(r.threw).not.toMatch(/\/tmp\//);
     } finally {
@@ -78,7 +78,7 @@ describe('B-98 round 4: the fixes reach the real command', () => {
     const { dir, origin } = repo();
     try {
       // The order the help line shows: the sentence after --, the flag before it.
-      const r = await run(dir, ['--course', 'create-spec', '--', '-v flag means verbose here']);
+      const r = await run(dir, ['--workflow', 'create-spec', '--', '-v flag means verbose here']);
       expect(r.threw).toBeUndefined();
       expect(r.code).toBe(0);
       expect(parseFrontmatter(git(origin, 'show', 'main:tickets/B-1.mdx'))!.title).toContain('-v flag means verbose here');

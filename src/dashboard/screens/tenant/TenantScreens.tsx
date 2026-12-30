@@ -82,7 +82,7 @@ export function RegistryScreen(_props: ScreenProps) {
                     { head: 'Weight', cell: (r) => <Text value={r.weight} /> },
                     { head: 'Head', cell: (r) => (r.head?.sha ? <><Text mono value={shortSha(r.head.sha)} /> · <RelTime at={r.head.received_at} /></> : <span className="mut nw">no board yet</span>) },
                     { head: 'Mode', cell: (r) => <Text mono value={modeOf(r.mode)} /> },
-                    { head: 'Courses', cell: (r) => <Chips values={listOf<{ id: string }>(r.courses).map((c) => c.id)} /> },
+                    { head: 'Workflows', cell: (r) => <Chips values={listOf<{ id: string }>(r.courses).map((c) => c.id)} /> },
                     { head: 'Sync keys', cell: (r) => <SyncKeys keys={listOf<{ fingerprint: string; role?: string }>(r.sync_keys)} /> },
                     { head: 'CI identity', cell: (r) => (r.ci_identity == null ? <span className="mut">none</span> : <Text mono value={(r.ci_identity as { kind?: unknown }).kind ?? r.ci_identity} />) },
                   ]}
@@ -292,7 +292,7 @@ export function CapacitiesScreen(_props: ScreenProps) {
   const read = useRead<CapacitiesAnswer>('/v1/admin/capacities');
   return (
     <>
-      <PageHeader title="Capacities" sub="Enforced concurrency limits shared across repositories. Each claim running a leg that requires a capped capability holds one seat. Baton refuses a new claim or advance that needs a seat when none is free." />
+      <PageHeader title="Capacities" sub="Enforced concurrency limits shared across repositories. Each claim running a step that requires a capped capability holds one seat. Baton refuses a new claim or advance that needs a seat when none is free." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<Capacity>(data.capacities);
@@ -450,7 +450,7 @@ export function StateScreen(_props: ScreenProps) {
                     ))}
                     {noCourse.map((w, i) => (
                       <Band tone="warn" key={`course-${i}`}>
-                        <p><strong>Runner <Text mono value={w.hostname} /> / <Text mono value={w.session_name} /></strong> declares no course: restart it from a pulled checkout.</p>
+                        <p><strong>Runner <Text mono value={w.hostname} /> / <Text mono value={w.session_name} /></strong> declares no workflow: restart it from a pulled checkout.</p>
                       </Band>
                     ))}
                   </>
@@ -502,7 +502,7 @@ export function SessionsScreen(_props: ScreenProps) {
   const read = useRead<SessionsAnswer>('/v1/admin/sessions');
   return (
     <>
-      <PageHeader title="Sessions" sub="Active dashboard sign-ins, not runner sessions or links to a running leg. A sign-in carries the role of the key it was opened for and lasts at most 12 hours." />
+      <PageHeader title="Sessions" sub="Active dashboard sign-ins, not runner sessions or links to a running step. A sign-in carries the role of the key it was opened for and lasts at most 12 hours." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<Session>(data.sessions);

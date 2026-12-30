@@ -115,7 +115,7 @@ it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the c
   vi.stubEnv('BATON_TOKEN', TOKENS['vm-a']);
   vi.stubEnv('HOME', dir);
   const work = runMain(['--home', home, '--hostname', 'vm-a', '--repository', 'docs', '--session', 's426', '--url', ORIGIN,
-    ...(mode === 'branch' ? ['--follow-course-branch'] : mode === 'explicit pin' ? ['--course-commit', a] : [])], {
+    ...(mode === 'branch' ? ['--follow-workflow-branch'] : mode === 'explicit pin' ? ['--workflow-commit', a] : [])], {
     cliFile: join(cli, 'baton.mjs'), log, transport: hostCall,
   });
   try {
@@ -132,7 +132,7 @@ it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the c
       expect(ctx).toMatchObject({ course_sha: a, course: 'relay' });
       expectProtocolContext(ctx, 'claim');
       expect(await rows('SELECT version FROM runner_courses')).toEqual([{ version: 1 }]);
-      expect(lines).toContain(`baton: course pin: relay ${a}; CLI ${mode === 'explicit pin' ? start : a}`);
+      expect(lines).toContain(`baton: workflow pin: relay ${a}; CLI ${mode === 'explicit pin' ? start : a}`);
     }
   } finally {
     const drain = process.listeners('SIGTERM').find((handler) => !handlers.has(handler)) as ((s: NodeJS.Signals) => void) | undefined;
@@ -222,7 +222,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     }
     expect(await r.runOnce()).toMatchObject({ ticket: 'docs:T-2', end_reason: 'suspended:built' });
     expect(await rows('SELECT version FROM runner_courses WHERE course_id = ? ORDER BY version', 'relay')).toEqual([{ version: 1 }, { version: 2 }]);
-    expect(lines).toContain('baton: course relay now version 2 (was 1)');
+    expect(lines).toContain('baton: workflow relay now version 2 (was 1)');
   }, 30_000);
 
   it.each(['{"courses":[]}', '{"skills_version":2}'])('refreshes after a claim fast-forward and omits a removed selected course (%s)', async (replacement) => {
@@ -246,8 +246,8 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(await r.runOnce()).toBeNull();
     expect(await rows('SELECT version FROM runner_courses')).toEqual([]);
     expect(await courseReader(home, 'docs')()).toEqual([]);
-    await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
-    await expect(courseReader(home, 'docs', 'realy')()).rejects.toThrow('--course realy: the home checkout declares');
+    await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--workflow relay: the home checkout declares');
+    await expect(courseReader(home, 'docs', 'realy')()).rejects.toThrow('--workflow realy: the home checkout declares');
   }, 30_000);
 
   it.each([{ courses: [{ id: 'relay', version: 1 }] }, { course: 'relay', skills_version: 1 }, { courses: [{ id: 'relay' }] }])(
@@ -266,7 +266,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
       commit(source);
       expect(refreshHome(home, log)).toBe(true);
       expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
-      await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
+      await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--workflow relay: the home checkout declares');
       expect(await courseReader(home, 'docs')()).toEqual([]);
     },
   );
@@ -448,7 +448,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     writeFileSync(join(source, settings), '{"skills_version":2}');
     commit(source);
     expect(refreshHome(selected, log)).toBe(true);
-    await expect(courseReader(selected, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
+    await expect(courseReader(selected, 'docs', 'relay')()).rejects.toThrow('--workflow relay: the home checkout declares');
     expect(existsSync(join(selected, '.git/baton-explicit-courses'))).toBe(false);
     expect(await courseReader(selected, 'docs')()).toEqual([]);
   });
@@ -551,7 +551,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     await post(commit(source), null, 1, ['T-1']);
     expect(await r.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:built' });
     expect(await rows('SELECT version FROM runner_courses')).toEqual([{ version: 1 }]);
-    expect(lines.join('\n')).toMatch(/keeping the last course declaration .*courses\[0\]\.version/);
+    expect(lines.join('\n')).toMatch(/keeping the last workflow declaration .*courses\[0\]\.version/);
   });
 
   it('does not claim when refreshing the shared CLI and home reveals an update', async () => {
@@ -570,7 +570,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(await rows('SELECT id FROM claims')).toEqual([]);
     expect(await r.work()).toBe(75);
     expect(await courseReader(home, 'docs')()).toEqual([]);
-    await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
+    await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--workflow relay: the home checkout declares');
   });
 
   it.each(['ahead', 'diverged', 'edited'] as const)('keeps the last declaration when the home is %s', async (kind) => {

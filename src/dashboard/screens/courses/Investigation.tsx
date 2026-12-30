@@ -30,7 +30,7 @@ const actions: Record<Remedy, [string, string]> = {
   revision: ['Retest the changed revision', 'The synced head differs from the last run. Confirm the new revision addresses the blocker before retrying.'],
   environment: ['Check the runner environment', 'The report mentions an environment problem. Compare the runner with a healthy one before retesting.'],
   verify: ['Review a possible retry', 'Sync found green checks, an approval and no conflicts. Verify the original blocker cleared, then try one ticket.'],
-  contract: ['Repair the contract mismatch', 'Compare the recorded input or output with the leg schema. Validate the corrected data before retrying.'],
+  contract: ['Repair the contract mismatch', 'Compare the recorded input or output with the step schema. Validate the corrected data before retrying.'],
   spec: ['Clarify the specification', 'Check the reported ambiguity with the owner and record the resolution on the ticket.'],
   capability: ['Find an eligible runner', 'Check the missing capability against current runner declarations before retrying.'],
   owner: ['Review the hold with its owner', 'Check the hold reason on each ticket. Keep intentional pauses in place.'],
@@ -70,14 +70,14 @@ export function Recommendation({ finding, items, repository, leg }: {
     (finding.count >= 3 && ['checks','conflict','contract','capability'].includes(finding.remedy));
   const strong = ['gate','conflict','checks','changes','waiting','contract','spec','capability','revision','recurred'].includes(finding.remedy);
   return <>
-    <h4>{title} · {items.length} {items.length === 1 ? 'ticket' : 'tickets'}{first.last_leg && <> · last leg <Text mono value={first.last_leg} /></>}</h4>
+    <h4>{title} · {items.length} {items.length === 1 ? 'ticket' : 'tickets'}{first.last_leg && <> · last step <Text mono value={first.last_leg} /></>}</h4>
     <p>{step}</p>
     <p className="mut">{strong ? 'Recorded blocker or change' : 'Cause unverified'} · {finding.decisions} open {finding.decisions === 1 ? 'decision' : 'decisions'}
       {finding.runners > 0 && ` · ${finding.runners} distinct runner${finding.runners === 1 ? '' : 's'}`}
       {finding.matches >= 2 && ` · ${finding.matches} matching error reports`}
       {finding.reheld > 0 && ` · ${finding.reheld} held again`}</p>
     {finding.history && <p>Same queue and hold reason · {finding.history.retries} {finding.history.retries === 1 ? 'retry' : 'retries'} in the last week:
-      {' '}{finding.history.finished} followed by a finished leg, {finding.history.held} by another hold.
+      {' '}{finding.history.finished} followed by a finished step, {finding.history.held} by another hold.
       Outcomes can overlap. Based on up to 100 recent decisions.</p>}
     <div className="factory-links">{items.slice(0, 3).map(item =>
       <TicketLink key={item.ticket_id} id={item.ticket_id} repository={repository} />)}
@@ -99,7 +99,7 @@ const prevention: Partial<Record<Remedy, string>> = {
   conflict: 'Detect branch divergence before taking the next run and route conflicts to a repair step.',
   checks: 'Compare the failing checks against the base branch and report shared failures separately from ticket regressions.',
   capability: 'Compare declared and required capabilities before dispatch and report any missing capability.',
-  contract: 'Validate the producer’s output against the next leg’s input schema before handoff.',
+  contract: 'Validate the producer’s output against the next step’s input schema before handoff.',
   recurred: 'Record which prerequisite changed before a retry and warn when the previous failure is still present.',
 };
 

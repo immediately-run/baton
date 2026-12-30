@@ -10,7 +10,7 @@ Both use `scripts/cloud-runner.sh`. The runner tests one pull request and exits.
 clean shell without Claude Code installed. Every check passed except the hostname, because the key
 used there belongs to another host. [Check on the first run](#check-on-the-first-run) lists what is still unknown.
 
-**Only `run-tests` works.** It is the one `create-pr` leg that starts no agent. Every other leg needs
+**Only `run-tests` works.** It is the one `create-pr` step that starts no agent. Every other step needs
 the Codex harness from B-715.
 
 ## 1. Set up the environment
@@ -64,13 +64,13 @@ bash "$HOME/start-baton.sh" --check
 2. If the check fails, report the failing line and stop. Do not work around it.
 3. If it passes, run: bash "$HOME/start-baton.sh"
 4. Do not end your turn while the runner is alive. Its pid and log are runner.pid and runner.log in ~/.cache/immediately-run/baton/cloud-runner/. Check every few minutes until the process exits, which can take about an hour.
-5. Report which ticket it claimed, how the leg ended and the exit code. Do not start a second run.
+5. Report which ticket it claimed, how the step ended and the exit code. Do not start a second run.
 ````
 
 ## What the settings do
 
-- **One leg.** The runner takes no new claim after four minutes and leaves after 60 idle seconds. A
-  leg already running finishes. It takes the first `run-tests` ticket in line; you cannot choose one.
+- **One step.** The runner takes no new claim after four minutes and leaves after 60 idle seconds. A
+  step already running finishes. It takes the first `run-tests` ticket in line; you cannot choose one.
 - **`CLAUDE_CODE_SESSION_ID`** is the name the script requires for the session, in Codex too. Baton
   shows its value as the runner's session.
 - **The clean git and Node settings** keep the container's own settings out of the tests. In a

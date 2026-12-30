@@ -101,25 +101,25 @@ export const READY_RULE_TEXT: Record<string, string> = {
   'not-cut-over': 'The arena has not switched to Baton for claims',
   'unsigned-control': 'The owner has not signed the control files',
   'no-runner': 'No live runner is available',
-  'not-ready': 'The queued leg is not ready',
-  blocked: 'A block must clear before the leg can start',
+  'not-ready': 'The queued step is not ready',
+  blocked: 'A block must clear before the step can start',
   claimed: 'Another claim still holds the ticket',
   held: 'An operator has put the ticket on hold',
   'not-granted': 'Runners lack a grant for this arena',
   'missing-capability': 'Runners lack a required capability',
-  'runner-protocol': 'Runner CLI does not declare support for the queued leg kind or one of its output schemas',
-  'barred-tag': 'Runner tags are barred from this leg',
-  chain: 'The same runner key cannot take both legs',
-  isolation: 'Runners do not meet the leg’s isolation requirement',
-  person: 'This leg needs an answer from a person',
-  'stale-skills': 'A runner lacks the course declaration or required version. Check all sessions for other constraints.',
+  'runner-protocol': 'Runner CLI does not declare support for the queued step kind or one of its output schemas',
+  'barred-tag': 'Runner tags are barred from this step',
+  chain: 'The same runner key cannot take both steps',
+  isolation: 'Runners do not meet the step’s isolation requirement',
+  person: 'This step needs an answer from a person',
+  'stale-skills': 'A runner lacks the workflow declaration or required version. Check all sessions for other constraints.',
   'backing-off': 'The retry delay has not elapsed',
   'capacity-full': 'All seats for a required capability are occupied',
   'max-claims': 'Waiting for a free slot',
   'awaiting-sync': 'Baton has not synced since the last claim ended',
   intake: 'Automatic offers paused',
-  'station-pressure': 'Station paused',
-  'leg-full': 'All leg slots in use',
+  'station-pressure': 'Stage paused',
+  'leg-full': 'All step slots in use',
   'floor-broken': 'A required policy guarantee is not met',
 };
 
@@ -185,8 +185,9 @@ export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail
     case 'unconfirmed':
       return <><Text value={d.hostname ?? 'A runner'} /> reported it done <RelTime at={d.reported_at} />; no snapshot has confirmed it yet</>;
     case 'suspended':
-      if (str(d.reason)) return <><Text value={d.reason} />{str(d.station) ? <> at <Text mono value={d.station} /></> : null}</>;
-      return str(d.waits_for) ? <>Resting at <Text mono value={d.station ?? '—'} /> — waits for <Text value={d.waits_for} /></> : <>Resting{str(d.station) ? <> at <Text mono value={d.station} /></> : null}: its queued leg is not posted ready</>;
+      // NO_LEG_QUEUED is also a TSV value. Translate that known reason only.
+      if (str(d.reason)) return <><Text value={d.reason === 'No leg is queued' ? 'No step is queued' : d.reason} />{str(d.station) ? <> at <Text mono value={d.station} /></> : null}</>;
+      return str(d.waits_for) ? <>Resting at <Text mono value={d.station ?? '—'} /> — waits for <Text value={d.waits_for} /></> : <>Resting{str(d.station) ? <> at <Text mono value={d.station} /></> : null}: its queued step is not posted ready</>;
     case 'closed':
       return <>Closed{str(d.end) ? <> as <Text mono value={d.end} /></> : null}{num(d.at) !== null ? <> <RelTime at={d.at} /></> : null}</>;
     case 'running': {

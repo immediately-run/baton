@@ -70,7 +70,7 @@ it('S-BTN-463: shows current ticket totals when only the closed-today read succe
   }
 });
 
-it('S-BTN-463: groups shared pauses by course and leg, keeping expedite and unrelated gates', async () => {
+it('S-BTN-463: groups shared pauses by workflow and step, keeping expedite and unrelated gates', async () => {
   const rows = [ready('T-2', 'custom'), ready('T-1', 'custom'), ready('T-3', HOSTILE), ready('FAST', 'custom', null, true), ready('GATE', 'custom', 'missing-capability')];
   rows[0].position = { station: 'draft', next_leg: 'build' };
   rows[4].rank = 5;

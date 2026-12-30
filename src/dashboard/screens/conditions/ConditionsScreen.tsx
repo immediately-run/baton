@@ -35,7 +35,7 @@ function RetryDecisions({ repository, decisions, filtered }: { repository: strin
   return (
     <div className="retry-summary inbox-batch">
       {decisions.length > 0 ? <>
-        <p><strong>{decisions.length} open retry decisions</strong> — Repository-wide batch. Retry lets the leg run again. Park leaves the ticket on hold.</p>
+        <p><strong>{decisions.length} open retry decisions</strong> — Repository-wide batch. Retry lets the step run again. Park leaves the ticket on hold.</p>
         <Controls view="repository/conditions" target={target} allowed={BATCH_ACTIONS}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
@@ -148,7 +148,7 @@ function AllConditions({ repository, type, ticket }: { repository: string; type:
                   } },
                   { head: 'Type', cell: (c) => <Text mono value={c.type} /> },
                   { head: 'Ticket', cell: (c) => <TicketLink id={c.ticket_id} repository={repository} /> },
-                  { head: 'Leg', cell: (c) => <Text mono value={c.leg} /> },
+                  { head: 'Step', cell: (c) => <Text mono value={c.leg} /> },
                   { head: 'Raised', cell: (c) => <RelTime at={c.raised_at} /> },
                   { head: 'Outcome', cell: (c) => <><Text value={c.outcome} />{c.closed_at != null ? <> · <RelTime at={c.closed_at} /></> : null}</> },
                 ]}

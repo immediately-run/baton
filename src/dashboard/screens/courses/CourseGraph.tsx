@@ -133,7 +133,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
           const st = stationOf.get(s.id);
           const pressure = saturation(st, legs);
           const n = st?.resting ?? 0;
-          const name = `Station ${textOf(s.id)}: ${n} tickets resting${s.start ? ', entry' : ''}${s.terminal ? `, end of course, ${st?.arrived_today ?? 0} arrived in 24 hours` : ''}${st?.claimed ? `, ${st.claimed} claimed` : ''}${pressure ? `; ${pressure.name}` : ''}`;
+          const name = `Stage ${textOf(s.id)}: ${n} tickets resting${s.start ? ', entry' : ''}${s.terminal ? `, end of workflow, ${st?.arrived_today ?? 0} arrived in 24 hours` : ''}${st?.claimed ? `, ${st.claimed} claimed` : ''}${pressure ? `; ${pressure.name}` : ''}`;
           return <button key={s.id} {...button('station', s.id, name)} className={`cg-node${s.terminal ? ' cg-end' : ''}`}
             data-station={s.id} data-pressure={pressure?.tone} style={{ ...STATION_BOX, left: s.x, top: s.y }}>
             <span className="cg-label">{textOf(s.id)}{pressure && <small>{st?.paused ? 'Ⅱ ' : ''}{pressure.ratio}</small>}</span>
@@ -143,7 +143,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
         {map.chips.map(({ leg, x, y }) => {
           const l = legOf.get(leg);
           const queue = queueWords(l);
-          const name = `Leg ${textOf(leg)}: ${legWords(l).join(', ') || 'idle'}${queue ? `; ${queue}` : ''}${l?.max_concurrency ? `; ${l.slots_held} of ${l.max_concurrency} slots held` : ''}`;
+          const name = `Step ${textOf(leg)}: ${legWords(l).join(', ') || 'idle'}${queue ? `; ${queue}` : ''}${l?.max_concurrency ? `; ${l.slots_held} of ${l.max_concurrency} slots held` : ''}`;
           return <button key={leg} {...button('leg', leg, name)} className={`cg-chip cg-${legMark(l)}`} data-leg={leg}
             style={{ ...CHIP_BOX, left: x, top: y }}>
             <span className="cg-label">{textOf(leg)}</span>
@@ -164,12 +164,12 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
         })}
       </div>
     </div>
-    {map.unplaced.length > 0 && <p className="course-line">Other legs in the table: {map.unplaced.join(', ')}</p>}
+    {map.unplaced.length > 0 && <p className="course-line">Other steps in the table: {map.unplaced.join(', ')}</p>}
     <ul className="cg-legend" aria-label="Legend">
-      <li>Arrows: forward legs, top to bottom</li><li>↻ check: ticket can stay</li><li>↩ rework: sends the ticket back</li>
+      <li>Arrows: forward steps, top to bottom</li><li>↻ check: ticket can stay</li><li>↩ rework: sends the ticket back</li>
       {marks.map((m) =>
         <li key={m} className={`cg-${m}`}>{LEG_GLYPH[m]} {LEG_WORD[m]}</li>)}
-      <li>Station number: tickets resting there</li>
+      <li>Stage number: tickets resting there</li>
       <li>{actual ? 'Admitted / high watermark · Ⅱ producers paused' : 'Busiest outgoing queue'}</li>
       <li data-pressure="below">below 80%</li><li data-pressure="near">near threshold (80–99%)</li><li data-pressure="full">at or above threshold (100%+)</li>
     </ul>

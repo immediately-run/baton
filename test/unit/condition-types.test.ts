@@ -1,7 +1,7 @@
 // condition-types.test.ts — the pure halves of B-234 (BATON_SPEC §7.1 R-BTN-160, §7.1
 // R-BTN-195): the standard table and its inheritance, the runner's raise check (answered on the
 // channel, never reaching Baton), the course validator's `autonomous` rules and condition
-// declarations, and the signature `baton course test` prints (R-BTN-111). The scenario halves —
+// declarations, and the signature `baton workflow test` prints (R-BTN-111). The scenario halves —
 // the report, the list, the Needs-you entry, the joinable session — are S-BTN-222.
 import { describe, it, expect } from 'vitest';
 import { validateCourse } from '../../src/core/course';

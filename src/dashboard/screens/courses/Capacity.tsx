@@ -6,12 +6,12 @@ import { READY_RULE_TEXT, RunnerLink, TicketLink } from '../tickets/parts';
 import './factory.css';
 
 const labels = new Map([
-  ['paused', 'compatible but paused'], ['available', 'available'], ['max-claims', 'compatible at capacity'], ['undeclared', 'without this course'],
+  ['paused', 'compatible but paused'], ['available', 'available'], ['max-claims', 'compatible at capacity'], ['undeclared', 'without this workflow'],
   ['missing-protocol', 'missing protocol capabilities'], ['runner-protocol', 'missing protocol support'],
   ['missing-capability', 'missing execution capabilities'], ['capability-not-granted', 'missing permission'],
-  ['stale-skills', 'below the course version floor'], ['intake', 'excluded by intake'],
-  ['leg-full', 'blocked by the leg limit'], ['capacity-full', 'waiting for a capability seat'],
-  ['station-pressure', 'waiting for station space'], ['person', 'waiting for a person'],
+  ['stale-skills', 'below the workflow version floor'], ['intake', 'excluded by intake'],
+  ['leg-full', 'blocked by the step limit'], ['capacity-full', 'waiting for a capability seat'],
+  ['station-pressure', 'waiting for stage space'], ['person', 'waiting for a person'],
 ]);
 
 function offerLabel(s: OfferCheck) {
@@ -35,7 +35,7 @@ export function Capacity({ capacity, repository, minimum }: {
   if (!capacity?.groups.length) return null;
   return <details className="factory-fold">
     <summary>{capacity.groups.length === 1 && capacity.groups[0].tickets.length === 1 ? breakdown(capacity.groups[0]) : 'Inspect capacity and affected tickets'}</summary>
-    <p>Checked {capacity.sampled} of {capacity.live} visible live sessions. {minimum != null && <>Minimum course version <Text value={minimum} />.</>}
+    <p>Checked {capacity.sampled} of {capacity.live} visible live sessions. {minimum != null && <>Minimum workflow version <Text value={minimum} />.</>}
       {' '}Availability is for an automatic offer now. Each ticket can have different requirements.</p>
     {capacity.groups.map(g => <details key={g.tickets[0]}>
       <summary><Text mono value={g.leg} /> · {count(g.tickets.length, 'ticket')} · {breakdown(g)}</summary>

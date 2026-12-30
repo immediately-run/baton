@@ -8,19 +8,19 @@
 # skills/baton-cloud-runner/SKILL.md, linked into a consuming repository's .claude/skills/ from
 # node_modules/@immediately-run/baton/skills/.
 #
-# Usage: scripts/cloud-runner.sh [--home <checkout>] [--legs a,b] [--exit-when-idle-s <seconds>]
+# Usage: scripts/cloud-runner.sh [--home <checkout>] [--steps a,b] [--exit-when-idle-s <seconds>]
 #                                [--until <instant>] [--check]
 #
 #   --home   the checkout the runner works in (default: the working directory). One runner per
 #            checkout — `baton run` takes the checkout's lock (R-BTN-131) and refuses a second.
-#   --legs   the legs it takes (default: run-tests, the one create-pr leg that starts no agent).
+#   --steps   the steps it takes (default: run-tests, the one create-pr step that starts no agent).
 #            With only run-tests the preflight asks for no model and the runner declares
-#            create-pr alone. With any other leg the runner declares the grant and the preflight
+#            create-pr alone. With any other step the runner declares the grant and the preflight
 #            checks all of it. Only llm-call has a model check built in: an inference:* name with
 #            no check in runner.json is reported as unchecked, which is not a pass.
 #   --exit-when-idle-s   leave once Baton has had nothing to claim for this long (default: 300)
 #   --until  take no new claim from this instant on, an ISO timestamp with a time zone (default:
-#            four hours from now). A leg in flight finishes.
+#            four hours from now). A step in flight finishes.
 #   --check  run the preflight and print what would start; nothing starts, nothing is kept.
 #
 # Environment (the cloud environment's, set by its owner — `baton runner register --token` is
@@ -55,7 +55,8 @@ absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$PWD/$1" ;; es
 while [ $# -gt 0 ]; do
   case "$1" in
     --home) HOME_DIR="${2:?--home needs a path}"; shift 2 ;;
-    --legs) LEGS="${2:?--legs needs a list}"; shift 2 ;;
+    --steps) LEGS="${2:?--steps needs a list}"; shift 2 ;;
+    --legs) die "--legs was renamed to --steps" ;;
     --exit-when-idle-s) IDLE_S="${2:?--exit-when-idle-s needs a number of seconds}"; shift 2 ;;
     --until) UNTIL="${2:?--until needs an instant}"; shift 2 ;;
     --check) CHECK_ONLY=1; shift ;;
@@ -66,7 +67,7 @@ done
 # ---- preflight: every check names itself when it fails ----------------------------------
 # §6.13: a leg session never claims — this script started from inside a leg (BATON_PARENT set)
 # would be exactly that, and `baton run` refuses it anyway.
-[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton leg session (BATON_PARENT is set): a leg never claims — run the script from the session itself, not from inside a leg"
+[ -z "${BATON_PARENT:-}" ] || die "this shell is a baton step session (BATON_PARENT is set): run the script from the parent session, outside the step"
 
 # The identity (§8.1): the credential, the hostname it is registered under, the session's name.
 # The order is the CLI's own (envAuth). A variable is named here, never its value (R-BTN-144).
@@ -92,7 +93,7 @@ done
 # The run's bounds, checked here so --check finds a bad one too (baton run checks the rest).
 [[ "$IDLE_S" =~ ^[0-9]{1,5}$ && $((10#$IDLE_S)) -le 86400 ]] || die "--exit-when-idle-s: an integer from 0 to 86400 (got: $IDLE_S)"
 LEGS="${LEGS//[[:space:]]/}"
-[[ "$LEGS" =~ ^[a-z][a-z0-9-]{0,39}(,[a-z][a-z0-9-]{0,39}){0,49}$ ]] || die "--legs: 1 to 50 comma-separated leg names (got: $LEGS)"
+[[ "$LEGS" =~ ^[a-z][a-z0-9-]{0,39}(,[a-z][a-z0-9-]{0,39}){0,49}$ ]] || die "--steps: 1 to 50 comma-separated step names (got: $LEGS)"
 UNTIL="$(node -e '
   const given = process.argv[1];
   const at = given === "" ? Date.now() + 4 * 3600_000 : /(?:Z|[+-]\d\d:\d\d)$/i.test(given) ? Date.parse(given) : NaN;
@@ -111,7 +112,7 @@ fi
 HOME_DIR="$(absolute "$HOME_DIR")"
 [ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "home: $HOME_DIR is not a git checkout"
 STATUS="$(git -C "$HOME_DIR" status --porcelain 2>&1)" || die "home: git cannot read $HOME_DIR ($STATUS)"
-[ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first"
+[ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — steps run in this working tree; commit or stash first"
 ORIGIN="$(git -C "$HOME_DIR" remote get-url origin 2>/dev/null)" || die "home: $HOME_DIR has no origin remote — a cloud runner works a clone of the registered repository"
 REPOSITORY="${ORIGIN%.git}"; REPOSITORY="${REPOSITORY##*/}"
 [ -n "$REPOSITORY" ] || die "home: origin's url ($ORIGIN) names no repository"
@@ -162,7 +163,7 @@ node "$CLI" doctor --role runner --harness claude-code --home "$HOME_DIR" --repo
   --hostname "$BATON_HOSTNAME" --config "$CONFIG" ${CAPS[@]+"${CAPS[@]}"} || die "runner preflight failed — see the doctor report"
 
 RUN=(run --harness claude-code --home "$HOME_DIR" --repository "$REPOSITORY" --hostname "$BATON_HOSTNAME"
-  --session "$SESSION" --config "${OWN_CONFIG:-$CONFIG}" --legs "$LEGS" --exit-when-idle-s "$IDLE_S" --until "$UNTIL"
+  --session "$SESSION" --config "${OWN_CONFIG:-$CONFIG}" --steps "$LEGS" --exit-when-idle-s "$IDLE_S" --until "$UNTIL"
   ${CAPS[@]+"${CAPS[@]}"})
 
 note "home:         $HOME_DIR (a clean clone of $ORIGIN)"

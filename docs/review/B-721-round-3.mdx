@@ -1,0 +1,19 @@
+---
+title: B-721 review round 3
+description: Updated the sync warning and integrated the stage wait panel after the default branch moved.
+---
+
+- Reviewed head: `38467265a7a57c3b3c9b3cf1ec4e391d6be1a016`.
+- Forge review: [PR #1109, round 3](https://github.com/immediately-run/baton/pull/1109#pullrequestreview-6551131967).
+- Verdict: approved, no blocking findings. The [pre-merge check](https://github.com/immediately-run/baton/commit/baba761c564cb7fe1ff3c0eb65df5d95403163d1)
+  then reported a conflict with `857e014bf` before running tests.
+
+1. **Should fix — sync warning.** The S-BTN-476 warning and CLI test now use
+   “workflow” and “non-end stages” while preserving the ID and `to_end`.
+2. **Integration note — wait panel.** Kept both S-BTN-289 and the panel and
+   cursor test. The summary, explanation, accessible table name and column
+   header now use “stage” and “step”. The route IDs, hostile-text check and
+   measurements are unchanged.
+3. **Integration check — parallel runs.** Updated the S-BTN-287 timeline
+   tooltip expectation from [#1119](https://github.com/immediately-run/baton/pull/1119)
+   to use “step” and preserve the literal ID `leg-one`.

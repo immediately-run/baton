@@ -498,7 +498,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const graph = validateCourse(course, arena).length ? null : graphOf(course);
     if (graph) {
       const distances = new Set([...graph.toEnd].filter(([station]) => !graph.ends.has(station)).map(([, distance]) => distance));
-      if (distances.size === 1) log(`baton: warning: course ${c.id}: all non-end stations have to_end=${[...distances][0]}; to_end does not distinguish them in the default order`);
+      // The workflow and stages are the course and its stations. Keep the ID and to_end field literal.
+      if (distances.size === 1) log(`baton: warning: workflow ${c.id}: all non-end stages have to_end=${[...distances][0]}; to_end does not distinguish them in the default order`);
     }
     if (graph && [...graph.legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
       attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses, readings));

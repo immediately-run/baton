@@ -103,12 +103,12 @@ describe('the unpinned warning (B-315)', () => {
     expect(initLogs.join('\n')).not.toContain('unpinned');
     const pinned = JSON.parse(readFileSync(settingsFile(), 'utf8')).courses[0].source as string;
     const [, owner, name] = pinned.split('/');
-    await expect(initMain(['--course', 'create-pr', '--source-branch', 'a'.repeat(40)], { root: home, log: () => {} })).rejects.toThrow('expected a valid branch name');
+    await expect(initMain(['--workflow', 'create-pr', '--source-branch', 'a'.repeat(40)], { root: home, log: () => {} })).rejects.toThrow('expected a valid branch name');
 
     // init --source-branch writes the branch source of the CLI's repository and says so, as does
     // every later init, which leaves the branch alone.
     initLogs.length = 0;
-    expect(await initMain(['--course', 'create-pr', '--source-branch', 'dev'], { root: home, log: (l) => initLogs.push(l) })).toBe(0);
+    expect(await initMain(['--workflow', 'create-pr', '--source-branch', 'dev'], { root: home, log: (l) => initLogs.push(l) })).toBe(0);
     const branchSource = JSON.parse(readFileSync(settingsFile(), 'utf8')).courses[0].source as string;
     expect(branchSource).toBe(`github/${owner}/${name}/dev/standard-create-pr`);
     const own = `baton: warning: course create-pr follows branch dev of ${owner}/${name}: unpinned, no trust check — for development only; pin a commit for production`;

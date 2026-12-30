@@ -59,10 +59,10 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} /></th>
       <td data-label="Rank"><Rank row={row} /></td>
       <td data-label="Runner"><RunnerLink runner={{ runner_id: d.runner_id as number, hostname: d.hostname as string, session_name: d.session_name as string }} repository={repository} /></td>
-      <td data-label="Leg">{d.leg != null ? <Text mono value={d.leg} /> : <span className="mut">—</span>}</td>
-      <td data-label="Leg page">{d.session_url
+      <td data-label="Step">{d.leg != null ? <Text mono value={d.leg} /> : <span className="mut">—</span>}</td>
+      <td data-label="Step page">{d.session_url
         ? <ExtLink kind="session" href={d.session_url} showHost join={d.session_join === true ? num(d.claim_id) : null} />
-        : <span className="mut">{d.session_link === true ? 'Link unavailable' : 'No leg page reported'}</span>}</td>
+        : <span className="mut">{d.session_link === true ? 'Link unavailable' : 'No step page reported'}</span>}</td>
       <td data-label="Running for">{since !== null ? span(Math.max(0, now - since)) : <span className="mut">—</span>}</td>
       <td data-label="Lease"><LeaseBar from={d.since} to={d.lease_ends_at} /></td>
       <td data-label="Notes">
@@ -152,7 +152,7 @@ export function BoardScreen({ params }: ScreenProps) {
           {() => (running.rows.length === 0 ? <Empty>No ticket is claimed.</Empty> : (
             <div className="table-wrap tk-wrap">
               <table className="table tk-table bd-running" aria-label="Running tickets">
-                <thead><tr><th scope="col">Ticket</th><th scope="col">Rank</th><th scope="col">Runner</th><th scope="col">Leg</th><th scope="col">Leg page</th><th scope="col">Running for</th><th scope="col">Lease</th><th scope="col">Notes</th></tr></thead>
+                <thead><tr><th scope="col">Ticket</th><th scope="col">Rank</th><th scope="col">Runner</th><th scope="col">Step</th><th scope="col">Step page</th><th scope="col">Running for</th><th scope="col">Lease</th><th scope="col">Notes</th></tr></thead>
                 <tbody>{running.rows.map((row) => <RunningRow key={row.ticket_id} row={row} repository={repo} />)}</tbody>
               </table>
             </div>

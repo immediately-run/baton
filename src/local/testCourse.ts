@@ -3,7 +3,7 @@ import { graphProtocolNeeds, protocolSchemaResolver } from '../defaults/protocol
 import { STD } from '../shared/std.mjs';
 import { RUNNER_LEG_KIND } from '../shared/runnerProtocol';
 import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
-// testCourse.ts — `baton test-course <repository root> <course>` (BATON_SPEC §2d "A test kit, not a
+// testCourse.ts — `baton workflow test <repository root> <course>` (BATON_SPEC §2d "A test kit, not a
 // deploy", R-BTN-64, R-BTN-65; R3-1248): what a home repository's CI runs on a PR that changes
 // `.baton/`. It is the local host, not a second implementation: the course file is checked by
 // `validateCourse` and accepted or refused by the core exactly as a sync's post would be, every
@@ -186,7 +186,7 @@ export function staticViolations(k: KitInput): KitViolation[] {
     if (!Object.hasOwn(asRecord(asRecord(k.proposed).legs), o.name)) out.push({ rule: 'legs-scripts', message: `${file} overrides no leg of the course` });
     else if (o.error) out.push({ rule: 'legs-scripts', message: `${file} does not load: ${o.error}` });
     else if (!o.exports.includes('run')) out.push({ rule: 'legs-scripts', message: `${file} exports no run(ctx, standard)` });
-    else if (o.loaded === false) out.push({ rule: 'legs-scripts', message: `legs/${o.name}.mjs does not load ${file}, so the override never runs — \`baton repo init --course ${k.course} --override ${o.name}\` rewrites it` });
+    else if (o.loaded === false) out.push({ rule: 'legs-scripts', message: `legs/${o.name}.mjs does not load ${file}, so the override never runs — \`baton repo init --workflow ${k.course} --override ${o.name}\` rewrites it` });
   }
   if (k.base) {
     const r = removed(k.base, k.proposed);
@@ -666,7 +666,7 @@ export async function ticketViolations(k: KitInput): Promise<KitViolation[]> {
   }
 }
 
-/** B-52 (R-BTN-111, with B-234's condition half): the signature lines `baton course test`
+/** B-52 (R-BTN-111, with B-234's condition half): the signature lines `baton workflow test`
  *  prints — the course's **input** (its `start` station's entry), its **output** (each `end`
  *  station's entry) and the conditions its legs may raise — and, for each course its legs'
  *  `spawns` name, that course's signature beside it: the two contracts a spawn composes
@@ -722,6 +722,12 @@ export async function checkCheckout(root: string, course: string, opts: { base?:
 }
 
 async function readFrom(root: string, course: string, opts: { base?: string | null; board?: string | null }, scratch?: string): Promise<KitInput> {
+  // --board takes a sync post, not the dashboard Overview (repo.board).
+  // Reject the wrong shape before loading any workflow source or step scripts.
+  const board = opts.board == null ? null : asRecord(JSON.parse(readFileSync(opts.board, 'utf8')));
+  if (board && (!Array.isArray(board.tickets) || !board.stations || typeof board.stations !== 'object' || Array.isArray(board.stations))) {
+    throw new Error('--board requires a board post with a tickets array and a stations object; an Overview response cannot be replayed');
+  }
   const dir = join(root, coursePath(course));
   const versionsOf = (defaults: object, entry: object) => {
     const c = effectiveCourseSettings(defaults, entry);
@@ -838,10 +844,9 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     }
   }
   let live: KitInput['live'] = null;
-  if (opts.board) {
-    const b = asRecord(JSON.parse(readFileSync(opts.board, 'utf8')));
-    const courseOf = new Map((b.tickets as unknown[] ?? []).map(asRecord).map((t) => [String(t.id), String(t.course_id ?? DEFAULT_COURSE)]));
-    live = Object.entries(asRecord(b.stations)).filter(([id]) => (courseOf.get(id) ?? course) === course)
+  if (board) {
+    const courseOf = new Map((board.tickets as unknown[]).map(asRecord).map((t) => [String(t.id), String(t.course_id ?? DEFAULT_COURSE)]));
+    live = Object.entries(asRecord(board.stations)).filter(([id]) => (courseOf.get(id) ?? course) === course)
       .map(([id, st]) => ({ id, path: (asRecord(st).path as Step[] | undefined) ?? [] }));
   }
   return { course, proposed, base, capabilityTypes: settings.capability_types, baseCapabilityTypes, proposedVersions, baseVersions, root, sourceDir, source: courseSource, legScripts, overrides, instructions, schemas, others, live };

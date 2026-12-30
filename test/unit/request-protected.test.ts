@@ -208,7 +208,7 @@ describe('B-174: the protected default branch, decided by the forge’s answer (
     const out: string[] = [];
     const threw = await refusing(shim.bin, async () => {
       try {
-        await requestMain(['--course', 'create-spec', SENTENCE, '--forge', 'github'], { root: dir, log: (l) => out.push(l), env: {} });
+        await requestMain(['--workflow', 'create-spec', SENTENCE, '--forge', 'github'], { root: dir, log: (l) => out.push(l), env: {} });
         return null;
       } catch (e) {
         return (e as Error).message;
@@ -388,8 +388,8 @@ describe('B-174: the protected default branch, decided by the forge’s answer (
 describe('B-174: --forge is the caller’s word, checked before anything runs', () => {
   it('a forge it does not know is one refusal, and git is a name', async () => {
     const { dir } = repo();
-    await expect(requestMain(['--course', 'create-spec', SENTENCE, '--forge', 'gogs'], { root: dir, log: () => {} }))
+    await expect(requestMain(['--workflow', 'create-spec', SENTENCE, '--forge', 'gogs'], { root: dir, log: () => {} }))
       .rejects.toThrow('--forge gogs: not a forge (one of github, gitlab, gitea, git) — git names the plain servers, which have no adapter');
-    await expect(requestMain(['--course', 'create-spec', SENTENCE, '--forge', 'gitlab'], { root: dir, log: () => {} })).resolves.toBe(0);
+    await expect(requestMain(['--workflow', 'create-spec', SENTENCE, '--forge', 'gitlab'], { root: dir, log: () => {} })).resolves.toBe(0);
   });
 });

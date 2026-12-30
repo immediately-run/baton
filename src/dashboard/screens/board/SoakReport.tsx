@@ -6,7 +6,7 @@ import { StatusMark } from '../../lib/ui';
 
 const measures: Record<string, string> = {
   interventions: 'operator or hand interventions', order: 'higher-ranked work skipped',
-  'order-coverage': 'order not recorded for all claims', course: 'course deviations',
+  'order-coverage': 'order not recorded for all claims', course: 'workflow deviations',
   stale: 'tickets without a recent arrival', capacity: 'idle capacity above the limit',
   'capacity-coverage': 'the window has time without live runner capacity observations',
   'stale-coverage': 'at least one day ended without a recent ticket position observation',
@@ -47,7 +47,7 @@ function SoakRead({ base }: { base: string }) {
           {report.failing.map((m) => measures[m] ?? m).join('; ')}</p>
         <p>{instant(report.from)} to {instant(report.to)}. {report.capacity_source}</p>
         <div className="table-wrap"><table className="table" aria-label="Soak measures by UTC day">
-          <thead><tr><th>UTC day</th><th>Interventions</th><th>Inversions</th><th>Course deviations</th><th>Stale</th></tr></thead>
+          <thead><tr><th>UTC day</th><th>Interventions</th><th>Inversions</th><th>Workflow deviations</th><th>Stale</th></tr></thead>
           <tbody>{[...report.days, { date: 'Total', ...report.total }].map((r) => <tr key={r.date}>
             <th scope="row">{r.date}</th><td>{r.interventions.length}</td><td>{r.order.inversions}</td><td>{r.course.deviations.length}</td><td>{r.course.stale.length}{!r.course.stale_measured && ' (incomplete observations)'}</td>
           </tr>)}</tbody>
@@ -60,7 +60,7 @@ function SoakRead({ base }: { base: string }) {
             {Object.entries(c.refusals).map(([code, count]) => `${code}: ${count}`).join(', ')}
           </span>) : ' — No live runner sampled.'}
         </p>)}
-        <details><summary>Interventions, claim order and course history</summary>
+        <details><summary>Interventions, claim order and workflow history</summary>
           <ul>
             {report.total.interventions.map((r, i) => <li key={`intervention-${i}`}>{instant(r.at)}: {r.act} — {r.key ?? 'key not recorded'} {r.ticket_id}</li>)}
             {report.total.order.claims.map((r, i) => <li key={`order-${i}`}>{instant(r.at)}: {r.ticket_id} — {r.position == null ? 'not in recorded offer order' : `position ${r.position}`}{r.overridden ? ' (advice overridden)' : ''}{r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}{r.skipped_outside ? `; ${r.skipped_outside} skipped outside this repository` : ''}</li>)}

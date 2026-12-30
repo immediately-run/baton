@@ -1,6 +1,6 @@
 // bundle.mjs — the local host as one Node module (BATON_SPEC §3a R-BTN-55): esbuild bundles a
 // src/local entry with the schema migrations and the dashboard as text, as wrangler's Text rule
-// does for the Worker. `npm run start:local` and `baton test-course` (R3-1248) both run through it.
+// does for the Worker. `npm run start:local` and `baton workflow test` (R3-1248) both run through it.
 import { build } from 'esbuild';
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';

@@ -1,4 +1,4 @@
-// request.test.ts — `baton request "<one sentence>" --course <course>` and its parts (B-98,
+// request.test.ts — `baton request "<one sentence>" --workflow <course>` and its parts (B-98,
 // BATON_SPEC §5.8 R-BTN-131, §2f R-BTN-74): a course whose product is tickets or specs is started
 // by ONE request ticket, filed by this command instead of written by hand. What must hold: the
 // file it writes is the markdown source's ticket — id, course, the sentence as title and
@@ -124,7 +124,7 @@ const SENTENCE = 'Decide the export format, so two implementations agree';
 describe('baton request: the ticket it files (B-98)', () => {
   it('the file is the markdown source’s ticket: id, course, the sentence, available, tags [request], and it reads at the course’s start', async () => {
     const dir = repo();
-    const r = await request(dir, ['--course', 'create-spec', SENTENCE, '--repo', dir]);
+    const r = await request(dir, ['--workflow', 'create-spec', SENTENCE, '--repo', dir]);
     expect(r.threw).toBeUndefined();
     expect(r.code).toBe(0);
     const text = atOrigin(dir, 'tickets/B-1.mdx')!;
@@ -134,7 +134,7 @@ describe('baton request: the ticket it files (B-98)', () => {
     // The body names the course and the command; it is no **Depends on:** line and cites no id.
     expect(text).toContain('`baton request`');
     expect(text).toContain('`create-spec`');
-    expect(text.slice(text.indexOf('\n---\n') + 5).trim()).toMatch(/^[^]*A request on the `create-spec` course, filed with `baton request`\./);
+    expect(text.slice(text.indexOf('\n---\n') + 5).trim()).toMatch(/^[^]*A request on the `create-spec` workflow, filed with `baton request`\./);
     // The caller's own tree never got it: the commit is on the branch, not in this worktree.
     expect(readItems(dir, 'tickets')).toEqual([]);
     // The fetched default branch holds it — what the sync posts.
@@ -150,13 +150,13 @@ describe('baton request: the ticket it files (B-98)', () => {
       graph: { legs: CREATE_SPEC_COURSE.legs } }).stations['B-1'];
     expect(placed).toMatchObject({ station: 'requested', path: [], next_leg: 'converse', next: [{ leg: 'converse', state: 'ready', waiting_on: null }] });
     // The command's one line: the id and the course's first station.
-    expect(r.out).toEqual(['baton request: filed B-1 (course create-spec) — the next claim starts converse at requested']);
+    expect(r.out).toEqual(['baton request: filed B-1 (workflow create-spec) — the next claim starts converse at requested']);
   });
 
   it('a build-app request reads at `requested` with `define` ready too', async () => {
     const dir = repo({ courses: { 'build-app': BUILD_APP_COURSE }, listed: ['build-app'] });
-    const r = await request(dir, ['--course', 'build-app', 'Build an online version of Blokus']);
-    expect(r.out).toEqual(['baton request: filed B-1 (course build-app) — the next claim starts define at requested']);
+    const r = await request(dir, ['--workflow', 'build-app', 'Build an online version of Blokus']);
+    expect(r.out).toEqual(['baton request: filed B-1 (workflow build-app) — the next claim starts define at requested']);
     // build-app is a marker course: its station function reads the course file and no markers.
     const text = atOrigin(dir, 'tickets/B-1.mdx')!;
     expect(parseFrontmatter(text)).toMatchObject({ course: 'build-app', status: 'available' });
@@ -165,7 +165,7 @@ describe('baton request: the ticket it files (B-98)', () => {
   it('the sentence is quoted safely: a colon-and-space and a hash survive as the title and description', async () => {
     const dir = repo();
     const sentence = 'Export: what a file must hold #2, so two implementations agree';
-    expect((await request(dir, ['--course', 'create-spec', sentence])).code).toBe(0);
+    expect((await request(dir, ['--workflow', 'create-spec', sentence])).code).toBe(0);
     const text = atOrigin(dir, 'tickets/B-1.mdx')!;
     const read = ticketsMarkdown([{ path: 'B-1.mdx', text }]).tickets[0];
     expect(read.title).toBe(`B-1 — ${sentence}`);
@@ -195,9 +195,9 @@ describe('baton request: the ticket it files (B-98)', () => {
 describe('baton request: what it refuses (B-98)', () => {
   it('a course not starts_from: request — an ordinary course keeps its hand-filed tickets', async () => {
     const dir = repo({ courses: { 'create-pr': GRAPH['create-pr'] }, listed: ['create-pr'] });
-    const r = await request(dir, ['--course', 'create-pr', SENTENCE]);
+    const r = await request(dir, ['--workflow', 'create-pr', SENTENCE]);
     expect(r.code).toBeNull();
-    expect(r.threw).toMatch(/^origin\/main: course create-pr does not start from a request — its course\.json carries no starts_from: request\./);
+    expect(r.threw).toMatch(/^origin\/main: workflow create-pr does not start from a request — its course\.json carries no starts_from: request\./);
     // Nothing was pushed: the origin's head is the fixture's.
     expect(git(originOf(dir), 'rev-parse', 'main')).toBe(git(dir, 'rev-parse', 'HEAD'));
     expect(atOrigin(dir, 'tickets/B-1.mdx')).toBeNull();
@@ -205,23 +205,23 @@ describe('baton request: what it refuses (B-98)', () => {
 
   it('a course .baton/baton.json does not list', async () => {
     const dir = repo({ courses: { 'create-spec': CREATE_SPEC_COURSE }, listed: ['create-pr'] });
-    const r = await request(dir, ['--course', 'create-spec', SENTENCE]);
-    expect(r.threw).toBe('origin/main: course create-spec is not one .baton/baton.json lists (create-pr) — add it to `courses` with `baton repo init --course create-spec`');
+    const r = await request(dir, ['--workflow', 'create-spec', SENTENCE]);
+    expect(r.threw).toBe('origin/main: workflow create-spec is not one .baton/baton.json lists (create-pr) — add it to `courses` with `baton repo init --workflow create-spec`');
   });
 
-  it('an empty sentence, no --course, and no .baton/baton.json', async () => {
+  it('an empty sentence, no --workflow, and no .baton/baton.json', async () => {
     const dir = repo();
-    expect((await request(dir, ['--course', 'create-spec', '   '])).threw).toBe('the request is one sentence, in quotes: baton request "<what to do>" --course <id>');
-    expect((await request(dir, [SENTENCE])).threw).toBe('--course is required: the course the request starts (a course whose course.json says starts_from: request)');
+    expect((await request(dir, ['--workflow', 'create-spec', '   '])).threw).toBe('the request is one sentence, in quotes: baton request "<what to do>" --workflow <id>');
+    expect((await request(dir, [SENTENCE])).threw).toBe('--workflow is required: the workflow the request starts (a workflow whose course.json says starts_from: request)');
     const bare = repo({ settings: false });
-    expect((await request(bare, ['--course', 'create-spec', SENTENCE])).threw).toMatch(/^origin\/main has no \.baton\/baton\.json — `baton request` files a ticket into a repository the sync reads/);
+    expect((await request(bare, ['--workflow', 'create-spec', SENTENCE])).threw).toMatch(/^origin\/main has no \.baton\/baton\.json — `baton request` files a ticket into a repository the sync reads/);
   });
 
   it('a directory that is no checkout, and a flag it does not take', async () => {
     const dir = repo();
     const plain = tmp('baton-b98-plain-');
-    expect((await request(plain, ['--course', 'create-spec', SENTENCE])).threw).toMatch(/^cannot read the git checkout at .*: exit 128: fatal: not a git repository/);
-    expect((await request(dir, ['--course', 'create-spec', SENTENCE, '--bogus', 'x'])).threw).toBe('--bogus: not a flag of baton request');
+    expect((await request(plain, ['--workflow', 'create-spec', SENTENCE])).threw).toMatch(/^cannot read the git checkout at .*: exit 128: fatal: not a git repository/);
+    expect((await request(dir, ['--workflow', 'create-spec', SENTENCE, '--bogus', 'x'])).threw).toBe('--bogus: not a flag of baton request');
   });
 
   it('retains the masked git error when the request CLI cannot read the checkout', () => {
@@ -229,7 +229,7 @@ describe('baton request: what it refuses (B-98)', () => {
     const bin = tmp('baton-request-fake-git-');
     const token = 'synthetic-request-credential';
     writeFileSync(join(bin, 'git'), '#!/bin/sh\ncase "$*" in\n  *"rev-parse --show-toplevel") echo "fatal: repository could not be read ($BATON_FAKE_SECRET)" >&2; exit 128 ;;\nesac\nPATH="$BATON_TEST_ORIGINAL_PATH" exec git "$@"\n', { mode: 0o755 });
-    const out = spawnSync(process.execPath, [CLI, 'request', '--course', 'create-spec', SENTENCE], {
+    const out = spawnSync(process.execPath, [CLI, 'request', '--workflow', 'create-spec', SENTENCE], {
       cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BATON_TEST_ORIGINAL_PATH: process.env.PATH, BATON_FAKE_SECRET: token },
     });
     expect(out.status).toBe(2);
@@ -270,11 +270,11 @@ describe('baton request: the id, the branch and the push (B-98)', () => {
     const existing = { 'tickets/B-1.mdx': '---\ntitle: "B-1 — x"\nid: B-1\nstatus: available\ntags: [request]\ntopics: [baton]\nowns: {}\nprs: []\ndepends_on: []\n---\n', 'tickets/archive/B-7.mdx': '---\ntitle: "B-7 — y"\nid: B-7\nstatus: done\ntags: [request]\ntopics: [baton]\nowns: {}\nprs: []\ndepends_on: []\n---\n' };
     const dir = repo({ existing });
     expect(nextId(dir, 'tickets')).toBe('B-8');
-    expect(await requestMain(['--course', 'create-spec', SENTENCE], { root: dir, log: () => {}, warn: () => {} })).toBe(0);
+    expect(await requestMain(['--workflow', 'create-spec', SENTENCE], { root: dir, log: () => {}, warn: () => {} })).toBe(0);
     expect(atOrigin(dir, 'tickets/B-8.mdx')).not.toBeNull();
     // A custom `items` folder is where it files, and the archive under it is scanned there.
     const elsewhere = repo({ items: 'work', existing: { 'work/archive/B-3.mdx': '---\nid: B-3\nstatus: done\n---\n' } });
-    expect((await request(elsewhere, ['--course', 'create-spec', SENTENCE])).code).toBe(0);
+    expect((await request(elsewhere, ['--workflow', 'create-spec', SENTENCE])).code).toBe(0);
     expect(atOrigin(elsewhere, 'work/B-4.mdx')).not.toBeNull();
     expect(atOrigin(elsewhere, 'tickets/B-4.mdx')).toBeNull();
   });
@@ -285,7 +285,7 @@ describe('baton request: the id, the branch and the push (B-98)', () => {
     writeFileSync(join(dir, 'draft.txt'), 'uncommitted\n');
     const head = git(dir, 'rev-parse', 'HEAD');
     const branch = git(dir, 'symbolic-ref', '--short', 'HEAD');
-    expect((await request(dir, ['--course', 'create-spec', SENTENCE])).code).toBe(0);
+    expect((await request(dir, ['--workflow', 'create-spec', SENTENCE])).code).toBe(0);
     const { sha, parent } = originHead(dir);
     expect(parent).toBe(head);
     expect(git(dir, 'rev-parse', 'HEAD')).toBe(head);
@@ -305,13 +305,13 @@ describe('baton request: the id, the branch and the push (B-98)', () => {
     const onTrunk = repo({ branch: 'trunk' });
     expect(defaultBranch(onTrunk)).toBe('trunk');
     expect(defaultBranch(onTrunk, 'release')).toBe('release');
-    expect((await request(onTrunk, ['--course', 'create-spec', SENTENCE])).code).toBe(0);
+    expect((await request(onTrunk, ['--workflow', 'create-spec', SENTENCE])).code).toBe(0);
     expect(atOrigin(onTrunk, 'tickets/B-1.mdx', 'trunk')).not.toBeNull();
     expect(atOrigin(onTrunk, 'tickets/B-1.mdx', 'main')).toBeNull();
     // --branch names the branch it pushes to; here one the remote already has, else `fetch` of it has nothing to add.
     const absent = repo();
     execFileSync('git', ['-C', originOf(absent), 'branch', 'release', 'main'], { stdio: 'ignore' });
-    expect((await request(absent, ['--course', 'create-spec', SENTENCE, '--branch', 'release'])).code).toBe(0);
+    expect((await request(absent, ['--workflow', 'create-spec', SENTENCE, '--branch', 'release'])).code).toBe(0);
     expect(atOrigin(absent, 'tickets/B-1.mdx', 'release')).not.toBeNull();
     expect(atOrigin(absent, 'tickets/B-1.mdx', 'main')).toBeNull();
   });
@@ -380,25 +380,25 @@ describe('baton request: the id, the branch and the push (B-98)', () => {
 
   it('a repository with no remote is the CLI’s one line and exit 2, not a stack trace', async () => {
     const dir = repo({ remote: false });
-    const out = spawnSync(process.execPath, [CLI, 'request', '--course', 'create-spec', SENTENCE], { cwd: dir, encoding: 'utf8', env: { ...process.env, BATON_HOME: dir } });
+    const out = spawnSync(process.execPath, [CLI, 'request', '--workflow', 'create-spec', SENTENCE], { cwd: dir, encoding: 'utf8', env: { ...process.env, BATON_HOME: dir } });
     expect(out.status).toBe(2);
     // B-176's fallback note precedes the refusal (the id Baton did not give, then git's own words).
     expect(out.stderr.split('\n').find((l) => l.startsWith('baton:'))).toMatch(/^baton: git in .*: fatal: 'origin' does not appear to be a git repository; fatal: Could not read from remote repository\.$/);
     // And through the CLI's own path a refusal is the same one line and exit 2.
-    const refused = spawnSync(process.execPath, [CLI, 'request', '--course', 'create-pr', SENTENCE], { cwd: repo({ courses: { 'create-pr': GRAPH['create-pr'] } }), encoding: 'utf8' });
+    const refused = spawnSync(process.execPath, [CLI, 'request', '--workflow', 'create-pr', SENTENCE], { cwd: repo({ courses: { 'create-pr': GRAPH['create-pr'] } }), encoding: 'utf8' });
     expect(refused.status).toBe(2);
-    expect(refused.stderr.split('\n').find((l) => l.startsWith('baton:'))).toMatch(/^baton: origin\/main: course create-pr does not start from a request — its course\.json carries no starts_from: request\./);
+    expect(refused.stderr.split('\n').find((l) => l.startsWith('baton:'))).toMatch(/^baton: origin\/main: workflow create-pr does not start from a request — its course\.json carries no starts_from: request\./);
     // And the CLI's happy path: the line, exit 0.
-    const ok = spawnSync(process.execPath, [CLI, 'request', '--course', 'create-spec', SENTENCE], { cwd: repo(), encoding: 'utf8' });
+    const ok = spawnSync(process.execPath, [CLI, 'request', '--workflow', 'create-spec', SENTENCE], { cwd: repo(), encoding: 'utf8' });
     expect(ok.status).toBe(0);
-    expect(ok.stdout).toBe('baton request: filed B-1 (course create-spec) — the next claim starts converse at requested\n');
+    expect(ok.stdout).toBe('baton request: filed B-1 (workflow create-spec) — the next claim starts converse at requested\n');
   }, 60_000);
 });
 
 describe('baton request: afterwards, the repository still checks (B-98)', () => {
   it('baton tickets check finds nothing in the fixture after a request', async () => {
     const dir = repo({ existing: { 'tickets/B-1.mdx': '---\ntitle: "B-1 — an earlier ticket"\nid: B-1\nstatus: done\ntags: [request]\ntopics: [baton]\nowns: {}\nprs: []\ndepends_on: []\n---\n' } });
-    expect((await request(dir, ['--course', 'create-spec', SENTENCE])).code).toBe(0);
+    expect((await request(dir, ['--workflow', 'create-spec', SENTENCE])).code).toBe(0);
     // The checkout levels with the branch it pushed to, as the next sync's does.
     git(dir, 'fetch', '-q', 'origin');
     git(dir, 'reset', '-q', '--hard', 'origin/main');

@@ -59,8 +59,8 @@ export async function launchInstallation({ installation, instance, binding, cred
       check(previous.executor === build.executor);
       for (const candidate of [build, previous]) {
         check(candidate.executor.startsWith('pinned:') && !candidate.argv.some((v) =>
-          ['--lock', '--import-session', '--instance', '--executor', '--follow-course-branch'].includes(v)));
-        const index = candidate.argv.indexOf('--course-commit');
+          ['--lock', '--import-session', '--instance', '--executor', '--follow-workflow-branch'].includes(v)));
+        const index = candidate.argv.indexOf('--workflow-commit');
         check(index >= 0 && candidate.retained.includes(candidate.argv[index + 1]));
         for (const pin of candidate.retained) {
           if (pin === 'settlement') continue;

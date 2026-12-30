@@ -726,12 +726,12 @@ export class ClaimRun {
    *  never a choice the runner may make (`courseOf`). */
   private claimCourse(claim: ClaimAnswer): string {
     const named = claim.course_id as string | null | undefined;
-    // A narrowed runner (--course) serves ONE course; a claim answered for another is refused
+    // A narrowed runner (--workflow) serves ONE course; a claim answered for another is refused
     // here as well as by the server's rule 9 — the two must agree on their own, and a server
     // bug or an older instance must never make a narrowed machine run a course it never
     // declared (round 1, 1-A-1).
     if (named != null && named !== '' && !this.o.courses.some((c) => c.course === named)) {
-      throw new Error(`the claim is for course ${named}, but this runner serves ${this.o.courses.map((c) => c.course).join(', ')} — a --course runner never runs one it did not declare`);
+      throw new Error(`the claim is for course ${named}, but this runner serves ${this.o.courses.map((c) => c.course).join(', ')} — a --workflow runner never runs one it did not declare`);
     }
     // The claim's own course; a pre-B-103 answer's fallback is the one course a one-course runner
     // declares — and with several the refusal below, never a guess at the snapshot's list.

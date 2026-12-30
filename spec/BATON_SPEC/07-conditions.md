@@ -16,7 +16,7 @@ Not built either, each a design its rule below still states:
 
 - `reraised` (R-BTN-163): a recurrence is recorded as a new entry.
 - The per-leg `retry` policy, its `exhausted` leg, `backoff`, and the `retry`
-  prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
+  prerequisite with `baton step why` (R-BTN-122). The one policy is the owners' `retry` setting,
   `{backoff: {first_s, factor, cap_s}, max_failed}`: the arena backoff and the failed attempt that holds.
 
 Built and retiring, each noted where it is stated: `hitl` and a course's `suspend` declarations
@@ -60,9 +60,9 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
       its own. `error.needs-person` is `spec`.
     - An exception the script does not type is `error.transient`.
   - **Signature.** A course's signature (R-BTN-111) lists the conditions its legs may raise: its
-    own types and, unless a leg narrows them, the standard ones. `baton course test` prints the
+    own types and, unless a leg narrows them, the standard ones. `baton workflow test` prints the
     signature.
-  - **Raising.** A session in a leg calls `baton leg raise <type> --subject … [--body <file>]
+  - **Raising.** A session in a leg calls `baton step raise <type> --subject … [--body <file>]
     [--restarts <json>] [--default <id>] [--severity …]` on the local channel (R-BTN-106). A
     script's `run(ctx)` uses the same channel through `await ctx.raise(type, options)` and
     receives the answer or an exception with the refusal. The options are `subject`, `body?`,
@@ -465,7 +465,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     `max_failed` from 1 to 10. Its default is 3600 seconds, factor 4, cap 14400 seconds, and a hold
     on the third failure. The leg's `retry_after` is now plus the computed delay. Until then the leg's `retry` prerequisite is
     unmet (R-BTN-120): a claim or `advance` into the leg is refused `backing-off` (§6.6), and
-    `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
+    `baton step why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
     legs. An account that cannot serve is never a retry: the runner withdraws the need (R-BTN-72,
     not built, B-549).
@@ -519,10 +519,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     | floor `first_s` | 60 |
     | floor types, never retried | core's `capability`, `spec`, `contract-input` |
 
-    - `baton course test` warns where the bounds cut a course's policy back, and the course's
+    - `baton workflow test` warns where the bounds cut a course's policy back, and the course's
       view shows the policy in force.
     - The floor binds hard on core's built-in types. A course's own type is retried as its
-      declaration says, so `baton course test` warns when a floor type is not declared. An owner
+      declaration says, so `baton workflow test` warns when a floor type is not declared. An owner
       who needs a hard bound sets `max_attempts` 1.
 
 ### 7.5 Deadlines

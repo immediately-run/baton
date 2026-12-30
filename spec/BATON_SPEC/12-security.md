@@ -158,7 +158,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   the only code that touches the DOM, and the page is one bundle built from this repository that
   loads no script, style, font or data from another origin. Links on the client pass the same
   `src/shared/links.mjs` rule the server applies, with `web_base`, `link_hosts` and
-  `session_hosts` from the read. `baton leg log` strips terminal escapes and every C0 and C1
+  `session_hosts` from the read. `baton step log` strips terminal escapes and every C0 and C1
   control but newline and tab (R-BTN-128).
 - **Models.** Profiles, reports, readings' `detail`, course fields, resume records, hand-off
   documents and an earlier claimant's text reach a model only as quoted data, in their own file,

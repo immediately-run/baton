@@ -1,4 +1,4 @@
-// test-course.test.ts — `baton test-course` (BATON_SPEC §2d, R-BTN-64, R-BTN-65; R3-1248): the kit
+// test-course.test.ts — `baton workflow test` (BATON_SPEC §2d, R-BTN-64, R-BTN-65; R3-1248): the kit
 // over docs' real roadmap-pr course passes, and over each broken variant fails naming its rule —
 // a course file the core refuses, a removal that leaves min_runner_version, leg scripts that do
 // not pair with the legs, and a live ticket the proposed file would move back. Node only: it runs
@@ -17,7 +17,7 @@ import { parseSchemaId } from '../../src/shared/schema.mjs';
 import { graphOf } from '../../src/core/graph';
 import { BUG_REPORT_COURSE } from '../../src/defaults/courses';
 
-const DOCS = join(import.meta.dirname, '../fixtures/courses/roadmap-pr/course.json'); // docs' .baton course, verbatim
+const DOCS = join(import.meta.dirname, '../fixtures/courses/roadmap-pr/course.json'); // docs' .baton workflow, verbatim
 const roadmapPr = JSON.parse(readFileSync(DOCS, 'utf8'));
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -30,7 +30,7 @@ const { adjudicate: _a, ...legsWithout } = roadmapPr.legs;
 const { adjudicated: _s, ...stationsWithout } = roadmapPr.stations;
 const WITHOUT_ADJUDICATE = { ...roadmapPr, stations: stationsWithout, legs: { ...legsWithout, merge: { ...legsWithout.merge, from: ['reviewed'] } } };
 
-describe('baton test-course', () => {
+describe('baton workflow test', () => {
   it('docs’ roadmap-pr passes: the core accepts it, and a ticket runs its shortest route to a confirmed done', async () => {
     expect(shortestRoute(graphOf(roadmapPr))!.map((s) => s.leg)).toEqual(['implement', 'review', 'merge']);
     // The route starts with the start leg, though another leg reaches an end sooner (R-BTN-83).
@@ -107,7 +107,7 @@ describe('baton test-course', () => {
     const v = await checkCourse(input({ legScripts: legs, overrides: [{ name: 'deploy', exports: ['run'] }, { name: 'review', exports: [] }, { name: 'fix', exports: [], error: 'Unexpected token' }] }));
     expect(v.map((x) => x.message)).toEqual(['legs/deploy.run.mjs overrides no leg of the course', 'legs/review.run.mjs exports no run(ctx, standard)', 'legs/fix.run.mjs does not load: Unexpected token']);
     const stale = await checkCourse(input({ legScripts: legs, overrides: [{ name: 'review', exports: ['run'], loaded: false }] }));
-    expect(stale.map((x) => x.message)).toEqual(['legs/review.mjs does not load legs/review.run.mjs, so the override never runs — `baton repo init --course roadmap-pr --override review` rewrites it']);
+    expect(stale.map((x) => x.message)).toEqual(['legs/review.mjs does not load legs/review.run.mjs, so the override never runs — `baton repo init --workflow roadmap-pr --override review` rewrites it']);
   }, 60_000);
 
   it('reads whether each leg script loads its override from this course\'s own path, not a copied course\'s (B-33)', async () => {

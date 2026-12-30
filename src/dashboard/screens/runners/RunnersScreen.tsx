@@ -71,7 +71,7 @@ class Fleet extends Component<FleetProps, { showInactive: boolean }, RunnerFocus
       <div className="runner-fleet" ref={this.list}>
         <h2>{online.length} online</h2>
         <p className="runners-sum">{granted} with a grant on this repository (sidebar count) · {rows.length} visible sessions in total</p>
-        {rows.length === 0 ? <Empty>No runner sessions are visible on this repository. A runner appears after it sends a heartbeat and is visible here through a grant or course.</Empty> : null}
+        {rows.length === 0 ? <Empty>No runner sessions are visible on this repository. A runner appears after it sends a heartbeat and is visible here through a grant or workflow.</Empty> : null}
         {rows.length > 0 && online.length === 0 ? <Empty>No visible runner sessions are online.</Empty> : null}
         {[
           busy.length ? <h3 key="busy">Active work · {busy.length}</h3> : null,
@@ -109,7 +109,7 @@ export function RunnersScreen({ params }: ScreenProps) {
               </Band> : null}
               {data.restart_needed?.length ? <Section title="Needs a restart">
                 <ul>{data.restart_needed.map((r) => <li key={`${r.id}:${r.course_id}`}>
-                  <Text value={r.hostname} /> · <Text value={r.session_name} />: {r.course_id ? <>below the minimum version for <Text value={r.course_id} /></> : 'declares no course'}.
+                  <Text value={r.hostname} /> · <Text value={r.session_name} />: {r.course_id ? <>below the minimum version for <Text value={r.course_id} /></> : 'declares no workflow'}.
                 </li>)}</ul>
               </Section> : null}
             </>} />
