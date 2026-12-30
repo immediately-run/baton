@@ -10,5 +10,7 @@ The CLI rejects hostile lookup text without printing terminal control characters
 Ticket summaries keep hostile course labels inert and show unavailable source
 and evidence links explicitly. A permitted URL in a message alone stays text.
 Closing a ticket removes its current session link.
+The tenant screens likewise keep hostile instance names, service labels, probe labels and
+ settings values as text, including inside disclosures.
 
 **Rules:** R-BTN-112, R-BTN-127

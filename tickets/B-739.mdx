@@ -1,0 +1,78 @@
+---
+id: B-739
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-739 — The cloud runner script and skill host a run in Codex Cloud, not only in Claude Code
+depends_on: [B-737, B-715]
+order: 1357
+project: baton
+description: scripts/cloud-runner.sh stops unless Claude's session variable is set, and records every host as Claude Code. Its skill waits in a way that may not work in Codex. Both should support Codex Cloud, so a one-line prompt can host a run there.
+---
+
+**Brief:** the owner, 2026-12-29, in a Claude Code cloud session, was asked whether to draft "a ticket for built-in Codex support in the cloud runner script, so the prompt shrinks to a line or two", and answered "start the codex ticket". The work serves the owner's request of 2026-12-26: "I want baton to be able to utilize Anthropic and OpenAI cloud sessions to preform course legs".
+
+**Spec:** [BATON_SPEC §8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) ([R-BTN-3](../spec/BATON_SPEC/08-runners.md#sec-8-1), a runner's session name), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), the preflight); scenario [S-BTN-475](../spec/scenarios/S-BTN-475.md).
+
+**Depends on:** B-737 (the clean settings, which a Codex prompt otherwise sets by hand), B-715 (the `codex` harness name).
+
+**Related:** B-716 (the script and its skill), B-738 (drafts, which may fail the same way in Codex).
+
+**Not needed:** B-46 — This ticket relies on the masking that R-BTN-144 already has built, not on the credential scrubbing still to come.
+
+**Not needed:** B-504 — The script routes no forge request. The container's own access to GitHub is used as it is.
+
+**Not needed:** B-531 — A leg's reach to the push URL does not change.
+
+### Why
+
+`scripts/cloud-runner.sh` works in a shell with no Claude Code in it, but only when the caller pretends to be Claude. On 2026-12-29 its preflight ran in a clean shell with no `claude` program, under the hostname `codex-cloud-runner`. Every check passed except the hostname's own, because the key in use belonged to another host. Nobody has run it in Codex Cloud yet.
+
+Three things stand in the way of a short prompt:
+
+- **The session's name.** The script exits unless `CLAUDE_CODE_SESSION_ID` is set. Codex does not set it, so the prompt has to make one up.
+- **The harness.** The script passes `--harness claude-code` to the doctor and to the runner, so Baton records a Codex host as Claude Code.
+- **The skill.** `skills/baton-cloud-runner` says that the session is a Claude Code container and watches the runner with a background task. OpenAI's guide does not say that a process survives the end of a Codex turn, so a Codex session must stay in its turn until the runner exits.
+
+Until this lands, a Codex session needs a prompt of about 30 lines with a start script inside it.
+
+### What to build
+
+1. `--harness claude-code|codex` on the script, passed to the doctor and the runner. The default stays `claude-code`.
+2. `--session <name>` on the script. Without it the script uses `CLAUDE_CODE_SESSION_ID`. With neither, it makes a new name that starts with the harness's name and prints it. It refuses a name that R-BTN-3 does not allow, wherever the name came from.
+3. When the container has no git name or address, the git configuration that B-737 writes uses the runner's hostname for both, so the runner's commits do not fail.
+4. The skill covers both hosts. It says how to make a clean checkout, and gives Codex its own way to wait: check the pid in the turn until the runner exits, and do not end the turn before that.
+5. Codex finds the skill. OpenAI's guide says that Codex looks in `.agents/skills`, so the skill's text names that link beside the `.claude/skills` one, and this repository carries it.
+6. The runbook gives the Codex environment's settings and a prompt of one or two lines that names the skill.
+
+### What not to do
+
+- Do not guess a Codex variable for the session's name. Its documentation names none.
+- Do not add an agent leg to the defaults. `run-tests` stays the only default leg for both hosts.
+- Do not put a key, or a step that asks for one, in the skill, the prompt or the runbook.
+- Do not start a Codex session from here. That is the launcher's part, and has no ticket yet.
+- Do not wait for a Codex session to close this ticket. The next supervised Codex run after it lands checks it on a real host.
+
+### Trust
+
+The harness and the session's name are labels the host gives itself, as today. The grant is still tied to the key and the hostname, and Baton checks both. Codex's proxy replaces the placeholder in `BATON_TOKEN`, so the session holds no key.
+
+### Invariants
+
+- R-BTN-3: a runner is known by its hostname and session name. Two sessions that name none get different names.
+- R-BTN-144: the script prints names of secret variables, never values.
+- A Claude session that passes no new flag starts the same run as before.
+
+### Exit criteria
+
+- [ ] A test: with `--harness codex`, the doctor and the runner both get `codex`. Without the flag both get `claude-code`.
+- [ ] A test: with no `CLAUDE_CODE_SESSION_ID` and no `--session`, the script starts, and two runs get different, valid names. `--session` wins over the variable, and an invalid name is refused.
+- [ ] A test: in a container with no git name or address, the written configuration has both.
+- [ ] A test: the preflight passes with neither `claude` nor `codex` on `PATH` when `--legs` is `run-tests` alone.
+- [ ] §8.1, S-BTN-475, the skill and the runbook are amended, and `npm test` is green.
+
+## Status
+
+_filed 2026-12-29._

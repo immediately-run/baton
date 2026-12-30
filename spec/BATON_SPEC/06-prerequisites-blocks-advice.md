@@ -154,7 +154,14 @@ Not built, each a design its rule below still states:
     `ticket_requires` writes its rows in the same transaction. One runner's answer is rule 4,
     computed on the spot. After a capability block has stood for 24 hours, the alarm raises
     one arena `baton.capability-missing` naming the capability. It closes when no aged block
-    for that capability remains. Queue health reports aged work separately (R-BTN-79).
+    for that capability remains. A protocol capability block (R-BTN-133) explains the missing
+    message by its canonical id when known, or identifies an unknown protocol capability by its
+    exact ref. It names the arena's visible live runners that do not declare it and their
+    reported client builds (R-BTN-197), or saying when a build was not reported. It tells a
+    runner operator to upgrade a listed runner, or to bring a supporting runner online if none
+    is listed. Queue health (R-BTN-79) and open `baton.capability-missing` notices carry that same
+    explanation at read time, without waiting for another alarm.
+    The explanation changes neither the stored block nor the gate.
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
@@ -307,6 +314,10 @@ Not built, each a design its rule below still states:
     person's leg leaving the station it reached (R-BTN-63). Baton queues it in the transaction
     that accepts the arrival, `next_source: baton` (R-BTN-83), and never offers it to a runner.
     No other leg a result names is queued (R-BTN-72), but a completed end's `next` (§9.4).
+    For a suspension that itself finishes a runner leg (R-BTN-71), a named person continuation
+    takes precedence. Without one, Baton queues a person leg in place of the reported `next`
+    if exactly one person leg leaving the reached station binds to an inline output of that run.
+    The same transaction builds the question; an unbound or ambiguous output does not reroute the end.
   - **The question.** A queued person's leg is listed under **Needs you** from the moment it is
     queued (R-BTN-163). While it is queued, the ticket source may post its **question** with the
     ticket (§4.4): `{id, url?, severity?, options?: [{id, reached}]}` — an id for the question

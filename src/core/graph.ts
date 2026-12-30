@@ -50,6 +50,7 @@ export interface Leg {
   person: boolean;
   arrives?: FactArrival;
   reconciles?: Record<string, string | null>;
+  reportedOutcomes?: string[];
   /** R-BTN-116: who answers a person's leg; null on any other. */
   asks: string | null;
   answerSource?: 'person';
@@ -103,7 +104,7 @@ export interface Graph {
   entry: Map<string, { output: string; schema: string }[]>;
   /** R-BTN-160: the course's declared condition types, by type. */
   conditionTypes: Map<string, ConditionDeclaration>;
-  /** Legs on the shortest route from each station to an end (`to_end`, §2e). */
+  /** Shortest runner route to an end, falling back to all outcomes (R-BTN-69). */
   toEnd: Map<string, number>;
   /** R-BTN-121 (B-329): the course's operator legs (`operatorLegsOf`); empty for a course with none. */
   operatorLegs: Set<string>;
@@ -150,7 +151,7 @@ export function graphOf(json: unknown): Graph {
     stations: Record<string, { high_watermark?: number; low_watermark?: number; renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[]; attestations?: WorkRequirement[] };
       kind?: 'person'; options?: PersonOption[]; question_from?: QuestionFrom[]; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; approves?: true | string; passes?: { count: number; on: 'first-run' | 'every-run' };
-      max_concurrency?: number; trusted?: boolean; sessions?: string; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
+      max_concurrency?: number; trusted?: boolean; sessions?: string; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; reported_outcomes?: string[]; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
@@ -160,6 +161,7 @@ export function graphOf(json: unknown): Graph {
       version: l.version ?? 0, inputs: l.inputs, outputs: l.outputs, maxConcurrency: l.max_concurrency ?? null,
       ...(l.suspend_output ? { suspendOutput: l.suspend_output } : {}),
       ...(l.arrives ? { arrives: l.arrives } : {}), ...(l.reconciles ? { reconciles: l.reconciles.to } : {}),
+      ...(l.reported_outcomes ? { reportedOutcomes: l.reported_outcomes } : {}),
       noChainFrom: [...new Set(l.no_chain_from ?? [])], isolation: l.isolation ?? null, requires: legCapabilities(l.requires, f.capability_roles),
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,
       ...(l.options ? { options: l.options } : {}),
@@ -182,24 +184,42 @@ export function graphOf(json: unknown): Graph {
   }
   const stations = new Set(Object.keys(f.stations));
   const ends = new Set(f.end);
-  // Breadth-first from the ends, backwards along every leg's every outcome.
-  const toEnd = new Map<string, number>([...ends].map((e) => [e, 0]));
-  let frontier = [...ends];
-  while (frontier.length) {
-    const next: string[] = [];
-    for (const s of frontier) {
-      for (const l of legs.values()) {
-        if (!l.to.includes(s)) continue;
-        for (const from of l.from) {
-          if (toEnd.has(from)) continue;
-          toEnd.set(from, toEnd.get(s)! + 1);
-          next.push(from);
-        }
-      }
+  const toEnd = distancesToEnd(ends, legs, true);
+  if (toEnd.size < stations.size) {
+    for (const [station, distance] of distancesToEnd(ends, legs, false)) {
+      if (!toEnd.has(station)) toEnd.set(station, distance);
     }
-    frontier = next;
   }
   return { start: f.start, startLeg: f.start_leg, ends, shortWaits: f.short_waits ?? [], stations, thresholds, legs, legRenames, stationRenames, toEnd, entry, conditionTypes: declaredConditions(json), operatorLegs: new Set(operatorLegsOf(json)) };
+}
+
+/** Breadth-first from the ends, backwards along the outcomes counted by this pass. */
+function distancesToEnd(ends: Set<string>, legs: Map<string, Leg>, runnerOnly: boolean): Map<string, number> {
+  const incoming = new Map<string, Leg[]>();
+  for (const leg of legs.values()) {
+    // Reconciliation is claimed, but only records where outside work already took the ticket.
+    if (runnerOnly && (leg.person || leg.arrives || leg.reconciles)) continue;
+    for (const to of leg.to) {
+      if (runnerOnly && leg.reportedOutcomes?.includes(to)) continue;
+      const prior = incoming.get(to);
+      if (prior) prior.push(leg);
+      else incoming.set(to, [leg]);
+    }
+  }
+  const toEnd = new Map<string, number>([...ends].map((e) => [e, 0]));
+  const queue = [...ends];
+  for (let i = 0; i < queue.length; i++) {
+    const station = queue[i];
+    const distance = toEnd.get(station)! + 1;
+    for (const leg of incoming.get(station) ?? []) {
+      for (const from of leg.from) {
+        if (toEnd.has(from)) continue;
+        toEnd.set(from, distance);
+        queue.push(from);
+      }
+    }
+  }
+  return toEnd;
 }
 
 /**

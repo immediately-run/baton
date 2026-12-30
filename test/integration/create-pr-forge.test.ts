@@ -84,7 +84,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
     snapshot: { sha: gitText(home, 'rev-parse', 'HEAD'), ...(extra.snapshot as object | undefined) }, default_branch: base, decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
-    forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}` })) };
+    forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}`, repo_id: '7001', owner_id: '31' })) };
   const { stdout, stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
     import { run, close } from './${coursePath}/legs/${leg}.mjs';
     const ctx = ${JSON.stringify(ctx)};
@@ -321,6 +321,8 @@ async function openForReview() {
   expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   await sync();
   expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  // The fake home forge must expose the pushed marker to the sync that offers review.
+  if (homeHasForge) readPrHead();
   await sync();
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
@@ -1631,7 +1633,7 @@ if (failures.length) {
     await setupDefaultCi();
     addUnrelatedTicket();
     const preMerge = leg === 'pre-merge run-tests';
-    if (preMerge) await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    if (preMerge) await review('approve');
     else {
       readPrHead();
       await sync();
@@ -1716,7 +1718,7 @@ if (failures.length) {
     if (preMerge) {
       addUnrelatedTicket();
       readPrHead();
-      await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+      await review('approve');
     } else {
       await sync();
       expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -1752,6 +1754,99 @@ if (failures.length) {
       expect(next()).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     }
   });
+});
+
+it.each([
+  { mode: 'moved', next: 'review' },
+  { mode: 'unchanged', next: 'decide' },
+  { mode: 'unread after', next: 'review' },
+  { mode: 'unread before', next: 'review' },
+  { mode: 'unrelated push', next: 'decide' },
+  { mode: 'new PR', next: 'review' },
+])('S-BTN-309 (B-740): a green fix with an unchanged home head routes to $next (sibling $mode)', async ({ mode, next }) => {
+  await setup(true, 3, true);
+  const homeHead = forge!.pr.head.sha;
+  const siblingRemote = join(dir, 'sibling.git');
+  const siblingCheckout = join(dir, 'sibling');
+  gitText(dir, 'clone', '-q', '--bare', remote, siblingRemote);
+  gitText(dir, 'clone', '-q', '-b', branch, siblingRemote, siblingCheckout);
+  identity(siblingCheckout);
+  const unrelated = mode === 'unrelated push' || mode === 'unread after';
+  const pushedBranch = unrelated || mode === 'new PR' ? 'claude/T-2-unrelated' : branch;
+  if (pushedBranch !== branch) {
+    gitText(siblingCheckout, 'switch', '-qc', pushedBranch);
+    gitText(siblingCheckout, 'push', '-q', 'origin', 'HEAD');
+  }
+  const siblingHead = () => gitText(siblingRemote, 'rev-parse', `refs/heads/${pushedBranch}`);
+  const initialSiblingHead = siblingHead();
+  const agentWrote = join(siblingCheckout, 'fixed.txt');
+  const repo = sibling!;
+  repo.routes[`/repos/${siblingRepo}/commits/${initialSiblingHead}/check-runs`] = { check_runs: repo.checks };
+  if (mode === 'new PR') {
+    // The forge starts listing the PR after the agent runs, even though its head was already pushed.
+    repo.pr.head.sha = initialSiblingHead;
+    Object.defineProperty(repo.pr, 'state', { get: () => existsSync(agentWrote) ? 'open' : 'closed' });
+  } else {
+    Object.defineProperty(repo.pr.head, 'sha', { get: siblingHead });
+  }
+  if (unrelated) {
+    repo.prs.push({ ...repo.pr, number: 8, head: { ...repo.pr.head, sha: initialSiblingHead } });
+    repo.pr.head.ref = pushedBranch;
+  }
+  if (mode.startsWith('unread')) {
+    vi.stubEnv('TEST_SIBLING_UNREADABLE_WHEN', mode === 'unread after' ? agentWrote : siblingCheckout);
+  }
+  const pushes = mode !== 'unchanged' && mode !== 'unread before';
+  vi.stubEnv(pushes ? 'TEST_FIX_SIBLING_CHECKOUT' : 'TEST_FIX_NOOP', pushes ? siblingCheckout : '1');
+
+  const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: true });
+  expect(siblingHead() !== initialSiblingHead).toBe(pushes);
+  expect(gitText(remote, 'rev-parse', branch)).toBe(homeHead);
+  expect(result).toMatchObject({ reached: 'fixed', next, fixHead: homeHead });
+  if (next === 'decide') expect(result.outputs).toMatchObject([{ name: 'fix-start', value: { sha: homeHead } }]);
+});
+
+it.each([
+  { mode: 'new mapped home PR', next: 'review' },
+  { mode: 'unread home forge', next: 'review' },
+  { mode: 'new unrelated home PR', next: 'decide' },
+])('S-BTN-309 (B-740): a mixed-repository fix goes to $next after a $mode', async ({ mode, next }) => {
+  await setup(true, 3, true);
+  const original = forge!.pr;
+  const homeHead = original.head.sha;
+  const otherBranch = mode === 'new mapped home PR' ? 'claude/T-1-second' : 'claude/T-2-unrelated';
+  const otherCheckout = join(dir, 'other-home-branch');
+  gitText(dir, 'clone', '-q', '-b', branch, remote, otherCheckout);
+  identity(otherCheckout);
+  gitText(otherCheckout, 'switch', '-qc', otherBranch);
+  const agentWrote = join(otherCheckout, 'fixed.txt');
+  if (mode !== 'unread home forge') {
+    forge!.prs.push({ ...original, number: 8, html_url: PR_URL.replace(/7$/, '8'),
+      get state() { return existsSync(agentWrote) ? 'open' : 'closed'; },
+      head: { ...original.head, ref: otherBranch,
+        get sha() { return gitText(remote, 'rev-parse', otherBranch); } } });
+  } else {
+    vi.stubEnv('TEST_HOME_UNREADABLE_WHEN', agentWrote);
+  }
+  vi.stubEnv('TEST_FIX_SIBLING_CHECKOUT', otherCheckout);
+
+  const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: true });
+  expect(existsSync(agentWrote)).toBe(true);
+  expect(gitText(remote, 'rev-parse', branch)).toBe(homeHead);
+  expect(result).toMatchObject({ reached: 'fixed', next, fixHead: homeHead });
+});
+
+it.each([false, true])('S-BTN-309 (B-740): a mixed-repository fix does not count preparation (forge caught up: %s)', async (caughtUp) => {
+  await setup(true, 3, true);
+  const initialHead = forge!.pr.head.sha;
+  const base = pushFiles('main', { 'base.txt': 'New on main\n' });
+  if (caughtUp) Object.defineProperty(forge!.pr.head, 'sha', { get: () => gitText(remote, 'rev-parse', branch) });
+  vi.stubEnv('TEST_FIX_NOOP', '1');
+
+  const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: true });
+  const head = gitText(remote, 'rev-parse', branch);
+  expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([initialHead, base]);
+  expect(result).toMatchObject({ reached: 'fixed', next: 'decide', fixHead: head });
 });
 
 it.each([

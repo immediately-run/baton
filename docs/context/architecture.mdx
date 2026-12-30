@@ -75,6 +75,25 @@ for sync wants (B-559), and runners write git themselves.
   binds to production, so a second deployment would hold nothing and test nothing (the owner,
   2026-11-09, B-224).
 
+## Operational evidence
+
+Keep detection, investigation, intervention and evaluation separate ([value 14](values.mdx)).
+Baton can detect that a queue has stopped draining without knowing why. A person or their
+agent investigates by following the record, including references to evidence held elsewhere.
+An authorised actor intervenes through the usual commands. Baton records subsequent outcomes;
+the operator judges the effect. All four steps must work without the private model.
+
+Design each read so a caller can go from a count to its subjects and from a subject to a
+specific observation. Preserve who reported it, when, the context then in force and the
+limits of the observation. Use the same definitions in the dashboard, CLI and proposed MCP
+tools. An agent's explanation stays outside the record of facts. A course that needs an
+attestation still checks its writer and subject under R-BTN-181.
+
+The [private observer](../recovery-observer.mdx) remains an optional consumer of aggregates.
+Keep its existing capabilities working; freeze new model features while evaluating
+[investigation through MCP](../plans/mcp-investigation.mdx). Invest in evidence available to
+all authorised readers and retain deterministic monitoring independently of that evaluation.
+
 ## Who decides what
 
 - **Baton holds the lock; it does not police the work.** A refusal keeps cooperating runners
@@ -95,9 +114,11 @@ for sync wants (B-559), and runners write git themselves.
   credential can take is to be one entry in one registry, with the principals that may call it,
   and the API, the CLI, the dashboard and MCP generated from it behind one `authorize`
   (BATON_SPEC [R-BTN-129](../../spec/BATON_SPEC/11-people.md#sec-11-3)). The complete registry is not built yet (B-422): today each route in
-  `src/core/baton.ts` checks its own principal, so a new route follows its neighbours. A dashboard session is one principal carrying its key's role; an MCP
-  key is a delegated key acting as an owner, narrowed to what [R-BTN-186](../../spec/BATON_SPEC/12-security.md#sec-12-8) admits — tighten, and
-  undo its own (the owner, 2026-10-27 and 2026-11-01). No surface carries a rule of its own.
+  `src/core/baton.ts` checks its own principal, so a new route follows its neighbours. A dashboard
+  session carries its role. In the [MCP design](../../spec/proposals/people-and-dashboard.md#2-mcp),
+  personal credentials are bounded by the approving session and delegated credentials by
+  [R-BTN-186](../../spec/BATON_SPEC/12-security.md#sec-12-8). Both are narrowed to the
+  actions granted. No surface carries a rule of its own.
 - **Advice is fresh for the reader, bounded for the fleet.** A write Baton accepts — a board,
   a reading, a heartbeat — is in force for the next read: recommendations and gates are computed
   from the rows as they stand, and counts and blocks are rewritten in the transaction of the

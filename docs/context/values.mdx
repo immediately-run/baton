@@ -29,8 +29,9 @@ by a review.</Lede>
 3. **The core is small and knows no course.** Core code names only its own vocabulary
    (tickets, stations, legs, leases, gates). Anything that needs to know what a leg *means*
    is course code, in the config repository.
-4. **Baton runs no repository code.** It accepts state and serves state. Every judgement
-   that needs a model, a service or a course's meaning runs on the worker.
+4. **Baton runs no repository code.** It accepts state and serves state. A worker makes
+   the course's judgements that need a model, a service or knowledge of the course.
+   People and their agents investigate the resulting record (value 14).
 5. **One Baton per team.** One instance serves every arena a team registers. Shared
    resources belong to the instance.
 6. **Webhooks sent directly to Baton only trigger syncs** ([Baton-created tickets, decision 5](../../spec/proposals/baton-born-tickets.md#12-decisions)).
@@ -77,3 +78,11 @@ by a review.</Lede>
     themselves — PR merges, workflow triggers — on Baton's state at the forge, or disables those
     avenues so that only Baton's runners move tickets; it never asks Baton to stop them. The PR
     courses (`create-pr`, `review-pr`, `create-spec`) model outside moves; the others do not yet.
+
+14. **Give operators the evidence to investigate.** Baton detects problems with deterministic
+    checks and records what happened before and after an intervention. People and their agents
+    interpret that record, test explanations and judge whether an intervention helped.
+    When the record cannot settle a question, show the gap. Prefer preserving the missing
+    fact at its source to improving a model's guess. A diagnosis grants no authority.
+    Design for an operator who was absent when the incident began
+    ([product](product.mdx#investigating-the-work), the owner, 2026-12-29).

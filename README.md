@@ -55,6 +55,14 @@ repository the agents write to. Tickets and code stay in git, where they belong.
 loses its own state, it fails closed: work is reviewed and approved again, never restored from a
 place an agent could have edited.
 
+### Investigate a stalled queue
+
+If work stopped overnight, follow the queue to the affected tickets, check which runners
+could take them and compare the last attempts. After a retry, check whether work actually
+started or the ticket returned to a hold. Baton supplies the [operational evidence](docs/context/product.mdx#investigating-the-work);
+you and your agents can combine it with CI and runner logs. A [read-only MCP interface](docs/plans/mcp-investigation.mdx)
+for this investigation is planned.
+
 ### Built for the team, not one engineer
 
 The work belongs to the ticket, not to whoever started it. Everything that waits on a person sits

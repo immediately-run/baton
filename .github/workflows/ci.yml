@@ -72,6 +72,9 @@ jobs:
           npm run build:ui
           npx vitest run --project local test/unit/safe-render.test.ts
       - run: npm run check:wiki   # content/, the tickets' wiki
+      # docs/knowledge: links, frontmatter and ids. HEAD^1 is main (see the checkout), so an entry
+      # that loses the x-baton-id it has there fails. The settings are in .widger/config.json.
+      - run: npm run check:knowledge -- --against HEAD^1
       - run: npm run check:tickets   # tickets/: the board post's validation, depends_on, no cycle (B-111)
       # B-133: the ticket-PR check — what this PR changes under tickets/, COMPUTED (fields, body
       # and brief diffs, provenance, the status-only label), printed where the owner approves.

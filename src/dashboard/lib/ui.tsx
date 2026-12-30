@@ -126,10 +126,10 @@ export interface Column<R> {
 
 /** A real table (the brief: real tables for tabular data), scrolling sideways inside itself at
  *  phone width. `label` names it for a screen reader; `empty` is drawn when there is no row. */
-export function Table<R>({ label, columns, rows, rowKey, empty }: { label: string; columns: readonly Column<R>[]; rows: readonly R[]; rowKey: (row: R, index: number) => string | number; empty?: ReactNode }) {
+export function Table<R>({ label, columns, rows, rowKey, empty, keyboardScroll }: { label: string; columns: readonly Column<R>[]; rows: readonly R[]; rowKey: (row: R, index: number) => string | number; empty?: ReactNode; keyboardScroll?: boolean }) {
   if (rows.length === 0 && empty !== undefined) return <Empty>{empty}</Empty>;
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" role={keyboardScroll ? 'region' : undefined} aria-label={keyboardScroll ? `${label} table scroll area` : undefined} tabIndex={keyboardScroll ? 0 : undefined}>
       <table className="table" aria-label={label}>
         <thead>
           <tr>

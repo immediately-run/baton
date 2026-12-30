@@ -482,7 +482,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-630 B-631`
+- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-631`
   The Dibber that files tickets under Baton's coordinator (R-BTN-199) is held to a floor and a
   recommendation of its own, as R-BTN-197 holds the CLI. The floor protects arenas from a Dibber
   Baton no longer serves; it is not a control, since a caller can name any version.
@@ -543,6 +543,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   MCP credential (driver `person`, proposed: [people §2](../proposals/people-and-dashboard.md#2-mcp))
   reaches taking a session claim, its moves and `claim.renew` (R-BTN-372) and `operator-work.list`
   (R-BTN-373) as tools; no delegated key reaches them (B-331).
+  The [read-only investigation proposal](../proposals/operational-evidence.md) describes
+  a narrower grant for either driver and the evidence those tools would return.
 
   - **A person's MCP credential.** The person approves it for themselves under the OAuth
     companion. It is the same credential record as a delegated key, with driver `person` and
@@ -862,6 +864,28 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
+  The tenant screens remain read-only, with their terminal commands in keyboard-operable
+  disclosures and their effective values and consequences visible without opening them
+  (S-BTN-469). Keep these scopes distinct:
+
+  | Screen | Implementation | What it explains |
+  |---|---|---|
+  | Registry | `admin.repo.list` with `retired=1` | The administrator's inventory, including active and retired records (R-BTN-47), not the repository picker. |
+  | Resources | `admin.resource.list`, `external_resources` | Optional external services and probe keys (R-BTN-76). |
+  | Instances | `admin.instance.list`, `resource_instances` | Specific accounts or endpoints that serve resources and their availability reports (R-BTN-76), not global settings. |
+  | Capacities | `admin.capacity.list`, `capability_capacity` | Enforced seats shared across repositories (R-BTN-178), not runner concurrency or its key's claim ceiling (R-BTN-375, R-BTN-4). |
+  | Instance settings | `admin.settings.show`, `instance_settings` | System-wide effective host allowlists and separate recommended client and Dibber versions (R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376), with exact fields and flags in details, including `recommended_dibber` and `--recommended-dibber`. |
+  | State | `admin.tenant`, `envelope`, `day`, `frozen_at`, `sealed_at` | System targets (R-BTN-87), measured daily usage (R-BTN-2) and the effects of freeze and seal (R-BTN-88). No export from a browser session. |
+  | Sessions | `admin.session.list`, `key_fingerprint` | Active dashboard sign-ins, their associated key fingerprints and times (R-BTN-155), not runner sessions or leg pages. |
+
+  Link Resources, Instances and Capacities with an example of a shared service, one of its
+  accounts and a seat limit for work that needs it. On State, distinguish the advisory system
+  targets from enforced capability seats, separate safety limits (R-BTN-149) and hosting plan
+  limits; the daily usage comparison does not enforce the provider's limits. Print the measured
+  value, denominator, units, window, percentage and any amount over the target or plan limit.
+  Clamp only the decorative bar, and omit it and the percentage for a missing or zero denominator.
+  Keep wide tables independently scrollable and reachable by keyboard at narrow widths.
+
   Conditions presents the R-BTN-163 list as an inbox (S-BTN-455). It groups open entries by
   severity, kind and whether the current session can act, another route or role is needed,
   there is no action to take, or the authority is unknown. Classification uses the reads,
@@ -890,6 +914,11 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   a credential kind is shown in Access only when its read is built.
   For remaining screen design, see [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens).
   Every value a screen draws reaches it as a text node (§12.3).
+  Runner cards show the reported client build (R-BTN-197) and declared protocol messages
+  (R-BTN-133). Each live runner's card marks the messages it does not declare that a queued
+  ready leg in the arena needs, even when a different runner can take the leg. The runner read
+  and the state read share this projection (§14); state covers the runner's arenas together.
+  Ticket, Queue health and Conditions draw the protocol upgrade explanation from R-BTN-75.
 
 ### 11.5 People and linked identities
 

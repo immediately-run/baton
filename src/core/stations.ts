@@ -259,12 +259,15 @@ export class Stations {
        FROM ticket_stations s LEFT JOIN board_head h ON h.repository_id = ? WHERE s.ticket_id = ?`, repositoryOf(id), id)[0];
   }
 
-  /** R-BTN-64: the accepted graph renames the visit, without recording a traversal. */
-  private renamePosition(id: string, g: Graph, stored: string): string {
+  /** Refresh the distance and apply R-BTN-64 station renames without recording a traversal. */
+  private recheckPosition(id: string, g: Graph, stored: string, storedDistance: number): string {
     const station = resolveStation(g, stored) ?? stored;
+    const distance = g.toEnd.get(station);
     if (station !== stored) {
       this.exec('UPDATE ticket_overrides SET route_station = ? WHERE ticket_id = ? AND route_station = ?', station, id, stored);
-      this.exec('UPDATE ticket_stations SET station = ?, to_end = ? WHERE ticket_id = ?', station, g.toEnd.get(station) ?? 0, id);
+      this.exec('UPDATE ticket_stations SET station = ?, to_end = ? WHERE ticket_id = ?', station, distance ?? 0, id);
+    } else if (distance != null && distance !== storedDistance) {
+      this.exec('UPDATE ticket_stations SET to_end = ? WHERE ticket_id = ?', distance, id);
     }
     return station;
   }
@@ -283,17 +286,14 @@ export class Stations {
   recheckCourse(repo: string, course: string, previous: Graph | null = null) {
     const g = this.graph(repo, course);
     if (!g) return;
-    // A retained position can outlast the alias itself. Carry it over at registry acceptance,
-    // even if its ticket is absent, rather than rewriting the position on a later repost.
-    if (g.stationRenames.size || g.legRenames.size) {
-      for (const t of this.rows<{ ticket_id: string; station: string; next_leg: string | null }>(
-        `SELECT s.ticket_id, s.station, s.next_leg FROM ticket_stations s
-         WHERE s.repository_id = ? AND s.detached_course_id = ?
-           AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)`, repo, course)) {
-        this.renamePosition(t.ticket_id, g, t.station);
-        const leg = t.next_leg == null ? null : resolveLeg(g, t.next_leg) ?? t.next_leg;
-        if (leg != null && t.next_leg != null && leg !== t.next_leg) this.renameQueuedLeg(t.ticket_id, t.next_leg, leg);
-      }
+    // A retained position can outlast the alias itself and return without a placement repost.
+    for (const t of this.rows<{ ticket_id: string; station: string; to_end: number; next_leg: string | null }>(
+      `SELECT s.ticket_id, s.station, s.to_end, s.next_leg FROM ticket_stations s
+       WHERE s.repository_id = ? AND s.detached_course_id = ?
+         AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)`, repo, course)) {
+      this.recheckPosition(t.ticket_id, g, t.station, t.to_end);
+      const leg = t.next_leg == null ? null : resolveLeg(g, t.next_leg) ?? t.next_leg;
+      if (leg != null && t.next_leg != null && leg !== t.next_leg) this.renameQueuedLeg(t.ticket_id, t.next_leg, leg);
     }
     // Carry the failed leg through renames both during the hold and after the alarm lifts it.
     for (const [oldLeg, leg] of g.legRenames) {
@@ -353,13 +353,13 @@ export class Stations {
         this.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES (?, ?, 'ready', ?)`, t.id, leg, this.c.now());
       }
     }
-    for (const t of this.rows<{ id: string; station: string; next_leg: string | null }>(
-      `SELECT t.id, s.station, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+    for (const t of this.rows<{ id: string; station: string; to_end: number; next_leg: string | null }>(
+      `SELECT t.id, s.station, s.to_end, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE t.repository_id = ? AND t.course_id = ?`, repo, course)) {
-      const station = this.renamePosition(t.id, g, t.station);
+      const station = this.recheckPosition(t.id, g, t.station, t.to_end);
       if (t.next_leg == null) continue;
       if (g.ends.has(station) && previous?.stations.has(t.station) && !previous.ends.has(t.station)) {
-        this.exec('UPDATE ticket_stations SET next_leg = NULL, to_end = 0 WHERE ticket_id = ?', t.id);
+        this.exec('UPDATE ticket_stations SET next_leg = NULL WHERE ticket_id = ?', t.id);
         this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', t.id);
         continue;
       }

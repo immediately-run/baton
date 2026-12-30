@@ -266,9 +266,10 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
   queues in the end's transaction, `next_source: holder` (R-BTN-83), recording the `next` in
   the position's history row; one that names any other leg — a person's, a fact or reconcile
   leg (R-BTN-69, R-BTN-39), one not leaving that station or one with no runs left — is ignored
-  and logged, and the end is then one with no `next`. A verdict
-  the end carries for the arrival, a person's leg its finishing `advance` queued, an owner's
-  route and Baton's own transitions (R-BTN-83) come first, and the `next` is then ignored and
+  and logged, and the end is then one with no `next`, subject to R-BTN-116's person continuation
+  for a suspension that finishes a runner leg. A verdict
+  the end carries for the arrival, a person's leg queued under R-BTN-116, an owner's route
+  and Baton's own transitions (R-BTN-83) come first, and the runner `next` is then ignored and
   logged; R-BTN-83's arrival left with nothing queued applies
   only to an end with neither and no `next`. A holder could instead report the self-loop as a finishing `advance`
   and post a `run` verdict for any such leg (R-BTN-205), so the `next` gives it no reach it lacks. This is
@@ -287,10 +288,13 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
 - `detail` is free text of at most 200 characters under the untrusted-text rule (§12), stored
   and shown, never read; R-BTN-33 names it among its exceptions. A `detail` on a suspension or a
   done end is the end's `detail`, stored on the claim and on the finished run's history row
-  beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish:transient` because its leg
-  failed carries the failure's last line — for an agent's failure, the agent's own last line of
-  output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
-  (R-BTN-144).
+  beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish` because its leg
+  failed carries the failure's last line, masked (R-BTN-144). When a standard agent stub reports
+  a failed check or agent exit (R-BTN-131), that line gives the stub's finding first and the
+  agent's last non-blank stdout line second, or the finding alone when there is no stdout.
+  The stub masks both before clipping either, marks each cut and gives both room within the
+  detail limit. Stderr stays in the log. A designated diagnostic, such as a transient check
+  refusal, a PR-head recovery or a `.baton/` hand-off, keeps its own detail.
 - A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
   112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
   optional schema namespace, and a decimal version of at most six digits), and the runner's

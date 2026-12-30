@@ -199,9 +199,13 @@ its answered fix goes to review after CI.
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
 review or a fix finds only the owner's findings open, when a merge needs a person to land the
 change, and when the test gate cannot choose between PRs. No runner is offered it. A `review` that
-answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
-pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
-next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
+answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above). For a `fix`
+eligible to ask the owner, the stub compares the home branch against its head after preparation.
+For a ticket spanning repositories, it also compares every mapped open PR before and after the
+agent runs, including the home PR mapping. A moved head, a new mapped PR, or a forge read the
+stub can't complete sends `fixed` to the usual CI-waited `review`. If the comparison confirms
+that nothing was pushed to any mapped PR, the fix instead names `decide` at `fixed` (B-449).
+Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
 runs before the question exists. B-522 adds the fallback: a claim that ends after any other
 arrival at `pr-open`, `reviewed`, `fixed` or `adjudicated` with no next leg queued, no verdict
 and no `next` (except for a finished self-loop, which leaves a selection want,
@@ -280,8 +284,9 @@ runs both passes in one agent server, so the second writes to the first's file a
 
 The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Tested-Base`, `Baton-Claim`) is a record, not
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker
-anyone else pushes is a push like any other and re-opens the gate. A change to the default-branch
-commit invalidates the previous verdict even without a PR push or after approval. A refreshed
+anyone else pushes is a push like any other and re-opens the gate. A default-branch move alone
+does not invalidate green for first review; the PR content must still match and CI must pass.
+Before merge, a default-branch move invalidates the verdict even without a PR push. A refreshed
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
 stub verifies a recorded green pre-merge marker at the exact live home head and for the live
