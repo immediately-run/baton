@@ -9,7 +9,7 @@
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedPosition, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
-import { seedExpediteOverride, seedLegacyHeldPlacement, seedPreRepairHeldPositions } from '../lib/ownerStateFixture';
+import { seedExpediteOverride, seedLegacyHeldPlacement, seedPreRepairHeldPositions, wipeForImport as wipe } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindClearHeldPositionsMigration, rewindCourseFlowAndMetrics, rewindDibberVersionsMigration, rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { rewindRosterMigration } from '../lib/rosterFixture';
@@ -42,26 +42,6 @@ beforeEach(async () => {
 
 const adminPost = (path: string, body: unknown = {}) => keyCall(admin, path, body);
 const withDigest = (backup: Record<string, unknown>) => ({ ...backup, digest: sha256HexSync(canonicalJson(backup)) });
-
-/** Empty the instance for an import (§4.8): the harness fabricates a fresh Baton, as the move's
- *  target is one; the policy log's append-only triggers (R-BTN-188) go for the wipe alone. */
-async function wipe() {
-  await rows('DROP TRIGGER IF EXISTS repository_policies_no_update');
-  await rows('DROP TRIGGER IF EXISTS repository_policies_no_delete');
-  for (let pass = 0; pass < 20; pass++) {
-    const tables = (await rows<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_baton_%' AND name NOT LIKE '_cf_%' AND name != 'state_version'`)).map((t) => t.name);
-    let stuck = 0;
-    for (const t of tables) {
-      try {
-        await rows(`DELETE FROM "${t}"`);
-      } catch {
-        stuck++; // a foreign key waits for its parent — the next pass takes it
-      }
-    }
-    if (!stuck) return;
-  }
-  throw new Error('the wipe could not empty the instance');
-}
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
   it('restores open migrated-grant notices but not completed reviews (S-BTN-450)', async () => {
