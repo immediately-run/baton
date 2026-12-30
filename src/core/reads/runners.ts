@@ -22,7 +22,8 @@ import { transcriptUrl, type SessionLinkView } from '../links';
 import { graphOf, type Graph } from '../graph';
 import { keysNotice } from '../views';
 import { isAdministrator } from './conditions';
-import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
+import { ticketOf } from '../routes/kit';
+import { flagOf, queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
 /** What the answers name as not built, each with the ticket that builds it. */
@@ -356,10 +357,11 @@ export const RUNNER_READS: ReadRoute[] = [
     action: 'repo.runners',
     clock: true,
     run(cx, call) {
-      queryOf(call);
+      const live = flagOf(call, 'live');
       const repository = call.repository!;
-      const runners = runnerRows(cx, repository, call.sessionLink).rows;
-      const visible = new Set(runners.map((r) => r.runner_id));
+      const all = runnerRows(cx, repository, call.sessionLink).rows;
+      const runners = live ? all.filter((r) => r.alive) : all;
+      const visible = new Set(all.map((r) => r.runner_id));
       const restart_needed = cx.core.claims.staleSkills(cx.now()).filter((r) => visible.has(r.id) && (r.repository_id === repository || r.repository_id === null));
       return { runners, restart_needed, ...(isAdministrator(call.principal) ? { keys_notice: keysNotice(cx.core) } : {}),
         not_built: RUNNERS_NOT_BUILT, server_time: cx.now() };
@@ -370,13 +372,15 @@ export const RUNNER_READS: ReadRoute[] = [
     // Refusal counters do not move the board version, and age is in milliseconds.
     etag: false,
     run(cx, call) {
-      queryOf(call);
+      const { ticket } = queryOf(call);
+      const summary = flagOf(call, 'summary');
       const repo = call.repository!;
       const now = cx.now();
       const runners = rawRows(cx, repo, null).filter((r) => r.kind !== 'legacy').map((r) => ({
         runner_id: r.id, hostname: r.hostname, session_name: r.session_name, alive: isLive(r, now),
       }));
-      return cx.core.queueHealth.report(repo, now, runners);
+      const { by_runner, ...report } = cx.core.queueHealth.report(repo, now, runners, ticket === undefined ? null : ticketOf(repo, encodeURIComponent(ticket)));
+      return summary ? report : { ...report, by_runner };
     },
   },
   { action: 'runner.show', clock: true, run: showRunner },

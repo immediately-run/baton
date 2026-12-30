@@ -709,9 +709,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
   - Kept while the ticket is live and 90 days after it closes: the alarm batch-deletes the
     history, `leg_outputs` and `leg_run_inputs` of tickets closed longer (found through
     `closed_unpurged`) and sets `closed_tickets.purged_at`.
-  - Read with `GET /v1/repositories/{repository}/tickets/{ticket}/history?before=&limit=` (at
-    most 200 a page) by the principals that may read the ticket's blocks, and on the dashboard's
-    ticket view.
+  - Read with `GET /v1/repositories/{repository}/tickets/{ticket}/history?before=&limit=&kind=` (at
+    most 200 a page; `kind` keeps only the kinds named) by the principals that may read the
+    ticket's blocks, and on the dashboard's ticket view. A `leg-abandoned` row is served with the
+    end detail its claim holds for that end, as data.
 
 - **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of

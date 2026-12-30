@@ -224,13 +224,14 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: { leg: { type: 'string' }, runner: { type: 'string', const: 'me' } } },
   },
   {
-    id: 'ticket.history', summary: 'One ticket’s history, newest first, with the ended claims’ branches and pull requests.',
+    id: 'ticket.history', summary: 'One ticket’s history, newest first, with why each abandoned run ended and the ended claims’ branches and pull requests.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/history' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       before: { type: 'string', description: 'The next_before a page gave.' },
       limit: { type: 'string', description: 'Rows a page, 50 unless given.' },
       stream: { type: 'string', const: 'overrides', description: 'Read recorded override events instead of course history.' },
+      kind: { type: 'string', description: 'Only rows of these kinds, comma-separated: leg-abandoned,condition for what stopped the ticket.' },
     } },
   },
   {
@@ -239,7 +240,7 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'leg.runs', summary: 'One leg’s runs of a ticket, with the inputs a replay reads.',
+    id: 'leg.runs', summary: 'One leg’s runs of a ticket, with why each ended and the inputs a replay reads.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/legs/{leg}/runs' },
     callers: OWNER_READERS, input: NONE,
   },
@@ -507,12 +508,17 @@ export const ACTIONS: Action[] = [
   {
     id: 'repo.runners', summary: 'The runners granted on the repository: alive or not, what each declares and is granted, the claim it holds here and its current activity.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/runners' },
-    callers: REPOSITORY_READERS, input: NONE,
+    callers: REPOSITORY_READERS,
+    input: { type: 'object', properties: { live: { type: 'string', const: '1', description: 'Only the runners alive now.' } } },
   },
   {
     id: 'repo.queue-health', summary: 'Aged queued legs, refusal counts by leg and runner, and live runners visible in the repository.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/queue-health' },
-    callers: REPOSITORY_READERS, input: NONE,
+    callers: REPOSITORY_READERS,
+    input: { type: 'object', properties: {
+      summary: { type: 'string', const: '1', description: 'The legs, their refusal counts and the live runners only: no refusals by runner.' },
+      ticket: { type: 'string', description: 'Only this ticket’s legs and the refusals of them.' },
+    } },
   },
   {
     id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',

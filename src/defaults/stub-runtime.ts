@@ -1098,11 +1098,17 @@ function verdictOf(cwd: string, command: ReturnType<typeof testCommand>, bound: 
     // dependency's bin) and npm's missing script fail the leg naming that, as npm that cannot
     // start does; so does the bound: per-test timeouts catch a hung test as a failure the script
     // reports, so a whole run that outlives the bound says the environment or the bound is short.
-    const setup = (why: string) => new LegError('error.spec', command.label + ' ' + why + ' — the tests never ran: no verdict, no marker' + (tail ? '; its last lines:\n' + tail : ''));
+    // S-BTN-478: the runner keeps the head of a message's last line as the end's detail, so where
+    // output follows, the finding is repeated below it: what stopped the gate, then what it ran.
+    const setup = (why: string, advice = '', kept = why + ': ' + command.label) => new LegError('error.spec', command.label + ' ' + why + advice + ' — the tests never ran: no verdict, no marker'
+      + (tail ? '; its last lines:\n' + tail + '\nbaton: no verdict: ' + kept.replaceAll('\n', ' ') : ''));
     if (missingTool(e)) throw setup(e?.message ?? 'could not start');
-    if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + boundWords(bound) + ' (a slower host raises it with ' + RUN_TESTS_TIMEOUT_ENV + '; a suite that needs longer everywhere raises it in its own copy of this leg)');
+    if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + boundWords(bound), ' (a slower host raises it with ' + RUN_TESTS_TIMEOUT_ENV + '; a suite that needs longer everywhere raises it in its own copy of this leg)');
     if (e?.code === 'ENOBUFS') return named('printed more than ' + OUTPUT_MAX + ' bytes');
-    if (e?.status === 126 || e?.status === 127) throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)');
+    if (e?.status === 126 || e?.status === 127) {
+      // The shell's own last line names the command.
+      throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)', '', 'exited ' + e.status + ': ' + tail.split('\n').at(-1));
+    }
     if (command.npm && /\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
     if (typeof e?.status === 'number') return { ...named('exited ' + e.status), reported: true, failures: readGateFailures(env[GATE_REPORT]) };
     if (e?.signal) throw new Error(command.label + ' was killed by ' + e.signal + ', which the gate did not send — no verdict, no marker');

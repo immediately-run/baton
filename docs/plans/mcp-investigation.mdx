@@ -14,6 +14,46 @@ Keep deterministic detection, the dashboard and the CLI useful on their own. Mai
 The [evidence proposal](../../spec/proposals/operational-evidence.md) defines the intended
 behaviour. This plan proposes milestones and release criteria. No MCP endpoint ships today.
 
+## Progress, 2026-12-30
+
+| Phase | State |
+|---|---|
+| 0 | Drafted: 24 investigations, ranked gaps, a frozen rubric, eight development and five reserved cases. No person has reviewed them. |
+| 1 | Run: 72 replays. Its test for funding remote access was **not met**. |
+| 2 | First improvement built in [B-747](../../tickets/B-747.mdx) and replayed 24 times. Not deployed. |
+| 3 | Not started. It needs the two decisions below. |
+| 4, 5 | Not started. Phase 4 waits on B-45, B-76, B-338 and B-483; phase 5 needs people and two weeks. |
+
+The cases, answers and scores are in [HQ's investigations folder](https://github.com/immediately-run/hq/tree/main/factory/investigations).
+
+**What phase 1 found.** The same model was as accurate through a command as through MCP: 19
+and 18 correct answers of 24 after a second look at the scores. MCP took slightly less time
+(28 s against 32 s) and fewer reads (14 against 17). The run did not measure operator minutes,
+and it did not test a client that has no shell and no Baton key, which is the main reason to
+serve MCP remotely. External evidence was withheld in every arm.
+
+**What phase 2 changed.** Baton already stored why a runner gave up a leg, but a ticket's
+history left it out. With it joined on, correct answers for a held merge over MCP went from 0
+of 3 to 2 of 3, in 9 reads in place of 12. No other case clearly improved. Baton's queue
+health answer falls from 745 KB to 47 KB when asked for a summary, and its runner list from
+182 KB to 27 KB when asked for live runners. Those sizes are computed from that day's answers.
+Three gaps remain: the specific check that failed, whether a time limit ended a run, and a
+runner's earlier declarations.
+
+**Decision 1: fund remote access anyway?** By this plan's own test, keep the read improvements
+and reassess first.
+
+**Decision 2: how to split B-423, if so.** The action registry in
+[PR #1032](https://github.com/immediately-run/baton/pull/1032) (B-422) already moves the
+registry and marks every action a delegated key may reach. Building the endpoint on `main`
+today would write those marks a second time. The proposed order is:
+
+1. Land B-422.
+2. Deliver a read-only part of [B-423](../../tickets/B-423.mdx): the endpoint, `tools/list` and
+   `tools/call` for delegated reads, and the key's minting, expiry, revocation and retirement.
+   Minting refuses any write.
+3. Leave writes, `baton member confirm` and the write halves of S-BTN-101 and S-BTN-102 in B-423.
+
 ## Sequence and cost
 
 | Phase | Deliverable | Incremental engineering effort |

@@ -122,6 +122,13 @@ export function queryOf(call: ReadCall): Record<string, string> {
   return out;
 }
 
+/** A query switch: `1`, or absent. */
+export function flagOf(call: ReadCall, name: string): boolean {
+  const value = queryOf(call)[name];
+  if (value !== undefined && value !== '1') throw new BatonError('invalid-params', `${name}: 1, or nothing`);
+  return value === '1';
+}
+
 /** CursorKey (R-BTN-55, R-BTN-130): prefer the deployment key; otherwise keep the existing
  *  per-instance key for REST cursors. */
 export function cursorKey(cx: Pick<ReadCtx, 'sql' | 'store' | 'config'> & { core: Pick<BatonCore, 'random'> }): string {

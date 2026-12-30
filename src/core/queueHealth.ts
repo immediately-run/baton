@@ -63,13 +63,14 @@ export class QueueHealth {
     this.store.exec('INSERT INTO queue_claim_observations (payload_json) VALUES (?)', JSON.stringify({ claimed: ticket }));
   }
 
-  report(repository: string, now: number, runners: readonly QueueRunner[]): QueueReport {
+  /** `ticket` narrows the report to one ticket. */
+  report(repository: string, now: number, runners: readonly QueueRunner[], ticket: string | null = null): QueueReport {
     const queued = this.rows<Queued>(`SELECT * FROM queue_health_episodes
-      WHERE repository_id = ? AND queued_since <= ? ORDER BY queued_since, ticket_id`, repository, now - WAIT_MS);
+      WHERE repository_id = ? AND queued_since <= ? AND (? IS NULL OR ticket_id = ?) ORDER BY queued_since, ticket_id`, repository, now - WAIT_MS, ticket, ticket);
     const refusals = this.rows<QueueRefusalCount & { ticket_id: string; leg: string; runner_id: number }>(`SELECT r.ticket_id, r.leg, r.runner_id, r.code, r.count
       FROM queue_health_episodes q CROSS JOIN queue_refusals r
-      WHERE q.repository_id = ? AND q.queued_since <= ? AND r.ticket_id = q.ticket_id
-        AND r.leg = q.leg AND r.queued_since = q.queued_since ORDER BY r.ticket_id, r.runner_id, r.code`, repository, now - WAIT_MS);
+      WHERE q.repository_id = ? AND q.queued_since <= ? AND (? IS NULL OR q.ticket_id = ?) AND r.ticket_id = q.ticket_id
+        AND r.leg = q.leg AND r.queued_since = q.queued_since ORDER BY r.ticket_id, r.runner_id, r.code`, repository, now - WAIT_MS, ticket, ticket);
     const visible = new Map(runners.map((r) => [r.runner_id, r]));
     const totals = new Map<string, Map<string, number>>();
     const groups = new Map<number | null, Map<string, QueueReport['by_runner'][number]['refusals'][number]>>();
