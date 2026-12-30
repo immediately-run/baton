@@ -1,0 +1,52 @@
+---
+id: B-750
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-750 — Settle an unclaimed call exactly once, including children closed before entry
+description: A child filed through the tracker can close while the spawning leg is still working. No later event may wake the parent.
+depends_on: [B-62]
+project: baton
+---
+
+**Depends on:** B-62.
+
+**Spec:** [Calls and settlement](../spec/proposals/conditions.md#sec-3). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A child filed through the tracker can close while the spawning leg is still working. No later event may wake the parent.
+
+### What to build
+
+1. Reconcile the [B-62](B-62.mdx) implementation with the calls proposal: the runner leg declares `spawns` and returns `spawned`; `kind: call` is an unclaimed wait with ordered `call.settles`. Validate this form in the course checker and test command. Keep working entry checks. Replace any claimed-call or `released:blocked` assumptions.
+2. Recheck on admission, position change and closure including withdrawal. Count only direct children of that run. Preserve ordered matching, thresholds, withdrawal filters and the final all-closed fallback. Surface unresolved filings for reconciliation; never satisfy a rule over an empty selection.
+3. Bind and evaluate the full invocation atomically on entry. Retain pending slots even after `spawned-unposted` drops an ordinary link. Guard history and transition by the current wait. Cascade through direct callers. Hand surplus slots, including late arrivals, to [B-65](B-65.mdx) supersession when supported; test that hand-off with a stub.
+
+### Trust
+
+Use accepted positions and closures. A posted parent label or a sync from an older visit cannot place the caller.
+
+### Invariants
+
+[R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) keeps a single position per ticket. Preserve [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) signatures and independent results at every depth. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-486` — settle an unclaimed call exactly once, including children closed before entry. Use disposable fixtures.
+
+- Extend proposed S-BTN-132 on both hosts. Withdraw before entry, after entry and in the entering transaction. Compare the CLI and server results; repeat sync and revisit the same station on a new run.
+- An absent second child prevents all-success; reconcile its admission. A grandchild approval alone never counts as a direct approval.
+- Filter out all withdrawn children: only the unfiltered closed fallback matches. A met threshold may settle with pending slots; late admission cannot reopen the call or escape surplus handling.
+
+### Exit criteria
+
+- [ ] The parent settles exactly once without a new child event in the early-close case. A partial set cannot pass as complete.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

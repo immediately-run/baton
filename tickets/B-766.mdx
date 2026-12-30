@@ -1,0 +1,53 @@
+---
+id: B-766
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-766 — Assemble the delivery course from PR through verified rollout
+description: Teams need a reusable path from a filed change through production checks while keeping the existing PR course useful on its own.
+depends_on: [B-759, B-762, B-763, B-764, B-765]
+project: baton
+---
+
+**Depends on:** B-759, B-762, B-763, B-764, B-765.
+
+**Spec:** [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for), [Calls and settlement](../spec/proposals/conditions.md#sec-3), [Outcome prerequisites](../spec/proposals/production-delivery.md#what-downstream-work-requires). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+Teams need a reusable path from a filed change through production checks while keeping the existing PR course useful on its own.
+
+### What to build
+
+1. Assemble the graph, launchers and selector in the course kit. Persist the approved plan reference, digest and absolute deadline before calling unchanged `create-pr` on separate source-backed tickets. Read results by recorded identity. Reject drift. Only a new authorized attempt can reset the deadline.
+2. Wire resolution, deploy or observe, selector waits, checks and health evaluation. Require matching confirmation to close as verified, stopped or reverted. A requested or uncertain stop or rollback remains unresolved. Route refused calls, missing evidence and failed checks explicitly. An exception decision cannot manufacture success.
+3. Route a repeat deployment to the same parent and a new code correction to a new child. Keep merged history through cancellation and failure. Reconcile any pending effect before honoring cancellation; never infer permission to undo a merge.
+4. Test the graph in the kit. Leave installation and adoption documentation for the packaging change.
+
+### Trust
+
+Keep environment authority in the selected adapter and policy. A child result identifies work; it cannot grant release authority. Restrict changes to the course kit, registration, tests and docs.
+
+### Invariants
+
+[R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) uses identical signatures for direct and called courses. [R-BTN-98](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) keeps delivery logic outside core. Preserve the default [standard course](../docs/standard-courses.mdx).
+
+### Tests
+
+Add `S-BTN-502` — assemble the delivery course from PR through verified rollout. Use disposable fixtures.
+
+- Run the kit course against the scripted forge and release backend through merge, verification and an already-delivered case. Check every non-success route including a cancelled parent after merge.
+- Verify a failed rollout then a corrective PR keeps the first merge intact. A historical success or a bare completion cannot authorize another rollout.
+- Cancel after source creation before admission, and after merge before confirmation. Reconcile the actual child and preserve the merge without deployment or automatic reversal.
+
+### Exit criteria
+
+- [ ] The graph passes course tests for each outcome and keeps merged history across retries without changing the standard PR course.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

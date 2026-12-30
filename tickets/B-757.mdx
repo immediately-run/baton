@@ -1,0 +1,52 @@
+---
+id: B-757
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-757 — Preserve internal call identity through sync and state recovery
+description: A tracker listing only the original request is complete even when Baton has internal descendants. Losing the invocation record could cause duplicate work.
+depends_on: [B-754, B-753]
+project: baton
+---
+
+**Depends on:** B-754, B-753.
+
+**Spec:** [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Tracker choices](../spec/proposals/production-delivery.md#which-tickets-appear-in-the-tracker). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A tracker listing only the original request is complete even when Baton has internal descendants. Losing the invocation record could cause duplicate work.
+
+### What to build
+
+1. Make sync retain internal children, parent links, pending approvals and closures across omitted records. Suppress source-only filing discrepancies, overdue writes and publication on failure for them. Continue normal parent edits and source-backed omission handling.
+2. Extend owner-state export/import with bounded invocation state independent of claims and leg rows, including partial source intents, replay digest and window, ids, restrictions, pointers and settlement. Validate bindings and restore allocation floors and descendants with the parent before any offers, even after closure.
+3. Expose unresolved recovery when the binding or evidence is lost. After restoration require reconciliation of external effects before replay. Do not reconstruct a missing child from a parent-only listing.
+
+### Trust
+
+Check arena scope, collisions, provenance and restored references before use. A matching id in a tracker cannot adopt an internal ticket. Imported state grants no active lease. Treat imported attestations as audit only. Re-establish live approvals and forge evidence before protected use.
+
+### Invariants
+
+Keep [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) history and [§4.8 export](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) bounded. Preserve [R-BTN-25](../spec/BATON_SPEC/09-claims.md#sec-9-8) replay semantics. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-493` — preserve internal call identity through sync and state recovery. Use disposable fixtures.
+
+- Round-trip open, nested and already settled calls on both stores. Repeat sync with just the parent, including a failed child and a foreign record claiming its id.
+- Truncate a binding or omit a required pointer. No replacement PR, child or deployment is launched. Verify an ordinary missing source child still raises its discrepancy.
+- Restore after parent closure, missing history, lost approval and a partial source batch. No imported attestation alone authorizes execution.
+
+### Exit criteria
+
+- [ ] A restored invocation returns its original ids exactly once, or stops with a specific recovery reason.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._
