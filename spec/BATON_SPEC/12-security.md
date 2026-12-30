@@ -264,6 +264,9 @@ read from git. What a policy guarantees is computed from its values (R-BTN-189);
 that depends on Baton requires guarantees by name and lists them as the policy's floors, which
 Baton enforces.
 
+The internal publisher operation receipt checks current authority (R-BTN-377); it adds no
+policy knob or public action.
+
 Built: one versioned policy document per arena, changed by compare-and-set under its
 approvers and logged (R-BTN-188); the approvers, the refusal of a list no live credential can
 satisfy, and break-glass; the guarantees computed over each version and
