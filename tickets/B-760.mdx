@@ -1,0 +1,52 @@
+---
+id: B-760
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-760 — Bind an authorized tracker record to an existing internal child
+description: A later choice to publish a child must preserve the identity of the ticket already in Baton.
+depends_on: [B-757, B-755, B-511]
+project: baton
+---
+
+**Depends on:** B-757, B-755, B-511.
+
+**Spec:** [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Tracker choices](../spec/proposals/production-delivery.md#which-tickets-appear-in-the-tracker). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A later choice to publish a child must preserve the identity of the ticket already in Baton.
+
+### What to build
+
+1. Add an owner-authorized publish-child action and audit its actor, subject, version and result. Require approval and current publication permission, including ancestor restrictions. Refuse an active claim. Reserve the child against competing claims or edits while reconciling the write. Reuse the shared source writer; exclude these children from automatic job publication.
+2. Use conditional creation with the recorded id. Verify source identity and version before binding. Reconcile uncertain effects before retry. On lost authority or conflict keep work blocked for reconciliation. Retain the original descriptor for audit; invalidate pending approvals and require source-version approval where mandated before resuming ordinary sync.
+3. Document the action and conflicts; leave automatic on-failure publication disabled.
+
+### Trust
+
+A source edit, title match or unverified id cannot grant publication rights. Preserve approval checks when source-owned content changes.
+
+### Invariants
+
+Keep one [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) parent and the [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) record. Preserve the field split in [ticket ownership](../spec/proposals/ticket-ownership.md#the-two-kinds-of-field). Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-496` — bind an authorized tracker record to an existing internal child. Use disposable fixtures.
+
+- Authorize a later publication in a disposable store, lose the reply, retry and sync edits twice. Observe one child and one source record.
+- Reject a forbidden descendant, forged id, preexisting conflicting record and withdrawn permission. No new ticket or history rewrite occurs.
+- Race publication with a claim and edit. Try unapproved publication, revoke authority after a lost reply and change the content during binding. Neither an old digest nor a pending approval authorizes changed source work.
+
+### Exit criteria
+
+- [ ] A separately permitted publication keeps existing claims and history attached to one id. Child failure by itself never triggers a write.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

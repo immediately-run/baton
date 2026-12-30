@@ -33,7 +33,11 @@ by a review.</Lede>
    the course's judgements that need a model, a service or knowledge of the course.
    People and their agents investigate the resulting record (value 14).
 5. **One Baton per team.** One instance serves every arena a team registers. Shared
-   resources belong to the instance.
+   resources belong to the instance. Use every eligible resource, from one laptop
+   to an isolated fleet. A course sets its minimum requirements; arena policy can
+   strengthen them. Never relax a requirement to use spare capacity.
+   Keep each leg runnable from its declared inputs even when one session performs
+   several legs ([product direction](product.mdx#from-one-machine-to-a-factory)).
 6. **Webhooks sent directly to Baton only trigger syncs** ([Baton-created tickets, decision 5](../../spec/proposals/baton-born-tickets.md#12-decisions)).
    A webhook tells Baton something changed; the sync reads what, and nothing in a delivery is
    trusted beyond that. In the [decided trigger design, not yet built](../../spec/proposals/baton-born-tickets.md#11-what-this-changes),
@@ -85,4 +89,11 @@ by a review.</Lede>
     When the record cannot settle a question, show the gap. Prefer preserving the missing
     fact at its source to improving a model's guess. A diagnosis grants no authority.
     Design for an operator who was absent when the incident began
-    ([product](product.mdx#investigating-the-work), the owner, 2026-12-29).
+     ([product](product.mdx#investigating-the-work), the owner, 2026-12-29).
+
+15. **Design for the software factory.** Justify additions to the course-agnostic core
+    with a concrete need in software delivery. Start with prescribed work. Let the
+    course state what evidence finishes it. Keep production health checks bounded
+    and longer-term evaluation independent. Leave everyday design conversations
+    with the person's harness
+    ([product scope](product.mdx#where-baton-starts), the owner, 2026-12-30).

@@ -1,0 +1,52 @@
+---
+id: B-774
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-774 — Check execution constraints at claim and advance without relaxing course minimums
+description: A worker eligible for implementation may be ineligible for review, even when it could keep the same claim.
+depends_on: [B-773]
+project: baton
+---
+
+**Depends on:** B-773.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A worker eligible for implementation may be ineligible for review, even when it could keep the same claim.
+
+### What to build
+
+1. Wire effective requirements into the shared eligibility and explanation paths for offers, claims, eligible personal sessions and advances. Check grant, role, compatibility, remaining seats and pre-execution facts. Separate those facts from proof that only exists after a run.
+2. Preserve requirements through retries, role changes and handed-off work. Re-evaluate current restrictions at each transition. If no eligible resource exists, leave a precise wait and re-evaluate when capability or policy changes. Do not spend attempts on known ineligibility.
+3. Keep non-default settings inaccessible until result enforcement is ready. Test via internal fixtures. Do not change model selection or deploy a new executor.
+
+### Trust
+
+Admit by authenticated grant and policy. An offer is advisory. A personal session has its own existing limits and cannot supply missing isolation by declaration.
+
+### Invariants
+
+Respect [matching gates](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [R-BTN-178](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11) seats and [R-BTN-45](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) advice. Keep the existing credential rule distinct from model proof.
+
+### Tests
+
+Add `S-BTN-510` — check execution constraints at claim and advance without relaxing course minimums. Use disposable fixtures.
+
+- Exercise paired arenas on both hosts: the same session can continue in one and is refused review in the other. Try advancing, reclaiming and retrying through an old client.
+- Restore an eligible runner after quota loss and show the wait clears. A strict requirement on a course survives a permissive arena.
+- Assert actual named claim and advance refusals for each violated mandatory property, even after a favorable stale recommendation.
+
+### Exit criteria
+
+- [ ] Advice, refusal diagnostics and actual admission agree across all paths. Legacy settings preserve current behavior.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

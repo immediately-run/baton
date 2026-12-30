@@ -1,10 +1,14 @@
 ---
 title: "1. What Baton is"
-description: "Baton hands out tickets to runners under fenced leases and shows the work's live state."
+description: "Baton orchestrates a software factory."
 ---
 ## 1. What Baton is
 
-Baton hands out **tickets** to **runners** under fenced leases and shows the work's live state.
+Baton orchestrates a software factory. It coordinates the implementation of prescribed
+work by handing **tickets** to **runners** under fenced leases. The
+[product scope](../../docs/context/product.mdx#where-baton-starts) guides which
+capabilities belong in Baton. Core is independent of the courses it coordinates.
+
 Baton is the source of truth (R-BTN-35). The ticket source holds each ticket's file and git the
 work's evidence; a change made there after Baton last read it reaches Baton with the next sync,
 which updates Baton's record. What no push may decide (claims and leases, each ticket's course
@@ -15,6 +19,16 @@ contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-B
 **runner** launches its leg processes, stops them and notices when they are stuck; **Baton**
 collects information (the sync, readings, claims) and recommends legs. Nothing else supervises a
 leg's process. One Baton is one tenant (§2).
+
+**Execution.** Arenas on one server have their own policies (R-BTN-188).
+Legs have stateless boundaries (R-BTN-38); the host chooses the executor
+(R-BTN-107). See [what the deployment must enforce](12-security.md#sec-12-8)
+and the [proposed ways to use cloud sessions](../proposals/checks-and-executors.md#sec-2-3).
+
+**Completion.** A course defines its end stations (R-BTN-70). A merge establishes
+neither deployment nor the effect of a change in production. For the distinction
+between delivery, bounded operational verification and longer-term evaluation, see
+[where a course ends](../../docs/context/product.mdx#where-a-course-ends).
 
 **Operational evidence.** People and agents can reconstruct progress from Baton's record
 and consult the sources in R-BTN-1 for facts held elsewhere. Baton detects conditions and
