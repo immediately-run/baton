@@ -23,6 +23,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const merge = { refusal: null as string | null, attempts: 0, beforeWrite: undefined as (() => void) | undefined, land: undefined as (() => string) | undefined,
     delivered: undefined as (() => string | undefined) | undefined };
   const calls: string[] = [];
+  const faults = { listOpen: 0 };
   const prs = [pr];
   const routes: Record<string, unknown> = {
     [api]: ids,
@@ -76,7 +77,8 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
         }
         const url = new URL(`https://api.github.com${path}`);
         if (url.pathname === `${api}/pulls` && url.searchParams.get('state') === 'open') {
-          answer = Response.json(prs.filter((p) => p.state === 'open' && (!url.searchParams.has('head') || url.searchParams.get('head') === `acme:${p.head.ref}`)));
+          answer = faults.listOpen ? Response.json({ message: 'open PRs unavailable' }, { status: faults.listOpen })
+            : Response.json(prs.filter((p) => p.state === 'open' && (!url.searchParams.has('head') || url.searchParams.get('head') === `acme:${p.head.ref}`)));
         } else answer = await read(url.href, { method: req.method, body });
       } else {
         answer = Response.json({ message: `unexpected ${req.method} ${path}` }, { status: 404 });
@@ -92,7 +94,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const address = server.address();
   if (address == null || typeof address === 'string') throw new Error('expected a TCP address');
   return {
-    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge, routes,
+    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge, routes, faults,
     close: () => new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve())),
   };
 }
