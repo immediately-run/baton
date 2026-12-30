@@ -1200,3 +1200,16 @@ with nine groups reproduced identical empty refusals after a recent manual
 request and after eight calls. The operator saw the same suggestion to check
 both. The original cause could not be recovered. The observer now reports
 bounded reasons and the dashboard explains that ranking needs two calls.
+
+## 2026-12-28 — The tested merge tree can be absent from the merge checkout
+
+**Reconstruct and verify the tested tree before the first diff that reads it.**
+On bering and vltava2 the [control change check](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/defaults/stub-runtime.ts#L626)
+ran before [tree reconstruction](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/defaults/pr-merge-candidate.ts#L38).
+The merge legs of [B-590](https://github.com/immediately-run/baton/pull/1037),
+[B-596](https://github.com/immediately-run/baton/pull/926) and
+[B-627](https://github.com/immediately-run/baton/pull/937) exhausted their
+attempts with `fatal: bad object`. A fresh fetch of the green marker heads
+and main lacked all three trees. Merging each head with `732e51242` using
+`git merge-tree --write-tree` reproduced the exact IDs in the errors.
+Only B-590 changed `.baton/`. The investigation left all three holds in place.
