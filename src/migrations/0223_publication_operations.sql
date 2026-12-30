@@ -1,4 +1,4 @@
--- R-BTN-377, S-BTN-468. No cascades from arenas, tickets, reservations or claims.
+-- R-BTN-377, S-BTN-479. No cascades from arenas, tickets, reservations or claims.
 CREATE TABLE publication_operations (
   arena TEXT NOT NULL,
   lineage TEXT NOT NULL,

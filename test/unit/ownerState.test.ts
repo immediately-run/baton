@@ -10,6 +10,7 @@ import {
   clearSettingIn,
 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
+import { wipeForImport as wipe } from '../lib/ownerStateFixture';
 import { seedRetiredMirrorBacklog } from '../lib/retiredMirrorFixture';
 import { SECTIONS, OWNER_STATE_FORMAT } from '../../src/core/ownerState';
 
@@ -35,29 +36,6 @@ const call = async (path: string, body?: unknown, method?: string) => keyCall(ad
 /** An owner's hold on a ticket (§6: the dashboard's write, under an owner session). */
 async function hold(ticket: string) {
   return sessionCall(await adminSession(admin), `/v1/ui/overrides/${encodeURIComponent(ticket)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hold: true }) });
-}
-
-/** Empty the instance for an import (§4.8): every user table, children first, the migration
- *  ledger and the state version kept. The policy log is append-only by trigger (R-BTN-188), so
- *  the harness alone drops its two triggers for the wipe — an honest target is a FRESH Baton,
- *  and the test fabricates one; `start()` re-arms nothing the import needs. */
-async function wipe() {
-  await rows('DROP TRIGGER IF EXISTS repository_policies_no_update');
-  await rows('DROP TRIGGER IF EXISTS repository_policies_no_delete');
-  let stuck: string[] = [];
-  for (let pass = 0; pass < 20; pass++) {
-    const tables = (await rows<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_baton_%' AND name NOT LIKE '_cf_%' AND name != 'state_version'`)).map((t) => t.name);
-    stuck = [];
-    for (const t of tables) {
-      try {
-        await rows(`DELETE FROM "${t}"`);
-      } catch (e) {
-        stuck.push(`${t}: ${String(e).slice(0, 100)}`); // a foreign key waits for its parent — the next pass takes it
-      }
-    }
-    if (!stuck.length) return;
-  }
-  throw new Error(`the wipe could not empty the instance: ${stuck.join(' | ')}`);
 }
 
 describe('R-BTN-88: freeze and seal', () => {

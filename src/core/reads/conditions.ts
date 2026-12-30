@@ -16,7 +16,7 @@ import { decisionWriters } from '../policy';
 //     for the reader — a drawing hint, decided again on the write. A dashboard session answers
 //     nothing: an administrator's is no owner (R-BTN-57), and an owner's session and its write
 //     path are B-76's;
-import { conditionDiagnosis, conditionLink, MISSING_NEXT } from '../conditions';
+import { conditionLink, MISSING_NEXT, type Conditions } from '../conditions';
 import { BatonError } from '../http';
 import { ACTIONS, admitsSession, keyCaller } from '../actions';
 import { canRead, cursorOf, nextCursorOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
@@ -60,13 +60,13 @@ const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, 
 
 /** A condition as these reads answer it: the list's fields (`Conditions.entry`), and its
  *  outcome, close, Resolve path, and the registry ids the caller may call on it. */
-function conditionOf(cx: ReadCtx, r: ConditionRow, disclose: boolean, principal: ReadPrincipal) {
+function conditionOf(cx: ReadCtx, r: ConditionRow, disclose: boolean, principal: ReadPrincipal, diagnose: ReturnType<Conditions['diagnosis']>) {
   const restarts = cx.core.conditions.restartOptions(r, r.outcome === 'open');
   return {
     condition_id: r.id, ticket_id: r.ticket_id, leg: r.leg, run_id: r.run_id, type: r.type,
     disposition: r.disposition, severity: r.severity, raised_at: r.raised_at, ...conditionLink(r.type, r.url, disclose),
     restarts, default: r.default_restart,
-    ...conditionDiagnosis(r),
+    ...diagnose(r),
     outcome: r.outcome, closed_at: r.closed_at, closed_how: r.closed_how,
     resolve_url: resolvePath(r.repository_id, r.id),
     allowed: r.outcome === 'open' && (r.disposition === 'suspend' || r.type === 'baton.dependents-on-hold' || r.type === MISSING_NEXT) && r.ticket_id && restarts
@@ -179,7 +179,7 @@ export const CONDITION_READS: ReadRoute[] = [
       // Keep direct block references for compatibility. Waiting tickets follow indexed
       // predicates and chains to their nearest stuck end, just as on the list and Inbox.
       const unblocks = row.outcome === 'open' && row.ticket_id != null ? cx.core.blocks.blockedOn(repository, { kind: 'ticket', ref: row.ticket_id }, false).tickets.map((t) => t.ticket_id) : [];
-      const condition = conditionOf(cx, row, call.showInteractionLinks, call.principal);
+      const condition = conditionOf(cx, row, call.showInteractionLinks, call.principal, cx.core.conditions.diagnosis());
       return {
         ...withWaiting(cx.core.waits.view(), [condition])[0],
         repository,
@@ -212,9 +212,10 @@ export const CONDITION_READS: ReadRoute[] = [
       }
       // R-BTN-163: an entry on a stuck end carries the tickets waiting on it.
       const waits = cx.core.waits.view();
+      const diagnose = cx.core.conditions.diagnosis();
       const conditions = withWaiting(waits, cx.sql<ConditionRow>(
         `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)
-        .map((r) => ({ ...conditionOf(cx, r, call.showInteractionLinks, call.principal), unblocks: waiting.get(r.ticket_id ?? '') ?? [] })));
+        .map((r) => ({ ...conditionOf(cx, r, call.showInteractionLinks, call.principal, diagnose), unblocks: waiting.get(r.ticket_id ?? '') ?? [] })));
       return {
         repository,
         conditions,

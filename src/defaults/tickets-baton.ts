@@ -25,6 +25,7 @@
 import { readFileSync } from 'node:fs';
 import { send } from '../client/send.mjs';
 import { requestCredential } from '../client/sign.mjs';
+import { servedDibberVersions } from './coordinator';
 
 /** One live claim on a ticket, as the board's `holders` answers it (B-129). */
 export interface Holder {
@@ -93,17 +94,21 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 /** One GET's JSON, refusing the undetermined: a fault names Baton unreachable, a refusal names
  *  its code and message. `tolerate` names the codes a caller answers null for (the
  *  branch-holder query's principal refusals, for a key that is not a runner's). */
-async function getJson(o: { url: string; keyFile: string; path: string; which: string; fetchImpl?: typeof fetch }, tolerate: readonly string[] = []): Promise<Record<string, unknown> | null> {
-  let answer: { status: number; json: Record<string, unknown> | null; text: string };
+async function getJsonResponse(o: { url: string; keyFile: string; path: string; which: string; headers?: Record<string, string>; fetchImpl?: typeof fetch }, tolerate: readonly string[]) {
+  let answer: { status: number; json: Record<string, unknown> | null; headers: Headers };
   try {
-    answer = await send(o.url, { method: 'GET', path: o.path }, o.keyFile, o.fetchImpl) as typeof answer;
+    answer = await send(o.url, { method: 'GET', path: o.path, headers: o.headers }, o.keyFile, o.fetchImpl) as typeof answer;
   } catch (e) {
     throw new Undetermined(o.which, `Baton at ${o.url} is unreachable (${(e as Error).message})`);
   }
   const code = typeof answer.json?.code === 'string' ? answer.json.code : null;
-  if (answer.status >= 200 && answer.status < 300 && answer.json != null) return answer.json;
+  if (answer.status >= 200 && answer.status < 300 && answer.json != null) return { json: answer.json, headers: answer.headers };
   if (code && tolerate.includes(code)) return null;
   throw new Undetermined(o.which, code ? `${code} — ${String(answer.json?.message ?? '')}`.trim() : `HTTP ${answer.status}`);
+}
+
+async function getJson(o: Parameters<typeof getJsonResponse>[0], tolerate: readonly string[] = []) {
+  return (await getJsonResponse(o, tolerate))?.json ?? null;
 }
 
 /** The key the reads sign with, judged before any request (B-129): a key that is missing or
@@ -129,8 +134,8 @@ export function checkKey(keyFile: string): void {
 /** Read terminal positions and explicit done closures for the informational ticket check. */
 export async function readDoneTickets(o: { url: string; keyFile: string; repository: string; fetchImpl?: typeof fetch }): Promise<Set<string>> {
   const done = new Set<string>();
-  for await (const page of ticketPages(o, '?state=closed')) {
-    for (const [id, row] of page) {
+  for await (const { entries } of ticketPages(o, '?state=closed')) {
+    for (const [id, row] of entries) {
       if (row.detail?.end === 'done' || (row.detail?.at === null && typeof row.detail?.end === 'string')) done.add(id);
     }
   }
@@ -139,21 +144,22 @@ export async function readDoneTickets(o: { url: string; keyFile: string; reposit
 
 type StatusRow = { state?: unknown; closed?: unknown; detail?: Record<string, unknown> };
 
-async function* ticketPages(o: { url: string; keyFile: string; repository: string; fetchImpl?: typeof fetch }, query = '') {
+async function* ticketPages(o: { url: string; keyFile: string; repository: string; headers?: Record<string, string>; fetchImpl?: typeof fetch }, query = '') {
   checkKey(o.keyFile);
   const cursors = new Set<string>();
   let cursor = '';
   do {
     const path = `/v1/repositories/${encodeURIComponent(o.repository)}/tickets${query}${cursor ? `${query ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : ''}`;
-    const page = await getJson({ ...o, path, which: `tickets of ${o.repository}` });
+    const response = await getJsonResponse({ ...o, path, which: `tickets of ${o.repository}` }, []);
+    if (!response || !Array.isArray(response.json.tickets)) throw new Undetermined(path, 'invalid ticket list');
+    const { json: { tickets, next_cursor }, headers } = response;
     const prefix = `${o.repository}:`;
-    if (!Array.isArray(page?.tickets)) throw new Undetermined(path, 'invalid ticket list');
     const entries: [string, StatusRow][] = [];
-    for (const row of page.tickets) {
+    for (const row of tickets) {
       if (typeof row?.ticket_id === 'string' && row.ticket_id.startsWith(prefix)) entries.push([row.ticket_id.slice(prefix.length), row]);
     }
-    yield entries;
-    cursor = typeof page.next_cursor === 'string' ? page.next_cursor : '';
+    yield { entries, headers };
+    cursor = typeof next_cursor === 'string' ? next_cursor : '';
     if (cursor && cursors.has(cursor)) throw new Undetermined(path, 'repeated pagination cursor');
     cursors.add(cursor);
   } while (cursor);
@@ -162,8 +168,10 @@ async function* ticketPages(o: { url: string; keyFile: string; repository: strin
 export async function readTicketStatuses(o: Parameters<typeof ticketPages>[0], ids: readonly string[]) {
   const pending = new Set(ids);
   const tickets: Record<string, { state: string; closed: boolean; reason: string }> = Object.create(null);
-  if (pending.size) for await (const page of ticketPages(o)) {
-    for (const [id, row] of page) {
+  let dibber: ReturnType<typeof servedDibberVersions> = null;
+  if (pending.size) for await (const { entries, headers } of ticketPages(o)) {
+    dibber = servedDibberVersions(headers);
+    for (const [id, row] of entries) {
       if (typeof row.state !== 'string' || !pending.delete(id)) continue;
       if (typeof row.closed !== 'boolean') throw new Undetermined(`status of ${id}`, 'Baton did not report authoritative closure');
       const reason = row.closed ? row.detail?.end : undefined;
@@ -171,7 +179,7 @@ export async function readTicketStatuses(o: Parameters<typeof ticketPages>[0], i
     }
     if (!pending.size) break;
   }
-  return { tickets };
+  return { tickets, ...(dibber ? { dibber } : {}) };
 }
 
 /** Read where Baton holds `ticket` (a local id) in `repository` (Baton's id for it), with

@@ -1,19 +1,9 @@
 ---
-title: "S-BTN-468 publisher permission is consumed once"
-description: "A durable publication receipt distinguishes a rollback from a lost reply after dispatch."
-section: "§7"
-order: 347
+title: "S-BTN-468 protocol skew names the runner builds to upgrade"
+description: "A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice."
+section: "§6"
+order: 468
 ---
-A publisher prepares an exact candidate on an admitted reservation. Two dispatch requests
-compete: one receives permission and the other sees the same outstanding record. Cancellation
-or expiry that wins first retires a preparation; expiry, cancellation and revocation after
-dispatch cannot retire an outstanding write. Missing or changed authority cannot dispatch.
-Overlapping targets across arenas and overlapping ticket lineages cannot dispatch together,
-but unrelated work can proceed. Dispatch inside an enclosing transaction is refused, so a
-later rollback cannot undo a grant. Drop a dispatch reply before commit and
-after commit and restart Baton. On both stores the
-other host can recover the exact candidate. Repeating a prepare only returns state, and a
-changed request under the same ID is refused. The rolled-back dispatch can still acquire its
-unused permission with current authority; the committed one can never acquire it again.
+A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice. The explanation names only visible live runners in the arena, with their reported builds, and gives a remedy even when none is live. Runner cards and state show declared messages and flag the missing one. A supporting declaration clears the block and the aged capability notice. Before another alarm runs, a runner's lease expiry changes the guidance in the block and on every read of the open notice, without re-raising it. Conditions shows the guidance once. A newer version of an unambiguously known message uses its canonical name, and a capability Baton cannot identify is labelled unknown with its exact ref.
 
-**Rules:** R-BTN-6, R-BTN-35, R-BTN-377
+**Rules:** R-BTN-75, R-BTN-79, R-BTN-133, R-BTN-197, §11.4

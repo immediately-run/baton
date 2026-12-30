@@ -1,4 +1,4 @@
-// R-BTN-377, S-BTN-468. Internal only: admission and settlement are not connected.
+// R-BTN-377, S-BTN-479. Internal only: admission and settlement are not connected.
 import { BatonError } from './http';
 import { sha256HexSync } from './policy';
 import type { Clock, Store } from './ports';

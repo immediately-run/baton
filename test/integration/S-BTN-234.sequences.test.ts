@@ -13,7 +13,7 @@
 // (R-BTN-190, the unit half). The CLI's half runs on the local host alone: it writes a real
 // repository and runs git and the CLI.
 import { GitRepo } from '../lib/gitRepo';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -298,6 +298,13 @@ afterEach(() => {
 });
 
 describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)', () => {
+  beforeEach(() => {
+    // Model a supported Dibber invoking Baton; S-BTN-443 covers missing and refused versions.
+    vi.stubEnv('DIBBER_CLIENT', 'dibber/0.8.0');
+    vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', '1');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it.runIf(HOST === 'local')('the coordinator prints the sequence\'s whole ticket id alone (B-512); a filing landed alone on baton-ticket/<id> boards only when the branch merges', async () => {
     if (repo === null) return;
     expect(await initMain(['--course', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);

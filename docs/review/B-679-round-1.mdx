@@ -12,6 +12,6 @@ Verdict: changes requested.
 2. Blocking: the scenario wrote raw SQL fixtures. Moved reservation setup and mutation into a
    named fixture helper. Neither boundary check needed a change.
 3. Should-fix: a nested transaction could return dispatch permission before commit. Both stores
-   now refuse nested dispatch, and S-BTN-468 covers rollback and retry.
+   now refuse nested dispatch, and S-BTN-479 covers rollback and retry.
 4. Should-fix: only outstanding receipts were indexed by resource. Added an index covering all
    states and kept the partial unique index for outstanding writes.

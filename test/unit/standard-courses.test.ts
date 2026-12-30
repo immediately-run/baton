@@ -1,6 +1,6 @@
 import { ESLint } from 'eslint';
 import { vi } from 'vitest';
-import { PROTOCOL, protocolCapability, protocolStamp, runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, protocolCapability, protocolStamp, readProtocolStamp, runnerProtocolCapabilities, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { STD } from '../../src/shared/std.mjs';
 import { checkHeartbeat, isProtocolEntry } from '../../src/core/validate';
 import { legProtocolIds, protocolNeeds } from '../../src/defaults/protocol-needs';
@@ -28,7 +28,7 @@ import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testC
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
-import { OWN_CREATE_PR_INSTRUCTIONS, stubSource, writeStandardSources } from '../../src/defaults/stubs';
+import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, stubSource, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
 import { REFUSAL_CLASSES } from '../../src/shared/refusals';
@@ -266,6 +266,15 @@ describe('the standard courses (R-BTN-131)', () => {
       expect(text).toContain('or commit regenerated `.baton/courses/**` files');
       expect(text).toMatch(/taking\s+the default branch's bytes/);
       expect(text).toContain('runner behavior carried by the bundles changes when that refresh lands');
+    }
+  });
+
+  it('S-BTN-105: ticket instructions put a new scenario in its own file, never a table row (B-608)', () => {
+    for (const leg of ['implement', 'fix']) {
+      const text = readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8');
+      expect(text).toMatch(/a scenario is its own file,\s+`spec\/scenarios\/S-BTN-<n>\.md`/);
+      expect(text).toContain('`baton tickets next scenario`');
+      expect(text).toMatch(/take the default branch's copy and write each scenario row this\s+branch added or changed as its own file/);
     }
   });
 
@@ -629,6 +638,20 @@ const factOf = (reviews: PrFact['reviews'], pushes: number[]): PrFact => ({
 
 
 describe('S-BTN-383: standard protocol', () => {
+  it('lets create-pr fix start on replay and offline without a claim offer', () => {
+    const ids = legProtocolIds('create-pr', 'fix');
+    expect(unsupportedProtocol(ids, 'replay')).toBeUndefined();
+    expect(unsupportedProtocol(ids, 'offline')).toBeUndefined();
+  });
+
+  it('stamps create-pr fix with an optional offer but keeps the runner capability', async () => {
+    const bytes = await stubBytes(builtIn('create-pr')!, 'fix');
+    const stamp = readProtocolStamp(bytes.toString('utf8', 0, bytes.indexOf(10)));
+    expect(stamp).toContain('?ctx:claim.offered_leg@1');
+    expect(stamp).not.toContain('ctx:claim.offered_leg@1');
+    expect(CREATE_PR_COURSE.legs.fix.requires.capabilities).toContain('runner:ctx:claim-offered-leg.1');
+  });
+
   it('enumerates the std registry, with unique legal capability names for both readers', () => {
     const entries = Object.values(PROTOCOL);
     expect(entries.filter((e) => e.kind === 'std').map((e) => e.id).sort()).toEqual(Object.keys(STD).sort());
