@@ -486,9 +486,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // the ticket itself, the same three ways. B-121: a bare local id reads in the home in force.
     const ticket = (t) => ticketArg(t, home);
     if (cmd === 'history') {
-      const { flags, positional } = parseArgs(rest, [], ['before', 'limit', 'stream'], 1);
+      const { flags, positional } = parseArgs(rest, [], ['before', 'limit', 'stream', 'kind'], 1);
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
-      const q = new URLSearchParams({ ...(flags.before ? { before: flags.before } : {}), ...(flags.limit ? { limit: flags.limit } : {}) });
+      const q = new URLSearchParams({ ...(flags.before ? { before: flags.before } : {}), ...(flags.limit ? { limit: flags.limit } : {}), ...(flags.kind ? { kind: flags.kind } : {}) });
       if (flags.stream !== undefined) {
         if (flags.stream !== 'overrides') throw new Error('--stream must be overrides');
         q.set('stream', flags.stream);
@@ -500,7 +500,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
       return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}` };
     }
-    throw new Error('baton ticket history TICKET [--stream overrides] [--before ID] [--limit N] | baton ticket show TICKET');
+    throw new Error('baton ticket history TICKET [--kind KIND,…] [--stream overrides] [--before ID] [--limit N] | baton ticket show TICKET');
   }
   if (role === 'tickets' && (cmd === 'order' || cmd === 'list')) {
     const { flags, positional } = parseArgs(rest, ['ready'], ['runner-state'], 1);

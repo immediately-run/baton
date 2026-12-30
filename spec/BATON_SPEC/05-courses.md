@@ -1067,7 +1067,8 @@ Designs for this section that are not built are on the proposal page
     `BATON_AGENT_WRAPPER`; an arena cannot set it. A value below the leg's bound, past
     the leg's five-hour ceiling, or not a positive whole number is ignored, and the runner says
     so at its start, as the leg does on its stderr. The runner prints a value in force beside its
-    banner. A run that outlives its bound names the bound and its source, the leg or the host.
+    banner. A run that outlives its bound names the bound and its source, the leg or the host,
+    and that finding is the end's `detail` whatever the suite printed (S-BTN-478).
     The bound only lengthens a wait: it never skips a test or changes a verdict.
     The same bound applies to each isolated rerun of the test gate.
   - **Overrides replace `run`, never `close`.** A config repository's `legs/<leg>.run.<ext>` exports

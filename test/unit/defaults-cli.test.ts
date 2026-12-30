@@ -2147,6 +2147,18 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       await expect(stub.run(ctx('reviewed'))).rejects.toThrow('npm run test exited 126, a command its script names could not be run');
       writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "npm error Missing script: \\"test\\"" >&2\nexit 1\n');
       await expect(stub.run(ctx('reviewed'))).rejects.toThrow('npm run test has no such script in package.json — the tests never ran');
+      // S-BTN-478: what the claim's end keeps is the gate's finding, never the output's last
+      // line. A copy of the leg with a short bound stands in for a suite that outlives it.
+      const kept = async (gate: typeof stub) => failureDetail((await gate.run(ctx('reviewed')).catch((error: Error) => error)).message, []);
+      expect(await kept(stub)).toBe('baton: no verdict: npm run test has no such script in package.json');
+      const leg = join(root, '.baton/courses/create-pr/legs/run-tests.mjs');
+      const short = join(root, '.baton/courses/create-pr/legs/run-tests-short.mjs');
+      const source = readFileSync(leg, 'utf8');
+      expect(source).toContain('RUN_TESTS_TIMEOUT_MS = 18e5');
+      writeFileSync(short, source.replace('RUN_TESTS_TIMEOUT_MS = 18e5', 'RUN_TESTS_TIMEOUT_MS = 1e3'));
+      writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "warning: re-init: ignored --initial-branch=main"\nexec /bin/sleep 20\n');
+      expect(await kept(await load(short))).toBe("baton: no verdict: npm run test outlived the gate’s bound of 1 s (the leg's)");
+      rmSync(short);
       process.env.PATH = path;
       // B-230: dependencies declared and none installed — neither the tested tree nor the home
       // checkout has node_modules — is no verdict, before npm runs at all.

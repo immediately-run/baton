@@ -1,0 +1,56 @@
+---
+id: B-747
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-747 — Show why a run was given up on the ticket's own reads
+depends_on: []
+project: baton
+repos: [baton]
+description: "Baton stores why a runner gave up a leg, but the ticket's history and leg runs show only a class. Serve the stored text there, let history be read by kind, and let the runners and queue-health reads answer for less."
+---
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §4.7](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) ([R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7), the ticket's history), [§9.8](../spec/BATON_SPEC/09-claims.md#sec-9-8) ([R-BTN-84](../spec/BATON_SPEC/09-claims.md#sec-9-8), leg runs). The scenario is [S-BTN-478](../spec/scenarios/S-BTN-478.md).
+
+**Related:** phase 2 of [read-only investigation through MCP](../docs/plans/mcp-investigation.mdx), B-546 (one list of reasons for a ticket at rest), B-728 (historical diagnostics on the dashboard), B-23 (log references), B-423 (serves these reads over MCP).
+
+### Why
+
+When a runner gives up a leg it reports why, and Baton stores that text on the claim. The ticket's history and the leg's runs show only a class such as `released:cannot-finish:blocked`. To find the text you must already know which runner held the claim, and look within seven days.
+
+On 2026-12-30, 202 of the 227 claims released or reaped in the previous seven days on the runners sampled had such a text stored. In a replay of eight past incidents, an agent reading today's tools over MCP missed the stored reason for one held merge in all three attempts. With the text on the history it found it in two of three, with fewer reads.
+
+Three more things slowed the replay. Board sync rows (`arrival-unapplied`) filled 36 of the first 50 rows of one ticket's history. `repo.queue-health` answered 745 KB, nearly all of it counts for runners long gone. `repo.runners` answered 182 KB for 147 runners, of which 8 were alive.
+
+### What to build
+
+1. Serve the claim's end detail on a `leg-abandoned` history row, read from the claim, so existing rows show it too. Serve it on the claim's last run in `leg.runs`.
+2. Let `ticket.history` return only the kinds of row asked for, with `kind=`.
+3. Let `repo.runners` return only live runners, and `repo.queue-health` return a summary or one ticket.
+4. Keep a test gate's own finding as the reported reason. When a suite outlives the gate's time limit, the error names the limit first and then quotes the suite's last lines. The runner reports only an error's last line, so three runs on 2026-12-29 that each stopped after about 61 minutes were recorded with unrelated test output. Repeat the finding below the quoted output. B-734 ([PR #1103](https://github.com/immediately-run/baton/pull/1103)) does the same for agent legs.
+5. Leave every read's answer as it is when none of the new parameters is given, apart from the added detail.
+
+### Trust
+
+No new input is stored. The detail is text a runner reported, already limited to 200 characters without control characters or markup when it arrives, and already masked by the runner. The readers of a ticket's history already see the same text on `ticket.show`. It is returned as data and drawn with `textContent`.
+
+### Invariants
+
+- History rows are not rewritten, and a row still holds no content (R-BTN-33).
+- `leg.runs` stays an owner's and administrator's read.
+
+### Exit criteria
+
+- [ ] S-BTN-478 passes on both hosts.
+- [ ] `npm test` and `npm run typecheck` pass.
+- [ ] After it is deployed, the size of `repo.queue-health?summary=1` and `repo.runners?live=1` on this arena is recorded here.
+
+**Not needed:** the deployed measurement does not hold up the merge; the sizes in *Why* are the baseline.
+
+## Status
+
+_filed 2026-12-30._

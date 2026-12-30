@@ -5,7 +5,7 @@
 import { BatonError } from '../http';
 import { COURSE_ID } from '../courses';
 import { courseView, isCoursePosition, type CoursePosition } from '../courseView';
-import { cursorOf, pageOf, queryOf, type ReadRoute } from './kit';
+import { cursorOf, flagOf, pageOf, queryOf, type ReadRoute } from './kit';
 import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
 export const COURSE_SHOW_READS: ReadRoute[] = [
@@ -20,8 +20,7 @@ export const COURSE_SHOW_READS: ReadRoute[] = [
     run(cx, call) {
       const q = queryOf(call);
       const { since, until } = windowOf(q.since, q.until, cx.now(), { maxAge: WINDOW_MAX_MS, legacySince: legacySpan });
-      if (q.summary !== undefined && q.summary !== '1') throw new BatonError('invalid-params', 'summary: 1, or nothing');
-      const summary = q.summary === '1';
+      const summary = flagOf(call, 'summary');
       if (summary && q.cursor !== undefined) throw new BatonError('invalid-params', 'cursor: a summary has no page');
       const id = call.params.course ?? '';
       if (!COURSE_ID.test(id)) throw new BatonError('not-found', 'no such course');

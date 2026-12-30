@@ -3,7 +3,7 @@
 // the history, a ticket and its children, a leg's runs, the policy, the stats, the conditions,
 // and the owner's grants and policy log. The dispatcher supplies one principal, one
 // authorization, the ETag and the R-BTN-113 projection for session capabilities (./index.ts).
-import { HISTORY_PAGE_MAX } from '../history';
+import { HISTORY_KINDS, HISTORY_PAGE_MAX, type HistoryKind } from '../history';
 import { checkBlockedOn, repositoryOf, TICKET_ID } from '../validate';
 import { ticketOf } from '../routes/kit';
 import { repositoryRead } from '../routes/public';
@@ -69,7 +69,11 @@ export const REPOSITORY_READS: ReadRoute[] = [
       const n = q.limit === undefined ? 50 : Number(q.limit);
       if (before != null && !(Number.isSafeInteger(before) && before > 0)) throw new BatonError('invalid-params', 'before: must be the next_before a page gave');
       if (!(Number.isInteger(n) && n >= 1 && n <= HISTORY_PAGE_MAX)) throw new BatonError('invalid-params', `limit: must be an integer from 1 to ${HISTORY_PAGE_MAX}`);
-      const result = q.stream === 'overrides' ? cx.core.history.overrides(id, before, n) : cx.core.history.list(id, before, n);
+      const kinds = q.kind === undefined ? null : q.kind.split(',') as HistoryKind[];
+      if (kinds && q.stream !== undefined) throw new BatonError('invalid-params', 'kind: filters course history, not a stream');
+      const unknown = kinds?.find((k) => !HISTORY_KINDS.includes(k));
+      if (unknown !== undefined) throw new BatonError('invalid-params', `kind: must name kinds of history row, comma-separated: ${HISTORY_KINDS.join(', ')}`);
+      const result = q.stream === 'overrides' ? cx.core.history.overrides(id, before, n) : cx.core.history.list(id, before, n, kinds);
       return { ...result, resume: cx.core.claims.resumeOf(id),
         ...(result.next_before === undefined ? {} : { next_cursor: nextCursorOf(cx, call, result.next_before) }) };
     },

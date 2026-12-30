@@ -629,6 +629,7 @@ describe('plan: one request per command', () => {
     expect(plan('ticket', ['history', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1/history' });
     expect(plan('ticket', ['history', 'docs:R3-1', '--before', '40', '--limit', '20'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?before=40&limit=20');
     expect(plan('ticket', ['history', 'docs:R3-1', '--stream', 'overrides'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?stream=overrides');
+    expect(plan('ticket', ['history', 'docs:R3-1', '--kind', 'leg-abandoned,condition'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?kind=leg-abandoned%2Ccondition');
     expect(() => plan('ticket', ['history', 'docs:R3-1', '--stream', 'other'], key)).toThrow('--stream');
     expect(() => plan('ticket', ['history', 'R3-1'], key)).toThrow('<repository>:<id>');
     // B-126 (R-BTN-194): the ticket itself, provenance first.

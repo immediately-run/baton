@@ -2236,11 +2236,13 @@ export class Claims {
   /** B-190 (R-BTN-84, §14's `GET …/legs/{leg}/runs`): one leg's runs of a ticket, oldest first —
    *  each with what replay needs: the claim's snapshot and course version, the head the holder
    *  reported, and the run's recorded inputs (the ticket's version and its read's digest among
-   *  them, `leg_run_inputs`). `end` is the claim's end reason once the claim ended. */
+   *  them, `leg_run_inputs`). `end` is the claim's end reason once the claim ended, and `detail`,
+   *  on the claim's last run, what its runner reported then. */
   runsOf(ticketId: string, leg: string, sessionLink: SessionLinkView) {
-    const runs = this.rows<{ claim_id: number; seq: number; leg: string; contract_leg: string | null; run_id: string | null; head_sha: string | null; from_station: string; started_at: number; ready_at: number | null; finished_at: number | null; abandoned_at: number | null; session_url: string | null; session_incarnation: number | null; snapshot_sha: string; course_id: string | null; status: string; end_reason: string | null; ended_at: number | null; runner_id: number; contract_version: number | null; contract_course_version: number | null; course_source_json: string | null }>(
+    const runs = this.rows<{ claim_id: number; seq: number; leg: string; contract_leg: string | null; run_id: string | null; head_sha: string | null; from_station: string; started_at: number; ready_at: number | null; finished_at: number | null; abandoned_at: number | null; session_url: string | null; session_incarnation: number | null; snapshot_sha: string; course_id: string | null; status: string; end_reason: string | null; end_detail: string | null; ended_at: number | null; runner_id: number; contract_version: number | null; contract_course_version: number | null; course_source_json: string | null }>(
       `SELECT l.claim_id, l.seq, l.leg, l.contract_leg, l.run_id, l.head_sha, l.from_station, l.started_at, l.ready_at, l.finished_at, l.abandoned_at, l.session_url, l.session_incarnation,
-              c.snapshot_sha, c.course_id, c.status, c.end_reason, c.ended_at, c.runner_id, l.contract_version, l.contract_course_version, c.course_source_json
+              c.snapshot_sha, c.course_id, c.status, c.end_reason, c.ended_at, c.runner_id, l.contract_version, l.contract_course_version, c.course_source_json,
+              CASE WHEN l.seq = (SELECT MAX(x.seq) FROM claim_legs x WHERE x.claim_id = l.claim_id) THEN c.end_detail END AS end_detail
        FROM claim_legs l JOIN claims c ON c.id = l.claim_id
        WHERE c.ticket_id = ? AND (l.leg = ? OR l.contract_leg = ?) ORDER BY l.claim_id, l.seq`, ticketId, leg, leg);
     const inputs = this.rows<{ claim_id: number; seq: number; name: string; schema: string | null; from_leg: string | null; from_run: number | null; uri: string | null; digest: string | null; value_json: string | null; leg_version: number | null; ticket_version: string | null; read_digest: string | null }>(
@@ -2263,6 +2265,8 @@ export class Claims {
           run_id: r.run_id, from: r.from_station, started_at: r.started_at, ready_at: r.ready_at,
           ended_at: r.finished_at ?? r.abandoned_at ?? null,
           end: r.status === 'active' ? null : r.end_reason,
+          // S-BTN-478: a claim's end detail is about the run it ended in, its last.
+          ...(r.end_detail != null ? { detail: r.end_detail } : {}),
           snapshot_sha: r.snapshot_sha, head_sha: r.head_sha,
           ...(r.course_source_json ? { course_source: JSON.parse(r.course_source_json) as CourseResolution } : {}),
           // R-BTN-113 (B-4): the run's session link, as the run list draws it (§11.4).
