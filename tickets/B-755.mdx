@@ -1,0 +1,53 @@
+---
+id: B-755
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-755 — Require version-bound approval before offering internal work
+description: An editable tracker issue can change while its child waits for approval. The next runner must know which work was authorized.
+depends_on: [B-754]
+project: baton
+---
+
+**Depends on:** B-754.
+
+**Spec:** [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Approval by version](../spec/proposals/ticket-ownership.md#approval-under-protected). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+**Not needed:** plan step "Show the pending subject, rejection and revocation. Block changed work until reconciled and approved anew. Preserve separate source proposal batching. Exercise via fixtures; leave live internal dispatch disabled." — The test uses synthetic approvals in a disposable arena. It requires no change to a running service.
+
+### Why
+
+An editable tracker issue can change while its child waits for approval. The next runner must know which work was authorized.
+
+### What to build
+
+1. Extend the approval route and policy validator with an explicit internal subject: canonical approved fields, course version, input digest, references and parent brief version. Require a policy-admitted human writer when approval is mandatory. Keep the existing Markdown head requirement for its own path.
+2. Make the versioned-reader guarantee explicit in the capability contract. Refuse unsupported sources, missing authority or incompatible clients. Exclude unapproved work from offers and named claims. Recheck at advance, session claim and protected use.
+3. Show the pending subject, rejection and revocation. Block changed work until reconciled and approved anew. Preserve separate source proposal batching. Exercise via fixtures; leave live internal dispatch disabled.
+
+### Trust
+
+External text is data. Store no ticket body, bearer URL or credential in core. An approval of the parent or an earlier digest cannot approve the child.
+
+### Invariants
+
+[R-BTN-38](../spec/BATON_SPEC/09-claims.md#sec-9-1) makes the next leg independent of session memory. Keep the typed pointers of [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) and the content boundary in [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1).
+
+### Tests
+
+Add `S-BTN-491` — require version-bound approval before offering internal work. Use disposable fixtures.
+
+- Exercise optional and mandatory approvals, missing reader capability, wrong writer, stale version and a changed digest. Assert no offer or claim before mandatory approval.
+- A headless approval cannot satisfy a Markdown requirement. Rejection or revocation before advance blocks further protected use. Use synthetic input references at this layer.
+
+### Exit criteria
+
+- [ ] Mandatory approval gates every admission path, including offers. No default source guarantee is weakened.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

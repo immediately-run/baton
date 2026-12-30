@@ -1,0 +1,52 @@
+---
+id: B-780
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-780 — Exercise strict and cooperative execution on one server through nested calls
+description: Execution guarantees must survive a course call, a change of runner and competing demand on a shared server.
+depends_on: [B-778, B-779, B-777]
+project: baton
+---
+
+**Depends on:** B-778, B-779, B-777.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Calls and settlement](../spec/proposals/conditions.md#sec-3), [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+Execution guarantees must survive a course call, a change of runner and competing demand on a shared server.
+
+### What to build
+
+1. Use the shipped invocation checks on both creation paths. Limit changes to the conformance harness, fixtures and walkthrough.
+2. Run a disposable end-to-end conformance test with the same course version in two arenas. Exercise an attached host, a laptop fallback, separately controlled review and an isolated test adapter. Partition grants, workspaces, credentials and evidence subjects in the fixture.
+3. Publish the runnable example, the expected waits and the guarantees a deployment still has to supply. Limit changes to composition and the integration harness.
+
+### Trust
+
+Use synthetic identities and test adapters. Treat an instrument’s report only within its granted scope. No production service, external provider account or change to a running arena is required.
+
+### Invariants
+
+Preserve [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) signatures and [R-BTN-178](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11) shared seat limits. A child outcome supplies no authority to its caller.
+
+### Tests
+
+Add `S-BTN-516` — exercise strict and cooperative execution on one server through nested calls. Use disposable fixtures.
+
+- Lose the alternate family between implementation and review. Show a disclosed fallback in one arena and an explicit wait in the other, then restore capacity and finish.
+- Replace a child’s writer during a fix and attempt to reuse a sibling’s evidence. Check the strict parent cannot advance on it and that operators see only their own arena’s evidence.
+- Remove the first hosting session between legs. Verify portable recovery, distinct blind contexts and the actual standard PR gate.
+
+### Exit criteria
+
+- [ ] The same graph passes both direct and nested runs, preserving mandatory checks through retries and recovery with no cross-arena authority or evidence leak.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

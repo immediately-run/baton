@@ -1,0 +1,52 @@
+---
+id: B-752
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-752 — Enforce publication restrictions before a call writes to a ticket source
+description: A nested call could publish a private request before Baton gets a chance to check the spawning result.
+depends_on: [B-750, B-751]
+project: baton
+---
+
+**Depends on:** B-750, B-751.
+
+**Spec:** [Calls and settlement](../spec/proposals/conditions.md#sec-3), [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5), [Approval by version](../spec/proposals/ticket-ownership.md#approval-under-protected). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A nested call could publish a private request before Baton gets a chance to check the spawning result.
+
+### What to build
+
+1. Implement versioned storage, read, dry run and owner-authorized changes for the arena publication setting. Keep source-first defaults. Refuse incompatible configurations and keep internal mode unavailable until the activation ticket enables it.
+2. Connect the declaration validator to the source-first runner and the authorized filing interface. Before each file operation check holder, approved inputs, scope, spawns, external origin, inherited restrictions, depth and admission limits against current policy. Reject unsupported modes before any write.
+3. Use the existing Markdown writer and a tracker fixture. Keep source proposal batching with [B-153](B-153.mdx); refuse a required batch until supported. Preserve policy and provenance on descendants and recheck when binding the end. Leave internal creation disabled.
+
+### Trust
+
+A cooperative runner must use the authorized writer. Document deployment enforcement for direct tracker access; a post-write check cannot prevent disclosure.
+
+### Invariants
+
+Keep [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) source-first creation and [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) input contracts. Never switch modes on failure. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-488` — enforce publication restrictions before a call writes to a ticket source. Use disposable fixtures.
+
+- A synthetic internal parent tries to publish a forbidden grandchild. Check the writer receives no request. Reject a stale holder, expired approval and conflicting file requirement.
+- Reject unauthorized changes and unsupported configurations before effects. Dry-run a change, verify no mutation, then persist and read it after restart. A legacy arena still defaults to source-first.
+- Tighten policy between two writes; stop the second, surface the outstanding first and refuse an unauthorized end. A legacy permitted call still files.
+
+### Exit criteria
+
+- [ ] Every supported source writer passes preflight before effects. Refusals explain the conflicting restriction.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._
