@@ -1,0 +1,54 @@
+---
+id: B-763
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-763 — Deploy or observe an exact artifact without repeating a rollout
+description: A deployment may have succeeded even if its acknowledgement was lost. An older delivery can also lose ownership to a newer rollout.
+depends_on: [B-761]
+project: baton
+---
+
+**Depends on:** B-761.
+
+**Spec:** [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for), [Decisions before implementation](../spec/proposals/production-delivery.md#before-implementation). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+**Not needed:** B-46 — The reference deployment adapter enforces conditional operations on its own disposable backend. It uses no forge write or runner hardening from B-46.
+
+### Why
+
+A deployment may have succeeded even if its acknowledgement was lost. An older delivery can also lose ownership to a newer rollout.
+
+### What to build
+
+1. Build the course-side adapter for observe-only and separately authorized deploy paths. Supply a disposable reference backend with conditional writes and an operation lookup. Persist the intent and stable key before dispatch; join deployment receipts to the candidate, environment, audience and generation.
+2. On retry or takeover reconcile the original operation first. Return explicit pending, observed, failed, superseded or ambiguous results. Stop on uncertainty. Require a new authorized attempt to redeploy the same artifact after a known failure.
+3. Implement guarded stop and rollback through the same interface. Require current authority and an atomic generation check at the deployment system. Where that guarantee is unavailable, allow observation and escalate the action.
+
+### Trust
+
+The configured deployment system enforces scope and effect identity. A notification, ticket edit, cancellation or observation grants no write permission. Keep credentials outside the evidence.
+
+### Invariants
+
+[R-BTN-25](../spec/BATON_SPEC/09-claims.md#sec-9-8) makes effects retryable and [R-BTN-38](../spec/BATON_SPEC/09-claims.md#sec-9-1) keeps recovery independent of session memory. The forge and deployment remain external under [R-BTN-46](../spec/BATON_SPEC/01-what-baton-is.md#sec-1). Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-499` — deploy or observe an exact artifact without repeating a rollout. Use disposable fixtures.
+
+- Drop the reply before and after acceptance and restart on another runner. Assert a single effect. A build or upload alone never proves traffic.
+- Race two deliveries to one target, including replacement between read and rollback. Stale ownership, ambiguous lookup and observe-only mode issue no unauthorized write.
+- Race cancellation with deployment. Reconcile the original effect and require an observed stop or revert receipt for the exact generation. Missing confirmation remains unresolved.
+
+### Exit criteria
+
+- [ ] A disposable deployment proves retry safety, observe-only operation and conditional rollback under races without touching an external environment.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

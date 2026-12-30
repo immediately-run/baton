@@ -1,0 +1,52 @@
+---
+id: B-778
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-778 — Prefer available resources and explain a fallback or hard wait
+description: A depleted model quota should delay only work that actually requires that model. Operators need to see which choices were possible.
+depends_on: [B-776]
+project: baton
+---
+
+**Depends on:** B-776.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A depleted model quota should delay only work that actually requires that model. Operators need to see which choices were possible.
+
+### What to build
+
+1. Add a deterministic example ranking policy in the runner or course kit over eligible options. Account for available quota, cost, model diversity and safe checkout reuse, with stable ties. Show how to reserve a scarce reviewer by preference without denying otherwise eligible work.
+2. Expose a bounded explanation in existing CLI work and run reads. Separate an unavailable requirement from a preference fallback. Show requested and observed facts, source, self-review and unknowns. Keep provider choice outside core.
+3. Document the paired configuration and recovery when an alternative returns. Avoid a new centralized optimizer or UI redesign.
+
+### Trust
+
+Treat resource declarations as advisory. Filter explanations by arena and caller access. Never disclose another arena’s work, account identity or raw provider response.
+
+### Invariants
+
+[R-BTN-45](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) preserves overridable advice. [R-BTN-98](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) leaves ranking to runners. Do not override mandatory course instructions or grant limits.
+
+### Tests
+
+Add `S-BTN-514` — prefer available resources and explain a fallback or hard wait. Use disposable fixtures.
+
+- Exhaust and replenish the alternate model. The cooperative configuration chooses an eligible fallback and records why, while the strict one names its missing property and waits.
+- Check ties, stale readings, no advertised costs, a sole reviewer and a prohibited context reuse. A change of ranking cannot make an ineligible runner eligible.
+- Exercise a real selection in the fixture and attribute the fallback to its source. A scarce reviewer preference cannot reserve capacity.
+
+### Exit criteria
+
+- [ ] The example and CLI transcript demonstrate a disclosed fallback and a mandatory wait on the same server with unchanged course definitions.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

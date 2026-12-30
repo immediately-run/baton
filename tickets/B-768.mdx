@@ -1,0 +1,52 @@
+---
+id: B-768
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-768 — Evaluate longer-term outcomes separately from delivery
+description: A checkout fix may be safe to run today while its effect on completion rate takes a month to judge. A negative result should still permit a report.
+depends_on: [B-767]
+project: baton
+---
+
+**Depends on:** B-767.
+
+**Spec:** [Outcome prerequisites](../spec/proposals/production-delivery.md#what-downstream-work-requires), [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A checkout fix may be safe to run today while its effect on completion rate takes a month to judge. A negative result should still permit a report.
+
+### What to build
+
+1. Add a linked evaluation example with a separate ticket, baseline, observation period and result references. Store both ids in a source-owned relation indexed in both directions. Use a stable relation key and conditional creation; look up the existing evaluation after a lost response. No blocking call from delivery.
+2. Record favorable, negative and inconclusive results. Provide executable consumers using the existing posted prerequisite predicates for any conclusion versus a particular end station. Include a consumer that needs fresh deployment evidence immediately before action.
+3. Document how to run the example with a ticket source that posts station-specific dependencies, including what a simple completion-only source cannot express. Do not add a metrics warehouse or statistical engine.
+
+### Trust
+
+Only the configured evaluator or authorized human decision can establish a conclusion. A favorable result supplies evidence, never authority to expand a rollout.
+
+### Invariants
+
+Use [§6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) as built. [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) keeps independent histories; evaluation cannot change the prior delivery outcome. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-504` — evaluate longer-term outcomes separately from delivery. Use disposable fixtures.
+
+- Use a fake clock to close a verified delivery with an evaluation outstanding. A negative or inconclusive result permits reporting and blocks expansion. Withdrawal does not count as done.
+- Verify a reverted delivery blocks a verified-only consumer and a superseded revision blocks expansion even after a favorable result.
+- Retry a lost evaluation creation reply. One evaluation remains linked. A favorable conclusion, verified delivery and fresh live evidence together permit the positive consumer.
+
+### Exit criteria
+
+- [ ] The executable example distinguishes completion, successful outcome and current deployment without holding delivery open for the experiment.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

@@ -1,0 +1,52 @@
+---
+id: B-761
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-761 — Define and validate the evidence required for a production delivery
+description: Several changes can share a release. A green build or an unrelated healthy rollout cannot establish which users received a particular fix.
+depends_on: []
+project: baton
+---
+
+**Depends on:** none.
+
+**Spec:** [Decisions before implementation](../spec/proposals/production-delivery.md#before-implementation), [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+Several changes can share a release. A green build or an unrelated healthy rollout cannot establish which users received a particular fix.
+
+### What to build
+
+1. Specify versioned delivery inputs and observation envelopes in the course kit. Cover target environment and audience, artifact and revision set, rollout identity and generation, exposure, checks, units, thresholds, observation window, deadline, exception route and authorized response choices.
+2. Implement a pure validator and adapter contract with example fixtures. Separate forge, release, exposure, functional and health observations. Specify the writer, clock, subject, freshness and conflict rules for each, including partial, overlapping and superseded releases.
+3. Define the reusable course boundary versus deployment-supplied adapters, thresholds and authority. Define conditional actions by stable operation id and expected generation. Canonicalize a versioned immutable plan per attempt, including required changes, absolute deadline, exception authority and evidence inputs. A material edit requires an authorized new attempt and fresh observations.
+
+### Trust
+
+Use policy-admitted writers and bounded pointers with integrity and freshness checks. Ticket text cannot select a privileged destination or writer. Keep raw logs, credentials and customer records in their source systems.
+
+### Invariants
+
+[R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) defines typed outputs; [R-BTN-98](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) leaves interpretation with course code. Follow [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) for authority.
+
+### Tests
+
+Add `S-BTN-497` — define and validate the evidence required for a production delivery. Use disposable fixtures.
+
+- Use a shared release with two revisions and two cohorts. Reject ambiguous membership, illegal units, missing deadlines, unknown writers, inconsistent samples and unsupported versions.
+- Represent a partial and a superseded rollout without attributing later healthy traffic to the earlier one.
+- Changing a threshold, audience, required revision or deadline changes the plan digest. An ordinary retry preserves it.
+
+### Exit criteria
+
+- [ ] Course authors have executable schema fixtures for a delivery plan and each observation, with documented acceptance and refusal cases.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

@@ -1,0 +1,52 @@
+---
+id: B-773
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-773 — Evaluate execution evidence against the exact work under review
+description: A reviewer can have a different runner name and still share the author’s context. Approval of an earlier head may also be obsolete.
+depends_on: [B-771]
+project: baton
+---
+
+**Depends on:** B-771.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Trusted merge design](../spec/proposals/security.md#sec-8). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A reviewer can have a different runner name and still share the author’s context. Approval of an earlier head may also be obsolete.
+
+### What to build
+
+1. Implement the shared evidence evaluator for the resolved requirements. Determine the relevant writers and fixes for the reviewed revision, including retries, nested contributions and delegates. Require admitted evidence for each required property and relevant review pass.
+2. Compare context, model family, environment, credential and administrative control separately. Include isolated tests bound to the exact artifact or tree. Revalidate freshness, revocation and supersession. Return specific missing or conflicting subjects and a separate account of any preferences.
+3. Cover the default course’s blind passes and resolution reviews. Keep this evaluator side-effect free. It supplies decisions for later admission and completion checks without enabling either here.
+
+### Trust
+
+Use verified subjects and the policy’s writer rules. A run id, a claim of isolation or a distinct credential cannot stand in for stronger proof. Opaque contributions cannot satisfy a strict comparison.
+
+### Invariants
+
+Preserve [R-BTN-1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) evidence ownership. Keep [R-BTN-98](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) by evaluating generic declared relationships in core and mapping course-specific roles in the kit.
+
+### Tests
+
+Add `S-BTN-509` — evaluate execution evidence against the exact work under review. Use disposable fixtures.
+
+- Exercise the five independence dimensions separately. Cover shared context with different families, the same family on different hosts and two keys controlled by one operator.
+- A new fix, a stale test, a hidden contributor, one unverified pass, missing evidence after retention or an invalidated writer prevents a strict pass. Disclosed cooperative self-review remains distinguishable.
+- Omit a writer from a known independent contributor set. Refuse strict verification even when every reported pass is valid.
+
+### Exit criteria
+
+- [ ] The same decision function explains every pass, refusal or unknown in the fixture matrix. No new guarantee is advertised as enforced.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

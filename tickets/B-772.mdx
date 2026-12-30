@@ -1,0 +1,52 @@
+---
+id: B-772
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-772 — Report actual executor and model choices for each attempt
+description: A configured model may differ from the one used after a fallback. The record needs the actual result even when a host cannot establish it.
+depends_on: [B-771]
+project: baton
+---
+
+**Depends on:** B-771.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Executor records](../spec/proposals/checks-and-executors.md#sec-2-6). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A configured model may differ from the one used after a fallback. The record needs the actual result even when a host cannot establish it.
+
+### What to build
+
+1. Extend the versioned runner/executor reporting interface and the standard launcher to collect observations at the point of execution. Cover every pass, merge pass, retry, fix and context replacement; mark unavailable or opaque contributions unknown.
+2. Send bounded declarations through the runner channel and support correlation with an independently authorized instrument. Keep requested, selected and observed values distinct. Provide a disposable instrument adapter and compatibility behavior for older executors.
+3. Preserve reports across an uncertain acknowledgement without double counting. Publish the evidence needed to identify a self-review or preference fallback. Do not change scheduling here.
+
+### Trust
+
+An executor cannot upgrade its own report to a trusted observation. Derive run identity from the runner. Mask diagnostics and filter data before storage.
+
+### Invariants
+
+Use [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) for the executor boundary and [R-BTN-38](../spec/BATON_SPEC/09-claims.md#sec-9-1) for portable inputs. A failure to observe a model is distinct from a failed leg.
+
+### Tests
+
+Add `S-BTN-508` — report actual executor and model choices for each attempt. Use disposable fixtures.
+
+- Use a fake provider which substitutes a family mid-run. Exercise two blind passes, a retry, an undisclosed delegate and a legacy executor.
+- Drop and replay a report; verify one record per subject and no provider secret or conversation content in artifacts.
+- Compare voluntary reports with an instrument-supplied contribution inventory. Without an authorized inventory mark completeness unknown.
+
+### Exit criteria
+
+- [ ] The stored record agrees with the scripted execution trace or marks the relevant observation unknown, including fallback and restart cases.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

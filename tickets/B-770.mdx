@@ -1,0 +1,52 @@
+---
+id: B-770
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-770 — Define how course minimums and arena execution policy combine
+description: One server must be able to serve a laptop project and an arena requiring isolated tests without forcing them to maintain different course graphs.
+depends_on: []
+project: baton
+---
+
+**Depends on:** none.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+One server must be able to serve a laptop project and an arena requiring isolated tests without forcing them to maintain different course graphs.
+
+### What to build
+
+1. Specify versioned execution requirements and preferences with a pure resolver and schema fixtures. Keep separate dimensions for context freshness, model family, execution isolation, credential separation and administrative control. Include scope, comparison subjects, accepted evidence and who enforces each property.
+2. Intersect the course minimum with the arena restrictions and any binding requirement on a delegated result. Reject incompatible combinations. Resolve precedence over retries, advances, nested calls and policy or course changes without transferring authority.
+3. Define compatibility and the failure behavior for unsupported clients or missing proof. Preserve permissive defaults and existing mandatory contracts, including the default PR course’s review instructions. Do not enable new policy settings yet.
+
+### Trust
+
+Distinguish a runner declaration, admitted evidence, unknown and self-review. Never treat a claimed capability as independent proof. Preserve [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) and its deployment assumptions.
+
+### Invariants
+
+Keep [R-BTN-45](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) advice separate from binding requirements. [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) leaves executor selection and deployment isolation to the host.
+
+### Tests
+
+Add `S-BTN-506` — define how course minimums and arena execution policy combine. Use disposable fixtures.
+
+- Resolve a table covering all five dimensions, a relaxed arena with a strict course, a strict arena with the default course, conflicting constraints and absent declarations.
+- Show that different keys do not imply different models, different models do not imply fresh context and a session restart alone proves no sandbox.
+- Identify which controls Baton can bind and which require deployment enforcement. Accept identified declarations only where sufficient. Missing instruments cannot pass stronger requirements, even after a policy change.
+
+### Exit criteria
+
+- [ ] Executable fixtures and the documented decision table agree on eligibility, required proof, preferences and refusal reasons without silently strengthening existing arenas.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._
