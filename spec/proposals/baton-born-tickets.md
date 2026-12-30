@@ -4,10 +4,10 @@ description: "Tickets created from starts, triggers, issue occurrences and cours
 ---
 # Proposal — Baton-created tickets: definitions in git, jobs in Baton, payloads in a content store
 
-**Status:** scheduled — [B-508](../../tickets/B-508.mdx), [B-509](../../tickets/B-509.mdx), [B-510](../../tickets/B-510.mdx), [B-511](../../tickets/B-511.mdx)
+**Status:** scheduled — [B-508](../../tickets/B-508.mdx), [B-509](../../tickets/B-509.mdx), [B-510](../../tickets/B-510.mdx), [B-511](../../tickets/B-511.mdx), [B-751](../../tickets/B-751.mdx), [B-752](../../tickets/B-752.mdx), [B-753](../../tickets/B-753.mdx), [B-754](../../tickets/B-754.mdx), [B-755](../../tickets/B-755.mdx), [B-756](../../tickets/B-756.mdx), [B-757](../../tickets/B-757.mdx), [B-758](../../tickets/B-758.mdx), [B-759](../../tickets/B-759.mdx), [B-760](../../tickets/B-760.mdx)
 
-The original decisions are in §12. The proposed extension for
-[children created by a course call](#sec-4-5) has no implementation ticket yet.
+The original decisions are in §12. The [course-call extension](#sec-4-5)
+has its own implementation sequence in §13.
 When built, the designs join:
 - [BATON_SPEC §4](../BATON_SPEC/04-tickets-syncs-board.md#sec-4) (tickets and the ticket source);
 - [§5](../BATON_SPEC/05-courses.md#sec-5) (the selector, R-BTN-205; outputs, R-BTN-82);
@@ -814,8 +814,12 @@ and is open to review like any other text here.
 4. **Message receivers**, then **HTTP receivers** (§6).
 5. **Files** (`on-failure`, `always`) through the ticket source (§4.2).
 
-**Separate extension:** §4.5 needs the call contract and a way to confirm PR
-evidence for internal tickets. It is outside the scheduled trigger work above.
+**Course calls (§4.5).** The publication contract and source-first path
+come first (B-751 through B-753). Internal creation, approval, versioned
+reading, recovery and forge evidence follow (B-754 through B-758). B-759
+enables internal calls once cancellation and settlement work on both paths.
+B-760 covers a separate decision to publish an existing child. The trigger
+work above does not enable these paths.
 
 ## 14. An example: a weekly check and a webhook
 

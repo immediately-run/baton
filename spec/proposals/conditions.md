@@ -2,7 +2,7 @@
 title: "Proposal — conditions: calls, cancellation, the outbox and leg events"
 description: "The parts of BATON_SPEC §7 that are designed and not built: calls, supersession and the cancel leg, the outbox and leg events; with the parts of §6 that depend on them."
 ---
-**Status:** scheduled — [B-57](../../tickets/B-57.mdx), [B-61](../../tickets/B-61.mdx), [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-260](../../tickets/B-260.mdx), [B-563](../../tickets/B-563.mdx), [B-564](../../tickets/B-564.mdx)
+**Status:** scheduled — [B-57](../../tickets/B-57.mdx), [B-61](../../tickets/B-61.mdx), [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-260](../../tickets/B-260.mdx), [B-563](../../tickets/B-563.mdx), [B-564](../../tickets/B-564.mdx), [B-750](../../tickets/B-750.mdx), [B-752](../../tickets/B-752.mdx), [B-753](../../tickets/B-753.mdx), [B-759](../../tickets/B-759.mdx)
 
 Its parts move into BATON_SPEC §7 when built.
 

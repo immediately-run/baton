@@ -111,7 +111,7 @@ The design: [conditions](conditions.md). Tickets: B-61.
 
 ## Calls, supersession and the cancel leg
 
-The design: [conditions](conditions.md). Tickets: B-62, B-65.
+The design: [conditions](conditions.md). Tickets: B-62, B-65, B-750, B-759.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
