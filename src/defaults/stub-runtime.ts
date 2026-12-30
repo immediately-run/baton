@@ -18,9 +18,9 @@ import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
-import { DEFAULT_BRANCH_PATTERN, branchMatches, isReviewRound, matchPatterns } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, MERGE_CONFLICT, branchMatches, isReviewRound, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, redSiblingPushCheck, siblingMergeConflict, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
@@ -40,7 +40,7 @@ import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
 import { verificationCause } from './verification-cause';
 import { failingFiles, GATE_FILES, GATE_REPORT, readGateFailures, sharedFailures } from './gate-failures';
-import { closeContext, fixStartOutput, gateQuestionOutput, hostFlakyOutput, ownerQuestionOutput, standardCtx, validGateQuestion, type LegWireCtx, type StandardCtx as LegCtx } from './protocol-access';
+import { closeContext, declaresMergeConflict, fixStartOutput, gateQuestionOutput, hostFlakyOutput, mergeConflictOutput, ownerQuestionOutput, standardCtx, validGateQuestion, type LegWireCtx, type StandardCtx as LegCtx } from './protocol-access';
 import { reviewPrs, reviewScope } from './review-scope';
 import { VALUE_MAX_BYTES } from '../shared/schema.mjs';
 
@@ -63,6 +63,7 @@ const CPU_ACTIVE_SHARE = 0.05;
 class AgentExitError extends Error {}
 
 const PREFLIGHT_CONFLICT = 'Merge preflight conflict:';
+const SIBLING_CONFLICT = 'Sibling merge conflict:';
 
 function previousConflict(ctx: LegCtx): string | undefined {
   for (const attempt of ctx.previous_attempts ?? []) {
@@ -449,7 +450,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const settings: BatonJson = JSON.parse(show(ctx.workdir, settingsSha, '.baton/baton.json'));
   const entry = courseSettings(ctx, settings, course, sha);
   const review = course === 'create-pr' && leg === 'review';
-  const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
+  const resolutionReview = course === 'create-pr' && leg === 'review-resolution';
+  const ticketText = verify || pushes || reconcile || review || resolutionReview ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const prAsk = gateAsk(ctx, entry, repositories, ticketText, settings);
   const fix = course === 'create-pr' && leg === 'fix';
@@ -513,6 +515,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     if (answers.length) text = `${text ?? ''}\n\nRecorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}\n`;
   }
   if (fix) {
+    const lastAttempt = ctx.previous_attempts?.find((a) => a.legs.some((l) => l.outcome === 'finished'));
+    const siblingConflict = lastAttempt?.legs.findLast((l) => l.outcome === 'finished')?.leg === 'merge'
+      && lastAttempt.detail?.startsWith(SIBLING_CONFLICT);
+    if (siblingConflict) text = `${text ?? ''}\n\n${lastAttempt.detail} Resolve the sibling PR conflict and push there; do not make unrelated home PR changes.\n`;
     const answers = ctx.decision_answers ?? [];
     const ownerFix = ctx.offeredLeg === 'fix' && ctx.station === 'fixed' ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
     const chosen = ctx.pinnedSnapshot?.path?.at(-1)?.leg === 'decide' ? decideAnswer(ctx) : undefined;
@@ -574,7 +580,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const now = lastRed ? gitAt(ctx.workdir, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = { branch, oid: merged, start: head, conflict: resolution,
-        mayWait: !!oid && !resolution && outcome === 'clean' && (ctx.station === 'reviewed' || !!ownerFix)
+        mayWait: !!oid && !resolution && !siblingConflict && outcome === 'clean' && (ctx.station === 'reviewed' || !!ownerFix)
           && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed
           || (!siblingFix && !!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
@@ -653,11 +659,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const instructions = workspace?.instructions ?? (dir == null || text == null ? '' : join(dir, `${leg}.md`));
   try {
     const logScope = (msg: string) => process.stderr.write(`${heading}${msg}\n`);
-    const laterReview = review && (ctx.runNumber ?? 1) > 1;
+    const laterReview = resolutionReview || review && (ctx.runNumber ?? 1) > 1;
     const previous = laterReview ? ctx.pinnedSnapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence
       ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse())
       .find((a) => isReviewRound(a.leg) && a.outcome === 'finished')?.evidence : undefined;
-    const reviewInputs = review && dir && !ctx.isReplay
+    const reviewInputs = (review || resolutionReview) && dir && !ctx.isReplay
       ? await reviewPrs({ ...prAsk, forge_pushers: ctx.forge_pushers }, legRun, logScope, previous) : [];
     const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));
     const scope = dir && laterReview && !ctx.isReplay
@@ -984,6 +990,19 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // The forge read before the position (R-BTN-131): `pr` an open PR (B-81), `merged` every PR
       // of the ticket merged and none open — the merge agent's exit 0 is not a merge.
       if (verify === 'merged') {
+        if (merge && (ctx.station === 'reviewed' || ctx.station === 'adjudicated') && otherRepos.length > 0) {
+          const graphSha = ctx.courseSha ?? sha;
+          const path = `.baton/courses/${course}/course.json`;
+          // A newer stub may still run an arena's older graph, which cannot accept this output.
+          const legs = ctx.sourced || hasPath(ctx.workdir, graphSha, path) ? courseGraph(ctx, graphSha, path)?.legs : undefined;
+          const outputs = (legs instanceof Map ? legs.get(leg) : legs?.[leg])?.outputs;
+          if (declaresMergeConflict(outputs?.[MERGE_CONFLICT])) {
+            const conflict = await siblingMergeConflict(prAsk, legRun);
+            if (conflict) return { reached: ctx.station, next: 'fix', suspend: true, finished_self_loop: true,
+              detail: `${SIBLING_CONFLICT} ${conflict.pr}`.slice(0, END_DETAIL_MAX),
+              outputs: [mergeConflictOutput(MERGE_CONFLICT, conflict)], ...concluded };
+          }
+        }
         if (homeLanding) {
           if (conclusion || lastLine(out) !== 'ready-to-land') throw new LegError('error.blocked', 'the merge agent did not clear the home PR for landing');
           const { branch, baseBranch, gate } = homeLanding;

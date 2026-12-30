@@ -1,4 +1,5 @@
 {
+  "std:merge-conflict@1": {"valid": [{"pr": "https://github.com/acme/code/pull/7", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}], "invalid": [{"pr": "https://github.com/acme/code/pull/7", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, {"pr": "https://github.com/acme/code/pull/7", "head": "not-a-sha", "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]},
   "std:git.commit@1": {"valid": [{"repository": "docs", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}], "invalid": [{"repository": "docs", "sha": "main"}]},
   "std:git.file@1": {"valid": [{"repository": "docs", "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "path": "README.md"}], "invalid": [{"repository": "docs", "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]},
   "std:forge.change@1": {"valid": [{"repository": "docs", "number": 1, "url": "https://example.test/work", "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "open"}], "invalid": [{"repository": "docs", "number": 0, "url": "https://example.test/work", "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "open"}]},

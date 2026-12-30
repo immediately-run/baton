@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type TestContext } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
@@ -84,7 +84,8 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
     snapshot: { sha: gitText(home, 'rev-parse', 'HEAD'), ...(extra.snapshot as object | undefined) }, default_branch: base, decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
-    forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}` })) };
+    forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}`,
+      repo_id: '7001', owner_id: '31' })) };
   const { stdout, stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
     import { run, close } from './${coursePath}/legs/${leg}.mjs';
     const ctx = ${JSON.stringify(ctx)};
@@ -376,7 +377,7 @@ async function skewRunner(root: string, version: string, fixturePrior = false) {
 
 const incompatibleEnds = () => rows("SELECT end_reason FROM claims WHERE end_reason LIKE '%contract-output%' OR end_reason = 'released:unsupported'");
 
-it('S-BTN-452: the previous runner runs the current arena course and is not offered unknown needs', async (t: TestContext) => {
+it.for(['checked-in', 'freshly generated'] as const)('S-BTN-452: the previous runner runs the %s arena course and is not offered unknown needs', { timeout: 60_000 }, async (bundle, t) => {
   const { commit, reason } = previousRunner(source);
   if (!commit) {
     console.log(`S-BTN-452: skipped: ${reason}`);
@@ -391,22 +392,26 @@ it('S-BTN-452: the previous runner runs the current arena course and is not offe
   extractHistory(source, commit, old, ['src', 'cli', 'package.json']);
   symlinkSync(join(source, 'node_modules'), join(old, 'node_modules'), 'dir');
   await buildLegProcess(old, old);
-  // Use the arena's declarations unchanged with the current bundles. Derive expected needs
-  // separately so a missing declaration cannot be repaired before the board sees it.
+  // B-598: the checked-in graph and stubs roll out together in a separate refresh. Test each
+  // graph against its own stubs and check declarations without repairing them before sync.
+  const bundleRoot = bundle === 'checked-in' ? source : home;
   const path = `${coursePath}/course.json`;
-  const arena = readFileSync(join(source, path), 'utf8');
+  const arena = readFileSync(join(bundleRoot, path), 'utf8');
+  const files: Record<string, string> = { [path]: arena };
   const graph = JSON.parse(arena) as { legs: Record<string, { from: string[]; requires?: { capabilities?: string[] } }> };
   const bundledLegs = Object.entries(graph.legs).flatMap(([leg, def]) => {
-    const script = join(home, coursePath, 'legs', `${leg}.mjs`);
+    const relative = `${coursePath}/legs/${leg}.mjs`;
+    const script = join(bundleRoot, relative);
     if (!existsSync(script)) return [];
-    const stamp = readProtocolStamp(readFileSync(script, 'utf8').split('\n', 1)[0]) ?? [];
+    const contents = files[relative] = readFileSync(script, 'utf8');
+    const stamp = readProtocolStamp(contents.split('\n', 1)[0]) ?? [];
     const needs = def.requires?.capabilities ?? [];
     const computed = graphProtocolNeeds(graph, leg, stamp);
     expect(computed.unknown, `arena ${leg} uses unknown protocol entries`).toEqual([]);
     expect(computed.capabilities.filter((cap) => !needs.includes(cap)), `arena ${leg} is missing protocol needs`).toEqual([]);
     return [{ leg, from: def.from, needs }];
   });
-  pushFiles('main', { [path]: arena });
+  pushFiles('main', files);
   gitText(home, 'pull', '-q', '--ff-only');
   await sync();
   const version = JSON.parse(readFileSync(join(old, 'package.json'), 'utf8')).version;
@@ -430,7 +435,7 @@ it('S-BTN-452: the previous runner runs the current arena course and is not offe
     }
     expect(await incompatibleEnds()).toEqual([]);
   } finally { runner.stop(); }
-}, 60_000);
+});
 
 it.each(['compatible', 'prior', 'missing need'] as const)('S-BTN-452: %s runner on the run-tests to review edge', async (mode) => {
   await setup(true);
@@ -1837,6 +1842,30 @@ it('S-BTN-439: a matching plain-git home branch cannot bypass the pre-merge gate
   });
   expect(forge!.merge.attempts).toBe(0);
   expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+});
+
+it.each([false, null])('S-BTN-439: the merge stub records only a confirmed sibling conflict (%s)', async (mergeable) => {
+  await setup();
+  if (mergeable === false) await review('approve');
+  gitText(home, 'push', 'origin', '--delete', branch);
+  const f = forge!;
+  const base = gitText(remote, 'rev-parse', 'main');
+  f.merge.refusal = 'Cannot merge this PR';
+  f.routes[`/repos/${CODE_REPO}/pulls/7`] = { ...f.pr, mergeable, base: { ...f.pr.base, sha: base } };
+  if (mergeable === false) {
+    const result = await run('merge');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    const [output] = await rows<{ schema: string; value_json: string }>("SELECT schema, value_json FROM leg_outputs WHERE ticket_id = ? AND name = 'merge-conflict'", ticket);
+    expect(output?.schema).toBe('std:merge-conflict@1');
+    expect(JSON.parse(output.value_json)).toEqual({ pr: PR_URL, head: f.pr.head.sha, base });
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+  } else {
+    await expect(stub('merge', 'reviewed')).rejects.toMatchObject({ stderr: expect.stringContaining('is still open') });
+  }
+  expect(f.merge.attempts).toBe(1);
+  expect(f.pr.state).toBe('open');
 });
 
 it.each(['sibling-only', 'recorded green home branch'] as const)('S-BTN-214 / S-BTN-439: merges the code PR from a plain-git home (%s)', async (mode) => {

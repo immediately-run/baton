@@ -1,11 +1,11 @@
 # create-pr · review-resolution — review the resolved merge
 
-The previous review approved the PR (or the owner allowed merge), but the live candidate
-conflicted with the default branch. The fix merged the default branch into the PR and the new
-head passed the test gate. The ordinary review rounds are already spent; this round does not
-reset them.
+The previous review approved the change (or the owner allowed merge), but one of the ticket's
+PRs conflicted with its repository's default branch. The home gate or the merge stub recorded
+the conflict. The ordinary review rounds are already spent; this round does not reset them.
 
-Read the prior reviews and the fix record. Review the current PR head, focusing on what changed
+Read the prior reviews and the fix record. Review the current PR heads, even if a conflict
+returned and was resolved again before this review. Focus on what changed
 since the last review and how the merge resolved the conflicts. Check that the resolution keeps
 the ticket's intent, the default branch's changes and the existing invariants. Review all the
 ticket's PRs together. Post one review comment (not a forge approval or change request), naming

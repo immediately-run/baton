@@ -355,6 +355,23 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       if (pr.number !== number) throw new Error('forge answered for a different PR');
       return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
+    async readConflict(number, head) {
+      if (!prNumber(number) || !sha(head)) return null;
+      const endpoint = `${pulls}/${number}`;
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const pr = openHead(raw);
+      const state = adapter.restFacts?.state(raw) ?? githubPrState(raw);
+      if (state !== 'open' || pr.number !== number || pr.headRefOid !== head || !pr.baseRefName) return null;
+      let base: unknown;
+      if (repo.forge === 'gitlab') {
+        if (field(raw, 'detailed_merge_status') !== 'conflict') return null;
+        const branch = await api.request(`/projects/${encodeURIComponent(path)}/repository/branches/${encodeURIComponent(pr.baseRefName)}`);
+        if (field(branch, 'default') === true) base = field(branch, 'commit', 'id');
+      } else if (field(raw, 'mergeable') === false && pr.baseRefName === await this.defaultBranch()) {
+        base = field(raw, 'base', 'sha');
+      }
+      return sha(base) ? { head, base } : null;
+    },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
       const branch = field(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), 'default_branch');

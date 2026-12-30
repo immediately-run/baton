@@ -16,6 +16,10 @@ import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, record
 import { DEPENDENCY_OUTPUT, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
 import { HOST_FLAKY_SCHEMA } from './host-flaky';
+import { MERGE_CONFLICT_SCHEMA, stdSchema } from '../shared/std.mjs';
+import { validate } from '../shared/schema.mjs';
+
+export const MERGE_CONFLICT = 'merge-conflict';
 
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
  * mapped to the same fields. */
@@ -155,7 +159,10 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
     'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, max_queue: 6, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
     fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], reported_outcomes: ['merged'], max_runs: 30, max_queue: 8, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', max_queue: 8, autonomous: true, label: 'The owner answers the last round' },
-    merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, max_queue: 6, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
+    merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, max_queue: 6, inputs: DECIDE_INPUT, outputs: {
+      'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false },
+      'merge-conflict': { schema: MERGE_CONFLICT_SCHEMA, required: false },
+    }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
@@ -830,6 +837,17 @@ export function branchMatches(pattern: string, branch: string): boolean {
 /** GitHub's owner and repository names ignore case. */
 export const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/** A conflict record and a forge fact may spell the repository with different casing. */
+function conflictPrKey(url: string | undefined): string | null {
+  if (!url) return null;
+  const ref = parsePrUrl(url);
+  if (!ref || !URL.canParse(url)) return null;
+  const parsed = new URL(url);
+  const repo = `/${ref.path}`;
+  if (parsed.username || parsed.password || !parsed.pathname.startsWith(`${repo}/`)) return null;
+  return `${parsed.origin}/${ref.path.toLowerCase()}${parsed.pathname.slice(repo.length)}`;
+}
+
 /** The PRs a ticket's `prs:` names, each as its repository and number: a bare number or `#n` is
  * the home repository's (`home`, `owner/name`, null when unknown); a pull-request URL —
  * `https://<host>/<owner>/<name>/pull/<n>` — names its own (B-29). */
@@ -1023,9 +1041,17 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const questionFixes = fixesByQuestion.flatMap((f) => f?.finished_at == null ? [] : [f.finished_at]);
     const commits = mine.flatMap((f) => commitEvents(f, counted.get(f)!, roundAnswers, preparations.get(f)!));
     const conflicts = new Set(home.flatMap((f) => counted.get(f)!.filter((m) => m.mergeConflict).map((m) => m.sha)));
+    // The conflict is about a PR, not the current head: fixing it (or moving the base again)
+    // must not erase the review owed. Only open sibling PRs already mapped to this ticket count.
+    const siblingKeys = new Set(open.filter((f) => !isHome(f)).flatMap((f) => conflictPrKey(f.url) ?? []));
+    const siblingConflict = (r: RecordedLeg) => r.leg === 'merge' && (r.reached === 'reviewed' || r.reached === 'adjudicated')
+      && r.outputs?.some((o) => o.name === MERGE_CONFLICT && o.schema === MERGE_CONFLICT_SCHEMA
+        && validate(o.value, MERGE_CONFLICT_SCHEMA, stdSchema).length === 0
+        && siblingKeys.has(conflictPrKey((o.value as { pr: string }).pr) ?? ''));
+    const isConflict = (r: RecordedLeg) => conflicts.has(r.evidence) || siblingConflict(r);
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id
-      && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
-    const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
+      && (isReviewRound(r.leg) && reviews.legs.has(r.evidence) || isConflict(r)));
+    const pendingConflictReview = lastReviewOrConflict != null && isConflict(lastReviewOrConflict);
     // B-255: a PR outside the home — a `repos:` repository's, B-182's plain-git home whose every
     // PR is on a code repository — is gated by its own CI, the forge's checks on its head, never
     // by the owner. Both halves must pass: the home PR's marker (exactly as before) and every
@@ -1057,6 +1083,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const journal = record.filter((r) => r.ticket === t.id);
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
+    if (position && lastReviewOrConflict && siblingConflict(lastReviewOrConflict) && position.station === lastReviewOrConflict.reached
+      && position.path.at(-1)?.leg === 'merge') {
+      stations[t.id] = at(position.station, position.path, [{ leg: 'fix', state: 'ready', waiting_on: null }]);
+      continue;
+    }
     // Only a gate run after the latest review, fix or adjudication can authorize merge.
     const phaseEnd = journal.findIndex((r) => isReviewRound(r.leg) || r.leg === 'fix' || r.leg === 'adjudicate');
     const phase = phaseEnd < 0 ? journal : journal.slice(0, phaseEnd);

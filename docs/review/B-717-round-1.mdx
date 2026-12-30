@@ -1,0 +1,13 @@
+---
+title: "B-717 review round 1"
+description: "Disposition of the sibling merge-conflict review findings."
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/1097#pullrequestreview-6539098098)
+reviewed head `612270c696599c58f2aa55f8444f289e871353c8`. Verdict: changes.
+
+- [Stub bundling](https://github.com/immediately-run/baton/pull/1097#discussion_r5081080962): the output key is literal, so the course graph can be dropped from the stub.
+- [Protocol skew](https://github.com/immediately-run/baton/pull/1097#discussion_r5081080967): S-BTN-452 tests both the checked-in graph and stubs and the freshly generated graph and stubs. It checks each graph's declarations without repairing them and still tests that the previous runner is not offered incompatible legs.
+- [PR URL spelling](https://github.com/immediately-run/baton/pull/1097#discussion_r5081080971): compare parsed PR URLs with the repository path folded to lower case while preserving the origin and PR route. Placement tests cover mixed case and another forge host.
+- [Spec history](https://github.com/immediately-run/baton/pull/1097#discussion_r5081080977): the proposed history entry is in the PR body for the owner. The fix leg may not edit the shared history file.
+- [Other ticket's PR](https://github.com/immediately-run/baton/pull/1097#discussion_r5081080982): the regression now names a real, open PR mapped to another ticket in the same sibling repository.

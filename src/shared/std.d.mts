@@ -9,3 +9,4 @@ export declare const HEAD_QUESTION_SCHEMA: 'std:head-question@1';
 export declare const REVIEW_QUESTION_SCHEMA: 'std:review-question@1';
 export declare const HOST_FLAKY_SCHEMA: 'std:host-flaky@1';
 export declare const FIX_START_SCHEMA: 'std:git.commit@1';
+export declare const MERGE_CONFLICT_SCHEMA: 'std:merge-conflict@1';

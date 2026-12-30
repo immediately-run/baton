@@ -67,6 +67,10 @@ new ticket's id in your last output before the answer line.
 If a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses
 merge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub
 independently reads the forge: a PR still open ends the attempt without an automatic retry.
+A confirmed conflict against the default branch in any sibling PR of this ticket instead
+queues `fix`. The stub records the PR, its head and the default branch commit; an unknown
+mergeability result does not count. A resolution can get its own review when ordinary rounds
+are spent. Home PR conflicts are still handled by the test gate.
 If a forge request failed (for example, a timeout or service outage) and you cannot tell whether
 merge was refused or completed, report that request failure and exit nonzero.
 

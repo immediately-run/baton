@@ -11,6 +11,7 @@
 // forge; the stub binds `gh` and `git`. Course code in the CLI, never core (§2b).
 import { LegError } from '../runner/legClient.mjs';
 import { isForgePath } from '../core/links';
+import { FORGE_SHAPES } from '../core/forges';
 import { cliDefaultBranch, forgeClient, githubPrState, githubRepoReads, listCli } from './forges';
 import { field } from './forges/rest';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
@@ -407,7 +408,7 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = fa
     const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
     if (verifyIdentity && entry) await forge.verifyRepository(entry);
     for (const pr of await forge.listOpenPrs()) {
-      if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
+      if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo, target });
     }
   }
   return mapped;
@@ -445,6 +446,18 @@ async function mappedSiblingCi(mapped: SiblingPrs) {
 
 export async function liveSiblingCi(ask: PrOpenAsk, run: PrExec) {
   return mappedSiblingCi(await mappedSiblingPrs(ask, run));
+}
+
+/** S-BTN-439: an unknown or unread mergeability result cannot record a conflict. */
+export async function siblingMergeConflict(ask: PrOpenAsk, run: PrExec) {
+  const mapped = await mappedSiblingPrs(ask, run, true).catch(() => []);
+  for (const { forge, pr, target } of mapped) {
+    const conflict = await forge.readConflict(pr.number, pr.headRefOid).catch(() => null);
+    if (conflict && await mappedSiblingCi(mapped).catch(() => 'running') !== 'red') {
+      return { pr: `${target.webBase}${FORGE_SHAPES[target.forge].pr}${pr.number}`, ...conflict };
+    }
+  }
+  return null;
 }
 
 /** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
