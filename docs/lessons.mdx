@@ -942,8 +942,9 @@ commit between releases. The `runner:` capability that would have kept those leg
 hand, and B-437 typed none. Bering was restarted on `6ffa5c94` the same morning, the handoff records.
 
 **Same-commit tests do not cover version skew; compatibility declarations must be computed, not maintained.** What
-changed: [the protocol-skew proposal](../spec/proposals/protocol-skew.md) and its tickets, B-476 to B-479. *Status: still
-true until B-477 and B-479 land.*
+changed: [computed protocol needs](../spec/BATON_SPEC/05-courses.md#sec-5-5) and
+[previous-runner tests](../spec/scenarios/S-BTN-452.md) landed. The
+[remaining canary proposal](../spec/proposals/protocol-skew.md) covers changes in meaning.
 
 ## 2026-12-04 — The supervisor's own test runs compete with the legs for memory
 
@@ -992,7 +993,7 @@ true.*
 
 Evidence: the histories of B-400, B-371, B-501 and B-394 (no `decision-opened` row for any
 `review-question-<n>` or `fix-question-<n>`); the `baton sync` run of 2026-12-05 15:16 UTC, which
-checked out `.baton-cli` at `d8f10fc0`; [the owner-question routing proposal](../spec/proposals/owner-question-routing.md), *Verified*.
+checked out `.baton-cli` at `d8f10fc0`; [the original investigation](https://github.com/immediately-run/baton/blob/5476290ad4def77d794840c0858cdb4bd76e5705/spec/proposals/owner-question-routing.md#verified-2026-12-06-from-the-tickets-history-and-the-syncs-logs).
 
 **A course behaviour split between the runner and the sync is live only when both run it: the
 runners moved to newer CLIs and the sync's pin did not, so B-437's review question and B-449's fix
