@@ -7328,10 +7328,10 @@ async function mappedHomePr(ask, run2) {
     oid: pr.headRefOid,
     base: pr.baseRefName,
     defaultBranch: forge.defaultBranch,
-    approvedHead: async () => {
+    approvedHead: async (ref) => {
       const conversation = await forge.reviewConversation?.(pr.number, []);
-      const latest = conversation?.verdicts.sort((a, b) => a.submittedAt - b.submittedAt).at(-1);
-      return latest && verdictOf(latest) === "approve" ? latest.headSha : void 0;
+      const recorded = conversation?.verdicts.find((v) => v.url === ref);
+      return recorded && verdictOf(recorded) === "approve" ? recorded.headSha : void 0;
     },
     headChecks: forge.headChecks,
     comment: (body) => forge.comment(pr.number, body),
@@ -8592,9 +8592,9 @@ function retestAvailable(ctx2, tree) {
 async function changedRetestHead(ctx2, head, branch, approvedHead) {
   if (ctx2.station !== "reviewed") return false;
   const gates = /* @__PURE__ */ new Set();
-  let reapproved = false;
+  let reapproved;
   for (const attempt of ctx2.previous_attempts ?? []) {
-    if (attempt.arrivals_after?.includes("reviewed-by-hand")) reapproved = true;
+    reapproved ??= attempt.arrivals_after?.findLast((a) => a.leg === "reviewed-by-hand");
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "run-tests" && leg.from === "reviewed" && leg.reached === "reviewed") {
@@ -8602,7 +8602,7 @@ async function changedRetestHead(ctx2, head, branch, approvedHead) {
         continue;
       }
       if (leg.leg !== "fix" || leg.from !== "reviewed" || leg.reached !== "reviewed") return false;
-      const approved = reapproved ? await approvedHead?.() : leg.evidence;
+      const approved = !reapproved ? leg.evidence : reapproved.ref && await approvedHead?.(reapproved.ref);
       if (!head || !approved) return true;
       if (branch && gates.has(head)) fetchPrHead(ctx2.workdir, branch, head);
       while (head !== approved && gates.delete(head)) {
