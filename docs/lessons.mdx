@@ -1323,3 +1323,13 @@ hold after verifying its timestamp and the next leg.
 the study decisions and participant responses. The validator rejected the
 line and Baton held the ticket for `contract-output` (2808). The shorter
 workflow request on R3-1402 registered as a person need (2806).
+
+## 2026-12-31 — Green sibling CI can leave a home gate queued
+
+**Compare the posted offer with Baton's recorded next leg.** After
+reconciliation [IR-236](https://github.com/immediately-run/hq/pull/546)
+kept `run-tests` at `pr-open` through two suspensions. Its only PR,
+[editor #40](https://github.com/immediately-run/editor/pull/40), had green
+CI on the current merge. Sync offered `review` without marking the stale
+gate exhausted. [Baton #1141](https://github.com/immediately-run/baton/pull/1141)
+adds that signal for non-draft sibling-only changes.
