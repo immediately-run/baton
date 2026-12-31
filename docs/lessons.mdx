@@ -1342,3 +1342,21 @@ the health request and process listing timed out. The last output followed
 a killed production build in 4 GiB. Even the archive call timed out on
 release. I [recorded the evidence](https://github.com/immediately-run/immediately-run-site-main/pull/997#issuecomment-8248784501)
 for the next fix and verified the stop through Baton's claim history.
+
+## 2026-12-31 — An earlier suspension can keep a merged ticket on review
+
+**Read back to the last station change before lifting a retry hold.**
+[IR-180](https://github.com/immediately-run/hq/pull/318) had a failed
+review and the exact merge commit in its evidence. Claim 4747 had already
+suspended at `fixed` before that failure. Reconciliation could not displace
+the queued review. After retry and [sync](https://github.com/immediately-run/hq/actions/runs/52935488189)
+I held the ticket again before any runner took it. B-691 covers the preview.
+
+## 2026-12-31 — A stalled build can leave the agent recoverable
+
+**Compare process activity and available memory before stopping an entire
+claim.** During [IR-190 on vltava2](https://github.com/immediately-run/hq/pull/546),
+the sandbox answered health checks while the build and agent waited on disk.
+Major page faults kept rising with about 180 MiB available and no swap.
+Stopping just the verified build processes freed over 2 GiB and the same
+agent resumed testing. The production gate still needs a successful build.
