@@ -120,10 +120,61 @@ function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string;
   return gate ? redOf(gate) : undefined;
 }
 
+/** S-BTN-380: each completed fix self-loop spent the allowance for the tree
+ * of its prepared remote head. Missing history must never buy another try. */
+function retestAvailable(ctx: LegCtx, tree: string) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of attempt.legs) {
+      if (leg.outcome !== 'finished' || leg.leg !== 'fix' || leg.from !== 'reviewed' || leg.reached !== 'reviewed') continue;
+      if (!leg.evidence || !/^[0-9a-f]{40}$/.test(leg.evidence)) return false;
+      try {
+        if (gitAt(ctx.workdir, ['rev-parse', '--verify', `${leg.evidence}^{tree}`]).trim() === tree) return false;
+      } catch { return false; }
+    }
+  }
+  return true;
+}
+
+/** S-BTN-380: after a no-push handoff only the prepared head and Baton's
+ * own subsequent empty gate markers carry the approval. Check again in
+ * the runner because the PR can move after sync offered the gate. */
+type ApprovedHead = (ref: string) => Promise<string | undefined>;
+async function changedRetestHead(ctx: LegCtx, head: string | undefined, branch?: string, approvedHead?: ApprovedHead) {
+  if (ctx.station !== 'reviewed') return false;
+  const gates = new Set<string>();
+  let reapproved: { ref?: string } | undefined;
+  for (const attempt of ctx.previous_attempts ?? []) {
+    reapproved ??= attempt.arrivals_after?.findLast((a) => a.leg === 'reviewed-by-hand');
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== 'finished') continue;
+      if (leg.leg === 'run-tests' && leg.from === 'reviewed' && leg.reached === 'reviewed') {
+        if (!reapproved && leg.evidence) gates.add(leg.evidence);
+        continue;
+      }
+      if (leg.leg !== 'fix' || leg.from !== 'reviewed' || leg.reached !== 'reviewed') return false;
+      const approved = !reapproved ? leg.evidence : reapproved.ref && await approvedHead?.(reapproved.ref);
+      if (!head || !approved) return true;
+      // Another host may have pushed the markers since this checkout was made.
+      if (branch && gates.has(head)) fetchPrHead(ctx.workdir, branch, head);
+      while (head !== approved && gates.delete(head)) {
+        const [commit] = commitsOf((args) => gitAt(ctx.workdir, args), ['-1', head]);
+        const marker = commit && markerOf(commit);
+        if (!marker) return true;
+        head = marker.tested;
+      }
+      return head !== approved;
+    }
+  }
+  return false;
+}
+
 /** B-427: only an empty marker at the live PR tip, recorded by the current pre-merge gate,
  *  can vouch for the head. It tests its parent and changes no tree. */
-function requireGreenGate(ctx: LegCtx, branch: string, oid: string) {
+async function requireGreenGate(ctx: LegCtx, branch: string, oid: string, approvedHead?: ApprovedHead) {
   const head = fetchPrHead(ctx.workdir, branch, oid);
+  if (await changedRetestHead(ctx, head, undefined, approvedHead)) {
+    throw new LegError('error.transient', 'refusing to merge: the PR changed after the no-push fix; review the new head');
+  }
   const run = recordedGate(ctx);
   const station = ctx.station;
   const [commit] = commitsOf((args) => gitAt(ctx.workdir, args), ['-1', head]);
@@ -484,6 +535,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
   let preparedFix: { branch: string; oid: string; start: string; number?: number; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
+  let retest: { base: string; tree: string } | undefined;
   let siblingHeadsBefore: Awaited<ReturnType<typeof readSiblingHeads>>;
   let siblingPushed: (() => Promise<boolean>) | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
@@ -574,6 +626,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const lastRed = !recorded?.defaultRed ? recorded : undefined;
       const now = lastRed ? gitAt(ctx.workdir, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
+      // Only a recorded red at the exact pre-merge tip can request another
+      // full gate. The preparation may have merged that same base into it.
+      if (entry.test_rerun?.after_no_push === true && ctx.station === 'reviewed' && !answer && !chosen
+        && !otherRepos.length && unchangedSinceRed && lastRed.marker === head && oid === head) {
+        const [commit] = commitsOf((args) => gitAt(ctx.workdir, args), ['-1', head]);
+        const gate = commit && markerOf(commit);
+        if (gate?.tests === 'red' && gate.base === base && gate.tree === now && retestAvailable(ctx, now)) retest = { base, tree: now };
+      }
       preparedFix = { branch, oid: merged, start: head, number: 'number' in selected ? selected.number : undefined, conflict: resolution,
         mayWait: !!oid && !resolution && outcome === 'clean' && (ctx.station === 'reviewed' || !!ownerFix)
           && !lastRed && !failedGate && !preparation,
@@ -598,7 +658,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  let homeLanding: { branch: string; baseBranch: string; gate: ReturnType<typeof requireGreenGate> } | undefined;
+  let homeLanding: { branch: string; baseBranch: string; gate: Awaited<ReturnType<typeof requireGreenGate>> } | undefined;
   if (merge && (ctx.station === 'reviewed' || ctx.station === 'adjudicated')) {
     const selected = await mappedHomePr(prAsk, legRun).catch((error: unknown) => {
       if (ctx.hasDecisionLeg !== false && error instanceof MultipleHomePrs) return error;
@@ -616,7 +676,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       const heads = matchingHeads(ctx, entry);
       if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-      if (heads.length) requireGreenGate(ctx, branchOf(heads[0]), heads[0].split('\t')[0]);
+      if (heads.length) await requireGreenGate(ctx, branchOf(heads[0]), heads[0].split('\t')[0]);
     }
     // null means the recognised forge confirmed that there is no open home PR.
     if (selected) {
@@ -624,7 +684,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
         throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
       }
-      const gate = requireGreenGate(ctx, selected.branch, selected.oid);
+      const gate = await requireGreenGate(ctx, selected.branch, selected.oid, selected.approvedHead);
       homeLanding = { branch: selected.branch, baseBranch, gate };
       text = `${text ?? ''}\n\nThe stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.\n`;
     }
@@ -966,6 +1026,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       if (preparedFix) {
         const { branch, oid, start, number, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.workdir, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
+        if (mustPush && fixHead === oid && retest && number !== undefined && !conclusion
+          && await homeFixUnchanged(prAsk, legRun, { number, start, oid })
+          && fetchDefault(ctx.workdir, defaultBranch(ctx)) === retest.base) {
+          fetchPrHead(ctx.workdir, branch, oid);
+          return { reached: 'reviewed', next: 'run-tests', suspend: true, finished_self_loop: true, fixHead,
+            detail: `Full pre-merge retest requested once: red ${start}, base ${retest.base}, tree ${retest.tree}. No fix pushed.` };
+        }
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid) {
@@ -1199,6 +1266,10 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
       return ownerGateQuestion(`${course}/${leg}`, station, 'gate-unavailable', 'The gate cannot safely name all mapped home PR heads for a waiver. Reduce them to one and retest, or fix.');
     }
     return { reached: station, next: 'decide', suspend: true, outputs: [gateQuestionOutput(`${course}/${leg}`, value)] };
+  }
+  if (await changedRetestHead(ctx, selected?.oid, selected?.branch, selected && 'approvedHead' in selected ? selected.approvedHead : undefined)) {
+    return { reached: station, next: 'review', suspend: true, tests: 'review-required',
+      detail: 'The prepared head changed after the no-push fix. Review the new head before another full gate.' };
   }
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are
   // there, gated by their own CI, which the sync reads from the forge. Nothing runs here and no

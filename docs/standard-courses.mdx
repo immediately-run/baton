@@ -42,6 +42,31 @@ each allowing a person's session claim ([R-BTN-372](../spec/BATON_SPEC/09-claims
 An `OP` ticket's `human-operator` requirement applies only to those two legs.
 The person legs `decide` and `confirm` still wait for the owner.
 
+To limit how many PRs await review, add `flow` to the arena's `create-pr` entry in
+`.baton/baton.json`. The same settings work on a sourced course. For example:
+
+```json
+{
+  "flow": {
+    "stations": { "pr-open": { "high_watermark": 8, "low_watermark": 5 } },
+    "legs": { "run-tests": { "max_concurrency": 1, "pressure_returns": ["pr-open"] } }
+  }
+}
+```
+
+At eight admitted tickets in `pr-open`, new implementations pause until five remain.
+The first watermark makes every `max_queue` a warning for admission. Held and running
+tickets count. Both test stages share one slot in this arena. Final tests can still run:
+`run-tests` reaches `pr-open` only when it started there. Only declare such returns for
+outcomes the leg cannot produce from another station. See
+[R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4) for the claim rules.
+
+Deploy server support before setting `pressure_returns`. Sync stops before
+posting if its observation lacks `pressure-returns`. For a `reviewed` watermark
+on the standard v9 course, include `reviewed` in `pressure_returns` on
+`run-tests`, `fix` and `merge`. Otherwise a full `reviewed` station can also
+stop a first-gate fix leaving `pr-open`. Keep `review` as a producer.
+
 The default order within a course and arena is [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)'s, an open join request ([R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3)) placed after expedite.
 
 ## `create-pr`'s test gate and its owner round
@@ -108,7 +133,7 @@ Two things in `create-pr` run without an agent (2026-10-24):
   output record the host, files, and rerun times. Otherwise the gate remains red. The review
   instructions surface the recorded marker's note;
   the Board shows the latest recoveries and counts recovered runs by file over the last seven
-  days, capped at the latest 1,000 recoveries. The pre-merge gate requires a clean full run and does not rerun.
+  days, capped at the latest 1,000 recoveries. The pre-merge gate requires a clean full run.
   A check that is held open for something Baton does not do would keep every ticket at `ci`.
   Name it in `.baton/baton.json`, for example `"ignored_checks": ["review-gate"]`, and it
   neither holds nor fails a PR. Every other check still counts.
@@ -138,9 +163,13 @@ Two things in `create-pr` run without an agent (2026-10-24):
   tested, taking the red from Baton's record (the last finished `run-tests` run's marker), never
   from a marker on the branch. A different tree, from a push by anyone since or a default-branch
   move that changes the merge, reaches `fixed` with `review` next and starts no agent (B-495).
-  The same tree runs the agent, which must push: a run that pushes nothing beyond the stub's
+  The same tree runs the agent. By default a run that pushes nothing beyond the stub's
   preparatory merge ends `error.blocked`, held at once, and sync does not count the
-  preparation-only push as a fix (B-231, B-347). A `fix` run to address review
+  preparation-only push as a fix (B-231, B-347). With `test_rerun.after_no_push: true`
+  and a `fix` self-loop at `reviewed`, a normally finished fix on a single home PR
+  can request one fresh full gate on the unchanged failed tree. The stub checks
+  the recorded marker, base and prepared head. It records that head as evidence
+  and stays at `reviewed`. A second no-push fix on the same tree blocks. A `fix` run to address review
   findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it) while the review
   rounds stay at 3: the gate is deterministic and cheap, and spending retries there harms
   nothing the way a wasted review round does. A repository whose suite runs longer than the

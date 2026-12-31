@@ -1,0 +1,12 @@
+---
+title: "PR #1141: identify the recorded hand verdict, round 5"
+description: "Check the exact reference that caused the outside arrival."
+---
+
+[Sol review](https://github.com/immediately-run/baton/pull/1141#issuecomment-8248934728)
+of `3a542ff15706371af017858b0342153d848957c0`. **Verdict: changes requested.**
+
+Read the reference from the recorded outside arrival at the corresponding
+run number. Pass it to sync and the runner. Only that verdict identifies
+the renewed approval's head. The fake forge adds a newer approval from a
+configured runner on the new head and checks that it still requires review.

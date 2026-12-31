@@ -18,6 +18,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-31 — Keep final checks available when admission pauses.**
+  Rules changed: R-BTN-79, R-BTN-131, R-BTN-134. A shared check can identify
+  outcomes that return only to their source. Arenas configure scheduling on
+  pinned courses. A no-push fix can request one fresh full gate for the same
+  failed tree. The recovery view compares candidates without releasing holds.
+
 - **2026-12-30 — Proposal inventory and implementation references.**
   Rules changed: none.
   Retired the [legacy runner cutover design](history/B-410.md). Separated the remaining

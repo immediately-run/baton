@@ -19,7 +19,7 @@ import { logEvent } from './db';
 import { DispatchTransportError } from './dispatch';
 import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
-import { isOutsideWork } from './outsideWork';
+import { arrivalRef, isOutsideWork } from './outsideWork';
 import { resolveLeg, type Step } from './graph';
 import { countedRuns } from './runRestarts';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
@@ -763,7 +763,12 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now' | 'store' 
     SELECT t.local_id AS ticket, s.station, s.path, s.path_len, s.next_leg, s.changed_at
       FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
       WHERE t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`, repo);
-  const parsed = new Map(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) as Step[], run_counts: undefined as Record<string, number> | undefined }]));
+  const parsed = new Map(positions.map(({ ticket, path, ...p }) => {
+    const steps = JSON.parse(path) as Step[];
+    const hand = steps.filter((s) => s.leg === 'reviewed-by-hand');
+    const ref = hand.length && p.station === 'reviewed' ? arrivalRef(core.store, `${repo}:${ticket}`, 'reviewed-by-hand', hand.length) : undefined;
+    return [ticket, { ...p, path: steps, ...(ref ? { hand_review_ref: ref } : {}), run_counts: undefined as Record<string, number> | undefined }];
+  }));
   // S-BTN-389: expose the same restarted count as the advance gate, independent of the
   // truncated evidence journal. Older placements still use the journal for legacy rounds.
   for (const r of core.sql<{ id: string; local_id: string; course_id: string; leg: string }>(`

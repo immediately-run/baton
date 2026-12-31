@@ -52,8 +52,8 @@ Designs for this section that are not built are on the proposal page
   - **One settings override point.** An arena lists a course by `id` and optional `source`,
     adding only the settings it explicitly overrides. The defaults come from `course.json`:
     `version`, `min_runner_version`, `branch_pattern`, `previous_branch_pattern`, `protocol_files`,
-    `facts` and `test_rerun`. Arena fields replace defaults of the same name; they cannot change
-    the source's graph. `entry.json` is ignored, and the sync names it as unused if present.
+    `facts` and `test_rerun`. Arena fields replace defaults of the same name. Only `flow`
+    below can override scheduling fields on the graph. `entry.json` is ignored, and the sync names it as unused if present.
     `step_kinds` is the graph's leg names, never a setting. A course entry declaring it or `skill`
     is refused by name. The arena can still supply leg instructions and run overrides (R-BTN-131);
     any other file in its sourced course directory fails the sync, naming the path.
@@ -76,12 +76,19 @@ Designs for this section that are not built are on the proposal page
     against the pinned source, with the CLI at that pin — and each committed
     `.baton/courses/standard-<id>/` source tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
     it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
+  - **Arena scheduling.** A `courses[]` entry may set `flow.stations` by station id
+    (`high_watermark`, `low_watermark`) and `flow.legs` by leg id (`max_concurrency`,
+    `pressure_returns`). Sync, course test and course diff apply those fields to the
+    local or sourced graph before validation. Unknown ids and other fields are errors.
+    R-BTN-79 governs admission. Source files and runner permissions are unchanged.
   - **`baton repo init --check --diff BASE HEAD [--course ID]`** reads only committed Git
     snapshots, resolving listed courses as the sync does without running their code. It compares all
     listed courses unless one is named, using one observed head per unpinned branch per comparison.
     It prints changes to the course version and minimum runner version, start and end, and each
     leg's capabilities and work requirements, run, duration and queue bounds, departure and
-    outcome stations, and contract version. No change to those fields prints nothing. For a PR
+    outcome stations, and contract version. It includes resolved station watermarks,
+    concurrency limits, pressure returns and `test_rerun.after_no_push`. No change to
+    those fields prints nothing. For a PR
     changing `.baton/`, CI compares the target with the merge candidate and requires the exact
     result in a `text` code block under `## Resolved course diff` in the description recorded
     by the triggering event, even when the block is empty. Editing the description alone does
@@ -143,6 +150,7 @@ Designs for this section that are not built are on the proposal page
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `high_watermark`, `low_watermark` | non-end station | pause and resume new producers | R-BTN-79 |
   | `max_concurrency` | runner leg | simultaneous assignments, including sessions | R-BTN-79 |
+  | `pressure_returns` | ordinary runner leg | outcomes that only return to their own departure for pressure accounting | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
   | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg; retiring (B-564) | R-BTN-71 |
   | `replay_safe` | leg | `false` when it has side effects outside git and its forge | R-BTN-82, R-BTN-84 |
@@ -490,7 +498,10 @@ Designs for this section that are not built are on the proposal page
     high, resume at or below low, and preserve the previous decision in between.
   - **Local gate.** With any watermark, `max_queue` still warns but no longer determines
     intake. Check the selected leg's distinct possible destinations, excluding its own
-    source. Check the start itself only for a new admission. Any paused target defers this
+    source. A runner leg may list `pressure_returns`, a nonempty subset of stations
+    in both `from` and `to` that it reaches only when departing there. Exclude these
+    from pressure checks including deadlock detection. This declaration changes no
+    allowed arrival. Check the start itself for a new admission even if listed. Any paused target defers this
     start, including named and expedited work. A previously authorized start and its
     arrival stand even above high. Person and fact arrivals can likewise exceed high.
     No place is reserved. The course summary closes only if all pending entry legs are
@@ -531,7 +542,9 @@ Designs for this section that are not built are on the proposal page
     separately from ready, waiting and backing off; an independent block still appears.
     For each over-limit queue show its excess, the current warning's age, holds by reason,
     and the course's stalled runs. Distinguish the queued leg from the last attempt.
-    Lifting a hold alone leaves depth unchanged. A person can review individual decisions
+    For a single home PR, sync can compare the current merge tree with the last
+    recorded failed final gate. Report an inconclusive comparison as unknown.
+    The comparison informs investigation only. Lifting a hold alone leaves depth unchanged. A person can review individual decisions
     or confirm an exact selection of open retry decisions (R-BTN-122).
   - **Operational measurements (S-BTN-289).** Count entries into and exits from each
     queue with membership changes. Count an entry after a recorded run of that leg on
@@ -1047,7 +1060,20 @@ It is not among the shipped courses.
     merge, after approval or the owner's `merge` answer. Before first review, a recorded green
     result still counts for unchanged home PR content when the default branch moves. A new
     content push reopens that gate, and review still waits for mapped PR CI. Red queues `fix`
-    without spending a review round. After `fix`, queue the next review with its usual CI wait. The merge stub
+    without spending a review round. A fix reaching `fixed` queues the next review with its usual CI wait.
+    With `test_rerun.after_no_push: true`, a normally completed no-push fix of a
+    recorded red at `reviewed` may stay there and request a full `run-tests` once
+    per failed tree (S-BTN-380). Require a single mapped home PR, the recorded
+    marker at its tip before preparation, the same base and candidate tree, and
+    the unchanged prepared remote head. Exclude owner instructions, conflicts
+    and shared default failures. Count completed fix self-loops in Baton's history;
+    unreadable prior evidence grants no retry. A repeated no-push fix is blocked.
+    Preserve approval only on the prepared head and its subsequent recorded
+    empty gate markers. A content push after the handoff requires a new review.
+    For a new hand approval after the handoff, check the exact recorded
+    arrival reference and its reviewed head. A later unrecorded verdict
+    cannot substitute for that review.
+    The merge stub
     refuses a home PR without a recorded green pre-merge gate on its live head and default
     branch; a push seen after its empty evidence marker invalidates the gate. The stub
     fast-forwards the exact tested default tip to a merge commit with the recorded tree and

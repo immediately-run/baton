@@ -51,6 +51,8 @@ export interface Leg {
   arrives?: FactArrival;
   reconciles?: Record<string, string | null>;
   reportedOutcomes?: string[];
+  /** Outcomes used only to return to the departure station, for pressure accounting. */
+  pressureReturns?: string[];
   /** R-BTN-116: who answers a person's leg; null on any other. */
   asks: string | null;
   answerSource?: 'person';
@@ -151,7 +153,7 @@ export function graphOf(json: unknown): Graph {
     stations: Record<string, { high_watermark?: number; low_watermark?: number; renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[]; attestations?: WorkRequirement[] };
       kind?: 'person'; options?: PersonOption[]; question_from?: QuestionFrom[]; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; approves?: true | string; passes?: { count: number; on: 'first-run' | 'every-run' };
-      max_concurrency?: number; trusted?: boolean; sessions?: string; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; reported_outcomes?: string[]; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
+      max_concurrency?: number; pressure_returns?: string[]; trusted?: boolean; sessions?: string; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; reported_outcomes?: string[]; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
@@ -162,6 +164,7 @@ export function graphOf(json: unknown): Graph {
       ...(l.suspend_output ? { suspendOutput: l.suspend_output } : {}),
       ...(l.arrives ? { arrives: l.arrives } : {}), ...(l.reconciles ? { reconciles: l.reconciles.to } : {}),
       ...(l.reported_outcomes ? { reportedOutcomes: l.reported_outcomes } : {}),
+      ...(l.pressure_returns ? { pressureReturns: l.pressure_returns } : {}),
       noChainFrom: [...new Set(l.no_chain_from ?? [])], isolation: l.isolation ?? null, requires: legCapabilities(l.requires, f.capability_roles),
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,
       ...(l.options ? { options: l.options } : {}),

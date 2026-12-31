@@ -62,6 +62,7 @@ it('allows authorized sync keys to supersede the same fact, but not a runner pos
   const post = async (key: TestKey, head: string, parent: string, kind: string) => {
     const reading = await keyCall(key, '/v1/sync/observation?repository=docs', {});
     expect(reading.status).toBe(200);
+    expect(reading.json.supported_features).toEqual(expect.arrayContaining(['recovery-candidate', 'pressure-returns']));
     expect(await keyCall(key, '/v1/sync/board?repository=docs', git.body(head, parent, {
       read_sha: head, observation: reading.json.observation,
       attestations: [...observed(head).attestations, { type: 'std:evidence@1', ticket: 'W', ref, value: { ref, kind } },
@@ -214,18 +215,52 @@ it('S-BTN-289: projects only a unique PR head and reviews on that head for inves
   expect(readings.size).toBe(0);
 });
 
+it('S-BTN-289: compares the current candidate only with a recorded final red', () => {
+  const tickets = [{ id: 'W' }] as Parameters<typeof workHeadAttestations>[0];
+  const tree = 'd'.repeat(40);
+  const message = `Baton-Tests: red\nBaton-Tested: ${HEAD}\nBaton-Tested-Tree: ${tree}\nBaton-Claim: c`;
+  const pr = { ...openPr('W'), repository: 'org/home', sameRepository: true,
+    commits: [{ sha: NEW, at: NOW, empty: true, parent: HEAD, message }] };
+  const gate = { ticket: 'W', leg: 'run-tests', reached: 'reviewed', evidence: NEW, claim_nonce: 'c' };
+  const read = (compare: (head: string) => string, record = gate, supported: string[] | undefined = ['recovery-candidate']) => {
+    const readings = new Map();
+    workHeadAttestations(tickets, [pr], new Set(), ['claude/{ticket}-*'], HEAD, 'org/home', undefined, readings,
+      { journals: new Map([['W', [record]]]), compare, supported });
+    return readings.get('W').candidate;
+  };
+  expect(read(head => head === NEW ? tree : '')).toBe('unchanged');
+  expect(read(() => HEAD, gate, [])).toBeUndefined(); // Older server rejects even candidate: unknown.
+  expect(read(() => HEAD)).toBe('changed');
+  expect(read(() => { throw new Error('conflict'); })).toBe('unknown');
+  expect(read(() => HEAD, { ...gate, evidence: HEAD })).toBe('unknown');
+  expect(read(() => HEAD, { ...gate, reached: 'pr-open' })).toBeUndefined();
+  const descendant = 'e'.repeat(40);
+  pr.headSha = descendant;
+  expect(read(() => HEAD)).toBe('unknown'); // The forge moved after the history read.
+  pr.commits.push({ sha: descendant, at: NOW + 1, empty: false, parent: NEW, message: 'prepare' });
+  expect(read(head => head === descendant ? tree : '')).toBe('unchanged');
+  expect(read(head => head === descendant ? HEAD : '')).toBe('changed');
+  expect(read(() => { throw new Error('missing object'); })).toBe('unknown');
+  pr.commits = [{ sha: descendant, at: NOW + 1, empty: false, parent: HEAD, message: 'unrelated' }];
+  expect(read(() => HEAD)).toBe('unknown');
+});
+
 it('S-BTN-289: accepts only bounded observations and discards old or mismatched PR evidence', async () => {
-  const recovery = { head: NEW, checks: 'red', merge: 'clean', review: 'unknown' };
+  const recovery = { head: NEW, checks: 'red', merge: 'clean', review: 'unknown', candidate: 'changed' };
   git.add('W', { recovery });
   expect((await git.post(observed(NEW))).status).toBe(200);
   await withCore(c => c.claims.setOverride('owner', 'docs:W', { hold: true }));
   const reading = (now: number) => withCore(c => queueEvidence(c.store, 'docs', 'roadmap-pr', 'implement', now)
     .groups[0].examples[0].evidence?.forge);
   expect(await reading(NOW)).toEqual(recovery);
+  expect(await withCore(c => queueEvidence(c.store, 'docs', 'roadmap-pr', 'implement', NOW)
+    .groups[0].examples[0].evidence?.remedy)).toBe('owner');
   expect(await reading(NOW + 1_800_001)).toBeNull();
   expect((await git.post(observed(HEAD))).status).toBe(200);
   expect(await reading(NOW)).toBeNull();
   git.tickets.get('W')!.recovery = { ...recovery, log: 'raw report' };
+  expect((await git.post(observed(NEW))).status).toBe(400);
+  git.tickets.get('W')!.recovery = { ...recovery, candidate: 'retry' };
   expect((await git.post(observed(NEW))).status).toBe(400);
 });
 
