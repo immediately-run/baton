@@ -440,9 +440,12 @@ Enterprise hosts.
     The CLI makes no such request through the forge's own command-line client. The sync's GitHub
     GraphQL reads (R-BTN-96) and draft readiness requests use `/graphql` beside the base URL
     (`/api/graphql` for one ending `/api/v3`).
-  - **GitHub draft readiness.** The CLI probes with a read-only GraphQL query. A valid answer
-    shows GraphQL is reachable; a non-rate-limit HTTP 403 advertising `ready_for_review` shows
-    the REST route is offered. Neither answer proves permission to write a particular PR.
+  - **GitHub draft readiness.** The CLI checks GraphQL update permission for a mapped PR, or
+    repository write permission when there is no particular PR (runner doctor). It also checks
+    that the host accepts a GraphQL mutation document with the readiness field skipped and no
+    real PR id. Neither check writes to a PR or proves that the actual mutation will succeed.
+    A non-rate-limit HTTP 403 advertising `ready_for_review` from either probe shows the REST
+    route is offered, without proving permission to use it.
     To promote a tested draft, the CLI checks the head and tries the GraphQL mutation. On that
     same kind of 403 it rechecks the head, then posts to the fixed REST path
     `/repos/{owner}/{repo}/pulls/{number}/ccr/ready_for_review` using the same API origin and

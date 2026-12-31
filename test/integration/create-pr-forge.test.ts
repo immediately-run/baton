@@ -1391,7 +1391,7 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
   });
 
-  it.each(['graphql', 'rest', 'moved', 'moved-after-write', 'still-draft', 'denied', 'limited'])(
+  it.each(['graphql', 'rest', 'moved', 'moved-after-write', 'still-draft', 'denied', 'write-denied', 'read-only', 'limited'])(
     'S-BTN-377 gates a draft through the configured origin: %s', async (mode) => {
     const ran = join(dir, 'test-command-ran');
     pushFiles(branch, { 'package.json': JSON.stringify({ scripts: { test: `touch "${ran}"` } }) });
@@ -1430,11 +1430,21 @@ describe('merge preflight against a fake home forge', () => {
         if (url.pathname === '/api/graphql') {
           assert.equal(init.method, 'POST');
           const body = JSON.parse(init.body);
-          if (body.query === 'query { __typename }') {
+          if (body.query === 'query { repository(owner: "acme", name: "code") { pullRequest(number: ' + pr.number + ') { viewerCanUpdate } } }') {
             assert.equal(existsSync(ran), false);
             if (mode === 'denied') return Response.json({ message: 'forbidden' }, { status: 403 });
-            if (mode === 'graphql' || mode === 'limited') return Response.json({ data: { __typename: 'Query' } });
+            if (['graphql', 'limited', 'write-denied', 'read-only', 'rest'].includes(mode)) {
+              return Response.json({ data: { repository: { pullRequest: { viewerCanUpdate: mode !== 'read-only' } } } });
+            }
             return offer();
+          }
+          if (body.query.includes('@skip(if: true)')) {
+            assert.equal(existsSync(ran), false);
+            assert.ok(body.query.includes('pullRequestId: ""'));
+            assert.equal(body.variables, undefined);
+            if (mode === 'write-denied') return Response.json({ message: 'writes forbidden' }, { status: 403 });
+            if (mode === 'rest') return offer();
+            return Response.json({ data: { __typename: 'Mutation' } });
           }
           assert.equal(existsSync(ran), true);
           assert.match(body.query, /markPullRequestReadyForReview/);
@@ -1462,13 +1472,15 @@ describe('merge preflight against a fake home forge', () => {
         assert.equal(result.next, 'review');
         await close(ctx, result);
       } else {
-        const reason = { denied: /cannot mark the home draft ready on this host; no tests ran/, limited: /GraphQL draft readiness .*HTTP 403/,
+        const early = /cannot mark the home draft ready on this host; no tests ran/;
+        const reason = { denied: early, 'write-denied': early, 'read-only': early, limited: /GraphQL draft readiness .*HTTP 403/,
           moved: /tested PR is no longer current/, 'moved-after-write': /tested PR is no longer current/,
           'still-draft': /did not confirm marking the draft ready/ }[mode];
         await assert.rejects(run(ctx), reason);
       }
-      assert.equal(existsSync(ran), mode !== 'denied');
-      assert.equal(mutations, mode === 'denied' ? 0 : 1);
+      const preflightDenied = ['denied', 'write-denied', 'read-only'].includes(mode);
+      assert.equal(existsSync(ran), !preflightDenied);
+      assert.equal(mutations, preflightDenied ? 0 : 1);
       assert.equal(restWrites, ['rest', 'moved-after-write', 'still-draft'].includes(mode) ? 1 : 0);
     `], { cwd: home, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
     expect(() => readFileSync(ghCalls)).toThrow(/ENOENT/);
@@ -2024,6 +2036,22 @@ it.each([false, true])('S-BTN-309 (B-740): a mixed-repository fix does not count
   const head = gitText(remote, 'rev-parse', branch);
   expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([initialHead, base]);
   expect(result).toMatchObject({ reached: 'fixed', next: 'decide', fixHead: head });
+});
+
+it.each([false, true])('S-BTN-377 runs a ready home gate despite an unread sibling (green: %s)', async (green) => {
+  await setup(true, 3, true);
+  const ran = join(dir, 'test-command-ran');
+  const head = pushFiles(branch, { 'package.json': JSON.stringify({ scripts: { test: `touch "${ran}"; exit ${green ? 0 : 1}` } }) });
+  readPrHead();
+  vi.stubEnv('TEST_SIBLING_UNREADABLE_WHEN', dir);
+  if (green) {
+    await expect(stub('run-tests', 'pr-open', true)).rejects.toThrow(/fixture forge unavailable/);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  } else {
+    expect(await stub('run-tests', 'pr-open', true)).toMatchObject({ tests: 'red', next: 'fix' });
+    expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests red for T-1');
+  }
+  expect(existsSync(ran)).toBe(true);
 });
 
 it.each([

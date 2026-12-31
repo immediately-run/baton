@@ -41,7 +41,11 @@ try {
     if (args.includes('graphql')) {
       const { query, id } = Object.fromEntries(fields);
       let data;
-      if (query === 'query { __typename }') data = { __typename: 'Query' };
+      if (/^query \{ repository\(owner: "[^"/]+", name: "[^"/]+"\) \{ pullRequest\(number: 7\) \{ viewerCanUpdate \} \} \}$/.test(query)) {
+        data = { repository: { pullRequest: { viewerCanUpdate: true } } };
+      } else if (query?.includes('@skip(if: true)') && query.includes('pullRequestId: ""') && id === undefined) {
+        data = { __typename: 'Mutation' };
+      }
       else if (query?.includes('markPullRequestReadyForReview') && id === `${repo}:7`) {
         await request('/pulls/7/ready', 'POST');
         data = { markPullRequestReadyForReview: { pullRequest: { id, isDraft: false } } };

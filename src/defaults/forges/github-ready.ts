@@ -1,6 +1,8 @@
-import { errorMessage, field } from './rest';
+import { stripVTControlCharacters } from 'node:util';
+import { errorMessage, field, prNumber } from './rest';
 
-const READY_QUERY = 'query { __typename }';
+// Exercise mutation-level host policy without invoking the resolver, and never send a real ID.
+const READY_PROBE = 'mutation { __typename markPullRequestReadyForReview(input: {pullRequestId: ""}) @skip(if: true) { __typename } }';
 const READY_MUTATION = 'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }';
 export const readyRoute = (pull: string) => `${pull}/ccr/ready_for_review`;
 
@@ -16,7 +18,7 @@ export function githubReadyCli(cli: (args: string[]) => string, host: string, en
     output = stdout;
   }
   const [head, ...body] = output.split(/\r?\n\r?\n/);
-  const [line, ...headers] = head.trimStart().split(/\r?\n/);
+  const [line, ...headers] = stripVTControlCharacters(head).trimStart().split(/\r?\n/);
   const status = Number(/^HTTP\/\S+ (\d{3})\b/.exec(line)?.[1]);
   if (!(status >= 200 && status <= 599)) throw new Error('gh returned no HTTP status for draft readiness');
   const parsed = new Headers();
@@ -41,12 +43,23 @@ async function graphqlAnswer(res: Response): Promise<{ route: 'graphql'; data: u
   throw new Error(`GitHub did not allow GraphQL draft readiness (HTTP ${res.status})`);
 }
 
-export function githubDraftReadiness(graphql: (query: string, id?: string) => Promise<Response>) {
+export function githubDraftReadiness(path: string, graphql: (query: string, id?: string) => Promise<Response>) {
   return {
-    async probe() {
-      const answer = await graphqlAnswer(await graphql(READY_QUERY));
-      if (answer.route === 'graphql' && field(answer.data, '__typename') !== 'Query') {
-        throw new Error('GitHub did not answer the draft readiness query');
+    async probe(number?: number) {
+      if (number !== undefined && !prNumber(number)) throw new Error('invalid PR number');
+      const [owner, name] = path.split('/');
+      const selection = number === undefined ? 'viewerPermission' : `pullRequest(number: ${number}) { viewerCanUpdate }`;
+      const permission = await graphqlAnswer(await graphql(`query { repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${selection} } }`));
+      if (permission.route === 'rest') return permission.route;
+      const repo = field(permission.data, 'repository');
+      const allowed = number === undefined
+        ? ['WRITE', 'MAINTAIN', 'ADMIN'].some((role) => role === field(repo, 'viewerPermission'))
+        : field(repo, 'pullRequest', 'viewerCanUpdate') === true;
+      const answer = await graphqlAnswer(await graphql(READY_PROBE));
+      if (answer.route === 'rest') return answer.route;
+      if (!allowed) throw new Error('GitHub did not report permission to update pull requests');
+      if (field(answer.data, '__typename') !== 'Mutation' || field(answer.data, 'markPullRequestReadyForReview') !== undefined) {
+        throw new Error('GitHub did not confirm the no-op draft readiness mutation');
       }
       return answer.route;
     },

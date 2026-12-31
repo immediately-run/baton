@@ -58,7 +58,7 @@ export interface FactContext {
 export interface ForgeClient {
   openPr(pr: OpenPr): Promise<string>;
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
-  probeDraftReady?(): Promise<'graphql' | 'rest'>;
+  probeDraftReady?(number?: number): Promise<'graphql' | 'rest'>;
   ready(pr: OpenPrRef): Promise<void>;
   headChecks(oid: string): Promise<(string | null)[]>;
   verifyRepository(entry: CodeRepoEntry): Promise<void>;

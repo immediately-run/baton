@@ -207,7 +207,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const pulls = adapter.prs(path);
   const graphqlPath = '/graphql';
   const graphql = rest({ api: () => graphqlEndpoint(connection.api()).slice(0, -graphqlPath.length), token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
-  const readiness = repo.forge === 'github' ? githubDraftReadiness(async (query, id) => cli
+  const readiness = repo.forge === 'github' ? githubDraftReadiness(path, async (query, id) => cli
     ? githubReadyCli(cli, host, 'graphql', [`query=${query}`, ...(id ? [`id=${id}`] : [])])
     : graphql.response(graphqlPath, { query, ...(id ? { variables: { id } } : {}) })) : undefined;
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);

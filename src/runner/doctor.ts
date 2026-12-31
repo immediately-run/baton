@@ -60,7 +60,7 @@ async function draftReadinessRow(home: string, env: NodeJS.ProcessEnv, fetchImpl
       execFileSync(file, args, { cwd, env: { ...env, GH_PROMPT_DISABLED: '1' }, timeout: 30_000,
         killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) });
     const route = await forge.probeDraftReady?.();
-    if (route) return { check, status: 'pass', detail: route === 'graphql' ? 'GraphQL answers' : 'forge advertises the REST route' };
+    if (route) return { check, status: 'pass', detail: route === 'graphql' ? 'GraphQL readiness probe passed' : 'forge advertises the REST route' };
   } catch { /* Do not report child output or the forge's refusal. */ }
   return { check, status: 'warn', detail: 'cannot confirm draft promotion on this host; ready PRs can still be gated' };
 }

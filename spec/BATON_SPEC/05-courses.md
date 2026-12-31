@@ -1063,7 +1063,9 @@ It is not among the shipped courses.
     without spending a review round. A fix reaching `fixed` queues the next review with its usual CI wait.
     Before starting the test command, the gate checks draft readiness (R-BTN-369) for mapped
     GitHub drafts at home and in sibling repositories. If the check finds no available route,
-    the leg ends `error.transient` without running tests. A red result never promotes a draft.
+    the leg ends `error.transient` without running tests. An unreadable sibling listing alone
+    does not stop local tests; the green gate still needs a complete reading before it can
+    promote drafts or record green. A red result never promotes a draft.
     With `test_rerun.after_no_push: true`, a normally completed no-push fix of a
     recorded red at `reviewed` may stay there and request a full `run-tests` once
     per failed tree (S-BTN-380). Require a single mapped home PR, the recorded

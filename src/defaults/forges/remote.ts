@@ -30,17 +30,23 @@ export function hostOf(url: string, env?: NodeJS.ProcessEnv): string | null {
 }
 
 /** `owner/name` of a remote URL — the parse a remote's own URL gets below (the scp form's
- * `git@host:` and the user-less `host:owner/name` and the `https://host/` prefix stripped,
+ * `git@host:` and the user-less `host:owner/name` and the HTTP or SSH URL prefix stripped,
  * `.git` dropped, the proxy's `git/` folded away): exported for the caller that holds the
  * URL itself rather than a remote's name (request.ts's PR, opened on the remote the request
  * was pushed to, round 1). */
-export const slugOfUrl = (url: string, env?: NodeJS.ProcessEnv): string =>
-  routedGitRemote(url, env)?.path ?? url
+export const slugOfUrl = (url: string, env?: NodeJS.ProcessEnv): string => {
+  const u = url.trim();
+  let path = u;
+  if (/^ssh:\/\//i.test(u)) {
+    try { path = new URL(u).pathname.slice(1); } catch { return u; }
+  }
+  return routedGitRemote(u, env)?.path ?? path
     .replace(/^git@[^:]+:/, '')
     .replace(/^https?:\/\/[^/]+\//, '')
     .replace(/^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+:(?=[^/])/, '')
     .replace(/\.git$/, '')
     .replace(/^git\/(?=[^/]+\/[^/]+$)/, '');
+};
 
 /** S-BTN-387: a remote under a host-configured git base names a public forge repository. */
 export function routedGitRemote(url: string, env: NodeJS.ProcessEnv = process.env) {
