@@ -3,9 +3,10 @@ import { isDibberVersion, parseClientVersions } from '../shared/versions.mjs';
 export const COORDINATOR_PROTOCOL = 1;
 
 /** R-BTN-199: validate before reading the git floor or making a Baton request. */
-export function coordinatorHeaders(): Record<string, string> {
+export function coordinatorHeaders(external = false): Record<string, string> {
   const requested = process.env.DIBBER_COORDINATOR_PROTOCOL ?? String(COORDINATOR_PROTOCOL);
-  if (requested !== String(COORDINATOR_PROTOCOL)) {
+  if (requested !== (external ? '2' : String(COORDINATOR_PROTOCOL))) {
+    if (external) throw new Error('external allocation requires DIBBER_COORDINATOR_PROTOCOL=2');
     throw new Error(`unsupported DIBBER_COORDINATOR_PROTOCOL; Baton speaks protocol ${COORDINATOR_PROTOCOL}`);
   }
   const [client] = (process.env.DIBBER_CLIENT ?? '').split('+', 1);

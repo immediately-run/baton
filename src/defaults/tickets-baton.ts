@@ -56,6 +56,7 @@ export interface PathRow {
 
 /** Where Baton holds a ticket: the claim's whole picture, from three reads. */
 export interface BatonPosition {
+  external?: boolean;
   /** The board's row for the ticket when it is ready: its station and the leg it is ready for. */
   ready: { station: string; leg: string } | null;
   /** The history's rows, newest first (the path's evidence). */
@@ -241,7 +242,8 @@ export async function readTicketPosition(o: {
   }
   const pastStart = station != null && station !== o.start;
   const serverTime = typeof board.server_time === 'number' ? board.server_time : null;
-  return { ready, rows, resume, holders, branch, station, pastStart, serverTime };
+  const external = Array.isArray(board.external) && board.external.some(t => t.id === full);
+  return { ready, rows, resume, holders, branch, station, pastStart, serverTime, ...(external ? { external } : {}) };
 }
 
 /** The refusal that names a holder (B-129): who holds it and its lease — not ended yet, ended

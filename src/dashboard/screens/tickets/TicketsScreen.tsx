@@ -24,6 +24,7 @@ export const TICKET_TABS: readonly { id: string; label: string; states: readonly
   { id: '', label: 'All', states: null },
   { id: 'ready', label: 'Ready', states: ['ready'] },
   { id: 'running', label: 'Running', states: ['running'] },
+  { id: 'external', label: 'External', states: ['external'] },
   { id: 'blocked', label: 'Blocked', states: ['held', 'blocked', 'waiting-person', 'backing-off', 'awaiting-sync', 'suspended'] },
   { id: 'unconfirmed', label: 'Unconfirmed', states: ['unconfirmed'] },
   { id: 'closed-today', label: 'Closed today', states: ['closed-today'] },
@@ -69,7 +70,7 @@ function Position({ row, repository }: { row: TicketRow; repository: string }) {
   return (
     <span className="tk-pos">
       {pos ? <Text mono value={pos.station} /> : <span className="mut">—</span>}
-      {pos?.next_leg ? <span className="mut"> → <Text mono value={pos.next_leg} /></span> : null}
+      {pos?.next_leg && row.execution !== 'external' ? <span className="mut"> → <Text mono value={pos.next_leg} /></span> : null}
       {row.state === 'running' ? (
         <span className="tk-holder">
           <RunnerLink runner={{ runner_id: d.runner_id as number, hostname: d.hostname as string, session_name: d.session_name as string }} repository={repository} />

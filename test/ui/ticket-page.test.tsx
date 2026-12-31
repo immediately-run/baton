@@ -328,6 +328,15 @@ describe('S-BTN-465 ticket status and timeline', () => {
 describe('the ticket page’s controls (B-222)', () => {
   const VIEW = ACTIONS.filter((a) => a.ui?.view.includes('repository/tickets/{ticket}')).map((a) => a.id);
 
+  it('offers return only for the displayed reservation after handover', () => {
+    const ticket = { allowed: [], claim: null, state: 'external', detail: { reservation_id: 'a'.repeat(32) } };
+    expect(ticketRowIds(VIEW, ticket)).toContain('ticket.factory');
+    expect(ticketRowIds(VIEW, ticket)).not.toContain('ticket.external');
+    expect(ticketRowIds(VIEW, { ...ticket, detail: { ...ticket.detail, handover_pending: true } })).not.toContain('ticket.factory');
+    expect(ticketRowIds(VIEW, { ...ticket, detail: {} })).not.toContain('ticket.factory');
+    expect(ticketRowIds(VIEW, { ...ticket, state: 'ready' })).toContain('ticket.external');
+  });
+
   it('the registry places hold, unhold, expedite, Stop, force-reap, the fence clear, confirm, release and the acknowledgement here', () => {
     for (const id of ['ticket.hold', 'ticket.unhold', 'ticket.expedite', 'leg.stop', 'claim.force-reap', 'claim.fence-clear', 'claim.confirm', 'claim.release', 'scope.resolve']) expect(VIEW).toContain(id);
   });

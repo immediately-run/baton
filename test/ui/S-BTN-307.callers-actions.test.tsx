@@ -9,8 +9,9 @@
 //      administrator's), and neither is drawn an entry the other alone holds;
 //   3. a session listed no entry is drawn no control, on any screen — the reads' `allowed`
 //      words alone draw nothing;
-//   4. the screens no entry names — the Resolve page, Attestations, `/instances`
-//      — draw no control for any caller.
+//   4. the screens no entry names — the Resolve page, Attestations, Access, Policy, Rules,
+//      `/instances` — draw no control for any caller: their explanations, disclosures and
+//      commands are text, and no read's word adds one (B-732).
 // The registry is the real one (src/core/actions.ts): an entry added to a screen is covered
 // here without an edit.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -31,11 +32,16 @@ const VIEW: Record<PageId, string> = {
   'repository/conditions': 'repository/conditions',
   'repository/conditions/{condition}': 'repository/conditions/{condition}',
   'repository/attestations': 'repository/attestations',
+  'repository/access': 'repository/access',
+  'repository/policy': 'repository/policy',
+  'repository/rules': 'repository/rules',
   'repository/sync': 'repository/sync',
   'tenant/instances': 'tenant/instances',
 };
 const WITH_CONTROLS: PageId[] = ['repository/board', 'repository/courses/{course}', 'repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions', 'repository/conditions/{condition}'];
-const WITHOUT: PageId[] = ['repository/attestations', 'tenant/instances'];
+const WITHOUT: PageId[] = ['repository/attestations', 'repository/access', 'repository/policy', 'repository/rules', 'tenant/instances'];
+/** The governance screens: read-only whatever the session, so nothing on them submits or edits. */
+const READ_ONLY: PageId[] = ['repository/access', 'repository/policy', 'repository/rules'];
 
 const CALLERS: [string, 'administrator' | 'owner', ListedAction[]][] = [
   ['an administrator’s session', 'administrator', actionsFor('administrator')],
@@ -139,6 +145,20 @@ describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', 
     for (const page of WITHOUT) {
       expect([page, await drawn(page, role, actions)]).toEqual([page, []]);
       expect([page, document.querySelectorAll('.controls, .control').length]).toEqual([page, 0]);
+      cleanup();
+      resetShell();
+    }
+  });
+
+  it.each(CALLERS)('%s: Access, Policy and Rules explain and disclose, and offer nothing to press or type (B-732)', async (_who, role, actions) => {
+    for (const page of READ_ONLY) {
+      await drawn(page, role, actions);
+      const main = document.querySelector('main') as HTMLElement;
+      expect([page, main.querySelectorAll('button, input, select, textarea, form, [role="button"]').length]).toEqual([page, 0]);
+      // What is on demand is a native disclosure, reached and opened from the keyboard.
+      const summaries = [...main.querySelectorAll('details > summary')];
+      expect([page, summaries.length > 0]).toEqual([page, true]);
+      for (const summary of summaries) expect([page, summary.getAttribute('tabindex'), (summary.textContent ?? '').trim() !== '']).toEqual([page, null, true]);
       cleanup();
       resetShell();
     }
