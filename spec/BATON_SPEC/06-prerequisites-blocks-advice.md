@@ -176,7 +176,10 @@ Not built, each a design its rule below still states:
     ticket would now pass the gates for, one `unblocked` message (§6.9), updated in place while
     pending, at most 20 tickets (oldest dropped), expired by the alarm when the runner stops
     being live; an idle `baton runner start` then attempts a claim (R-BTN-72). Baton records a
-    sync want (R-BTN-94).
+    sync want (R-BTN-94). For external execution (R-BTN-12), record the event without
+    waking a runner, requesting a sync or queuing a dispatch. On takeover remove this
+    ticket from pending wakes and dispatches, preserving other tickets and idle alerts.
+    A wake already delivered grants no right to claim.
   - **The unblocked trigger** goes with workflow dispatch (B-559). Built today, Baton also
     dispatches the arena's `unblocked_trigger` (R-BTN-94) when set, with one input
     `tickets`, a JSON array of `{ticket, cleared}`: one dispatch per 30 seconds per arena
@@ -481,7 +484,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
   | `capacity` | `capacity-full`, `leg-full`, `station-pressure`, `max-claims`, `quota` |
-  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `policy` | `held`, `externally-managed`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
   | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `dibber-pin`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
   | `unavailable` | `unavailable`, `internal`, `sealed` |
@@ -619,6 +622,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     No runner or session may claim or start a leg, even by name. Skip legacy import and
     refuse adoption. Readiness reports `externally-managed`. Omit the ticket from offers,
     launcher demand, wake-ups, factory queues, station pressure and queue health warnings.
+    Defer new questions about exhausted runner legs until return, when Baton checks
+    the run limits again. Existing unanswered blockers retain their ordinary rules.
     Keep the course position for a possible return. Existing claims retain their seats and
     fences. Preserve the history of actual runs; passive changes create no runner activity.
   - **Baton alone holds execution.** A new ticket defaults to factory unless reserved

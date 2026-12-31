@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { advance, claimItem, course, cutover, Git, INFERS, keyCall, recommended, register, rows, setAdminKeys } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
-import { COURSE, fixture, postSession, readSession, running } from '../lib/needsYouFixture';
+import { COURSE, fixture, postSession, readSession, running, T0 } from '../lib/needsYouFixture';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 
 const tickets = '/v1/repositories/docs/tickets';
@@ -38,6 +38,30 @@ it('S-BTN-309: an external filing tracks status and dependencies without creatin
   expect(await rows('SELECT 1 FROM claims WHERE ticket_id = ?', ticket_id)).toEqual([]);
   expect(await g.close('E-1', 'done').post()).toMatchObject({ status: 200 });
   expect(await recommended(w.id)).toContain('docs:B');
+});
+
+it('S-BTN-309: takeover trims pending wakes without dropping other tickets or idle alerts', async () => {
+  const f = await fixture();
+  const w = await register('vm-a');
+  expect((await f.git.add('C').post()).status).toBe(200);
+  const entries = ['docs:A', 'docs:C'].map(ticket_id => ({ ticket_id, cleared: [{ kind: 'ticket', ref: 'docs:B' }] }));
+  await rows(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
+    VALUES ('unblocked', ?, 'baton', ?, ?, 'pending')`, JSON.stringify({ tickets: entries }), w.id, T0);
+  const wake = async () => (await rows<{ payload_json: string }>(
+    `SELECT payload_json FROM messages WHERE kind = 'unblocked' AND status = 'pending' AND to_runner_id = ?`, w.id))
+    .flatMap(row => JSON.parse(row.payload_json).tickets.map((t: { ticket_id: string }) => t.ticket_id)).sort();
+  expect(await wake()).toEqual(['docs:A', 'docs:C']);
+  const pending = [{ ticket: 'docs:A', cleared: [] }, 'runner-idle', { ticket: 'docs:C', cleared: [] }];
+  await rows(`INSERT INTO unblocked_dispatch (repository_id, pending_json, due_at) VALUES ('docs', ?, ?)`,
+    JSON.stringify(pending), T0 + 30000);
+  const dispatch = async () => JSON.parse((await rows<{ pending_json: string }>(
+    `SELECT pending_json FROM unblocked_dispatch WHERE repository_id = 'docs'`))[0].pending_json);
+  expect((await keyCall(f.owner, `${tickets}/A/overrides`, take)).status).toBe(200);
+  expect(await wake()).toEqual(['docs:C']);
+  expect(await dispatch()).toEqual(pending.slice(1));
+  expect((await keyCall(f.owner, `${tickets}/C/overrides`, take)).status).toBe(200);
+  expect(await wake()).toEqual([]);
+  expect(await dispatch()).toEqual(['runner-idle']);
 });
 
 it('S-BTN-309: only an authorized return of the current reservation restores eligibility', async () => {

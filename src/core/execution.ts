@@ -22,7 +22,7 @@ export function stopHolder(store: Store, now: number, actor: string, ticket: str
     FROM claims WHERE ticket_id = ? AND status = 'active'`, actor, now, ticket);
 }
 
-export function requestExecution(c: Pick<BatonCore, 'store' | 'now' | 'queues' | 'sql' | 'outsideWork' | 'conditions' | 'stations'>,
+export function requestExecution(c: Pick<BatonCore, 'store' | 'now' | 'queues' | 'sql' | 'outsideWork' | 'conditions' | 'stations' | 'blocks' | 'noProgress'>,
   ticket: string, actor: string, execution: 'external' | 'factory', reservation?: string) {
   const row = c.sql<{ reservation_id: string | null; pending: number }>(
     `SELECT e.reservation_id, EXISTS (SELECT 1 FROM claims k WHERE k.ticket_id = t.id
@@ -37,6 +37,7 @@ export function requestExecution(c: Pick<BatonCore, 'store' | 'now' | 'queues' |
     if (reservation_id) return { ok: true, execution, reservation_id, handover_pending: !!row.pending };
     reservation_id = reserveExternal(c.store, now, actor, ticket);
     if (row.pending) stopHolder(c.store, now, actor, ticket);
+    c.blocks.cancelWake(repo, ticket);
     c.conditions.closeMissingNext(ticket, now);
     c.conditions.closeCore(repo, 'baton.stalled', null, ticket);
   } else {
@@ -45,6 +46,7 @@ export function requestExecution(c: Pick<BatonCore, 'store' | 'now' | 'queues' |
     c.store.exec('DELETE FROM external_tickets WHERE ticket_id = ?', ticket);
     logEvent(c.store, now, 'override', actor, { execution, reservation_id }, ticket);
     c.outsideWork.queue(ticket);
+    c.noProgress.settle(ticket);
     if (c.stations.missingNext(repo).has(ticket)) c.conditions.arrivalNeedsNext(ticket, now, false);
   }
   c.conditions.contractWaits(repo, now, ticket);

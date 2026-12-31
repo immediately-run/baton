@@ -638,6 +638,23 @@ export class Blocks {
     return this.queueTrigger(repo, 'runner-idle');
   }
 
+  /** R-BTN-77: a takeover can race a pending heartbeat or trailing dispatch. */
+  cancelWake(repo: string, ticket: string) {
+    this.exec(`UPDATE messages SET
+      status = CASE WHEN json_array_length(payload_json, '$.tickets') = 1 THEN 'expired' ELSE status END,
+      payload_json = json_set(payload_json, '$.tickets', json((SELECT json_group_array(json(value))
+        FROM json_each(payload_json, '$.tickets') WHERE value->>'ticket_id' <> ?)))
+      WHERE kind = 'unblocked' AND status = 'pending'
+        AND EXISTS (SELECT 1 FROM json_each(payload_json, '$.tickets') WHERE value->>'ticket_id' = ?)`, ticket, ticket);
+    const row = this.rows<{ pending_json: string }>(
+      'SELECT pending_json FROM unblocked_dispatch WHERE repository_id = ? AND due_at IS NOT NULL', repo)[0];
+    if (!row) return;
+    const pending = JSON.parse(row.pending_json) as ('runner-idle' | { ticket: string })[];
+    const rest = pending.filter(entry => entry === 'runner-idle' || entry.ticket !== ticket);
+    if (rest.length !== pending.length) this.exec(`UPDATE unblocked_dispatch SET pending_json = ?,
+      due_at = CASE WHEN ? = 0 THEN NULL ELSE due_at END WHERE repository_id = ?`, JSON.stringify(rest), rest.length, repo);
+  }
+
   private queueTrigger(repo: string, entry: 'runner-idle' | { ticket: string; cleared: { kind: string; ref: string }[] }): boolean {
     if (this.rows<{ t: string | null }>('SELECT unblocked_trigger AS t FROM repositories WHERE id = ?', repo)[0]?.t == null) return false;
     const now = this.c.now();
