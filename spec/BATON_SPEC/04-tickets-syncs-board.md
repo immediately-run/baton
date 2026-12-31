@@ -605,7 +605,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   and `parent` stay local. Judged in the transaction that accepts the post, before anything is
   written, each refusal `invalid-params` naming the id or the cycle:
   - a qualified entry's arena must be live-registered (R-BTN-47) and its ticket live or
-    closed on that arena's board;
+    closed on that arena's board. These target and visibility checks also apply to an
+    unbound `depends_at` entry with `done: true` (Markdown `waits_for`, R-BTN-120);
   - the target must be at least as visible as the posting arena, or its owners' consent
     recorded (§3.1); the refusal names the consent route;
   - the live tickets' edges must form no cycle, within the board or through the stored boards
@@ -620,6 +621,35 @@ The fingerprint stores no ticket content and is an optimization, never authority
   target file's link built from its registration, null for a closed target or a `git`
   config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
   the sync fails whole before it posts.
+- **Check a filing before landing (S-BTN-241).** `baton tickets dependency-check FILE [-i KEY]
+  [--url URL]` sends `POST /v1/tickets/dependency-check` with a JSON manifest
+  `{arenas: [{repository, sha, base, tickets: [{id, depends_on?, waits_for?}]}]}`. The key must
+  be an administrator or own every proposed arena. `sha` identifies the proposed git commit;
+  `base` is the accepted board head the author checked against (null before the first post).
+  Supply the changed tickets' complete dependency lists from that commit, including proposed
+  targets in the other arenas. The check neither reads the forge nor attests that the
+  manifest matches git. A different commit needs its own manifest and check.
+  - The JSON answer (`protocol: "dependency-check@1"`) echoes the proposed and accepted heads.
+    If any base has changed it reports `stale-head`. Otherwise it reports `clear`, `blocked`,
+    `split-required` or `unavailable`, with `references` keyed by dependent, target and field,
+    a first readable `cycle` witness if found, `graph_complete` and `filing_order`.
+    References distinguish `unpublished`, `not-visible` and `withdrawn`. Visibility is checked
+    before the target lookup; a refused reference reports no existence or closure information.
+    Consent admits the submitted edge, not inspection of another arena's stored graph. Reports
+    contain no target titles, paths, URLs or stations. A withdrawn row is published, but cannot
+    satisfy these Markdown waits for `done`.
+  - The graph includes both Markdown wait forms. This flags a whole-ticket wait cycle before
+    filing; it does not change how R-BTN-120 handles cycles in accepted `depends_at` entries.
+    Limits are 32 arenas, 500 proposed tickets, 2,000 submitted references, and a reachable
+    graph of at most 2,000 visited IDs and 10,000 edges. An unreadable or truncated graph
+    cannot produce a clean result or a filing order. For an additions-only split without other
+    blockers, `filing_order` lists prerequisite-first groups of qualified IDs. Wait for each
+    group's board posts to be accepted before filing the next; publication is not completion.
+  - Exit 0 means the supplied dependency check is clear, 1 means fix or split the filing or
+    refresh a stale base, and 2 means the check is unavailable, including `--offline`, missing
+    key or unsupported server. The check reserves no observation and grants no authority.
+    Sync independently rechecks today's board and consent, and retains its whole-post refusal.
+    Recovery for already merged batches is [proposed separately](../proposals/cross-arena-publication-recovery.md).
 - Free text and identifiers are validated on write (§12.3).
 - **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-264 B-483` Provenance is information, never a
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post

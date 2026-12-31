@@ -11,6 +11,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { ChildProcess, execFile, execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { courseSchemas, githubFacts as readGithubFacts, initMain, parseSyncArgs, plainGitRemote, remoteSlug, syncMain, syncWorkflow } from '../../src/defaults/cli';
@@ -57,6 +58,46 @@ const BUNDLE = join(mkdtempSync(join(ROOT, '.local', 'baton-cli-bundle-')), 'bat
 // `course show` prints every leg's bundled stub: past Node's 1 MiB default once the stubs carry
 // the forge clients (B-273), so the buffer is the control walks' 16 MiB.
 const baton = (cwd: string, ...args: string[]) => execFileSync('node', [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, BATON_HOME: cwd }, maxBuffer: 16 * 1024 * 1024 });
+
+it('S-BTN-241: checks a pinned proposal non-interactively and refuses to guess offline', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-dependency-check-'));
+  const file = join(dir, 'proposal.json');
+  const key = join(dir, 'key');
+  const proposal = { arenas: [{ repository: 'docs', base: null, sha: 'a'.repeat(40), tickets: [{ id: 'A', depends_on: [], waits_for: ['baton:B'] }] }] };
+  const report = { protocol: 'dependency-check@1', status: 'blocked', references: [{ ticket: 'docs:A', target: 'baton:B', field: 'waits_for', issue: 'unpublished' }] };
+  let request: unknown;
+  let method: string | undefined;
+  let path: string | undefined;
+  const server = createServer(async (req, res) => {
+    method = req.method;
+    path = req.url;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    request = JSON.parse(Buffer.concat(chunks).toString());
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(report));
+  });
+  try {
+    writeFileSync(file, JSON.stringify(proposal));
+    writeFileSync(key, `bak_${'a'.repeat(16)}_${'b'.repeat(64)}\n`, { mode: 0o600 });
+    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+    const address = server.address() as { port: number };
+    const offline = spawnSync(process.execPath, [CLI, 'tickets', 'dependency-check', file, '--offline'], { encoding: 'utf8', input: '' });
+    expect(offline).toMatchObject({ status: 2, stdout: '', stderr: expect.stringContaining('unavailable offline') });
+    expect(request).toBeUndefined();
+    const online = await new Promise((resolve) => {
+      const child = execFile(process.execPath, [CLI, 'tickets', 'dependency-check', file, '-i', key, '--url', `http://127.0.0.1:${address.port}`],
+        { timeout: 5000 }, (error, stdout, stderr) => resolve({ code: error?.code, stdout, stderr }));
+      child.stdin?.end();
+    });
+    expect(online).toEqual({ code: 1, stdout: `${JSON.stringify(report)}\n`, stderr: '' });
+    expect({ method, path, request }).toEqual({ method: 'POST', path: '/v1/tickets/dependency-check', request: proposal });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const gitInit = (dir: string) => {
   execFileSync('git', ['init', '-q', '-b', 'main', dir], { stdio: 'ignore' });
   execFileSync('git', ['-C', dir, 'config', 'user.email', 't@t'], { stdio: 'ignore' });
