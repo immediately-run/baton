@@ -61,6 +61,12 @@ tickets count. Both test stages share one slot in this arena. Final tests can st
 outcomes the leg cannot produce from another station. See
 [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4) for the claim rules.
 
+Deploy server support before setting `pressure_returns`. Sync stops before
+posting if its observation lacks `pressure-returns`. For a `reviewed` watermark
+on the standard v9 course, include `reviewed` in `pressure_returns` on
+`run-tests`, `fix` and `merge`. Otherwise a full `reviewed` station can also
+stop a first-gate fix leaving `pr-open`. Keep `review` as a producer.
+
 The default order within a course and arena is [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)'s, an open join request ([R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3)) placed after expedite.
 
 ## `create-pr`'s test gate and its owner round
