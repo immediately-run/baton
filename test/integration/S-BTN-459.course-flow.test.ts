@@ -24,6 +24,19 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-459 local admission and feedback', () => {
+  it('lets a first-gate fix leave pr-open while reviewed is full', async () => {
+    const git = board({ reviewed: high }, { fix: {
+      from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged', 'reviewed'],
+      pressure_returns: ['reviewed'], max_runs: 30,
+    } });
+    const red = placed('pr-open', [['implement', 'pr-open']], [['fix', 'ready']]);
+    git.add('D', {}, exit).add('A', {}, red).add('R', {}, open);
+    expect((await git.postWithHistory(['D', 'A', 'R'])).status).toBe(200);
+    const w = await register('vm-a');
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:R' })).json).toMatchObject({ rule_code: 'station-pressure' });
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json).toMatchObject({ ticket_id: 'docs:A' });
+  });
+
   it('keeps final checks runnable when their other departure is full', async () => {
     const git = board({ 'pr-open': high }, { check: {
       from: ['pr-open', 'reviewed'], to: ['pr-open', 'reviewed', 'merged'],

@@ -526,6 +526,7 @@ function adjudicationOf(fact: PrFact): 'merge' | 'owner' | null {
  *  `Claims.syncRecord`): the owner's answers to the decisions the sync posted, and the legs
  *  claims finished with an evidence pointer — what a marker in git is judged against. */
 export interface BatonRecord {
+  supported_features?: string[];
   home?: ForgeRegistration;
   outside?: import('./outside-work').OutsideRecord;
   /** Each answer's time is Baton's clock, so a granted fix can be joined to its answer. */
@@ -1069,8 +1070,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const homeCi = testedMergeGate === 'green' && pr ? siblingCiOf([pr]) : 'green';
     const checkedMergeGate = combine(homeCi === 'red' ? 'red' : testedMergeGate);
     const mergeGate = checkedMergeGate === 'green' && homeCi === 'running' ? 'ci' : checkedMergeGate;
+    // S-BTN-380: the no-push fix is a self-loop. A fix arriving from
+    // elsewhere, or a fix reaching fixed, must still fence an old approval.
     const outsideVerdict = position?.station === 'reviewed'
-      && ['reviewed-by-hand', 'reconcile'].includes(position.path.findLast((s) => s.leg !== 'run-tests')?.leg ?? '')
+      && ['reviewed-by-hand', 'reconcile'].includes(position.path.findLast((s, i, path) => s.leg !== 'run-tests'
+        && !(s.leg === 'fix' && s.reached === 'reviewed' && path[i - 1]?.reached === 'reviewed'))?.leg ?? '')
       ? verdictsOf(fact).at(-1) : undefined;
     const input = {
       gate, mergeGate, siblingCi: ci, outsideVerdict, commits, answers, roundAnswers, url, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
@@ -1094,6 +1098,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
         || (position.station === 'pr-open' && (hasDraft || home.length > 1) && (gate === 'open' || gate === 'red'))
+        // S-BTN-230: reconciliation can queue a home gate for a sibling-only
+        // change. Once no draft needs clearing, sibling CI owns that gate.
+        || (position.station === 'pr-open' && queued === 'run-tests' && !home.length && open.length > 0
+          && !hasDraft && (placed.next_leg === 'review' || placed.next_leg === bounds.back))
         // S-BTN-439: a head this sync could not read says nothing about the content; keep the review.
         || (position.station === 'pr-open' && queued === 'review' && placed.next_leg === 'run-tests' && readableHead)
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))

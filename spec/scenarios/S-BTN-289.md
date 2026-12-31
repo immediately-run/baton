@@ -10,6 +10,8 @@ An alarm below threshold spends no model calls. A sustained idle pause, lack of 
 A manual investigation requiring two calls cannot start with only one available. Distinguish cooldown seconds, daily and rolling limits, unavailable inference and abstention. An older observer returning an unexplained refusal must not be reported as a known budget failure. No private error text reaches the dashboard.
 Compare the current merge tree with a verified red final gate. A preparation
 push with an unchanged tree or a missing object supplies no retry recommendation.
+An ancestor marker still counts when a descendant changes the candidate tree.
+An unrelated history is inconclusive. An older server receives no comparison.
 Owner holds remain in place even when the tree changed.
 The first full page counts queue time across pages by station and next leg.
 An overlapping hold and gate count once. A retry delay expires without a write.

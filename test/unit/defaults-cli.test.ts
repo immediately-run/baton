@@ -295,6 +295,45 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     if (keyDir) rmSync(keyDir, { recursive: true, force: true });
   });
 
+  it('S-BTN-289 / S-BTN-459: negotiate comparisons and refuse unsupported pressure returns before posting', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-mixed-sync-'));
+    execFileSync('git', ['-C', dir, 'remote', 'set-url', 'origin', 'https://github.com/o/home.git']);
+    const factsFile = join(keyDir, 'facts.json');
+    const head = 'a'.repeat(40);
+    const parent = 'b'.repeat(40);
+    writeFileSync(join(dir, 'tickets/one.mdx'), '---\nid: T-1\ntitle: One\n---\n');
+    writeFileSync(factsFile, JSON.stringify([{ number: 1, head: 'claude/T-1-work', headSha: head,
+      repository: 'o/home', sameRepository: true, state: 'open', pushedAt: 1, checks: [], reviews: [],
+      commits: [{ sha: head, at: 1, empty: true, parent,
+        message: `Baton-Tests: red\nBaton-Tested: ${parent}\nBaton-Tested-Tree: ${parent}\nBaton-Claim: c` }] }]));
+    commitAll(dir);
+    const { transport, seen } = recording();
+    const sync = (supported_features?: string[]) => syncMain({ root: dir, url: 'https://baton.test', factsFile,
+      token: 'test', log: () => {}, transport: async (req) => {
+        const answer = await transport(req);
+        if (new URL(req.url).pathname !== '/v1/sync/observation') return answer;
+        return Response.json({ sha: null, observation: 1, supported_features,
+          legs: [{ ticket: 'T-1', leg: 'run-tests', reached: 'reviewed', evidence: head, claim_nonce: 'c' }] });
+      } });
+    expect(await sync()).toBe(0);
+    const old = await seen.at(-1)!.json() as { tickets: { recovery: unknown }[] };
+    expect(old.tickets[0].recovery).toMatchObject({ head });
+    expect(old.tickets[0].recovery).not.toHaveProperty('candidate');
+    expect(await sync(['recovery-candidate'])).toBe(0);
+    expect(await seen.at(-1)!.json()).toMatchObject({ tickets: [{ recovery: { head, candidate: 'unknown' } }] });
+    const config = join(dir, '.baton/baton.json');
+    const settings = JSON.parse(readFileSync(config, 'utf8'));
+    settings.courses[0].flow = { legs: { fix: { pressure_returns: ['reviewed'] } } };
+    writeFileSync(config, JSON.stringify(settings));
+    commitAll(dir);
+    seen.length = 0;
+    await expect(sync()).rejects.toThrow('deploy a Baton server advertising pressure-returns');
+    expect(calls(seen)).not.toContain('POST /v1/sync/board');
+    expect(await sync(['pressure-returns'])).toBe(0);
+    expect(calls(seen)).toContain('POST /v1/sync/board');
+  });
+
   it('S-BTN-476: the sync course loader warns on a tied to_end without refusing the course', async () => {
     dir = mkdtempSync(join(tmpdir(), 'baton-to-end-'));
     gitInit(dir);
