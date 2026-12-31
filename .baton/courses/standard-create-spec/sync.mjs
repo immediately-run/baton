@@ -1427,10 +1427,11 @@ function stationsPr(ctx2) {
     const prepared = journal[phaseEnd];
     const prior = path[last]?.leg === "reviewed-by-hand" ? path.slice(0, last).findLast((s) => !["run-tests", "reviewed-by-hand"].includes(s.leg)) : void 0;
     const reapproved = position?.station === "reviewed" && prior?.leg === "fix" && prior.reached === "reviewed";
-    const expected = reapproved ? verdictsOf(fact).at(-1)?.headSha : prepared?.leg === "fix" && prepared.from === "reviewed" && prepared.reached === "reviewed" ? prepared.evidence : void 0;
+    const renewed = reapproved && recorded?.hand_review_ref ? verdictsOf(fact).find((v) => v.url === recorded.hand_review_ref) : void 0;
+    const expected = reapproved ? renewed?.headSha : prepared?.leg === "fix" && prepared.from === "reviewed" && prepared.reached === "reviewed" ? prepared.evidence : void 0;
     const retestChanged = (retest || reapproved) && (open.length !== 1 || !readableHead || !expected || contentHeads(pr.commits, counted.get(pr).filter((m) => mergeRuns.has(m.sha) && m.sha !== expected))(head) !== expected);
     const approval = retest ? path.slice(0, last).findLast((s) => s.leg !== "run-tests") : path[last];
-    const outsideVerdict = position?.station === "reviewed" && !retestChanged && ["reviewed-by-hand", "reconcile"].includes(approval?.leg ?? "") ? verdictsOf(fact).at(-1) : void 0;
+    const outsideVerdict = position?.station === "reviewed" && !retestChanged && ["reviewed-by-hand", "reconcile"].includes(approval?.leg ?? "") ? renewed ?? verdictsOf(fact).at(-1) : void 0;
     const input = {
       gate,
       mergeGate,

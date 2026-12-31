@@ -1082,14 +1082,16 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const prior = path[last]?.leg === 'reviewed-by-hand'
       ? path.slice(0, last).findLast((s) => !['run-tests', 'reviewed-by-hand'].includes(s.leg)) : undefined;
     const reapproved = position?.station === 'reviewed' && prior?.leg === 'fix' && prior.reached === 'reviewed';
-    const expected = reapproved ? verdictsOf(fact).at(-1)?.headSha
+    const renewed = reapproved && recorded?.hand_review_ref
+      ? verdictsOf(fact).find((v) => v.url === recorded.hand_review_ref) : undefined;
+    const expected = reapproved ? renewed?.headSha
       : prepared?.leg === 'fix' && prepared.from === 'reviewed' && prepared.reached === 'reviewed' ? prepared.evidence : undefined;
     const retestChanged = (retest || reapproved) && (open.length !== 1 || !readableHead || !expected
       || contentHeads(pr.commits!, counted.get(pr)!.filter((m) => mergeRuns.has(m.sha) && m.sha !== expected))(head) !== expected);
     const approval = retest ? path.slice(0, last).findLast((s) => s.leg !== 'run-tests') : path[last];
     const outsideVerdict = position?.station === 'reviewed' && !retestChanged
       && ['reviewed-by-hand', 'reconcile'].includes(approval?.leg ?? '')
-      ? verdictsOf(fact).at(-1) : undefined;
+      ? renewed ?? verdictsOf(fact).at(-1) : undefined;
     const input = {
       gate, mergeGate, siblingCi: ci, outsideVerdict, commits, answers, roundAnswers, url, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
       reviewRuns: recorded?.run_counts?.review, retestChanged,

@@ -33,7 +33,7 @@ const claim = shape({
   last_written_by: optional(shape({ pusher: text, pusher_id: optional(number), commit: text, at: number })),
   control: optional(shape({ required: bool, keys: strings, register_moved: optional(bool) })),
   previous_attempts: optional(array(shape({
-    arrivals_after: optional(strings),
+    arrivals_after: optional(array(shape({ leg: nonempty, ref: optional(nonempty) }))),
     claim_id: id, status: text, end_reason: nullable(text), detail: nullable(text), ended_at: nullable(number),
     legs: array(shape({ leg: nonempty, from: text, reached: nullable(text), outcome: text, run_id: optional(text), evidence: optional(text) })),
   }))),

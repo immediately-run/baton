@@ -138,13 +138,13 @@ function retestAvailable(ctx: LegCtx, tree: string) {
 /** S-BTN-380: after a no-push handoff only the prepared head and Baton's
  * own subsequent empty gate markers carry the approval. Check again in
  * the runner because the PR can move after sync offered the gate. */
-type ApprovedHead = () => Promise<string | undefined>;
+type ApprovedHead = (ref: string) => Promise<string | undefined>;
 async function changedRetestHead(ctx: LegCtx, head: string | undefined, branch?: string, approvedHead?: ApprovedHead) {
   if (ctx.station !== 'reviewed') return false;
   const gates = new Set<string>();
-  let reapproved = false;
+  let reapproved: { ref?: string } | undefined;
   for (const attempt of ctx.previous_attempts ?? []) {
-    if (attempt.arrivals_after?.includes('reviewed-by-hand')) reapproved = true;
+    reapproved ??= attempt.arrivals_after?.findLast((a) => a.leg === 'reviewed-by-hand');
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== 'finished') continue;
       if (leg.leg === 'run-tests' && leg.from === 'reviewed' && leg.reached === 'reviewed') {
@@ -152,7 +152,7 @@ async function changedRetestHead(ctx: LegCtx, head: string | undefined, branch?:
         continue;
       }
       if (leg.leg !== 'fix' || leg.from !== 'reviewed' || leg.reached !== 'reviewed') return false;
-      const approved = reapproved ? await approvedHead?.() : leg.evidence;
+      const approved = !reapproved ? leg.evidence : reapproved.ref && await approvedHead?.(reapproved.ref);
       if (!head || !approved) return true;
       // Another host may have pushed the markers since this checkout was made.
       if (branch && gates.has(head)) fetchPrHead(ctx.workdir, branch, head);
