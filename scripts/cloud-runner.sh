@@ -112,27 +112,37 @@ else die "neither $ROOT/cli/baton.mjs (a checkout) nor $ROOT/dist/baton.mjs (the
 fi
 
 # Drop the container's Git URL rewrites and global settings that leak into test fixtures.
-# Stage both configurations outside the cache so --check and failed preflights leave none behind.
 unset GIT_CONFIG_COUNT
 for name in "${!GIT_CONFIG_KEY_@}" "${!GIT_CONFIG_VALUE_@}"; do
   unset "$name"
 done
-DRAFT_DIR="$(mktemp -d)"
-DRAFT_DIR="$(absolute "$DRAFT_DIR")"
+HOME_DIR="$(absolute "$HOME_DIR")"
+[ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "home: $HOME_DIR is not a git checkout"
+# Keep staging out of the working tree even when TMPDIR points into it. Git resolves .git files
+# for linked worktrees too. --check and failed preflights remove the staging directory.
+GIT_DIR_PATH="$(GIT_CONFIG_GLOBAL=/dev/null git -C "$HOME_DIR" rev-parse --absolute-git-dir)" || die "home: git cannot read $HOME_DIR"
+DRAFT_DIR="$(mktemp -d "$GIT_DIR_PATH/baton-cloud.XXXXXXXXXX")"
 trap 'rm -rf "$DRAFT_DIR"' EXIT
 DRAFT_GIT_CONFIG="$DRAFT_DIR/gitconfig"
 : >"$DRAFT_GIT_CONFIG"
+if [ -n "${GIT_CONFIG_GLOBAL:-}" ]; then
+  export GIT_CONFIG_GLOBAL="$(absolute "$GIT_CONFIG_GLOBAL")"
+fi
+# Unlike --global, a normal config read visits both global files in precedence order. Read in
+# the checkout for conditional includes, and keep only the last global value for each key.
 for key in user.name user.email; do
-  if value="$(git config --global --includes --get "$key")"; then
-    git config --file "$DRAFT_GIT_CONFIG" "$key" "$value" || die "could not write this run's gitconfig"
+  found=0
+  while IFS= read -r -d '' scope && IFS= read -r -d '' value; do
+    if [ "$scope" = global ]; then identity="$value"; found=1; fi
+  done < <(env -u GIT_CONFIG git -C "$HOME_DIR" config --includes --show-scope --null --get-all "$key")
+  if [ "$found" = 1 ]; then
+    git config --file "$DRAFT_GIT_CONFIG" -- "$key" "$identity" || die "could not write this run's gitconfig"
   fi
 done
 export GIT_CONFIG_GLOBAL="$DRAFT_GIT_CONFIG"
 
 # The home checkout: a clean clone of the registered repository — legs run in its working tree
 # (R-BTN-131), so uncommitted changes are the next leg's to trip over.
-HOME_DIR="$(absolute "$HOME_DIR")"
-[ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "home: $HOME_DIR is not a git checkout"
 STATUS="$(git -C "$HOME_DIR" status --porcelain 2>&1)" || die "home: git cannot read $HOME_DIR ($STATUS)"
 [ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first"
 ORIGIN="$(git -C "$HOME_DIR" remote get-url origin 2>/dev/null)" || die "home: $HOME_DIR has no origin remote — a cloud runner works a clone of the registered repository"

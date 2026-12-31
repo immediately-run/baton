@@ -67,7 +67,7 @@ function run(w: ReturnType<typeof world>, args: string[], env: Record<string, st
     if (value === undefined) delete base[name];
     else base[name] = value;
   }
-  return spawnSync('bash', [SCRIPT, '--home', w.checkout, ...args], { encoding: 'utf8', env: base, timeout: timeoutMs });
+  return spawnSync('bash', [SCRIPT, '--home', w.checkout, ...args], { cwd: w.dir, encoding: 'utf8', env: base, timeout: timeoutMs });
 }
 
 describe('the cloud runner script (B-115)', () => {
@@ -366,11 +366,37 @@ exec sleep 600` });
     } finally { w.cleanup(); }
   });
 
-  it('S-BTN-475: keeps a host test bound and prints the clean settings without leaving files in --check', () => {
+  it('S-BTN-475: combines both global Git files in order without copying checkout identity', () => {
+    const w = world({ node: 'git config --global --list >"$HOME/checked-gitconfig"' });
+    try {
+      const xdg = join(w.dir, 'xdg');
+      mkdirSync(join(xdg, 'git'), { recursive: true });
+      writeFileSync(join(xdg, 'git/config'), '[user]\nname = XDG name\nemail = xdg@test\n');
+      writeFileSync(join(w.home, '.gitconfig'), '[user]\nname = Home name\n[commit]\ngpgsign = true\n');
+      const out = run(w, ['--check'], { XDG_CONFIG_HOME: xdg });
+      expect(out.status, out.stderr).toBe(0);
+      expect(readFileSync(join(w.home, 'checked-gitconfig'), 'utf8')).toBe('user.name=Home name\nuser.email=xdg@test\n');
+    } finally { w.cleanup(); }
+  });
+
+  it('S-BTN-475: resolves conditional includes in --home from an explicit global config', () => {
+    const w = world({ node: 'git config --global --list >"$HOME/checked-gitconfig"' });
+    try {
+      writeFileSync(join(w.home, '.gitconfig'), '[user]\nname = Default name\n');
+      writeFileSync(join(w.dir, 'custom.gitconfig'), '[includeIf "gitdir:~/checkout/.git"]\npath = identity.gitconfig\n');
+      writeFileSync(join(w.dir, 'identity.gitconfig'), '[user]\nemail = included@test\n');
+      // The launcher starts in w.dir, not in w.checkout; relative overrides start there too.
+      const out = run(w, ['--check'], { GIT_CONFIG_GLOBAL: 'custom.gitconfig' });
+      expect(out.status, out.stderr).toBe(0);
+      expect(readFileSync(join(w.home, 'checked-gitconfig'), 'utf8')).toBe('user.email=included@test\n');
+    } finally { w.cleanup(); }
+  });
+
+  it('S-BTN-475: keeps a host test bound and leaves no files even if TMPDIR is the checkout', () => {
     const w = world({ node: '[ "$2" = doctor ] && [ "$BATON_RUN_TESTS_TIMEOUT_S" = 5400 ] && [ -f "$GIT_CONFIG_GLOBAL" ]' });
     try {
       const before = readdirSync(w.dir, { recursive: true }).sort();
-      const out = run(w, ['--check'], { TMPDIR: w.dir, BATON_RUN_TESTS_TIMEOUT_S: '5400' });
+      const out = run(w, ['--check'], { TMPDIR: w.checkout, BATON_RUN_TESTS_TIMEOUT_S: '5400' });
       expect(out.status, out.stderr).toBe(0);
       expect(out.stdout).toContain('BATON_RUN_TESTS_TIMEOUT_S=5400');
       expect(out.stdout).toContain('--disable-warning=UNDICI-EHPA');
