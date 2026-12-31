@@ -479,8 +479,9 @@ history row. R-BTN-122 governs a repeated host-side end.
   particular activity kind.
   - The claim response for a ticket with earlier ended claims carries `previous_attempts`,
     newest first, each `{claim_id, status, end_reason, detail, ended_at, ended_at_sha?, resume, legs, arrivals_after?}`,
-    `arrivals_after` listing in order any outside arrival legs between that attempt and
-    the next claim on the recorded path. They do not count as runs by the claimant.
+    `arrivals_after` listing in order any outside arrivals `{leg, ref?}` between that
+    attempt and the next claim on the recorded path. They do not count as runs by
+    the claimant. Match the exact recorded reference when checking a hand verdict.
     `legs` naming each run's `run_id` (R-BTN-63) and, for a run that finished or gave up with
     one, the `evidence` its advance or end passed. The proposed `BATON_RESUME` data file is not
     built (R-BTN-144). The claim response and leg context also carry `person_answer` when the

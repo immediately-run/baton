@@ -1070,6 +1070,9 @@ It is not among the shipped courses.
     unreadable prior evidence grants no retry. A repeated no-push fix is blocked.
     Preserve approval only on the prepared head and its subsequent recorded
     empty gate markers. A content push after the handoff requires a new review.
+    For a new hand approval after the handoff, check the exact recorded
+    arrival reference and its reviewed head. A later unrecorded verdict
+    cannot substitute for that review.
     The merge stub
     refuses a home PR without a recorded green pre-merge gate on its live head and default
     branch; a push seen after its empty evidence marker invalidates the gate. The stub
