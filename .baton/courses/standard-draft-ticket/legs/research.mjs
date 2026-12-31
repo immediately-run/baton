@@ -7328,6 +7328,11 @@ async function mappedHomePr(ask, run2) {
     oid: pr.headRefOid,
     base: pr.baseRefName,
     defaultBranch: forge.defaultBranch,
+    approvedHead: async () => {
+      const conversation = await forge.reviewConversation?.(pr.number, []);
+      const latest = conversation?.verdicts.sort((a, b) => a.submittedAt - b.submittedAt).at(-1);
+      return latest && verdictOf(latest) === "approve" ? latest.headSha : void 0;
+    },
     headChecks: forge.headChecks,
     comment: (body) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
@@ -8584,34 +8589,36 @@ function retestAvailable(ctx2, tree) {
   }
   return true;
 }
-function changedRetestHead(ctx2, head, branch) {
+async function changedRetestHead(ctx2, head, branch, approvedHead) {
   if (ctx2.station !== "reviewed") return false;
   const gates = /* @__PURE__ */ new Set();
+  let reapproved = false;
   for (const attempt of ctx2.previous_attempts ?? []) {
-    if (attempt.arrivals_after?.includes("reviewed-by-hand")) return false;
+    if (attempt.arrivals_after?.includes("reviewed-by-hand")) reapproved = true;
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "run-tests" && leg.from === "reviewed" && leg.reached === "reviewed") {
-        if (leg.evidence) gates.add(leg.evidence);
+        if (!reapproved && leg.evidence) gates.add(leg.evidence);
         continue;
       }
       if (leg.leg !== "fix" || leg.from !== "reviewed" || leg.reached !== "reviewed") return false;
-      if (!head || !leg.evidence) return true;
+      const approved = reapproved ? await approvedHead?.() : leg.evidence;
+      if (!head || !approved) return true;
       if (branch && gates.has(head)) fetchPrHead(ctx2.workdir, branch, head);
-      while (head !== leg.evidence && gates.delete(head)) {
+      while (head !== approved && gates.delete(head)) {
         const [commit] = commitsOf((args) => gitAt(ctx2.workdir, args), ["-1", head]);
         const marker = commit && markerOf(commit);
         if (!marker) return true;
         head = marker.tested;
       }
-      return head !== leg.evidence;
+      return head !== approved;
     }
   }
   return false;
 }
-function requireGreenGate(ctx2, branch, oid2) {
+async function requireGreenGate(ctx2, branch, oid2, approvedHead) {
   const head = fetchPrHead(ctx2.workdir, branch, oid2);
-  if (changedRetestHead(ctx2, head)) {
+  if (await changedRetestHead(ctx2, head, void 0, approvedHead)) {
     throw new LegError("error.transient", "refusing to merge: the PR changed after the no-push fix; review the new head");
   }
   const run2 = recordedGate(ctx2);
@@ -9080,14 +9087,14 @@ The home pre-merge gate passed, but the forge's CI on ${head} failed. Read the f
       }
       const heads = matchingHeads(ctx2, entry2);
       if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-      if (heads.length) requireGreenGate(ctx2, branchOf(heads[0]), heads[0].split("	")[0]);
+      if (heads.length) await requireGreenGate(ctx2, branchOf(heads[0]), heads[0].split("	")[0]);
     }
     if (selected) {
       const baseBranch = ticketsBranch(ctx2.workdir, defaultBranch(ctx2));
       if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
         throw new LegError("error.blocked", "refusing to merge: the home PR does not target the default branch");
       }
-      const gate = requireGreenGate(ctx2, selected.branch, selected.oid);
+      const gate = await requireGreenGate(ctx2, selected.branch, selected.oid, selected.approvedHead);
       homeLanding = { branch: selected.branch, baseBranch, gate };
       text = `${text ?? ""}
 
@@ -9651,7 +9658,7 @@ async function runTests(ctx2, course, leg, shipped) {
     }
     return { reached: station, next: "decide", suspend: true, outputs: [gateQuestionOutput(`${course}/${leg}`, value)] };
   }
-  if (changedRetestHead(ctx2, selected?.oid, selected?.branch)) {
+  if (await changedRetestHead(ctx2, selected?.oid, selected?.branch, selected && "approvedHead" in selected ? selected.approvedHead : void 0)) {
     return {
       reached: station,
       next: "review",
