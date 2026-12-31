@@ -1305,3 +1305,21 @@ ready implementations while vltava2 was idle. All ten required `human-operator`.
 Neither HQ runner had it. Two held PRs had green tests against an earlier base.
 We left their holds in place and tested [station limits](https://github.com/immediately-run/hq/pull/547)
 separately. Opening intake alone would give those runners no work.
+
+## 2026-12-31 — A Stop can take two steps to show up on the board
+
+**Verify delivery and claim release separately before lifting a temporary hold.**
+The direct Stop for [HQ claim 5480](https://github.com/immediately-run/hq/pull/546)
+received an Access redirect. The authorized `ticket hold --stop-holder` bound
+the release to that claim. Bering logged receipt at 07:25:48 UTC. Baton
+recorded `released:owner-stop` at 07:27:15. The runner retained both cleanup
+records and took another claim five seconds later. I lifted only the temporary
+hold after verifying its timestamp and the next leg.
+
+## 2026-12-31 — A long request for help turns into a retry question
+
+**Keep the text after `need person:` to 128 characters or fewer.** On
+[R3-803](https://github.com/immediately-run/hq/pull/546), the request combined
+the study decisions and participant responses. The validator rejected the
+line and Baton held the ticket for `contract-output` (2808). The shorter
+workflow request on R3-1402 registered as a person need (2806).
