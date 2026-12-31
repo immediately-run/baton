@@ -47,6 +47,7 @@ export function OfferRunnerPicker({ base, value, onChange }: { base: string; val
 /** Each state word's shape and tone: the state reads without its colour. A word this table
  *  does not hold is drawn as its text beside the plain mark. */
 export const STATE_MARKS: Record<string, { glyph: string; tone: Tone }> = {
+  external: { glyph: '↗', tone: 'mut' },
   unconfirmed: { glyph: '◆', tone: 'warn' },
   running: { glyph: '●', tone: 'ok' },
   'waiting-person': { glyph: '?', tone: 'warn' },
@@ -66,7 +67,7 @@ export function StateMark({ state }: { state: unknown }) {
 }
 
 /** A runner by its names, linking its page (the runners slice's screen). */
-export function RunnerLink({ runner, repository }: { runner: Partial<RunnerName> & { runner_id?: unknown }; repository: string }) {
+export function RunnerLink({ runner, repository }: { runner: Partial<Omit<RunnerName, 'runner_id'>> & { runner_id?: unknown }; repository: string }) {
   const to = typeof runner.runner_id === 'number' ? pathOrNull('repository/runners/{runner}', { repository, runner: String(runner.runner_id) }) : null;
   const label = (
     <>
@@ -164,6 +165,9 @@ export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unk
 export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail' | 'eligible_runners'>, repository: string, linkToQueueHealth = true): ReactNode | null {
   const d = row.detail ?? {};
   switch (row.state) {
+    case 'external':
+      if (d.handover_pending) return <>Moving outside the factory. Wait for the holder and any pending fence to clear before starting work.</>;
+      return <>Managed outside the factory{str(d.source_status) && d.source_status !== 'orchestrator' ? <> · <Text value={d.source_status} /></> : null}. Runners cannot claim this ticket.</>;
     case 'held':
       return <>Held by <Text value={d.set_by ?? 'an operator'} />{str(d.reason) ? <>: <Text value={d.reason} /></> : null}{num(d.since) !== null ? <> · <RelTime at={d.since} /></> : null}</>;
     case 'blocked': {

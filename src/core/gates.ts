@@ -47,6 +47,7 @@ export interface GateSession {
 
 /** What is asked for: the ticket's filter fields (R-BTN-33). */
 export interface GateTicket {
+  external?: boolean;
   repository: string;
   course: string;
   /** The clause's names, null with none (rule 4). */
@@ -138,10 +139,10 @@ export const GATE_CODES = {
   11: 'capacity-full',
 } as const;
 
-export const EXTRA_GATE_CODES = ['blocked', 'held', 'sessions', 'chain', 'isolation', 'person', 'runner-protocol', 'leg-full', 'station-pressure', 'awaiting-sync'] as const;
+export const EXTRA_GATE_CODES = ['blocked', 'held', 'externally-managed', 'sessions', 'chain', 'isolation', 'person', 'runner-protocol', 'leg-full', 'station-pressure', 'awaiting-sync'] as const;
 
 // The furthest gate reached wins. The snapshot clause is checked last by gatesFor.
-export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', 'sessions', GATE_CODES[7],
+export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', 'externally-managed', 'sessions', GATE_CODES[7],
   GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], 'runner-protocol', GATE_CODES[10], GATE_CODES[11], 'leg-full', 'station-pressure', 'awaiting-sync'];
 
 function refuse(rule: GateRule, code: GateCode = typeof rule === 'number' ? GATE_CODES[rule] : rule,
@@ -173,6 +174,7 @@ export function meetsCourseFloor(version?: number | null, floor?: number | null)
  * Rule 11 (R-BTN-178) holds at both: the seats other claims hold, never the asking one's own.
  */
 export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTicket, leg: GateLeg, phase: Phase, facts: GateContext): GateVerdict {
+  if (ticket.external) return refuse(3, 'externally-managed');
   const session = asker && 'session' in asker ? asker : null;
   const runner = session ? null : asker as GateRunner | null;
   // Rule 1's blocks (R-BTN-75, R-BTN-78): an open dependency refuses a claim; an open decision on

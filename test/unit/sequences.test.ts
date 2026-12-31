@@ -4,7 +4,7 @@
 // — the fallback that says itself (no key, no answer, --offline), `new`'s PR-first landing with
 // the forge asked through `gh`, `--direct`'s protected-refusal fallback, and R-BTN-190's reserved
 // namespace `baton-ticket/*` no `branch_pattern` may match.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -182,6 +182,22 @@ describe('baton tickets next: Baton first, the scan the fallback that says itsel
 });
 
 describe('baton tickets next --coordinator: Dibber\'s coordinator command (B-326, R-BTN-199)', () => {
+  it('S-BTN-234 refuses an old or inconsistent server answer without printing any id', async () => {
+    const root = repo({ 'tickets/B-3.mdx': ticket('B-3') });
+    const out: string[] = [];
+    const args = ['ticket-B', '--coordinator', '-i', keyFile()];
+    const valid = { kind: 'ticket-b', execution: 'external', id: 'B-4', number: 4 };
+    vi.stubEnv('DIBBER_EXECUTION', 'external');
+    vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', '2');
+    try {
+      for (const response of [{ kind: 'ticket-b', number: 4 }, { ...valid, id: 'b-4' }, { ...valid, number: 5 }, { ...valid, kind: 'rule' }]) {
+        await expect(nextMain(args, { root, log: line => out.push(line), fetchImpl: async () => Response.json(response) }))
+          .rejects.toThrow('did not confirm');
+      }
+      expect(out).toEqual([]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('prints the whole ticket id alone, the last line Dibber takes as it is (B-512)', async () => {
     const dir = repo({ 'tickets/B-3.mdx': ticket('B-3') });
     const baton = await standIn();

@@ -22,6 +22,9 @@ export const LEGACY_REAP_MS = 7 * 24 * 3_600_000;
  */
 export function importLegacyClaim(sql: Store, now: number,
   o: { item: string; preferred: string | null; nonce: string; claimedAt: number; sha: string; requestId: string; detail?: Record<string, unknown> }) {
+  if (sql.exec('SELECT 1 FROM external_tickets WHERE ticket_id = ?', o.item).toArray().length) {
+    throw new BatonError('conflict', `${o.item} is externally managed`);
+  }
   const taken = (name: string) => sql.exec(`SELECT 1 FROM runners WHERE hostname = 'legacy' AND session_name = ?`, name).toArray().length > 0;
   sql.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('legacy', 'legacy', '[]', 'legacy') ON CONFLICT (id) DO NOTHING`);
   const session = o.preferred && SESSION_NAME.test(o.preferred) && !taken(o.preferred) ? o.preferred
@@ -97,7 +100,8 @@ export class Cutover {
    *  active claim reaped at the note's date plus 7 days. */
   private importLegacy(repo: string, sha: string, now: number): string[] {
     const items = this.rows<{ id: string; since: string | null; holder: string | null }>(
-      `SELECT id, since, holder FROM tickets w WHERE repository_id = ? AND status = 'in-progress'
+       `SELECT id, since, holder FROM tickets w WHERE repository_id = ? AND status = 'in-progress'
+        AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = w.id)
        AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = w.id AND c.status = 'active') ORDER BY id`, repo);
     const out: string[] = [];
     for (const it of items) {
@@ -121,6 +125,7 @@ export class Cutover {
     const item = (body as { ticket_id?: unknown } | null)?.ticket_id;
     if (typeof item !== 'string' || !TICKET_ID.test(item)) throw new BatonError('invalid-params', 'ticket_id: must be a ticket id, <repository>:<id>');
     authorize?.(repositoryOf(item));
+    this.checkExecution(item);
     if (this.cutoverAt(repositoryOf(item)) == null) throw new BatonError('not-cut-over', 'adoption follows the cutover import');
     const c = this.rows<{ id: number; nonce: string; session_name: string }>(
       `SELECT c.id, c.nonce, w.session_name FROM claims c JOIN runners w ON w.id = c.runner_id
@@ -139,10 +144,17 @@ export class Cutover {
     return { claim_id: c.id, nonce: c.nonce, pending: true };
   }
 
+  private checkExecution(item: string) {
+    if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', item).length) {
+      throw new BatonError('not-eligible', `${item} is externally managed`, { rule_code: 'externally-managed' });
+    }
+  }
+
   /** `POST /v1/ui/adoptions/{item}/confirm`: the owner moves the legacy claim to the session
    *  that asked, refused if that session already holds another item. */
   confirmAdoption(owner: string, item: string, body: unknown) {
     checkConfirm(body);
+    this.checkExecution(item);
     const a = this.rows<{ claim_id: number; runner_id: number }>('SELECT claim_id, runner_id FROM adoptions WHERE ticket_id = ?', item)[0];
     if (!a) throw new BatonError('not-found', 'no adoption request for that item');
     // (A legacy claim that ends deletes its request in Claims.finish, so it is never stale here.)
