@@ -3,7 +3,7 @@ import { COOPERATIVE } from '../../src/core/policy';
 import { mappedCoverageScope, readMappedCoverage } from '../../src/defaults/pr-coverage';
 import { compareCoverage, COVERAGE_TYPE, type CoverageObservation } from '../../src/shared/coverage';
 import { githubFake } from '../githubFake';
-import { cutover, Git, keyCall, rows, setAdminKeys, setClock, SSH_KEYS } from '../helpers';
+import { Git, keyCall, rows, setAdminKeys, setClock, SSH_KEYS, syncToken } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 it('S-BTN-309 admits only bounded, current coverage for the exact ticket scope', async () => {
@@ -13,18 +13,21 @@ it('S-BTN-309 admits only bounded, current coverage for the exact ticket scope',
   const admin = await makeKey('ssh-ed25519', 'admin');
   const service = SSH_KEYS['vm-ed'];
   await setAdminKeys(admin);
-  expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
-  await cutover();
-  const home = 'immediately-run/docs';
-  const sibling = 'immediately-run/library';
-  const ask = { ticket: { id: 'docs:T-1' }, repositories: [sibling],
+  expect(await keyCall(admin, '/v1/admin/repositories', { id: 'baton', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
+  const home = 'immediately-run/baton';
+  const sibling = 'acme/library';
+  expect(await keyCall(owner, '/v1/owner/baton/settings', {
+    code_repos: [{ path: sibling, forge: 'github', host: 'github.com', repo_id: '7001', owner_id: '31' }],
+  }, 'PUT')).toMatchObject({ status: 200 });
+  const ask = { ticket: { id: 'baton:T-1' }, repositories: [sibling],
     forge_home: { path: home, forge: 'github' as const, webBase: `https://github.com/${home}` } };
-  const git = new Git().add('T-1', { repos: [sibling] });
+  const token = await syncToken({ repository: home, job_workflow_ref: `${home}/.github/workflows/baton-sync.yml@refs/heads/main` });
+  const git = new Git(token).add('T-1', { repos: [sibling] });
   expect(await git.post()).toMatchObject({ status: 200 });
-  const policy = (base_version: number, sources: string[]) => keyCall(owner, '/v1/owner/docs/policy', { base_version,
+  const policy = (base_version: number, sources: string[]) => keyCall(owner, '/v1/owner/baton/policy', { base_version,
     policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, ...(sources.length ? { [COVERAGE_TYPE]: sources } : {}) } } }, 'PUT');
   const scope = mappedCoverageScope(ask);
-  const path = '/v1/repositories/docs/attestations';
+  const path = '/v1/repositories/baton/attestations';
   const read = `${path}?type=${COVERAGE_TYPE}&live=1&subject=T-1&mapping_revision=${scope.mapping_revision}`;
   const get = async () => {
     const r = await keyCall(owner, read);

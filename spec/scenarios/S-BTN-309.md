@@ -12,7 +12,6 @@ with the same branch name does not count unless explicitly mapped. A fresh readi
 facts matches. A changed mapping, unread page, disagreement between admitted readers, expiry or
 loss of writer admission leaves no current coverage. The preview read neither posts evidence nor
 moves the ticket, and only bounded summaries, never PR lists, are posted and returned (B-692).
-
 An externally reserved id is visible as a ticket from its first sync but absent from offers and queues. Named claims, session claims and advances fail. Evidence waits without a reconcile run. A fact can still close the ticket and unblock a dependent. Source edits in either direction and lifting a hold cannot change execution. Confirmed takeover requests release and waits for the holder and any fence. An authorized return takes effect without a sync, subject to all ordinary gates. Replaying a return cannot clear a later reservation.
 Takeover before a pending wake removes only that ticket from the message and dispatch.
 An exhausted leg first observed during external execution prompts for a restart on return.
