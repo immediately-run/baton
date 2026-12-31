@@ -864,8 +864,7 @@ function queuedLegs(core: Pick<BatonCore, 'sql'>, r: string): Map<string, string
  *  need failing the resource rule or naming an unregistered resource, a decision with a reserved
  *  id or a url outside the ticket's repositories (R-BTN-76). */
 function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress' | 'conditions'>, r: string, stations: Map<string, PostedStation>, upserted: string[], legsBefore: Map<string, string | null>, removed = false, registryPosted = false): string[] {
-  const live = core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((x) => x.local_id);
-  const { changed, dropped } = core.blocks.posted(r, stations, live);
+  const { changed, dropped } = core.blocks.posted(r, stations);
   // A closed `baton:stalled`, the recount and the post's own rows are evaluated once, after all
   // three (R-BTN-75; B-49).
   core.blocks.batch(() => {

@@ -15,7 +15,7 @@ import type { Store } from './ports';
  *  `fact-arrival`, `arrival-unapplied` and the person leg's question rows by B-7 (R-BTN-39,
  *  R-BTN-116). */
 export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'position-confirmed', 'git-moved',
-  're-routed', 'blocked', 'unblocked', 'decision-opened', 'decision-answered', 'inputs', 'outputs', 'discrepancy', 'spawned',
+  're-routed', 'blocked', 'unblocked', 'decision-opened', 'decision-answered', 'decision-withdrawn', 'inputs', 'outputs', 'discrepancy', 'spawned',
   'fact-arrival', 'arrival-unapplied', 'question-posted', 'question-answered', 'question-expired', 'condition', 'claimed', 'reconcile-queued'] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 

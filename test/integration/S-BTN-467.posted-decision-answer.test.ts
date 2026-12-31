@@ -5,28 +5,38 @@
 //      the record names the administrator, not an owner;
 //   3. any other option is refused `forbidden` and changes nothing; an owner key still takes it;
 //   4. an unknown ticket, decision, option or field is refused; a key cannot call the route.
+//   5. an omitted decision survives an unchanged owner wait; an unanswered closure is withdrawn.
 // Runs on both hosts.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { keyCall, placed, rows } from '../helpers';
 import { fixture, postSession, readAs, readSession, REVIEWED, type Fixture, type Json } from '../lib/needsYouFixture';
+import { makeKey } from '../lib/sshKeys';
 
 const ROUNDS = {
-  id: 'review-rounds-3', asks: 'owner', question: '3 failed reviews — manual review or start a 4th round?',
+  id: 'review-rounds-3', leg: 'adjudicate', asks: 'owner', question: '3 failed reviews — manual review or start a 4th round?',
   options: [{ id: 'merge' }, { id: 'later', hold: 'parked' }, { id: 'round', grants: { leg: 'review', runs: 1 } }],
 };
 const ROUTE = '/v1/ui/tickets/docs%3AD/decisions/review-rounds-3/answer';
 
 let f: Fixture;
+const waiting = placed('reviewed', REVIEWED, [['adjudicate', 'waiting', 'owner']], { decisions: [ROUNDS] });
 
 beforeEach(async () => {
   f = await fixture();
-  f.git.add('D', {}, placed('reviewed', REVIEWED, [['merge', 'ready']], { decisions: [ROUNDS] }));
-  expect((await f.git.post()).status).toBe(200);
+  f.git.add('D', {}, waiting);
+  expect((await f.git.postWithHistory(['D'])).status).toBe(200);
 });
 
 const needsYou = async (): Promise<Json[]> => (await readSession(f.cookie, '/v1/repositories/docs/needs-you')).json.decisions;
 const ticket = async (): Promise<Json> => (await readSession(f.cookie, '/v1/repositories/docs/tickets/D')).json;
 const answers = () => rows<Json>('SELECT decision_id, answer, answered_by FROM decision_answers');
+const closures = async () => {
+  const { json } = await readSession(f.cookie, '/v1/repositories/docs/tickets/D/history');
+  return json.rows.filter((r: Json) => ['decision-answered', 'decision-withdrawn'].includes(r.kind))
+    .map(({ kind, detail }: Json) => ({ kind, detail }));
+};
+const notices = () => rows<Json>(`SELECT state FROM notices WHERE ticket_id = 'docs:D' AND kind = 'decision' AND ref = ?`, ROUNDS.id);
+const grant = () => rows<Json>(`SELECT runs_json FROM ticket_overrides WHERE ticket_id = 'docs:D'`);
 const can = (d: Json) => Object.fromEntries(d.options.map((o: Json) => [o.id, o.answerable]));
 
 describe('S-BTN-467 a posted decision is answered from the dashboard', () => {
@@ -50,11 +60,58 @@ describe('S-BTN-467 a posted decision is answered from the dashboard', () => {
     const [row] = await answers();
     expect(row).toMatchObject({ decision_id: ROUNDS.id, answer: 'round' });
     expect(row.answered_by).toMatch(/^admin:SHA256:/);
-    expect(await rows<Json>(`SELECT runs_json FROM ticket_overrides WHERE ticket_id = 'docs:D'`)).toEqual([{ runs_json: '{"review":1}' }]);
+    expect(await grant()).toEqual([{ runs_json: '{"review":1}' }]);
     expect((await postSession(f.cookie, ROUTE, { answer: 'round' })).json.code).toBe('not-found');
     expect((await f.git.post()).status).toBe(200);
     expect(await needsYou()).toEqual([]);
     expect((await ticket()).decisions).toEqual([]);
+    expect(await closures()).toEqual([{ kind: 'decision-answered', detail: { decision: ROUNDS.id } }]);
+  });
+
+  it.each([
+    ['the same station with another leg', placed('reviewed', REVIEWED, [['fix', 'ready']])],
+    ['another station', placed('pr-open', [REVIEWED[0]], [['review', 'ready']])],
+  ])('keeps the queued owner decision when the next post hints at %s', async (_hint, placement) => {
+    const [opened] = await needsYou();
+    f.git.place('D', placement);
+    expect((await f.git.post()).status).toBe(200);
+    expect((await ticket()).position).toMatchObject({ station: 'reviewed', next_leg: 'adjudicate' });
+    expect(await rows(`SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:D' AND leg = 'adjudicate'`))
+      .toEqual([{ state: 'waiting', waiting_on: 'owner' }]);
+    expect(await needsYou()).toEqual([opened]);
+    expect(await closures()).toEqual([]);
+    expect((await keyCall(f.owner, '/v1/owner/docs/tickets/D/resolve', { decision: ROUNDS.id, answer: 'round' })).status).toBe(200);
+    expect(await grant()).toEqual([{ runs_json: '{"review":1}' }]);
+    expect(await needsYou()).toEqual([]);
+    expect(await closures()).toEqual([{ kind: 'decision-answered', detail: { decision: ROUNDS.id } }]);
+  });
+
+  it('withdraws a dropped decision and closes its queued notice when the owner wait ends', async () => {
+    const courier = await makeKey('ssh-ed25519', 'docs-courier');
+    expect((await keyCall(f.owner, '/v1/owner/docs/couriers', { public_key: courier.publicKey, asks: ['owner'] })).status).toBe(200);
+    expect(await notices()).toEqual([{ state: 'queued' }]);
+    f.git.place('D', placed('reviewed', REVIEWED, [['adjudicate', 'ready']]));
+    expect((await f.git.post()).status).toBe(200);
+    expect(await needsYou()).toEqual([]);
+    expect(await closures()).toEqual([{ kind: 'decision-withdrawn', detail: { decision: ROUNDS.id } }]);
+    expect(await answers()).toEqual([]);
+    expect(await notices()).toEqual([{ state: 'closed' }]);
+  });
+
+  it('withdraws a decision replaced by another for the same waiting leg', async () => {
+    const replacement = { ...ROUNDS, id: 'review-rounds-4' };
+    f.git.place('D', { ...waiting, decisions: [replacement] });
+    expect((await f.git.post()).status).toBe(200);
+    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: replacement.id })]);
+    expect(await closures()).toEqual([{ kind: 'decision-withdrawn', detail: { decision: ROUNDS.id } }]);
+    expect(await answers()).toEqual([]);
+  });
+
+  it('withdraws the open decision when the ticket closes', async () => {
+    expect((await f.git.close('D', 'withdrawn').post()).status).toBe(200);
+    expect(await needsYou()).toEqual([]);
+    expect(await closures()).toEqual([{ kind: 'decision-withdrawn', detail: { decision: ROUNDS.id } }]);
+    expect(await answers()).toEqual([]);
   });
 
   it('holds the ticket with an option that holds', async () => {
