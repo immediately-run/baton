@@ -1,0 +1,14 @@
+---
+title: B-691 review round 1
+description: Findings and disposition for the first review of hold-answer previews.
+---
+
+Reviewed [Baton #1108](https://github.com/immediately-run/baton/pull/1108) at `5e86109a5dcd50832be3ac3e95a67c660e711d2c`.
+The [round's verdict](https://github.com/immediately-run/baton/pull/1108#pullrequestreview-6544695442)
+was changes: two blocking findings and one should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: excluded prerequisite targets are misreported](https://github.com/immediately-run/baton/pull/1108#discussion_r5085674437) | Fixed. The preview shares the selection rule, uses the indexed gate answer, and does not witness a target the selector excluded. S-BTN-309 covers the wrong course and a skipped withdrawal. |
+| [Blocking: projected offers ignore runner-fault backoff](https://github.com/immediately-run/baton/pull/1108#discussion_r5085674446) | Fixed. The preview checks the same runner pause as ordinary admission. S-BTN-309 compares preview, recommendation and claim just before expiry and at equality. |
+| [Should-fix: pending work can restore a retry deadline after the lift](https://github.com/immediately-run/baton/pull/1108#discussion_r5085674452) | No behavior change. The ordinary lift logs an unconditional retry-history cutoff before pending work; queue, restore and arrival replay cannot reapply an earlier retry deadline. |

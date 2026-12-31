@@ -486,6 +486,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       retry decision stays open until the leg succeeds, the ticket closes (R-BTN-12), or an owner
       answers it. A counted failure of that retry holds immediately and cannot time out again.
       An owner's `park` ends the decision and keeps or sets a hold; `retry` restarts the normal policy.
+      The hold preview (R-BTN-203) reports the ordinary alarm's earliest eligible action
+      separately, using the current delay, the failed leg across renumbering and the surviving
+      allowance. The report neither guards nor restrains the alarm.
   - **Runner faults (S-BTN-336).** The arena's `runner_faults` owner setting (R-BTN-66)
     is `{tickets, window_s}` (2 to 100 distinct tickets, 1 to 86400 seconds); `null` or no
     setting uses 3 tickets in 900 seconds. Each retryable `released:cannot-finish:*` end

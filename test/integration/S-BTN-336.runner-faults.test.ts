@@ -136,6 +136,9 @@ it('S-BTN-336 refunds an attributed failure of the timed retry without granting 
   const decisions = () => rows("SELECT 1 FROM conditions WHERE ticket_id = 'docs:FAULT-0' AND outcome = 'open' AND type = 'baton.retries'");
   expect(await state()).toEqual([{ hold: 0, timed: 1 }]);
   expect(await decisions()).toHaveLength(1);
+  const [{ id: condition_id }] = await rows<{ id: number }>("SELECT id FROM conditions WHERE ticket_id = 'docs:FAULT-0' AND type = 'baton.retries' AND outcome = 'open'");
+  expect(await withCore(core => core.previewHold('docs:FAULT-0', { condition_id, restart: 'retry' }, { read: ['docs'], answer: ['docs'] })))
+    .toMatchObject({ timer: { state: 'spent', due: false, restrains_alarm: false } });
   expect((await git.refresh()).status).toBe(200);
   await b.fail((await take(b, 0))[0]);
   await setClock(start + 4 * minute);

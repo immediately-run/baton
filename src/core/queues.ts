@@ -38,6 +38,7 @@ interface QueueRow {
   depth: number;
   max_queue: number | null;
 }
+type QueueMember = { repository_id: string; course_id: string; leg: string };
 
 /** A `leg_queues` row over its bound, in SQL: the one statement of R-BTN-79's crossing that
  *  every reader shares (`intake`, Notices.registered, Stats). */
@@ -73,6 +74,10 @@ export class Queues {
     return this.c.store.exec(q, ...p);
   }
 
+  private member(id: string) {
+    return this.rows<QueueMember>('SELECT repository_id, course_id, leg FROM leg_queue_members WHERE ticket_id = ?', id)[0] ?? null;
+  }
+
   // ── membership ──────────────────────────────────────────────────────────────────────────
 
   /**
@@ -85,8 +90,7 @@ export class Queues {
     const t = this.rows<{ repository_id: string; course_id: string; next_leg: string | null }>(
       `SELECT t.repository_id, t.course_id, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0];
     const want = t?.next_leg != null && !this.c.held(id) ? { repository_id: t.repository_id, course_id: t.course_id, leg: t.next_leg } : null;
-    const have = this.rows<{ repository_id: string; course_id: string; leg: string }>(
-      'SELECT repository_id, course_id, leg FROM leg_queue_members WHERE ticket_id = ?', id)[0] ?? null;
+    const have = this.member(id);
     if (have && want && have.repository_id === want.repository_id && have.course_id === want.course_id && have.leg === want.leg) return;
     if (have) {
       this.exec('DELETE FROM leg_queue_members WHERE ticket_id = ?', id);
@@ -206,9 +210,21 @@ export class Queues {
   // ── reads ───────────────────────────────────────────────────────────────────────────────
 
   /** R-BTN-79: a summary only; the gate checks the individual selected leg. */
-  intake(repo: string, course: string): Intake {
+  intake(repo: string, course: string, projected?: { ticket: string; leg: string | null }): Intake {
     const saved = this.rows<{ closed: number }>('SELECT closed FROM course_intake WHERE repository_id = ? AND course_id = ?', repo, course)[0];
     if (saved) return saved.closed ? 'closed' : 'open';
+    if (projected) {
+      const member = this.member(projected.ticket);
+      const have = member?.repository_id === repo && member.course_id === course ? member.leg : null;
+      const want = this.c.held(projected.ticket) ? null : projected.leg;
+      if (have !== want) {
+        const queues = this.legs(repo, course);
+        if (want !== null && !queues.some(q => q.leg === want)) {
+          queues.push({ course, leg: want, depth: 0, max_queue: this.c.graph(repo, course)?.legs.get(want)?.maxQueue ?? null });
+        }
+        return queues.some(q => over({ ...q, depth: q.depth + Number(q.leg === want) - Number(q.leg === have) })) ? 'closed' : 'open';
+      }
+    }
     return this.rows(`SELECT 1 FROM leg_queues WHERE repository_id = ? AND course_id = ? AND ${OVER_SQL} LIMIT 1`,
       repo, course).length ? 'closed' : 'open';
   }

@@ -1,0 +1,12 @@
+---
+title: B-691 review round 5
+description: Disposition of the projected intake blocker carried over from round 4.
+---
+
+Reviewed [Baton #1108](https://github.com/immediately-run/baton/pull/1108) at `5085370738b68b9e3a8f08500442bd41abc9fb52`.
+The [round's verdict](https://github.com/immediately-run/baton/pull/1108#pullrequestreview-6556151258)
+was changes: one blocking finding, unchanged from round 4.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: projected intake uses pre-lift continuation](https://github.com/immediately-run/baton/pull/1108#discussion_r5094889140), first [reported in round 4](https://github.com/immediately-run/baton/pull/1108#discussion_r5094103839) | Fixed. The preview applies the ordinary legacy intake rule to the projected queue membership and reconciliation continuation, without carrying forward a cleared retry exemption. S-BTN-309 compares the preview with the ordinary answer on both hosts. |

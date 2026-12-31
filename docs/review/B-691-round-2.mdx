@@ -1,0 +1,12 @@
+---
+title: B-691 review round 2
+description: Full-suite finding and disposition for hold-answer previews.
+---
+
+Reviewed [Baton #1108](https://github.com/immediately-run/baton/pull/1108) at `e5a988a1a6168e35145bd10835a812173bea0444`.
+The [round's verdict](https://github.com/immediately-run/baton/pull/1108#pullrequestreview-6548057116)
+was changes: one blocking finding. Round 1 findings were closed.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: full suite was red](https://github.com/immediately-run/baton/pull/1108#discussion_r5088390747) | The local boundary check reproduced on the PR, but not on `main` at `2f153209f`. The S-BTN-309 scenario now uses the existing named runner-fault fixture instead of writing SQL directly. The boundary check is unchanged. |

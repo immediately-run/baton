@@ -59,6 +59,7 @@ import { dispatchRoute } from './routes';
 import { readGitHubRelease } from './githubRelease';
 import type { ReadRelease } from './repoReleaseNeeds';
 import { humanBreakGlass } from './routes/principal';
+import type { HoldPreviewScope } from './holdPreview';
 
 const ALARM_EVERY_MS = 60_000; // §3: one alarm, every 60 seconds
 type ServiceSample = { at: number; exact: boolean };
@@ -68,6 +69,20 @@ export class BatonCore {
   now: () => number;
   /** The random source (B-185: a run id's random half). Tests replace it, as the clock. */
   random: (n: number) => Uint8Array;
+
+  /** S-BTN-309: all synchronous readers (including ordinary gates) see the same instant. */
+  previewHold(ticket: string, answer: Parameters<Claims['previewHold']>[1], scope: HoldPreviewScope) {
+    return this.store.transaction(() => {
+      const clock = this.now;
+      const at = this.now();
+      this.now = () => at;
+      try {
+        return this.claims.previewHold(ticket, answer, scope);
+      } finally {
+        this.now = clock;
+      }
+    });
+  }
 
   readonly runners: RunnerApi;
   readonly claims: Claims;
@@ -266,7 +281,7 @@ export class BatonCore {
     this.queueHealth = new QueueHealth(store);
     this.waits = new Waits({ store, now: () => this.now() });
     this.claims = new Claims({ store, flow: this.flow, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
-      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
+      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course, projected) => this.queues.intake(repo, course, projected), queueHealth: this.queueHealth,
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
