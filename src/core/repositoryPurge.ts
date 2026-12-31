@@ -86,6 +86,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec('DELETE FROM refresh_queue_observation WHERE ticket_id GLOB ?', ticket);
     exec('DELETE FROM claims WHERE ticket_id GLOB ?', ticket);
     exec('DELETE FROM tickets WHERE repository_id = ?', id);
+    exec('DELETE FROM external_tickets WHERE ticket_id GLOB ?', ticket);
 
     // Courses, grants and board heads take their ON DELETE CASCADE children with them.
     exec('DELETE FROM queue_observation_facts WHERE repository_id = ?', id);

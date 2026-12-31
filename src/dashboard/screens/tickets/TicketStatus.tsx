@@ -39,7 +39,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
         ...(states.length > 1 ? [['Also', <Chips names={states.slice(1)} empty="none" />] as const] : []),
         ...(!finished && !t.position && states.includes('suspended') ? [['Station', 'Unplaced'] as const] : []),
         ...(t.position ? [['Station', <Text mono value={t.position.station} />] as const] : []),
-        ['Next leg', finished ? 'None — ticket finished' : next ? <Text mono value={next} /> : 'No leg is queued'],
+        ['Next leg', finished ? 'None — ticket finished' : states.includes('external') ? 'None while managed externally' : next ? <Text mono value={next} /> : 'No leg is queued'],
         ...(t.overrides?.expedite ? [['Priority override', 'Expedited'] as const] : []),
         ...(claim && !finished ? [
           ['Runner', <RunnerLink runner={claim} repository={repository} />],
@@ -48,6 +48,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
         ] as const : []),
       ]} />
       {!finished ? <div className="tp-reasons">
+        {t.state !== 'external' && states.includes('external') ? <p>{reasonOf({ ...t, state: 'external' }, repository)}</p> : null}
         {person ? <p><Link to={decision}>Answer the outstanding decision</Link>{next ? <> for <Text mono value={next} /></> : null}</p> : null}
         {why && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? (t.capacity ? 'One reported check · ' : 'Offer delay: ') : null}{why}</p> : null}
         {t.capacity && <Capacity capacity={t.capacity} repository={repository} />}
