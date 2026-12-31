@@ -10,7 +10,9 @@ recorded red tree. Keep the approved station, confirm the prepared head and
 run the full gate again. Preserve approval from a runner, hand review or
 reconciliation through that self-loop. A content push after the handoff
 requires another review even if a subsequent gate is green. Check both
-before sync and after an offer. Green on the unchanged head permits the usual merge checks. A second red
+before sync and after an offer. A new hand approval of the changed head
+allows a fresh full gate. Green on the unchanged head permits the usual
+merge checks even after unrelated runs fill the sync journal. A second red
 followed by another no-push fix blocks, even when the marker SHA changed.
 
 **Rules:** R-BTN-131, R-BTN-24

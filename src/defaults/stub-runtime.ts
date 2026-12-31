@@ -142,6 +142,7 @@ function changedRetestHead(ctx: LegCtx, head: string | undefined, branch?: strin
   if (ctx.station !== 'reviewed') return false;
   const gates = new Set<string>();
   for (const attempt of ctx.previous_attempts ?? []) {
+    if (attempt.arrivals_after?.includes('reviewed-by-hand')) return false;
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== 'finished') continue;
       if (leg.leg === 'run-tests' && leg.from === 'reviewed' && leg.reached === 'reviewed') {

@@ -50,6 +50,7 @@ export interface ClaimAnswer {
   person_answer?: { leg: string; option: string; answered_at: number; answered_by: string };
   decision_answers?: PostedDecisionAnswer[];
   previous_attempts?: {
+    arrivals_after?: string[];
     claim_id: number;
     status: string;
     end_reason: string | null;
