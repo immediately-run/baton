@@ -1068,6 +1068,8 @@ It is not among the shipped courses.
     the unchanged prepared remote head. Exclude owner instructions, conflicts
     and shared default failures. Count completed fix self-loops in Baton's history;
     unreadable prior evidence grants no retry. A repeated no-push fix is blocked.
+    Preserve approval only on the prepared head and its subsequent recorded
+    empty gate markers. A content push after the handoff requires a new review.
     The merge stub
     refuses a home PR without a recorded green pre-merge gate on its live head and default
     branch; a push seen after its empty evidence marker invalidates the gate. The stub

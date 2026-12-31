@@ -178,6 +178,8 @@ export async function testsClose(
 ): Promise<string | null> {
   // B-364: only the forge probe can return this terminal outcome; no test marker exists.
   if (result?.reached === 'merged' && result.next === null && result.tests === undefined) return null;
+  // S-BTN-380: the retest found a different head and returned it to review without testing.
+  if (result?.tests === 'review-required' && result.reached === 'reviewed' && result.next === 'review') return null;
   // B-255: the gate deferred to the CI of the ticket's PRs in other repositories (no PR branch at
   // home): nothing was tested here, so there is no marker to push and no evidence — the claim
   // suspends at its station and the sync reads that CI.

@@ -135,10 +135,43 @@ function retestAvailable(ctx: LegCtx, tree: string) {
   return true;
 }
 
+/** S-BTN-380: after a no-push handoff only the prepared head and Baton's
+ * own subsequent empty gate markers carry the approval. Check again in
+ * the runner because the PR can move after sync offered the gate. */
+function changedRetestHead(ctx: LegCtx, head: string | undefined, branch?: string) {
+  if (ctx.station !== 'reviewed') return false;
+  const gates = new Set<string>();
+  for (const attempt of ctx.previous_attempts ?? []) {
+    if (attempt.arrivals_after?.includes('reviewed-by-hand')) return false;
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== 'finished') continue;
+      if (leg.leg === 'run-tests' && leg.from === 'reviewed' && leg.reached === 'reviewed') {
+        if (leg.evidence) gates.add(leg.evidence);
+        continue;
+      }
+      if (leg.leg !== 'fix' || leg.from !== 'reviewed' || leg.reached !== 'reviewed') return false;
+      if (!head || !leg.evidence) return true;
+      // Another host may have pushed the markers since this checkout was made.
+      if (branch && gates.has(head)) fetchPrHead(ctx.workdir, branch, head);
+      while (head !== leg.evidence && gates.delete(head)) {
+        const [commit] = commitsOf((args) => gitAt(ctx.workdir, args), ['-1', head]);
+        const marker = commit && markerOf(commit);
+        if (!marker) return true;
+        head = marker.tested;
+      }
+      return head !== leg.evidence;
+    }
+  }
+  return false;
+}
+
 /** B-427: only an empty marker at the live PR tip, recorded by the current pre-merge gate,
  *  can vouch for the head. It tests its parent and changes no tree. */
 function requireGreenGate(ctx: LegCtx, branch: string, oid: string) {
   const head = fetchPrHead(ctx.workdir, branch, oid);
+  if (changedRetestHead(ctx, head)) {
+    throw new LegError('error.transient', 'refusing to merge: the PR changed after the no-push fix; review the new head');
+  }
   const run = recordedGate(ctx);
   const station = ctx.station;
   const [commit] = commitsOf((args) => gitAt(ctx.workdir, args), ['-1', head]);
@@ -1230,6 +1263,10 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
       return ownerGateQuestion(`${course}/${leg}`, station, 'gate-unavailable', 'The gate cannot safely name all mapped home PR heads for a waiver. Reduce them to one and retest, or fix.');
     }
     return { reached: station, next: 'decide', suspend: true, outputs: [gateQuestionOutput(`${course}/${leg}`, value)] };
+  }
+  if (changedRetestHead(ctx, selected?.oid, selected?.branch)) {
+    return { reached: station, next: 'review', suspend: true, tests: 'review-required',
+      detail: 'The prepared head changed after the no-push fix. Review the new head before another full gate.' };
   }
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are
   // there, gated by their own CI, which the sync reads from the forge. Nothing runs here and no

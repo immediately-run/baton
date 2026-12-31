@@ -7750,6 +7750,7 @@ async function prClose(ctx2, result2, run2 = exec) {
 }
 async function testsClose(ctx2, result2, run2 = exec) {
   if (result2?.reached === "merged" && result2.next === null && result2.tests === void 0) return null;
+  if (result2?.tests === "review-required" && result2.reached === "reviewed" && result2.next === "review") return null;
   if (result2?.tests === "waived") return null;
   if (result2?.tests === "ci") {
     const next = result2.reached === "reviewed" || result2.reached === "adjudicated" ? "merge" : "review";
@@ -8583,8 +8584,36 @@ function retestAvailable(ctx2, tree) {
   }
   return true;
 }
+function changedRetestHead(ctx2, head, branch) {
+  if (ctx2.station !== "reviewed") return false;
+  const gates = /* @__PURE__ */ new Set();
+  for (const attempt of ctx2.previous_attempts ?? []) {
+    if (attempt.arrivals_after?.includes("reviewed-by-hand")) return false;
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "run-tests" && leg.from === "reviewed" && leg.reached === "reviewed") {
+        if (leg.evidence) gates.add(leg.evidence);
+        continue;
+      }
+      if (leg.leg !== "fix" || leg.from !== "reviewed" || leg.reached !== "reviewed") return false;
+      if (!head || !leg.evidence) return true;
+      if (branch && gates.has(head)) fetchPrHead(ctx2.workdir, branch, head);
+      while (head !== leg.evidence && gates.delete(head)) {
+        const [commit] = commitsOf((args) => gitAt(ctx2.workdir, args), ["-1", head]);
+        const marker = commit && markerOf(commit);
+        if (!marker) return true;
+        head = marker.tested;
+      }
+      return head !== leg.evidence;
+    }
+  }
+  return false;
+}
 function requireGreenGate(ctx2, branch, oid2) {
   const head = fetchPrHead(ctx2.workdir, branch, oid2);
+  if (changedRetestHead(ctx2, head)) {
+    throw new LegError("error.transient", "refusing to merge: the PR changed after the no-push fix; review the new head");
+  }
   const run2 = recordedGate(ctx2);
   const station = ctx2.station;
   const [commit] = commitsOf((args) => gitAt(ctx2.workdir, args), ["-1", head]);
@@ -9621,6 +9650,15 @@ async function runTests(ctx2, course, leg, shipped) {
       return ownerGateQuestion(`${course}/${leg}`, station, "gate-unavailable", "The gate cannot safely name all mapped home PR heads for a waiver. Reduce them to one and retest, or fix.");
     }
     return { reached: station, next: "decide", suspend: true, outputs: [gateQuestionOutput(`${course}/${leg}`, value)] };
+  }
+  if (changedRetestHead(ctx2, selected?.oid, selected?.branch)) {
+    return {
+      reached: station,
+      next: "review",
+      suspend: true,
+      tests: "review-required",
+      detail: "The prepared head changed after the no-push fix. Review the new head before another full gate."
+    };
   }
   if (!selected) {
     const home = (ctx2.forge_home?.path ?? homeSlug(ctx2.workdir))?.toLowerCase();

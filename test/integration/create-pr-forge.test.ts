@@ -42,6 +42,7 @@ const siblingRepo = 'acme/sibling';
 const refused = 'released:cannot-finish:blocked';
 let dir: string, home: string, mirror: string, remote: string, syncKey: string, time: number;
 let admin: Awaited<ReturnType<typeof makeKey>>;
+let owner: Awaited<ReturnType<typeof makeKey>>;
 let forge: Awaited<ReturnType<typeof createPrForge>> | undefined;
 let sibling: typeof forge;
 let board: { attestations?: unknown[]; closed?: unknown[] };
@@ -119,7 +120,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', syncKey]);
   const publicKey = execFileSync('ssh-keygen', ['-y', '-f', syncKey], { encoding: 'utf8' }).trim();
   admin = await makeKey('ssh-ed25519', 'admin');
-  const owner = await makeKey('ssh-ed25519', 'owner');
+  owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   const repo = await keyCall(admin, '/v1/admin/repositories', {
     id: 'home', github: forgeAtHome ? CODE_REPO : 'acme/home',
@@ -634,6 +635,26 @@ describe('shipped create-pr against a fake forge', () => {
     const oid = gitText(remote, 'rev-parse', `refs/heads/${ref}`);
     expect(log.join('\n')).toContain(`Preserved ${ref} at ${oid} on origin`);
     expect((await end()).end_detail).toContain(`Preserved on origin: ${oid}`);
+  });
+
+  it('S-BTN-230: a non-draft sibling moves the stored first offer from waiting review to fix and back', async () => {
+    gitText(home, 'push', 'origin', `:refs/heads/${branch}`);
+    forge!.checks[0].conclusion = null;
+    await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    expect(await rows('SELECT waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'review'))
+      .toEqual([{ waiting_on: 'ci' }]);
+    forge!.checks[0].conclusion = 'failure';
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
+    forge!.checks[0].conclusion = 'success';
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    expect(await rows('SELECT state FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'review'))
+      .toEqual([{ state: 'ready' }]);
   });
 
   it('S-BTN-377 keeps a sibling-only draft until its current CI passes, then queues review', async () => {
@@ -1322,6 +1343,16 @@ describe('S-BTN-382: the host-flaky test gate', () => {
   });
 });
 
+async function rollJournal() {
+  const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
+  const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
+    nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
+  await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
+  const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
+  expect(recent).toHaveLength(2000);
+  expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
+}
+
 describe('merge preflight against a fake home forge', () => {
   beforeEach(() => setup(true, 3));
 
@@ -1440,7 +1471,7 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'fixed', next_leg: 'decide' });
   });
 
-  async function failedFinalGate() {
+  async function failedFinalGate(handReview = false) {
     const configPath = '.baton/baton.json';
     const config = JSON.parse(readFileSync(join(home, configPath), 'utf8'));
     config.courses[0].test_rerun = { after_no_push: true };
@@ -1449,7 +1480,13 @@ describe('merge preflight against a fake home forge', () => {
     pushFiles('main', { [configPath]: JSON.stringify(config) });
     gitText(home, 'pull', '-q', '--ff-only');
     await review('approve', openHomeForReview);
-    pushFiles('main', { 'package.json': '{"scripts":{"test":"test \\"$TEST_FULL_PASS\\" = yes"}}' });
+    if (handReview) {
+      forge!.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(`refs/heads/${branch}`)}&direction=desc`] = [];
+      expect((await keyCall(owner, '/v1/owner/home/settings', { runner_pushers: ['fixture-runner'] }, 'PUT')).status).toBe(200);
+      delete config.courses[0].facts;
+    }
+    pushFiles('main', { 'package.json': '{"scripts":{"test":"test \\"$TEST_FULL_PASS\\" = yes"}}',
+      [configPath]: JSON.stringify(config), 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
     await sync();
     await testHead();
     await confirmEvidence(forge!.pr.head.sha);
@@ -1477,6 +1514,43 @@ describe('merge preflight against a fake home forge', () => {
     expect(forge!.merge.attempts).toBe(0);
   }, 60_000);
 
+  it.each(['before sync', 'after sync'])('S-BTN-380: a push %s after the no-push fix needs review', async (when) => {
+    await failedFinalGate(when === 'after sync');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+    readPrHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+    const changed = pushFiles(branch, { 'new.txt': 'unreviewed\n' });
+    readPrHead();
+    vi.stubEnv('TEST_FULL_PASS', 'yes');
+    if (when === 'after sync') {
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+      expect(gitText(remote, 'rev-parse', branch)).toBe(changed);
+    }
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'review' });
+    expect(forge!.merge.attempts).toBe(0);
+    if (when === 'after sync') {
+      const f = forge!;
+      const reviewer = { login: 'fixture-reviewer', id: 92 };
+      const ref = `refs/heads/${branch}`;
+      f.routes[`/repos/${CODE_REPO}/collaborators/${reviewer.login}/permission`] = { permission: 'write', user: reviewer };
+      f.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(ref)}&direction=desc`] = [{
+        ref, after: changed, activity_type: 'push', actor: f.pr.user, timestamp: new Date(time - 1000).toISOString(),
+      }];
+      f.reviews.push({ user: reviewer, author_association: 'MEMBER', state: 'APPROVED', commit_id: changed,
+        submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-2` });
+      await sync();
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+      await testHead();
+      expect(f.pr.head.sha).not.toBe(changed);
+      await confirmEvidence(f.pr.head.sha);
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+      const landed = await run('merge');
+      expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
+    }
+  }, 60_000);
+
   it.each(['green', 'red'])('S-BTN-380: one unchanged pre-merge retest finishes %s', async (result) => {
     await failedFinalGate();
     const fix = await run('fix');
@@ -1494,6 +1568,9 @@ describe('merge preflight against a fake home forge', () => {
       expect(again.log.join('\n')).toContain('the fix leg pushed nothing');
       expect(again.outcome).toMatchObject({ end_reason: refused });
     } else {
+      await rollJournal();
+      await sync();
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
       const landed = await run('merge');
       expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
     }
@@ -1655,16 +1732,6 @@ describe.each(['home graph', 'source-built graph'] as const)('S-BTN-385 (%s): a 
 
   function addUnrelatedTicket() {
     pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
-  }
-
-  async function rollJournal() {
-    const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
-    const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
-      nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
-    await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
-    const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
-    expect(recent).toHaveLength(2000);
-    expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
   }
 
   function defaultChecks(sha: string, ...conclusions: (string | null)[]) {

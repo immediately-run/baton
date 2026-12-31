@@ -1153,8 +1153,8 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const rounds = bounds.gate ? input.reviews.historical.length + input.reviews.current.length : walked.filter((s) => s.leg === "review").length;
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1).reached;
-  const verdict = bounds.gate ? input.outsideVerdict ?? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
-  const replacementAtReviewed = bounds.gate && isReplacementAtReviewed(last, input.reviews);
+  const verdict = input.retestChanged ? void 0 : bounds.gate ? input.outsideVerdict ?? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
+  const replacementAtReviewed = bounds.gate && (input.retestChanged || isReplacementAtReviewed(last, input.reviews));
   const spent = (input.reviewRuns ?? rounds) >= bounds.rounds;
   const fixed = last === "fixed" || replacementAtReviewed;
   const afterGate = fixed && path.slice(path.findLastIndex((step) => isReviewRound(step.leg)) + 1).some((step) => step.leg === "run-tests" && (step.reached === "reviewed" || step.reached === "adjudicated"));
@@ -1421,7 +1421,13 @@ function stationsPr(ctx2) {
     const homeCi = testedMergeGate === "green" && pr ? siblingCiOf([pr]) : "green";
     const checkedMergeGate = combine(homeCi === "red" ? "red" : testedMergeGate);
     const mergeGate = checkedMergeGate === "green" && homeCi === "running" ? "ci" : checkedMergeGate;
-    const outsideVerdict = position?.station === "reviewed" && ["reviewed-by-hand", "reconcile"].includes(position.path.findLast((s, i, path) => s.leg !== "run-tests" && !(s.leg === "fix" && s.reached === "reviewed" && path[i - 1]?.reached === "reviewed"))?.leg ?? "") ? verdictsOf(fact).at(-1) : void 0;
+    const path = position?.path ?? [];
+    const last = path.findLastIndex((s) => s.leg !== "run-tests");
+    const retest = position?.station === "reviewed" && path[last]?.leg === "fix" && path[last].reached === "reviewed" && path[last - 1]?.reached === "reviewed";
+    const prepared = journal[phaseEnd];
+    const retestChanged = retest && (open.length !== 1 || !readableHead || prepared?.leg !== "fix" || prepared.from !== "reviewed" || prepared.reached !== "reviewed" || contentHeads(pr.commits, counted.get(pr).filter((m) => mergeRuns.has(m.sha)))(head) !== prepared.evidence);
+    const approval = retest ? path.slice(0, last).findLast((s) => s.leg !== "run-tests") : path[last];
+    const outsideVerdict = position?.station === "reviewed" && !retestChanged && ["reviewed-by-hand", "reconcile"].includes(approval?.leg ?? "") ? verdictsOf(fact).at(-1) : void 0;
     const input = {
       gate,
       mergeGate,
@@ -1437,18 +1443,19 @@ function stationsPr(ctx2) {
       questionFix,
       questionFixes,
       pendingConflictReview,
-      reviewRuns: recorded?.run_counts?.review
+      reviewRuns: recorded?.run_counts?.review,
+      retestChanged
     };
     const fixedPlacement = position?.station === "fixed" && fact.state === "open" && !pendingConflictReview && open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : void 0;
     let placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const waiting = home.length === 1 && home[0].commits && defaultRedWait(home[0].commits, counted.get(home[0]), journal);
-    if (waiting && ci !== "red" && fact.state === "open" && !questionPlacement && (position ?? placed).station !== "fixed") {
-      const { station, path } = position ?? placed;
+    if (waiting && !retestChanged && ci !== "red" && fact.state === "open" && !questionPlacement && (position ?? placed).station !== "fixed") {
+      const { station, path: path2 } = position ?? placed;
       const ready = !waiting.unchanged || ctx2.defaultHead != null && waiting.marker.base !== ctx2.defaultHead && ctx2.defaultChecks != null && siblingCiOf([{ checks: ctx2.defaultChecks }]) === "green";
-      placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
+      placed = at(station, path2, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && queued === "run-tests" && !home.length && open.length > 0 && !hasDraft && (placed.next_leg === "review" || placed.next_leg === bounds.back) || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" && readableHead || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || retestChanged || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && ["run-tests", "review", bounds.back].includes(queued) && !home.length && open.length > 0 && !hasDraft && (placed.next_leg === "review" || placed.next_leg === bounds.back) || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" && readableHead || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

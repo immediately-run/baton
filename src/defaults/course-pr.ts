@@ -583,6 +583,7 @@ interface PlaceInput {
   reviewRuns?: number;
   /** A verified merge conflict on the active home branch, newer than any recorded review. */
   pendingConflictReview?: boolean;
+  retestChanged?: boolean;
   questionFixes: number[];
   questionFix?: RecordedLeg;
   position?: { station: string; path: Step[] };
@@ -694,10 +695,11 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   const rounds = bounds.gate ? input.reviews.historical.length + input.reviews.current.length : walked.filter((s) => s.leg === 'review').length;
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1)!.reached;
-  const verdict = bounds.gate ? input.outsideVerdict ?? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
+  const verdict = input.retestChanged ? undefined
+    : bounds.gate ? input.outsideVerdict ?? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
   // A recorded position can still be reviewed while the replacement has no verdict.
   // Route it like fixed without rewriting Baton's recorded station or path.
-  const replacementAtReviewed = bounds.gate && isReplacementAtReviewed(last, input.reviews);
+  const replacementAtReviewed = bounds.gate && (input.retestChanged || isReplacementAtReviewed(last, input.reviews));
   // Under the gate (B-110) the owner's answer is read once the recorded rounds are spent,
   // from Baton's record of the decision they posted — never
   // a line in git or on the forge, which any pusher can write (the owner, 2026-11-03); its id
@@ -1070,15 +1072,23 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const homeCi = testedMergeGate === 'green' && pr ? siblingCiOf([pr]) : 'green';
     const checkedMergeGate = combine(homeCi === 'red' ? 'red' : testedMergeGate);
     const mergeGate = checkedMergeGate === 'green' && homeCi === 'running' ? 'ci' : checkedMergeGate;
-    // S-BTN-380: the no-push fix is a self-loop. A fix arriving from
-    // elsewhere, or a fix reaching fixed, must still fence an old approval.
-    const outsideVerdict = position?.station === 'reviewed'
-      && ['reviewed-by-hand', 'reconcile'].includes(position.path.findLast((s, i, path) => s.leg !== 'run-tests'
-        && !(s.leg === 'fix' && s.reached === 'reviewed' && path[i - 1]?.reached === 'reviewed'))?.leg ?? '')
+    // S-BTN-380: keep approval across the recorded preparation and only
+    // subsequent verified gate markers. A new push needs another review.
+    const path = position?.path ?? [];
+    const last = path.findLastIndex((s) => s.leg !== 'run-tests');
+    const retest = position?.station === 'reviewed' && path[last]?.leg === 'fix'
+      && path[last].reached === 'reviewed' && path[last - 1]?.reached === 'reviewed';
+    const prepared = journal[phaseEnd];
+    const retestChanged = retest && (open.length !== 1 || !readableHead || prepared?.leg !== 'fix'
+      || prepared.from !== 'reviewed' || prepared.reached !== 'reviewed'
+      || contentHeads(pr.commits!, counted.get(pr)!.filter((m) => mergeRuns.has(m.sha)))(head) !== prepared.evidence);
+    const approval = retest ? path.slice(0, last).findLast((s) => s.leg !== 'run-tests') : path[last];
+    const outsideVerdict = position?.station === 'reviewed' && !retestChanged
+      && ['reviewed-by-hand', 'reconcile'].includes(approval?.leg ?? '')
       ? verdictsOf(fact).at(-1) : undefined;
     const input = {
       gate, mergeGate, siblingCi: ci, outsideVerdict, commits, answers, roundAnswers, url, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
-      reviewRuns: recorded?.run_counts?.review,
+      reviewRuns: recorded?.run_counts?.review, retestChanged,
     };
     const fixedPlacement = position?.station === 'fixed' && fact.state === 'open' && !pendingConflictReview
       && open.length === 1 && home.length === 1 && home[0].sameRepository !== false
@@ -1087,7 +1097,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const waiting = home.length === 1 && home[0].commits && defaultRedWait(home[0].commits, counted.get(home[0])!, journal);
     // A reproduced home failure never excuses a red check on a sibling PR.
     // B-427: no gate runs at `fixed`; a fix goes on to its CI-waited review.
-    if (waiting && ci !== 'red' && fact.state === 'open' && !questionPlacement && (position ?? placed).station !== 'fixed') {
+    if (waiting && !retestChanged && ci !== 'red' && fact.state === 'open' && !questionPlacement && (position ?? placed).station !== 'fixed') {
       const { station, path } = position ?? placed;
       const ready = !waiting.unchanged || (ctx.defaultHead != null && waiting.marker.base !== ctx.defaultHead
         && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === 'green');
@@ -1096,11 +1106,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const queued = position && recorded?.next_leg;
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
-      && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
+      && (position.station === 'fixed' || retestChanged || isReplacementAtReviewed(position.station, reviews)
         || (position.station === 'pr-open' && (hasDraft || home.length > 1) && (gate === 'open' || gate === 'red'))
         // S-BTN-230: reconciliation can queue a home gate for a sibling-only
         // change. Once no draft needs clearing, sibling CI owns that gate.
-        || (position.station === 'pr-open' && queued === 'run-tests' && !home.length && open.length > 0
+        || (position.station === 'pr-open' && ['run-tests', 'review', bounds.back].includes(queued) && !home.length && open.length > 0
           && !hasDraft && (placed.next_leg === 'review' || placed.next_leg === bounds.back))
         // S-BTN-439: a head this sync could not read says nothing about the content; keep the review.
         || (position.station === 'pr-open' && queued === 'review' && placed.next_leg === 'run-tests' && readableHead)
