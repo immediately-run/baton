@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { advance, claimItem, course, cutover, Git, INFERS, keyCall, recommended, register, rows, setAdminKeys } from '../helpers';
+import { advance, claimItem, course, cutover, Git, INFERS, keyCall, recommended, register, rows, seedMessage, seedUnblockedDispatch, setAdminKeys } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 import { COURSE, fixture, postSession, readSession, running, T0 } from '../lib/needsYouFixture';
@@ -45,15 +45,14 @@ it('S-BTN-309: takeover trims pending wakes without dropping other tickets or id
   const w = await register('vm-a');
   expect((await f.git.add('C').post()).status).toBe(200);
   const entries = ['docs:A', 'docs:C'].map(ticket_id => ({ ticket_id, cleared: [{ kind: 'ticket', ref: 'docs:B' }] }));
-  await rows(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
-    VALUES ('unblocked', ?, 'baton', ?, ?, 'pending')`, JSON.stringify({ tickets: entries }), w.id, T0);
+  await seedMessage({ kind: 'unblocked', payload_json: JSON.stringify({ tickets: entries }),
+    from_principal: 'baton', to_runner_id: w.id, sent_at: T0, status: 'pending' });
   const wake = async () => (await rows<{ payload_json: string }>(
     `SELECT payload_json FROM messages WHERE kind = 'unblocked' AND status = 'pending' AND to_runner_id = ?`, w.id))
     .flatMap(row => JSON.parse(row.payload_json).tickets.map((t: { ticket_id: string }) => t.ticket_id)).sort();
   expect(await wake()).toEqual(['docs:A', 'docs:C']);
   const pending = [{ ticket: 'docs:A', cleared: [] }, 'runner-idle', { ticket: 'docs:C', cleared: [] }];
-  await rows(`INSERT INTO unblocked_dispatch (repository_id, pending_json, due_at) VALUES ('docs', ?, ?)`,
-    JSON.stringify(pending), T0 + 30000);
+  await seedUnblockedDispatch({ repository_id: 'docs', pending_json: JSON.stringify(pending), due_at: T0 + 30_000 });
   const dispatch = async () => JSON.parse((await rows<{ pending_json: string }>(
     `SELECT pending_json FROM unblocked_dispatch WHERE repository_id = 'docs'`))[0].pending_json);
   expect((await keyCall(f.owner, `${tickets}/A/overrides`, take)).status).toBe(200);
