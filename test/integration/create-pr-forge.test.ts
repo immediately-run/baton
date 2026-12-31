@@ -636,6 +636,26 @@ describe('shipped create-pr against a fake forge', () => {
     expect((await end()).end_detail).toContain(`Preserved on origin: ${oid}`);
   });
 
+  it('S-BTN-230: a non-draft sibling moves the stored first offer from waiting review to fix and back', async () => {
+    gitText(home, 'push', 'origin', `:refs/heads/${branch}`);
+    forge!.checks[0].conclusion = null;
+    await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    expect(await rows('SELECT waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'review'))
+      .toEqual([{ waiting_on: 'ci' }]);
+    forge!.checks[0].conclusion = 'failure';
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
+    forge!.checks[0].conclusion = 'success';
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    expect(await rows('SELECT state FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'review'))
+      .toEqual([{ state: 'ready' }]);
+  });
+
   it('S-BTN-377 keeps a sibling-only draft until its current CI passes, then queues review', async () => {
     gitText(home, 'push', 'origin', `:refs/heads/${branch}`);
     forge!.pr.draft = true;
@@ -1474,6 +1494,24 @@ describe('merge preflight against a fake home forge', () => {
     const fix = await run('fix');
     expect(fix.log.join('\n')).toContain('the fix leg pushed nothing');
     expect(fix.outcome).toMatchObject({ end_reason: refused });
+    expect(forge!.merge.attempts).toBe(0);
+  }, 60_000);
+
+  it.each(['before sync', 'after sync'])('S-BTN-380: a push %s after the no-push fix needs review', async (when) => {
+    await failedFinalGate();
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+    readPrHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+    const changed = pushFiles(branch, { 'new.txt': 'unreviewed\n' });
+    readPrHead();
+    vi.stubEnv('TEST_FULL_PASS', 'yes');
+    if (when === 'after sync') {
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+      expect(gitText(remote, 'rev-parse', branch)).toBe(changed);
+    }
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'review' });
     expect(forge!.merge.attempts).toBe(0);
   }, 60_000);
 

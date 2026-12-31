@@ -418,11 +418,16 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     gate(2, 'red');
     expect(placeOutside().next_leg).toBe('fix');
     path.push({ leg: 'fix', reached: 'reviewed' });
-    expect(placeOutside().next_leg).toBe('fix'); // The red alone cannot authorize a merge.
+    legs.unshift({ ticket: 'A', leg: 'fix', claim_nonce: 'f', from: 'reviewed', reached: 'reviewed', evidence: sha(2) });
+    expect(placeOutside().next_leg).toBe('run-tests');
     gate(3, 'green');
     expect(placeOutside().next).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
     commits.push(work(4, T0 + 4, 3));
-    expect(placeOutside().next_leg).toBe('run-tests');
+    expect(placeOutside().next_leg).toBe('review');
+    gate(5, 'green');
+    expect(placeOutside().next_leg).toBe('review');
+    legs.splice(1, 1);
+    expect(placeOutside().next_leg).toBe('review');
   });
 
   it('S-BTN-439: a recorded decide accept requires a pre-merge gate', () => {
