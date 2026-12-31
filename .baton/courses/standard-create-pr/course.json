@@ -193,7 +193,8 @@
       ],
       "to": [
         "fixed",
-        "merged"
+        "merged",
+        "reviewed"
       ],
       "reported_outcomes": [
         "merged"
@@ -219,6 +220,7 @@
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
           "runner:ctx:claim-offered-leg.1",
+          "runner:result:finished-self-loop.1",
           "runner:std:review-question.1",
           "runner:ctx:has-decide.1"
         ]

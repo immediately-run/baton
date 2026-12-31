@@ -412,6 +412,13 @@ var stampedProtocolEntry = (id) => {
   return !optional2 || entry2?.kind === "ctx" ? entry2 : void 0;
 };
 var protocolCapability = ({ kind, name, version }) => `runner:${kind}:${name.replace(/[_.]/g, "-")}.${version}`;
+var messagesByStem = /* @__PURE__ */ new Map();
+for (const entry2 of Object.values(PROTOCOL)) {
+  const stem = protocolCapability({ ...entry2, version: 1 }).slice(0, -2);
+  const entries = messagesByStem.get(stem) ?? [];
+  entries.push(entry2);
+  messagesByStem.set(stem, entries);
+}
 var protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== "baseline").map(protocolCapability);
 
 // src/shared/schema.mjs
@@ -436,7 +443,7 @@ var reconcile = optional(["fetched_course", "graph"]);
 var rows = {
   "create-pr/implement": ["?ctx:can_interact@1", "std:ticket-dependency@1", "result:needs@1"],
   "create-pr/review": ["?ctx:replay@1", "?ctx:has_decide@1", "?ctx:fetched_course@1", "?ctx:graph@1", "std:review-question@1"],
-  "create-pr/fix": ["?ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1", "std:review-question@1", ...decision],
+  "create-pr/fix": ["?ctx:can_interact@1", "?ctx:claim.offered_leg@1", "result:finished_self_loop@1", "std:git.commit@1", "std:review-question@1", ...decision],
   "create-pr/merge": ["result:finished_self_loop@1", ...decision, "std:owner-question@1"],
   "create-pr/run-tests": ["result:finished_self_loop@1", "ctx:signal@1", ...optional(["deadline_at", "runner_host"]), "std:host-flaky@1", ...decision, "std:owner-question@1", "std:head-question@1"]
 };
@@ -693,6 +700,7 @@ var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
 var bad = (field, why) => {
   throw new BatonError("invalid-params", `${field}: ${why}`);
 };
+var matches = (re, field) => (v) => typeof v === "string" && re.test(v) ? v : bad(field, `must match ${re}`);
 var REPORT_HORIZON_MS = 6 * 36e5;
 var NUM = "number";
 var BOOL = "boolean";
@@ -716,6 +724,8 @@ var DETAIL_SCHEMAS = {
   "decision-packet": { ...COMMON, item: TEXT },
   other: { ...COMMON }
 };
+var PUBLICATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+var checkPublicationId = matches(PUBLICATION_ID, "operation_id");
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DEPENDENCY_EVIDENCE = displayLine(200);
 var DECISION_OPTION_LABEL = displayLine(100);
@@ -848,7 +858,7 @@ var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, max_queue: 8, outputs: { "review-question": { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, max_queue: 6, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], reported_outcomes: ["merged"], max_runs: 30, max_queue: 8, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged", "reviewed"], reported_outcomes: ["merged"], max_runs: 30, max_queue: 8, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", max_queue: 8, autonomous: true, label: "The owner answers the last round" },
     merge: { version: 1, from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, max_queue: 6, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     decide: DECIDE_LEG,
