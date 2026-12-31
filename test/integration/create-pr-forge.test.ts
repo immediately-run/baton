@@ -1440,6 +1440,62 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'fixed', next_leg: 'decide' });
   });
 
+  async function failedFinalGate() {
+    const configPath = '.baton/baton.json';
+    const config = JSON.parse(readFileSync(join(home, configPath), 'utf8'));
+    config.courses[0].test_rerun = { after_no_push: true };
+    config.courses[0].flow = { legs: { 'run-tests': { max_concurrency: 1, pressure_returns: ['pr-open', 'reviewed'] } },
+      stations: { 'pr-open': { high_watermark: 2, low_watermark: 1 } } };
+    pushFiles('main', { [configPath]: JSON.stringify(config) });
+    gitText(home, 'pull', '-q', '--ff-only');
+    await review('approve', openHomeForReview);
+    pushFiles('main', { 'package.json': '{"scripts":{"test":"test \\"$TEST_FULL_PASS\\" = yes"}}' });
+    await sync();
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+  }
+
+  it.each(['base', 'head', 'history'])('S-BTN-380: refuse an unchanged retest after a change to %s', async (change) => {
+    await failedFinalGate();
+    // A different commit with identical contents cannot vouch for the recorded test.
+    if (change === 'base') pushFiles('main', {});
+    if (change === 'head') forge!.pr.head.sha = pushFiles(branch, {});
+    if (change === 'history') await withCore(core => {
+      core.store.exec("UPDATE claim_legs SET evidence = NULL WHERE claim_id = ? AND leg = 'run-tests'",
+        core.store.exec<{ id: number }>('SELECT MAX(id) AS id FROM claims WHERE ticket_id = ?', ticket).toArray()[0].id);
+    });
+    const fix = await run('fix');
+    expect(fix.log.join('\n')).toContain('the fix leg pushed nothing');
+    expect(fix.outcome).toMatchObject({ end_reason: refused });
+    expect(forge!.merge.attempts).toBe(0);
+  }, 60_000);
+
+  it.each(['green', 'red'])('S-BTN-380: one unchanged pre-merge retest finishes %s', async (result) => {
+    await failedFinalGate();
+    const fix = await run('fix');
+    expect(fix.outcome, fix.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect((await end()).end_detail).toContain('Full pre-merge retest requested once');
+    readPrHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+    if (result === 'green') vi.stubEnv('TEST_FULL_PASS', 'yes');
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: result === 'green' ? 'merge' : 'fix' });
+    if (result === 'red') {
+      const again = await run('fix');
+      expect(again.log.join('\n')).toContain('the fix leg pushed nothing');
+      expect(again.outcome).toMatchObject({ end_reason: refused });
+    } else {
+      const landed = await run('merge');
+      expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
+    }
+    expect(forge!.comments).toHaveLength(1);
+    expect(forge!.merge.attempts).toBe(0);
+  }, 60_000);
+
   it('S-BTN-439: red pre-merge gate routes to fix and then review', async () => {
     await review('approve', openHomeForReview);
     pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });

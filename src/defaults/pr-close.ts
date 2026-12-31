@@ -96,7 +96,7 @@ const MARKER_LEGS = new Set(['converse', 'address']);
  *  reading sees (B-96's review round 1) — so it is committed on that branch itself (round 2). */
 export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; openBlockers?: number; outputs?: unknown; reviewedHeads?: ReviewedHead[] }, run: Exec = exec): Promise<string> {
   // The stub fetched the remote PR head; no closing comment or commit should replace it.
-  if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
+  if (ctx.leg === 'fix' && (result.reached === 'fixed' || result.reached === 'reviewed') && result.fixHead !== undefined) {
     if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
     return result.fixHead;
   }

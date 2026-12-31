@@ -594,7 +594,8 @@ function checkNormative(p: BoardPayload, repo?: string) {
     seen.add(t.id);
     if (typeof t.course_id !== 'string' || !COURSE_ID.test(t.course_id)) fail(`${t.id}.course_id`, 'must be a course id');
     const r = t.recovery;
-    if (r !== undefined && (!isObj(r) || Object.keys(r).some(k => !['head','checks','review','merge'].includes(k)) ||
+    if (r !== undefined && (!isObj(r) || Object.keys(r).some(k => !['head','checks','review','merge','candidate'].includes(k)) ||
+      ('candidate' in r && !['changed','unchanged','unknown'].includes(r.candidate ?? '')) ||
       typeof r.head !== 'string' || !SHA.test(r.head) || !['unknown','red','green','running'].includes(r.checks) ||
       !['unknown','approve','changes'].includes(r.review) || !['unknown','conflict','clean'].includes(r.merge))) {
       fail(`${at}.recovery`, 'expected a head and bounded check, review and merge states');

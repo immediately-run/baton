@@ -29,6 +29,9 @@ function destinations(g: Graph, leg: string, from: string, pending: boolean): st
   // the graph's union of outcomes are unreachable unless explicitly named.
   const targets = new Set(action?.reconciles ? Object.keys(action.reconciles) : action?.to);
   targets.delete(from);
+  // S-BTN-459: the union of a shared check's self-loops includes other
+  // departures that this run cannot fill. A new admission still checks start.
+  for (const station of action?.pressureReturns ?? []) targets.delete(station);
   if (pending) targets.add(g.start);
   return [...targets].filter((s) => g.thresholds.has(s));
 }

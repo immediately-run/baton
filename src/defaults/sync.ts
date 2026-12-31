@@ -401,7 +401,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const journals = new Map<string, RecordedLeg[]>();
-  if (homeChecks) for (const run of record?.legs ?? []) {
+  for (const run of record?.legs ?? []) {
     if (!live.has(run.ticket)) continue;
     const journal = journals.get(run.ticket);
     if (journal) journal.push(run);
@@ -418,6 +418,16 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }));
   });
   const defaultChecks = needsDefaultChecks ? await homeChecks?.(at) : undefined;
+  // S-BTN-289: optional local comparisons share one small budget per sync.
+  // Never fetch a missing PR or spend a full git timeout per held ticket.
+  let comparisonDeadline: number | undefined;
+  const compare = (head: string) => {
+    comparisonDeadline ??= performance.now() + 2000;
+    const remaining = Math.floor(comparisonDeadline - performance.now());
+    if (remaining <= 0) return '';
+    return git(root, ['--no-replace-objects', 'merge-tree', '--write-tree', head, at],
+      { timeoutMs: remaining, env: { GIT_NO_LAZY_FETCH: '1' } }).trim();
+  };
 
   // Each course's stations, markers and course data: its own sync.mjs, else its standard
   // course's default (courses.ts). The function sees its own course's tickets alone.
@@ -501,7 +511,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       if (distances.size === 1) log(`baton: warning: course ${c.id}: all non-end stations have to_end=${[...distances][0]}; to_end does not distinguish them in the default order`);
     }
     if (graph && [...graph.legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
-      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses, readings));
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses, readings,
+        c.id === 'create-pr' ? { journals, compare } : undefined));
     }
     if (outside && graph) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph, patterns: matchPatterns(branchPatterns), repository,
@@ -576,7 +587,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
 }
 
 /** The observer's unique open PR head, or the default base before a ticket's first PR. */
-export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>, readings?: Map<string, ForgeReading>): PostedAttestation[] {
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>, readings?: Map<string, ForgeReading>,
+  recovery?: { journals: Map<string, RecordedLeg[]>; compare: (head: string) => string }): PostedAttestation[] {
   const open = facts.filter((f) => f.state === 'open');
   const patterns = matchPatterns(branchPatterns);
   return tickets.flatMap<PostedAttestation>((ticket) => {
@@ -588,7 +600,23 @@ export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: P
     if (head && /^[0-9a-f]{40}$/.test(head)) {
       const pr = matching[0];
       const review = latestHeadVerdict({ ...pr, headSha: head }, pr.pushedAt);
+      const journal = recovery?.journals.get(ticket.id);
+      let candidate: ForgeReading['candidate'];
+      if (recovery && journal?.[0]?.leg === 'run-tests' && journal[0].reached === 'reviewed'
+        && pr.repository && repository && sameRepoName(pr.repository, repository) && pr.sameRepository === true
+        && pr.mergeability !== 'conflict') {
+        const gate = pr.commits?.at(-1)?.sha === head && verifiedMarkers(pr.commits, ticket.id, [journal[0]])[0];
+        if (!gate) candidate = 'unknown';
+        else if (gate.tests === 'red' && gate.tree && !gate.defaultRed) {
+          candidate = 'unknown';
+          try {
+            const tree = recovery.compare(head);
+            if (/^[0-9a-f]{40}$/.test(tree)) candidate = tree === gate.tree ? 'unchanged' : 'changed';
+          } catch { /* Missing objects and conflicts are inconclusive. */ }
+        }
+      }
       readings?.set(ticket.id, { head, review: review && review.headSha === head ? verdictOf(review) ?? 'unknown' : 'unknown',
+        ...(candidate ? { candidate } : {}),
         checks: pr.checks.length ? siblingCiOf([pr]) : 'unknown', merge: pr.mergeability ?? 'unknown' });
       return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
     }
