@@ -42,6 +42,20 @@ describe('S-BTN-371 no progress', () => {
     seq = 0;
   });
 
+  it('S-BTN-309: an exhausted leg observed outside the factory prompts on return', async () => {
+    const url = '/v1/repositories/docs/tickets/A/overrides';
+    const { reservation_id } = (await keyCall(owner, url, { execution: 'external', confirm: true })).json;
+    const pos = placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
+      ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]);
+    await seedPosition('docs:A', pos);
+    git.place('A', pos);
+    await snapshot();
+    expect(await ask()).toEqual([]);
+    expect((await keyCall(owner, url, { execution: 'factory', reservation_id })).status).toBe(200);
+    expect(await ask()).toHaveLength(1);
+    expect((await claim()).json.rule_code).toBe('blocked');
+  });
+
   it('S-BTN-394: lists and blocks an exhausted leg, then restarts its count', async () => {
     const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
       ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
