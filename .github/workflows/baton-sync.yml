@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: immediately-run/baton
-          ref: c20b3705ef58ad7ab7bec816daabb26368d81faa
+          ref: 31b233d0383a4711b9b7875cd4877b612fd848cd
           path: .baton-cli
       - run: npm ci --prefix .baton-cli
       # --latest main: after its observation number the run reads the newest main, so a slow
