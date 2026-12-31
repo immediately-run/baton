@@ -941,14 +941,6 @@ export class RunnerApi {
     return this.enqueueMessage(owner, m.to_runner_id, m.kind, m.payload);
   }
 
-  /** R-BTN-12: called in the same transaction as the authorized hold. A ticket without a
-   *  holder is still held; a delayed stop must not stop a later claim after a lift. */
-  stopHolder(owner: string, ticket: string) {
-    const held = this.rows<{ id: number; runner_id: number }>(
-      `SELECT id, runner_id FROM claims WHERE ticket_id = ? AND status = 'active'`, ticket)[0];
-    if (held) this.enqueueMessage(owner, held.runner_id, 'release', { ticket_id: ticket, claim_id: held.id, reason: 'owner-stop' });
-  }
-
   private enqueueMessage(owner: string, runner: number, kind: string, payload: Record<string, unknown> | null) {
     return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
       VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id`,
@@ -1109,6 +1101,7 @@ export class RunnerApi {
         return same ? { ok: true, claim_id: holder.id } : conflict('already-held');
       }
       if (holder) return conflict(`held-by-runner:${holder.runner_id}`);
+      if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', r.ticket_id).length) return conflict('externally-managed');
       const mine = this.activeClaim(runnerId);
       if (mine) return conflict(`runner-holds:${mine.ticket_id}`);
       const head = this.rows<{ sha: string | null }>('SELECT sha FROM board_head WHERE repository_id = ?', repo)[0]?.sha ?? '';

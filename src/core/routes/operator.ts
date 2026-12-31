@@ -1,6 +1,7 @@
 import type { BatonCore } from '../baton';
 import { admitsSession, bodyMatches, matchActions } from '../actions';
 import { logEvent } from '../db';
+import { requestExecution, stopHolder } from '../execution';
 import { BatonError, json, readJson } from '../http';
 import { authorize } from '../reads/kit';
 import { checkAccept, checkConditionResolve, checkConfirm, checkInvestigation, checkOverride, checkResync } from '../validate';
@@ -9,7 +10,7 @@ import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants' | 'recovery' | 'stations' | 'outside'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants' | 'recovery' | 'stations' | 'outside' | 'queues' | 'outsideWork' | 'conditions' | 'blocks' | 'noProgress'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
   const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui);
   if (!candidates.length) return null;
@@ -111,13 +112,16 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
       return core.cutover.confirmAdoption(owner, ticket, body);
     }));
   }
-  if (['ticket.hold', 'ticket.unhold', 'ticket.expedite'].includes(action.id)) {
+  if (['ticket.hold', 'ticket.unhold', 'ticket.expedite', 'ticket.external', 'ticket.factory'].includes(action.id)) {
     const override = checkOverride(body);
     return json(tx((repo) => {
       const { id, repository } = repo === undefined ? qualifiedTicket(params.ticket) : { id: ticketOf(repo, params.ticket), repository: repo };
       if (repo === undefined) liveRepoParam(core.registry, repository);
+      if (override.execution) {
+        return requestExecution(core, id, `${role === 'owner' ? 'owner' : 'admin'}:${owner}`, override.execution, override.reservation_id);
+      }
       const result = core.claims.setOverride(owner, id, override);
-      if (override.stop_holder) core.runners.stopHolder(owner, id);
+      if (override.stop_holder) stopHolder(core.store, core.now(), `owner:${owner}`, id);
       return result;
     }));
   }

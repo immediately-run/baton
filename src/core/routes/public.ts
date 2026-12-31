@@ -76,7 +76,7 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
       throw new BatonError('invalid-params', 'the body is not JSON: an empty body carries no floor and no for');
     }
   }
-  const take = checkSequenceTake(body);
+  const take = checkSequenceTake(body, kind);
   if (runnerKey) requireRunnerKeyPolicy(core.store, cred, repo);
   if (kind.startsWith('ticket-') && kind.length > 'ticket-'.length && req.headers.has(DIBBER_CLIENT_HEADER)) {
     const dibber = dibberClientVersionOf(req.headers.get(DIBBER_CLIENT_HEADER));
@@ -86,7 +86,7 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
     }
   }
   const home = core.registry.get(repo)!;
-  return json({ ...core.sequences.next(repo, kind, take.floor, actor, take.forTicket), home: forgeCoordinates(home) });
+  return json({ ...core.sequences.next(repo, kind, take.floor, actor, take.forTicket, take.externalPrefix), home: forgeCoordinates(home) });
 }
 
 /**

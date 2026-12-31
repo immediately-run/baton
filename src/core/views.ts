@@ -101,6 +101,10 @@ export function boardView(core: BatonCore, repo: string, granted: string[] | nul
     ...core.boardProjection?.(now, (filter) => boardOutputs(core, repo, filter)),
     repository,
     ready,
+    external: core.sql(`SELECT t.id, t.title, t.project, s.station, json_extract(t.display, '$.status') AS source_status
+      FROM external_tickets e JOIN tickets t ON t.id = e.ticket_id LEFT JOIN ticket_stations s ON s.ticket_id = t.id
+      WHERE t.repository_id = ? AND NOT EXISTS
+        (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id) ORDER BY t.id`, repo),
     holders: core.claims.holdersOf(repo, sessionLink),
     granted_capabilities: granted,
     server_time: now,
@@ -154,7 +158,7 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
      JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg AND a.state = 'ready'
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
      LEFT JOIN inherited_urgency u ON u.ticket_id = t.id
-     WHERE p.retired_at IS NULL${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC,
+      WHERE p.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC,
        CASE WHEN t.expedite OR COALESCE(o.expedite, 0) THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC, s.to_end,
        COALESCE(u.rank, t.rank) IS NULL, COALESCE(u.rank, t.rank), a.ready_since, t.repository_id, t.id`,
     ...(repository_id ? [repository_id] : []));
