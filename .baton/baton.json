@@ -24,7 +24,7 @@
       "flow": {
         "stations": {
           "pr-open": { "high_watermark": 8, "low_watermark": 5 },
-          "reviewed": { "high_watermark": 16, "low_watermark": 12 }
+          "reviewed": { "high_watermark": 38, "low_watermark": 35 }
         },
         "legs": {
           "run-tests": { "max_concurrency": 1, "pressure_returns": ["pr-open", "reviewed"] },
