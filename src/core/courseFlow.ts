@@ -82,7 +82,9 @@ export class CourseFlow {
       }
       const counts = this.rows<{ station: string; n: number }>(`SELECT s.station, COUNT(*) AS n
         FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
-        WHERE t.repository_id = ? AND t.course_id = ? AND (s.admitted OR s.path_len > 0) GROUP BY s.station`, repo, course);
+        WHERE t.repository_id = ? AND t.course_id = ? AND (s.admitted OR s.path_len > 0)
+        AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
+        GROUP BY s.station`, repo, course);
       const depths = new Map(counts.map((r) => [r.station, r.n]));
       for (const p of this.pressure(repo, course)) {
         const n = depths.get(p.station) ?? 0;
@@ -102,6 +104,7 @@ export class CourseFlow {
     const paused = new Set(this.pressure(repo, course).filter((p) => p.paused).map((p) => p.station));
     const pending = this.rows<{ leg: string; n: number }>(`SELECT s.next_leg AS leg, COUNT(*) AS n
       FROM tickets t JOIN ticket_stations s ON t.id = s.ticket_id WHERE t.repository_id = ? AND t.course_id = ?
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
       AND s.station = ? AND NOT s.admitted AND s.path_len = 0 AND s.next_leg IS NOT NULL GROUP BY s.next_leg`, repo, course, g.start);
     if (!pending.length) pending.push({ leg: g.startLeg, n: 0 });
     return pending.map(({ leg, n }) => ({ leg, pending: n,
@@ -191,7 +194,8 @@ export class CourseFlow {
       FROM tickets t JOIN ticket_stations s ON t.id = s.ticket_id
       JOIN board_head h ON h.repository_id = t.repository_id
       LEFT JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg
-      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id WHERE t.repository_id = ? LIMIT 5001`, this.now(), this.now(), repo);
+      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id WHERE t.repository_id = ?
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id) LIMIT 5001`, this.now(), this.now(), repo);
     if (tickets.length > 5000) return incomplete;
     const deps = this.rows<{ ticket_id: string; on_ticket: string }>(`SELECT d.ticket_id, d.on_ticket
       FROM ticket_dependents d JOIN ticket_blocks b ON b.ticket_id = d.ticket_id AND b.ref = d.ref AND b.leg = d.leg

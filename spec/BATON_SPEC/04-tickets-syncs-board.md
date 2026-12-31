@@ -359,6 +359,9 @@ numbers.
     commits in the window above. A first snapshot has no window and reads no `mention`; outside
     work merged before it is found only by `baton repo sync --backfill-mentions <since>`, which
     widens one run's window to that date.
+  - External execution (R-BTN-12) permits passive fact arrivals under the ordinary policy,
+    graph and hold rules. R-BTN-39 governs the evidence that remains. In a coordinated store
+    a merge with no admissible terminal fact does not prove completion. The ticket stays open.
   - **Closure.** A hand merge closes a ticket (R-BTN-74) through a fact leg or a reconcile leg
     the course lets reach an end, claimed or not, whatever station it is merged from and whatever
     the verdict on the merged head: Baton records what happened, and preventing it is the forge's
@@ -459,7 +462,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   `key`, the source's stable name for it, defaulting to its `path`; two live tickets of one
   post never share a key. A post that adds a ticket at the `key` of a ticket it drops has
   renumbered it: the new id takes the old one's hold and backoff, logged as a `renumbered`
-  event (actor `sync`). The founded-head check, the lagging-fetch and dropped-ticket conditions
+  event (actor `sync`). Execution belongs to the id. Refuse a renumbering from an external
+  id unless the new id is separately reserved external and the old handover has finished
+  (`conflict`). Keep both reservations. The founded-head check, the lagging-fetch and dropped-ticket conditions
   are proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
 - **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: partly B-176` A
@@ -468,7 +473,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   - **The route.** `POST /v1/repositories/{repository}/sequences/{kind}/next` → `{kind,
     number}`, for the principals that file tickets: a key granted on the arena, an owner
     of it, an administrator, the arena's sync key, and a delegated key. `kind` is
-    `^[a-z][a-z0-9-]{0,31}$`, opaque to core. `for` names the ticket a number is for, recorded
+    `^[a-z][a-z0-9-]{0,31}$`, opaque except for ticket allocation. `for` names the ticket a number is for, recorded
     and never trusted.
   - **The number** is `max(stored, floor) + 1`. The caller's `floor` is the highest number it
     sees in git, on the default branch and every open branch's head, `baton-ticket/*` filing
@@ -476,6 +481,20 @@ The fingerprint stores no ticket content and is an optimization, never authority
     than 10 000 above the stored number is refused `invalid-params`. Each take is one
     `sequence` event naming the caller, the kind, the number and the floor; a refused floor is
     one too, with no number (§13.4 `sequences`).
+  - **External allocation (S-BTN-234).** `dibber new --external` requests
+    `{execution: "external", prefix: "B", floor}` on `ticket-b`. The prefix starts with
+    an ASCII letter followed by ASCII letters or digits; its lowercase spelling must
+    match the suffix of `ticket-<prefix>`. Preserve case in the id. In the same transaction
+    as the number, reserve that exact qualified id for external execution and record its
+    actor and time (R-BTN-12). Return `execution: "external"` and the local `id` alongside
+    `kind` and `number`. Only the ordinary filing principals may reserve; they gain no
+    transfer authority. Reject an external take if its candidate already names a live or
+    closed ticket, reservation, claim or recorded position, including case variants.
+    Roll back number and reservation together on conflict. `for` never selects the target.
+    Reject `prefix` without external execution and execution on non-ticket kinds.
+    Omitted execution or explicit `factory` on a ticket kind keeps ordinary allocation.
+    No take can transfer an existing ticket. A lost response or failed filing leaves the
+    reservation in force; a retry takes another number.
   - **The CLI** names the kinds — `ticket-<prefix>` (one per allocating prefix), `rule`,
     `scenario`, `gate`, `migration` — and `baton tickets next <kind> [--for <ticket>]` prints the
     next of one. With `--coordinator` it is Dibber's coordinator command (R-BTN-74), and it and
@@ -484,8 +503,11 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `<prefix>-<number>` with the prefix as the kind word spells it; for another kind the number —
     or refuses — no key, no
     arena, an unanswered Baton, a Dibber below R-BTN-376's `min` — and never scans,
-    so only Dibber's own `new --offline` files from a scan. The CLI speaks protocol 1; any other
-    value, `0` and `1.0` included, is refused before any request, exit non-zero, naming the
+    so only Dibber's own `new --offline` files from a scan. Protocol 2 is reserved for
+    `next --coordinator` with `DIBBER_EXECUTION=external`. It requires a ticket kind and
+    an online allocation. Verify the server's acknowledgement of the exact kind, id,
+    number and execution; print one JSON object `{"id":"B-512","execution":"external"}`.
+    Refuse missing or contradictory signals. Other protocol values are refused before any request, exit non-zero, naming the
     protocols it speaks. A change to what Dibber reads from `next` or `status` is a new protocol
     number; a key an older reader ignores, as R-DIB-4 has a reader ignore them, is not. The CLI
     keeps answering in an old number while R-BTN-376's `min` admits a Dibber that speaks only it. A remote the floor cannot read is an error, never a floor of 0: no number is
@@ -515,7 +537,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
                course: <graph and its schemas>,           -- R-BTN-69, R-BTN-108
                branch_pattern, previous_branch_pattern?, facts? }],
   tickets:  [{ id,                                               -- local id
-               course_id, version?, key?, path?, title,          -- version: R-BTN-74; key: R-BTN-147
+               course_id, version?, key?, path?, title, -- R-BTN-74, R-BTN-147
                requires[], expedite, repos[], rank?,             -- requires expanded; repos are forge paths
                parent?, not_before?,                             -- R-BTN-86, R-BTN-89
                depends_at?: [{ ticket, at | reached | done, leg? }],   -- R-BTN-120
@@ -551,6 +573,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   joins those lists in order and judges them with the board, never moving the head or applying
   evidence for a fragment alone. Consuming, releasing or voiding the observation discards its
   staged parts (R-BTN-62); a failed upload leaves the window available to read again.
+- Ticket fields, source declarations, sync features and observations have no authority
+  over execution. Ignore `execution` in frontmatter and board posts (R-BTN-12).
 - **The source declaration.** `source` names the ticket source — `markdown`, the CLI's
   default, or `custom`, the arena's own — and its `versions`, when it declares one
   (R-BTN-74). Baton keeps the last accepted declaration and hands it to the claim answer
@@ -759,8 +783,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `credentials`, `sync_keys`, `runner_grants`,
     `runner_cutover`, `runner_cutover_activity`, `runner_cutover_capabilities`,
     `runner_cutover_keys`, `runner_cutover_grants`,
-    `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
-    `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
+    `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`,
+    `sequences`, `external_tickets` (including reservations with no live ticket),
+    `external_resources`, `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
     `instance_settings`, `ticket_stations`, `person_needs_met`, `run_restarts`.
     The `attestations` section is audit-only and is discarded on import (R-BTN-181).
@@ -784,7 +809,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
     arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
     checked (`invalid-params`); the same `schema_version` or an explicitly compatible predecessor
     is required. Schema 218 accepts 217 and preserves its earlier import paths because queue
-    measurements stay local. All applicable default sections are required —
+    measurements stay local. Schema 225 accepts 221 and its compatible predecessors.
+    Older exports may omit sequences and external reservations; default missing sections
+    to empty only for those versions. Restore both directly on import, independently
+    of board posts and pending positions. All applicable default sections are required —
     a missing `policy_floors` section is refused even with a valid digest and policy hash chain.
     Rows pass import validation and invariants (one role per key, unique names, id grammars,
     tombstones only on retired rows); the first failing row refuses the whole import. Every live

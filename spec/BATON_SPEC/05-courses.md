@@ -469,7 +469,7 @@ Designs for this section that are not built are on the proposal page
 
 - **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352 B-543` Leg L's **queue**, per
   arena, is the tickets of L's course whose queued leg is L (blocked or not) and that are
-  not claimed (R-BTN-75). Baton keeps its depth in `leg_queues`, in every
+  in factory execution (R-BTN-12) and not claimed (R-BTN-75). Baton keeps its depth in `leg_queues`, in every
   transaction that changes it.
   - A leg's `max_queue` (1–10,000) is a **warning threshold**: a ticket always enters its
     queue. Depth above it raises `baton.queue-over`, closed when the depth is back within it.
@@ -494,7 +494,7 @@ Designs for this section that are not built are on the proposal page
     high minus one). Count each admitted live ticket once at its recorded source until
     arrival, including blocked, held and running work. A filing enters on its first successful
     claim; a path also proves admission. Release, retry and returning to the start keep
-    admission. Ends contribute zero. At each committed change pause producers at or above
+    admission. Ends and external tickets (R-BTN-12) contribute zero. At each committed change pause producers at or above
     high, resume at or below low, and preserve the previous decision in between.
   - **Local gate.** With any watermark, `max_queue` still warns but no longer determines
     intake. Check the selected leg's distinct possible destinations, excluding its own

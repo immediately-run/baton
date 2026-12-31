@@ -174,6 +174,26 @@ They are described in [`docs/standard-courses.mdx`](docs/standard-courses.mdx).
 
    Runners, owners and administrators run a pinned release, never a checkout's code.
 
+### Track work outside the factory
+
+Use a Dibber build whose `--help` lists `--external` and a Baton server and coordinator
+that support external allocation. Older Dibber builds can silently ignore this flag.
+In a coordinated checkout, run:
+
+```sh
+dibber new --external --title "Repair the production configuration"
+```
+
+Commit the ticket normally. Baton reserves its ID before Dibber writes the file. The
+ticket appears under **External** after sync. Baton tracks dependencies and outside
+progress, but neither runners nor personal sessions can claim it. If filing fails,
+retry with `--external`; an abandoned reservation stays in Baton.
+
+For an existing ticket, an owner or administrator can run `baton ticket external docs:B-12`.
+If `handover_pending` is true, wait until `baton ticket show docs:B-12` reports it false
+before starting work. Once outside work has stopped, use `baton ticket factory docs:B-12`
+to return an unfinished ticket to normal scheduling. Holds and prerequisites still apply.
+
 ### Owner requests from Codex Cloud
 
 Use a pinned Baton CLI with `--proxy-bearer` and Node 24.5 or later. In your private

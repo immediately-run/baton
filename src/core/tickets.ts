@@ -8,7 +8,7 @@
 import type { SessionLinkView } from './links';
 import { claimFleetSql, isClaimLeaseLive } from './runnerLiveness';
 import { ATTEMPTS_HOLD_AT } from './attempts';
-import { CLAIM_LEASE_END_SQL, claimIsStalled, type Recommendation } from './claims';
+import { claimIsStalled, type Recommendation } from './claims';
 import { fileUrl, type Forge } from './links';
 import type { BatonCore } from './baton';
 import type { Row, Store } from './ports';
@@ -18,7 +18,7 @@ import { NO_LEG_QUEUED } from './conditions';
 import { resolveStation } from './graph';
 
 /** §11.4's words, in precedence: the first that applies is the ticket's state. */
-export const TICKET_STATES = ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed'] as const;
+export const TICKET_STATES = ['unconfirmed', 'running', 'external', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed'] as const;
 export type TicketState = (typeof TICKET_STATES)[number];
 
 /** The Tickets screen's tabs that are not a state word of their own: `blocked` as a tab groups
@@ -35,6 +35,7 @@ export const CLOSED_LISTED_MS = 24 * 3_600_000;
  *  `ready`, `waiting` (posted, not ready), `missing` (unqueued at a non-end), `none` (at an end) or
  *  `unplaced` (the snapshot places the ticket at no station). */
 export interface StateFacts {
+  external?: boolean;
   /** A completion no later snapshot has confirmed (R-BTN-10). */
   unconfirmed: boolean;
   /** A live claim. */
@@ -60,10 +61,12 @@ export interface StateFacts {
  *  `closed` (its source has not dropped it yet). */
 export function ticketState(f: StateFacts): { state: TicketState; reasons: TicketState[] } {
   if (f.closed) return { state: 'closed', reasons: [] };
+  if (f.external && f.queued === 'none' && !f.running && !f.unconfirmed) return { state: 'closed', reasons: [] };
   const claimed = f.unconfirmed || f.running;
   const applies: [TicketState, boolean][] = [
     ['unconfirmed', f.unconfirmed],
     ['running', f.running],
+    ['external', !!f.external],
     ['waiting-person', f.person && !claimed],
     ['held', f.held],
     ['blocked', f.blocked],
@@ -86,6 +89,7 @@ export type RunnerName = { runner_id: number; hostname: string; session_name: st
 
 /** One ticket as `GET …/tickets` lists it. */
 export interface TicketRow {
+  execution?: 'external' | 'factory';
   ticket_id: string;
   /** Null for a ticket no longer on the board (closed, or dropped under a live claim). */
   title: string | null;
@@ -132,8 +136,18 @@ const list = (json: unknown): string[] => {
   }
 };
 
+// R-BTN-9, R-BTN-372: recovery extends either lease from the later of its last
+// heartbeat/renewal and recovery. A frozen API deadline still wins.
+const HOLDER_SQL = `COALESCE(w.hostname, 'Personal session') AS hostname, COALESCE(w.session_name, c.person) AS session_name,
+  COALESCE(w.kind, 'session') AS kind, COALESCE(w.last_seen_at, c.renewed_at) AS last_seen_at,
+  CASE WHEN c.person IS NOT NULL THEN c.renewed_at ELSE w.last_activity_at END AS last_activity_at,
+  COALESCE(w.lease_timeout_ms, c.lease_timeout_ms) AS lease_timeout_ms, c.api_lease_cap_at,
+  CASE WHEN w.kind = 'legacy' THEN NULL ELSE COALESCE(c.api_lease_cap_at,
+    CASE WHEN c.lease_recovered_at > COALESCE(w.last_seen_at, c.renewed_at) THEN c.lease_recovered_at
+      ELSE COALESCE(w.last_seen_at, c.renewed_at) END + COALESCE(w.lease_timeout_ms, c.lease_timeout_ms)) END AS lease_ends_at`;
+
 type Held = {
-  id: number; ticket_id: string; runner_id: number; status: string; claimed_at: number; ended_at: number | null; hostname: string; session_name: string;
+  id: number; ticket_id: string; runner_id: number | null; status: string; claimed_at: number; ended_at: number | null; hostname: string; session_name: string;
   kind: string; last_seen_at: number; last_activity_at: number | null; lease_timeout_ms: number; api_lease_cap_at: number | null; lease_ends_at: number | null; leg: string | null; session_url: string | null; session_incarnation: number | null;
 };
 
@@ -152,6 +166,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const lo = `${repo}:`;
   const hi = `${repo};`;
   const tickets = cx.sql<{
+    reservation_id: string | null; reserved_by: string | null; source_status: string | null; handover: number;
     id: string; title: string; course_id: string; tags: string; ord: string | null; rank: number | null; to_end: number | null; ready_since: number | null; parent: string | null; expedite: number; blocked_since: number | null;
     station: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
     hold: number | null; hold_reason: string | null; retry_after: number | null; set_by: string | null; set_at: number | null; o_expedite: number | null;
@@ -159,10 +174,14 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     `SELECT t.id, t.title, t.course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
             s.station, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
             ${AWAITING_SNAPSHOT_SQL} AS awaiting_sync,
+            e.reservation_id, e.set_by AS reserved_by, json_extract(t.display, '$.status') AS source_status,
+            CASE WHEN e.ticket_id IS NOT NULL THEN EXISTS (SELECT 1 FROM claims k WHERE k.ticket_id = t.id
+              AND (k.status = 'active' OR (k.status = 'reaped' AND k.fence_pending = 1))) END AS handover,
             o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite
      FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
      LEFT JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
+     LEFT JOIN external_tickets e ON e.ticket_id = t.id
      WHERE t.repository_id = ? ORDER BY (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.id`, repo);
   // R-BTN-370: a dependency target's inheritance, read beside the rows; where any ticket has one,
   // the order takes the effective keys (an own expedite, then an inherited one; the lower rank).
@@ -196,10 +215,9 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
      WHERE c.status = 'active' AND c.ticket_id >= ? AND c.ticket_id < ? AND l.session_mux IS NOT NULL AND l.finished_at IS NULL AND l.abandoned_at IS NULL`, lo, hi).map((r) => r.claim_id) : []);
   const claims = new Map<string, { active?: Held; unconfirmed?: Held }>();
   for (const c of cx.sql<Held>(
-    `SELECT c.id, c.ticket_id, c.runner_id, c.status, c.claimed_at, c.ended_at, w.hostname, w.session_name, w.kind, w.last_seen_at, w.last_activity_at, w.lease_timeout_ms, c.api_lease_cap_at,
-            CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS lease_ends_at,
+    `SELECT c.id, c.ticket_id, c.runner_id, c.status, c.claimed_at, c.ended_at, ${HOLDER_SQL},
             COALESCE(l.leg, c.offered_leg) AS leg, ${sessionLink ? 'l.session_url' : 'NULL'} AS session_url, l.session_incarnation
-     FROM claims c JOIN runners w ON w.id = c.runner_id
+     FROM claims c LEFT JOIN runners w ON w.id = c.runner_id
      LEFT JOIN claim_legs l ON l.claim_id = c.id AND l.seq = (SELECT MAX(seq) FROM claim_legs
        WHERE claim_id = c.id AND finished_at IS NULL AND abandoned_at IS NULL)
      WHERE (c.status = 'active' OR (c.status = 'completed' AND c.confirmed_at IS NULL)) AND c.ticket_id >= ? AND c.ticket_id < ? ORDER BY c.id`, lo, hi)) {
@@ -239,10 +257,10 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const retryMax = cx.core.admin.retry(repo)?.max_failed ?? ATTEMPTS_HOLD_AT;
 
   const running = (c: Held) => {
-    const alive = isClaimLeaseLive(c, now);
+    const alive = c.runner_id == null ? now < c.lease_ends_at! : isClaimLeaseLive(c, now);
     return {
       claim_id: c.id, runner_id: c.runner_id, hostname: c.hostname, session_name: c.session_name, leg: c.leg, since: c.claimed_at,
-      ...sessionLink?.(c.session_url, c.runner_id, c.session_incarnation, joins.has(c.id)),
+      ...(c.runner_id == null ? {} : sessionLink?.(c.session_url, c.runner_id, c.session_incarnation, joins.has(c.id))),
       lease_ends_at: c.lease_ends_at,
       last_activity_at: c.last_activity_at, alive,
       stalled: claimIsStalled(alive, now, c.claimed_at, c.last_activity_at),
@@ -266,6 +284,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     const graph = t.station != null && t.next_leg == null ? cx.core.stations.graph(repo, t.course_id) : null;
     const atEnd = graph != null && graph.ends.has(resolveStation(graph, t.station!) ?? t.station!);
     const facts: StateFacts = {
+      external: t.reservation_id != null,
       unconfirmed: !!c.unconfirmed, running: !!c.active, person: isPerson(t.course_id, t.next_leg), held: !!t.hold, blocked: t.blocked_since != null,
       backingOff: t.retry_after != null && t.retry_after > now,
       awaitingSync: !!t.awaiting_sync,
@@ -285,9 +304,13 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       : state === 'suspended' ? { station: t.station, waits_for: t.waiting_on, ...(facts.queued === 'missing' ? { reason: NO_LEG_QUEUED } : {}) }
       : state === 'closed' ? { at: end?.closed_at ?? null, end: end ? end.final_station ?? end.closed_as : t.station }
       : {};
+    if (t.reservation_id != null) Object.assign(detail, {
+      source_status: t.source_status, handover_pending: !!t.handover, reservation_id: t.reservation_id, reserved_by: t.reserved_by,
+    });
     const req = requires.get(t.id) ?? [];
     rows.push({
-      ticket_id: t.id, title: t.title, course: end?.course_id ?? t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
+      execution: facts.external ? 'external' : 'factory',
+      ticket_id: t.id, title: t.title, course: end?.course_id ?? t.course_id, requires: req, requires_unmet: facts.external ? [] : req.filter((r) => !held.has(r)),
       tags: list(t.tags), order: t.ord, rank: t.rank, to_end: t.to_end, ready_since: t.ready_since, parent: t.parent, expedite: !!t.expedite || !!t.o_expedite,
       ...((u) => (u ? { inherited: {
         ...(u.expedite_from ? { expedite: u.expedite_from } : {}),
@@ -413,15 +436,14 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
   const override = cx.sql<{ expedite: number; hold: number; hold_reason: string | null; retry_after: number | null; set_by: string | null; set_at: number | null }>(
     'SELECT expedite, hold, hold_reason, retry_after, set_by, set_at FROM ticket_overrides WHERE ticket_id = ?', id)[0] ?? null;
   const live = cx.sql<{
-    id: number; runner_id: number; claimed_at: number; deadline_at: number | null; hostname: string; session_name: string; kind: string; last_seen_at: number;
+    id: number; runner_id: number | null; claimed_at: number; deadline_at: number | null; hostname: string; session_name: string; kind: string; last_seen_at: number;
     last_activity_at: number | null; lease_timeout_ms: number; api_lease_cap_at: number | null; lease_ends_at: number | null; offered_leg: string | null;
   }>(
-    `SELECT c.id, c.runner_id, c.claimed_at, c.deadline_at, c.offered_leg, w.hostname, w.session_name, w.kind, w.last_seen_at, w.last_activity_at, w.lease_timeout_ms, c.api_lease_cap_at,
-            CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS lease_ends_at
-     FROM claims c JOIN runners w ON w.id = c.runner_id WHERE c.ticket_id = ? AND c.status = 'active'`, id)[0] ?? null;
+    `SELECT c.id, c.runner_id, c.claimed_at, c.deadline_at, c.offered_leg, ${HOLDER_SQL}
+     FROM claims c LEFT JOIN runners w ON w.id = c.runner_id WHERE c.ticket_id = ? AND c.status = 'active'`, id)[0] ?? null;
   const leg = live ? cx.sql<{ leg: string; run_id: string | null; session_url: string | null; session_incarnation: number | null; session_mux: string | null; leg_log_dir: string | null; started_at: number }>(
     `SELECT leg, run_id, session_url, session_incarnation, session_mux, leg_log_dir, started_at FROM claim_legs WHERE claim_id = ? AND finished_at IS NULL AND abandoned_at IS NULL ORDER BY seq DESC LIMIT 1`, live.id)[0] ?? null : null;
-  const alive = !!live && isClaimLeaseLive(live, now);
+  const alive = !!live && (live.runner_id == null ? now < live.lease_ends_at! : isClaimLeaseLive(live, now));
   const claim = live ? {
     claim_id: live.id, runner_id: live.runner_id, hostname: live.hostname, session_name: live.session_name,
     // The leg it runs; before its first advance, the leg it was offered.
@@ -430,7 +452,7 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     // §7.4: the attempt this claim is, against the failed attempts that hold the ticket.
     attempt: failed.length + 1, max_runs: retryMax, next_backoff_until: override?.retry_after ?? null,
     // R-BTN-113: stored only where the session-host rule passed it; R-BTN-128: a directory, as text.
-    ...sessionLink(leg?.session_url ?? null, live.runner_id, leg?.session_incarnation ?? null, leg?.session_mux != null), log_dir: leg?.leg_log_dir ?? null,
+    ...(live.runner_id == null ? {} : sessionLink(leg?.session_url ?? null, live.runner_id, leg?.session_incarnation ?? null, leg?.session_mux != null)), log_dir: leg?.leg_log_dir ?? null,
     last_activity_at: live.last_activity_at, alive, stalled: claimIsStalled(alive, now, live.claimed_at, live.last_activity_at),
   } : null;
   const attempts = cx.sql<{ id: number; runner_id: number; hostname: string; claimed_at: number; ended_at: number | null; end_reason: string | null; end_detail: string | null }>(

@@ -15,7 +15,8 @@ export class NoProgress {
 
   private position(ticket: string) {
     return this.store.exec<Position>(`SELECT t.course_id AS course, s.station, s.path, s.next_leg AS leg,
-      COALESCE(n.state = 'ready', 0) AND NOT EXISTS (SELECT 1 FROM conditions d
+      COALESCE(n.state = 'ready', 0) AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM conditions d
         WHERE d.ticket_id = t.id AND d.outcome = 'open' AND d.type = ?) AS ready, o.runs_json AS grants
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
       LEFT JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg

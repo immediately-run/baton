@@ -59,6 +59,7 @@ export function isCoursePosition(v: unknown): v is CoursePosition {
 
 type Facts = {
   admitted: number;
+  external: number;
   id: string; station: string; next_leg: string | null; next_state: string | null; retry_after: number | null; rank: number | null;
   claimed: number; running_leg: string | null; running_since: number | null; held: number; queued: number;
 };
@@ -90,6 +91,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   // Every ticket of the course: where it rests, its queued leg and what holds it.
   const facts = c.sql<Facts>(
     `SELECT t.id, s.station, (s.admitted OR s.path_len > 0) AS admitted, s.next_leg, n.state AS next_state, o.retry_after, t.rank, o.hold AS held,
+            EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id) AS external,
             EXISTS (SELECT 1 FROM leg_queue_members m WHERE m.ticket_id = t.id AND m.leg = s.next_leg) AS queued,
             EXISTS (SELECT 1 FROM claims k WHERE k.ticket_id = t.id AND k.status = 'active') AS claimed,
             (SELECT l.leg FROM claims k JOIN claim_legs l ON l.claim_id = k.id
@@ -153,7 +155,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   }
   for (const b of gates) {
     const f = byId.get(b.ticket_id);
-    if (!f) continue;
+    if (!f || f.external) continue;
     const leg = b.leg !== '' ? b.leg : f.running_leg ?? f.next_leg;
     if (leg == null) continue;
     const during = f.running_leg != null && f.running_leg === leg && f.running_since != null && b.since >= f.running_since;
@@ -288,7 +290,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     return {
       station, start: file?.start === station, end: ends.has(station),
       ...(pressure.size ? {
-        occupancy: ends.has(station) ? 0 : here.filter((f) => f.admitted).length,
+        occupancy: ends.has(station) ? 0 : here.filter((f) => f.admitted && !f.external).length,
         high_watermark: p?.high ?? null, low_watermark: p?.low ?? null, paused: !!p?.paused,
       } : {}),
       resting: here.filter((f) => !f.claimed).length, claimed: here.filter((f) => f.claimed).length,

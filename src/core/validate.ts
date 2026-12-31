@@ -1308,23 +1308,29 @@ export function checkRecommendedDibber(v: unknown): string {
  *  number the caller sees in git, and `for`, a ticket the number is for. `for` is recorded,
  *  never trusted: it names a ticket for the event, and decides nothing. */
 export interface SequenceTake {
+  externalPrefix?: string;
   floor: number | null;
   forTicket: string | null;
 }
 /** The `next` request's body, validated before any SQL (§12.3): `floor` a non-negative integer,
  *  `for` a local ticket id; unknown fields refused. */
-export function checkSequenceTake(v: unknown): SequenceTake {
+export function checkSequenceTake(v: unknown, kind: string): SequenceTake {
   if (v === undefined || v === null) return { floor: null, forTicket: null };
   if (!isObj(v)) bad('body', 'must be {floor?, for?}');
   const r = v as Record<string, unknown>;
-  for (const k of Object.keys(r)) if (!['floor', 'for'].includes(k)) bad(k, 'is not a sequence field');
+  for (const k of Object.keys(r)) if (!['floor', 'for', 'execution', 'prefix'].includes(k)) bad(k, 'is not a sequence field');
+  if (r.execution !== undefined && (!/^ticket-.+/.test(kind) || (r.execution !== 'external' && r.execution !== 'factory'))) {
+    bad('execution', 'must be external or factory on a ticket sequence');
+  }
+  const externalPrefix = r.execution === 'external' ? matches(/^[A-Za-z][A-Za-z0-9]{0,24}$/, 'prefix')(r.prefix) : undefined;
+  if (externalPrefix ? `ticket-${externalPrefix.toLowerCase()}` !== kind : r.prefix !== undefined) bad('prefix', 'must match the external ticket sequence');
   let floor: number | null = null;
   if (r.floor !== undefined && r.floor !== null) {
     if (!Number.isSafeInteger(r.floor) || (r.floor as number) < 0) bad('floor', 'must be a non-negative integer');
     floor = r.floor as number;
   }
   const forTicket = optional(r.for, matches(LOCAL_ID, 'for')) ?? null;
-  return { floor, forTicket };
+  return { floor, forTicket, ...(externalPrefix ? { externalPrefix } : {}) };
 }
 
 /** B-113 (§4.3): what the sync's dependencies read (`POST /v1/sync/dependencies`) carries —
@@ -1651,9 +1657,17 @@ export function checkGrantMaxClaims(value: unknown): number | undefined {
 }
 
 /** R-BTN-12: stop_holder is an option on setting a hold, never on lifting one. */
-export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean } {
+export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean; execution?: 'external' | 'factory'; reservation_id?: string } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
+  if (b.execution !== undefined) {
+    if (b.execution !== 'external' && b.execution !== 'factory') return bad('execution', 'must be external or factory');
+    const field = b.execution === 'external' ? 'confirm' : 'reservation_id';
+    for (const k of Object.keys(b)) if (k !== 'execution' && k !== field) bad(`body.${k}`, 'unknown field');
+    if (b.execution === 'factory') return { execution: b.execution, reservation_id: matches(/^[a-f0-9]{32}$/, field)(b.reservation_id) };
+    checkConfirm(b);
+    return { execution: b.execution };
+  }
   for (const k of Object.keys(b)) if (!['expedite', 'hold', 'stop_holder', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
   for (const k of ['expedite', 'hold', 'stop_holder']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
   if (b.expedite === undefined && b.hold === undefined) bad('body', 'names expedite or hold');

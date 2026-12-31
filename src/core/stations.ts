@@ -183,6 +183,7 @@ export class Stations {
          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
          AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active')
          AND NOT EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = t.id AND d.source = 'sync' AND d.leg = '')
+         AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
          AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = t.id AND o.hold_reason = 'parked')`, repo)) {
       const g = this.graph(repo, row.course_id);
       if (g?.stations.has(row.station) && missingQueuedLeg(row, g.ends)) missing.add(row.id);
