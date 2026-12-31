@@ -1457,15 +1457,20 @@ describe('merge preflight against a fake home forge', () => {
     vi.stubEnv('TEST_FIX_NOOP', '1');
   }
 
-  it.each(['base', 'head', 'history'])('S-BTN-380: refuse an unchanged retest after a change to %s', async (change) => {
+  it('S-BTN-380: refuse an unchanged retest when the claim history lacks gate evidence', async () => {
+    await failedFinalGate();
+    const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', outcome: 'finished' }] }];
+    await expect(stub('fix', 'reviewed', true, undefined, 'main', { previous_attempts })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix leg pushed nothing'),
+    });
+    expect(forge!.merge.attempts).toBe(0);
+  }, 60_000);
+
+  it.each(['base', 'head'])('S-BTN-380: refuse an unchanged retest after a change to %s', async (change) => {
     await failedFinalGate();
     // A different commit with identical contents cannot vouch for the recorded test.
     if (change === 'base') pushFiles('main', {});
     if (change === 'head') forge!.pr.head.sha = pushFiles(branch, {});
-    if (change === 'history') await withCore(core => {
-      core.store.exec("UPDATE claim_legs SET evidence = NULL WHERE claim_id = ? AND leg = 'run-tests'",
-        core.store.exec<{ id: number }>('SELECT MAX(id) AS id FROM claims WHERE ticket_id = ?', ticket).toArray()[0].id);
-    });
     const fix = await run('fix');
     expect(fix.log.join('\n')).toContain('the fix leg pushed nothing');
     expect(fix.outcome).toMatchObject({ end_reason: refused });
