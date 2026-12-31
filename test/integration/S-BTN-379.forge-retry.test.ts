@@ -41,12 +41,18 @@ const pr = { number: 7, headRefName: BRANCH, headRefOid: HEAD, sameRepository: t
 describe('S-BTN-379 a forge request on a connection the peer closed', () => {
   it.each([['UND_ERR_SOCKET', 'other side closed'], ['EPIPE', 'write EPIPE'], ['ECONNRESET', 'read ECONNRESET']])(
     'marks the draft ready when the first connection fails with %s', async (code, message) => {
-      const { seen, fetchImpl } = fakeForge(1, () => closed(code, message));
+      let reads = 0;
+      const { seen, fetchImpl } = fakeForge(1, () => closed(code, message), () => {
+        if (++reads === 1) return Response.json([draft]);
+        if (reads === 2) return Response.json({ ...draft, state: 'open', node_id: 'pr-7' });
+        return Response.json({ data: { markPullRequestReadyForReview: { pullRequest: { id: 'pr-7', isDraft: false } } } });
+      });
       const gh: string[][] = [];
       await client(fetchImpl, gh).ready(pr);
-      expect(seen).toHaveLength(2);
+      expect(seen).toHaveLength(4);
       expect(seen[1]).toEqual(seen[0]);
-      expect(gh).toEqual([['gh', 'pr', 'ready', 'https://github.com/o/r/pull/7']]);
+      expect(seen[3]).toEqual({ url: 'https://api.github.com/graphql', method: 'POST' });
+      expect(gh).toEqual([]);
     });
 
   it('fails with today’s message, once retried, when the connection is closed twice', async () => {

@@ -37,14 +37,23 @@ try {
   if (process.env.TEST_FORGE_UNREADABLE || (unreadableWhen && existsSync(unreadableWhen))) throw new Error('fixture forge unavailable');
   if (group === 'api') {
     const args = process.argv.slice(2);
+    const fields = args.flatMap((arg, i) => arg === '-f' ? [args[i + 1].split(/=(.*)/s, 2)] : []);
+    if (args.includes('graphql')) {
+      const { query, id } = Object.fromEntries(fields);
+      let data;
+      if (query === 'query { __typename }') data = { __typename: 'Query' };
+      else if (query?.includes('markPullRequestReadyForReview') && /^fixture-pr-\d+$/.test(id)) {
+        await request(`/pulls/${id.split('-').at(-1)}/ready`, 'POST');
+        data = { markPullRequestReadyForReview: { pullRequest: { id, isDraft: false } } };
+      } else throw new Error('unexpected fixture GraphQL document');
+      console.log('HTTP/2.0 200 OK\nContent-Type: application/json\n\n' + JSON.stringify({ data }));
+      process.exit(0);
+    }
     const endpoint = args.find((arg) => arg.startsWith(`repos/${repo}`));
     if (!endpoint) throw new Error('wrong fixture repository');
-    const fields = args.flatMap((arg, i) => arg === '-f' ? [args[i + 1].split(/=(.*)/s, 2)] : []);
     console.log(JSON.stringify(await request(endpoint.slice(root.length - 1), option('-X'), fields.length ? Object.fromEntries(fields) : undefined)));
   } else if (group === 'pr' && command === 'merge' && pr) {
     await request(`/pulls/${pr}/merge`, 'PUT', { sha: option('--match-head-commit') });
-  } else if (group === 'pr' && command === 'ready' && pr) {
-    await request(`/pulls/${pr}/ready`, 'POST');
   } else {
     throw new Error(`unsupported fake gh: ${process.argv.slice(2).join(' ')}`);
   }

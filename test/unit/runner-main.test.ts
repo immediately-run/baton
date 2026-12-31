@@ -2860,7 +2860,21 @@ describe('S-BTN-435 role preflight', () => {
     expect(t.row('create-pr: forge login')).toEqual({ check: 'create-pr: forge login', status: 'pass' });
     expect(t.row('capability create-pr')?.status).toBe('pass');
     expect(t.called).toEqual(['gh api --hostname github.com --silent repos/example/arena',
-      expect.stringMatching(/^git push --dry-run --no-verify origin HEAD:refs\/baton\/doctor-/)]);
+      expect.stringMatching(/^git push --dry-run --no-verify origin HEAD:refs\/baton\/doctor-/),
+      expect.stringContaining('gh api --hostname github.com --include -X POST graphql -f query=query { __typename }')]);
+  });
+
+  it.each([
+    [200, '{"data":{"__typename":"Query"}}', 'pass', 'GraphQL answers'],
+    [403, '{"message":"use ready_for_review"}', 'pass', 'forge advertises the REST route'],
+    [403, '{"message":"denied fixture-secret"}', 'warn', 'cannot confirm draft promotion'],
+  ])('S-BTN-377: reports advisory draft readiness for HTTP %s, %s', async (status, body, expected, detail) => {
+    const gh = `printf 'HTTP/2.0 %s\nContent-Type: application/json\n\n%s\n' '${status}' '${body}'${status === 403 ? '\nexit 1' : ''}`;
+    const t = await preflight('run-tests', { gh });
+    expect(t.code).toBe(0);
+    expect(t.row('GitHub draft readiness')).toMatchObject({ status: expected, detail: expect.stringContaining(detail) });
+    expect(t.output).not.toContain('fixture-secret');
+    expect(t.called).toEqual([expect.stringContaining('graphql -f query=query { __typename }')]);
   });
 
   it.each([

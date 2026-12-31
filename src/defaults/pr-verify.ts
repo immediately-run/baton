@@ -398,7 +398,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
     headChecks: forge.headChecks,
     comment: (body: string) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
-    ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+    ...(pr.draft ? { ready: () => forge.ready(pr), probeDraftReady: forge.probeDraftReady } : {}) };
 }
 
 /** S-BTN-309: preparation selected the only mapped home PR. A second PR, a new
@@ -479,6 +479,17 @@ async function mappedSiblingCi(mapped: SiblingPrs) {
 
 export async function liveSiblingCi(ask: PrOpenAsk, run: PrExec) {
   return mappedSiblingCi(await mappedSiblingPrs(ask, run));
+}
+
+export async function checkDraftReadiness(ask: PrOpenAsk, run: PrExec, homeProbe?: () => Promise<unknown>) {
+  const probe = async (label: string, read?: () => Promise<unknown>) => {
+    try { await read?.(); }
+    catch (e) { throw new LegError('error.transient', `cannot mark ${label} ready on this host; no tests ran: ${verificationCause(e)}`); }
+  };
+  await probe('the home draft', homeProbe);
+  for (const { forge, pr, repo } of await mappedSiblingPrs(ask, run)) {
+    if (pr.draft) await probe(`${repo}#${pr.number}`, forge.probeDraftReady);
+  }
 }
 
 /** Promote drafts only after both parts of the gate pass. Return true for a draft handoff

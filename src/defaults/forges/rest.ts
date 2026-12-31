@@ -38,7 +38,7 @@ export function opened(repo: ForgeRepo, url: unknown): string {
 }
 
 /** A diagnostic is optional: never let an unreadable error body hide the HTTP status. */
-async function errorMessage(res: Response): Promise<string> {
+export async function errorMessage(res: Response): Promise<string> {
   const reader = res.body?.getReader();
   if (!reader) return '';
   // Discard oversized bodies rather than exposing a prefix that may split a secret.

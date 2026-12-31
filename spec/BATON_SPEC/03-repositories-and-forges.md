@@ -438,7 +438,16 @@ Enterprise hosts.
     count against the budget of the forge's host (R-BTN-96), and the rate headers the base URL
     answers are read as the forge's. Links drawn for people stay under `web_base` (R-BTN-92).
     The CLI makes no such request through the forge's own command-line client. The sync's GitHub
-    GraphQL reads (R-BTN-96) use `/graphql` beside the base URL (`/api/graphql` for one ending `/api/v3`).
+    GraphQL reads (R-BTN-96) and draft readiness requests use `/graphql` beside the base URL
+    (`/api/graphql` for one ending `/api/v3`).
+  - **GitHub draft readiness.** The CLI probes with a read-only GraphQL query. A valid answer
+    shows GraphQL is reachable; a non-rate-limit HTTP 403 advertising `ready_for_review` shows
+    the REST route is offered. Neither answer proves permission to write a particular PR.
+    To promote a tested draft, the CLI checks the head and tries the GraphQL mutation. On that
+    same kind of 403 it rechecks the head, then posts to the fixed REST path
+    `/repos/{owner}/{repo}/pulls/{number}/ccr/ready_for_review` using the same API origin and
+    credential source. It never uses a URL from the refusal, nor logs the refusal body. It reads
+    the PR back after the REST write and requires it to be ready at the tested head.
   - **The token file.** The CLI reads it at each request and sends its content as it would send
     `<FORGE>_TOKEN`, ignoring that variable and `GH_TOKEN`, so a token replaced in the file is
     used from the next request. The file holds one line of 1 to 256 printable ASCII characters

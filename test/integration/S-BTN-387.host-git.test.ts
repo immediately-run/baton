@@ -133,6 +133,7 @@ describe.runIf(HOST === 'local')('host git routing', () => {
       if (url.pathname === '/api/graphql') {
         expect(init?.method).toBe('POST');
         const body = JSON.parse(String(init?.body)) as { query: string; variables: unknown };
+        if (body.query === 'query { __typename }') return Response.json({ data: { __typename: 'Query' } });
         expect(body.query).toMatch(/markPullRequestReadyForReview/);
         expect(body.variables).toEqual({ id: 'fixture-pr-node' });
         promoted++;
