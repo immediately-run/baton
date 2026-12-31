@@ -1421,7 +1421,7 @@ function stationsPr(ctx2) {
     const homeCi = testedMergeGate === "green" && pr ? siblingCiOf([pr]) : "green";
     const checkedMergeGate = combine(homeCi === "red" ? "red" : testedMergeGate);
     const mergeGate = checkedMergeGate === "green" && homeCi === "running" ? "ci" : checkedMergeGate;
-    const outsideVerdict = position?.station === "reviewed" && ["reviewed-by-hand", "reconcile"].includes(position.path.findLast((s) => s.leg !== "run-tests")?.leg ?? "") ? verdictsOf(fact).at(-1) : void 0;
+    const outsideVerdict = position?.station === "reviewed" && ["reviewed-by-hand", "reconcile"].includes(position.path.findLast((s, i, path) => s.leg !== "run-tests" && !(s.leg === "fix" && s.reached === "reviewed" && path[i - 1]?.reached === "reviewed"))?.leg ?? "") ? verdictsOf(fact).at(-1) : void 0;
     const input = {
       gate,
       mergeGate,
@@ -1448,7 +1448,7 @@ function stationsPr(ctx2) {
       placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" && readableHead || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && queued === "run-tests" && !home.length && open.length > 0 && !hasDraft && (placed.next_leg === "review" || placed.next_leg === bounds.back) || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" && readableHead || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

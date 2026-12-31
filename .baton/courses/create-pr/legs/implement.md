@@ -98,7 +98,8 @@ when present). Work only in the home and the code repositories the ticket names.
 ### Declare an outside prerequisite instead of failing
 
 - If work cannot proceed without an outside act, exit 0 with `need person:plain text` or
-  `need release:package@version` on the last line. Give only the missing prerequisite, not
+  `need release:package@version` on the last line. Keep the text after `person:` to
+  128 characters or fewer. Give only the missing prerequisite, not
   credentials, commands or the ticket body. Baton suspends this leg and blocks the ticket
   immediately; no PR or commit on the default branch is needed. A ticket dependency still
   belongs in `depends_on:`. Use the older procedure below only on a runner that does not
