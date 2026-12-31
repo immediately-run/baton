@@ -1393,3 +1393,15 @@ tracks. The provider confirmed all four saved sandboxes were gone. I
 restored zero concurrency and verified the original generations. The
 saved records still require independent confirmation under the writer
 lock before a fresh start.
+
+## 2026-12-31 — Implementations in progress can exceed a station watermark
+
+**Count work already headed for the station when estimating the peak.**
+The [Baton trial](https://github.com/immediately-run/baton/pull/1143)
+paused intake with eight tickets at `pr-open`. Bering had already started
+B-708 at 18:28 UTC. When [its draft](https://github.com/immediately-run/baton/pull/1152)
+arrived at 19:07, occupancy reached nine. At 19:11 the board reported
+`station-pressure` for new implementations and `leg-full` for tests.
+The [first draft gate](https://github.com/immediately-run/hq/pull/546)
+had spent 79 minutes testing a base that moved. I kept the full gate
+and measured the oldest ready test separately from station occupancy.
