@@ -595,6 +595,7 @@ export const ACTIONS: Action[] = [
       subject: { type: 'string', description: 'One ticket’s.' },
       type: { type: 'string', description: 'One attestation type.' },
       live: { type: 'string', enum: ['1'], description: 'Only those neither lapsed nor revoked.' },
+      mapping_revision: { type: 'string', description: 'The current course mapping revision, required for live coverage.' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
     } },
   },

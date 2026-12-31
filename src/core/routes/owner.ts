@@ -1,5 +1,6 @@
 import { refreshDependencyNotices } from '../dependencyNotices';
-import { WorkAttestations, mayWriteWork } from '../attestations';
+import { WorkAttestations, coverageRepositories, mayWriteWork } from '../attestations';
+import { COVERAGE_TYPE, sameRepositories } from '../../shared/coverage';
 import { validate } from '../../shared/schema.mjs';
 import { hasGrant } from '../grants';
 import type { BatonCore } from '../baton';
@@ -8,7 +9,7 @@ import { PERSON_NEED } from '../conditions';
 import { SESSION_COOKIE } from '../admin';
 import { matchAction } from '../actions';
 import { authorize } from '../reads/kit';
-import { checkAttestation, checkConditionResolve, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, checkServiceArrival, DECISION_TYPE_NAME } from '../validate';
+import { checkAttestation, checkConditionResolve, checkCoverage, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, checkServiceArrival, DECISION_TYPE_NAME } from '../validate';
 import { ARRIVAL_TYPE } from '../outsideWork';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
@@ -303,6 +304,19 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     const a = checkWorkAttestation(body, repo);
     if (!mayWriteWork(a.type, policy?.attestations, writer)) {
       throw new BatonError('forbidden', `this credential may not post ${a.type}`);
+    }
+    if (a.type === COVERAGE_TYPE) {
+      if (!req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key') || core.policies.serviceWriterConflict(fp)) {
+        throw new BatonError('forbidden', 'coverage requires a policy-named service key');
+      }
+      const value = checkCoverage(a, core.now());
+      if (!sameRepositories(coverageRepositories(core.store, repo, a.subject.ticket), value.repositories)) {
+        throw new BatonError('invalid-params', 'coverage repositories must match the ticket scope');
+      }
+      const newer = core.store.exec(`SELECT 1 FROM attestations WHERE repository_id = ? AND ticket_id = ? AND type = ? AND writer_key = ?
+        AND superseded_by IS NULL AND json_extract(value_json, '$.observed_at') > ?`, repo, a.subject.ticket, a.type, fp, value.observed_at).toArray();
+      if (newer.length) throw new BatonError('conflict', 'a newer coverage observation already exists');
+      return records.add(repo, { ...a, value }, writer);
     }
     if (a.type === ARRIVAL_TYPE && (req.headers.has('X-Baton-Api-Key') || core.policies.serviceWriterConflict(fp))) {
       throw new BatonError('forbidden', 'a fact arrival requires a policy-named service key (R-BTN-192)');

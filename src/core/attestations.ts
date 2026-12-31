@@ -2,6 +2,8 @@
 import type { Store } from './ports';
 import { BatonError } from './http';
 import { ROSTER_TYPE } from '../shared/roster';
+import { COVERAGE_TYPE, sameRepositories, type CoverageObservation, type CoverageValue } from '../shared/coverage';
+import { ticketRepositoryReach } from './contracts';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const SERVICE_ARRIVAL_MIGRATION = 215;
@@ -22,8 +24,29 @@ const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', 
 
 /** Work-write admission; person answers and observer records have their own routes. */
 export function mayWriteWork(type: string, policy: Record<string, readonly string[]> | undefined, writer: AttestationWriter): boolean {
-  if (type === ARRIVAL_TYPE) return writer.kind === 'service' && writerAllowed(policy?.[type] ?? [], writer);
+  if (type === ARRIVAL_TYPE || type === COVERAGE_TYPE) return writer.kind === 'service' && writerAllowed(policy?.[type] ?? [], writer);
   return !internalTypes.has(type) && writerAllowed(policy?.[type] ?? (type === 'std:approval@1' ? ['human'] : []), writer);
+}
+
+export function coverageRepositories(store: Store, repo: string, ticket: string): string[] {
+  const row = store.exec<{ repos: string }>('SELECT repos FROM tickets WHERE repository_id = ? AND id = ?', repo, ticket).toArray()[0];
+  return row ? ticketRepositoryReach(store, repo, row.repos).git.sort() : [];
+}
+
+export function currentCoverage(store: Store, repo: string, ticket: string, now: number, admitted: (key: string) => boolean): CoverageObservation | null {
+  const scope = coverageRepositories(store, repo, ticket);
+  const rows = store.exec<{ value_json: string; writer_key: string; lapses_at: number }>(`SELECT value_json, writer_key, lapses_at
+    FROM work_attestation_status WHERE repository_id = ? AND ticket_id = ? AND type = ? AND writer_class = 'service'
+    AND NOT revoked AND superseded_by IS NULL AND lapses_at > ? ORDER BY at DESC, id DESC`, repo, ticket, COVERAGE_TYPE, now).toArray();
+  let latest: CoverageObservation | null = null;
+  for (const row of rows) {
+    if (!admitted(row.writer_key)) continue;
+    const value = JSON.parse(row.value_json) as CoverageValue;
+    if (value.result === 'unknown' || value.observed_at > now || !sameRepositories(scope, value.repositories) || !sameRepositories(scope, value.covered)) return null;
+    if (latest && (latest.digest !== value.digest || latest.result !== value.result || latest.mapping_revision !== value.mapping_revision)) return null;
+    latest ??= { ...value, ticket, source: row.writer_key, lapses_at: row.lapses_at };
+  }
+  return latest;
 }
 
 export class WorkAttestations {

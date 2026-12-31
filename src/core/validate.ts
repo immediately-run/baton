@@ -12,6 +12,7 @@ import { END_DETAIL_MAX, FREE_TEXT_MAX, isFreeText } from './text';
 import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
 import type { WorkAttestation } from './attestations';
+import { COVERAGE_MAX_MS, COVERAGE_MAX_REPOS, type CoverageValue } from '../shared/coverage';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, DIBBER_VERSION, compareVersions, isDibberVersion, parseDibberFormatVersion, parseVersion } from '../shared/versions.mjs';
 import { MAX_CLAIMS_CAP, ROLES } from '../shared/vocabulary.mjs';
@@ -1682,6 +1683,29 @@ export function checkWorkAttestation(body: unknown, repository: string): WorkAtt
 
 export function isFactRef(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 200 && (GIT_SHA.test(v.toLowerCase()) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
+}
+
+export function checkCoverage(a: WorkAttestation, now: number): CoverageValue {
+  if (a.subject.head !== undefined || a.subject.ref !== undefined || a.subject.run !== undefined) bad('subject', 'coverage names only a ticket');
+  const v = a.value;
+  if (!isObj(v) || Object.keys(v).some((k) => !['mapping_revision', 'repositories', 'covered', 'result', 'digest', 'observed_at'].includes(k))) {
+    return bad('value', 'expected a coverage summary');
+  }
+  const { mapping_revision, repositories, covered, result, digest, observed_at } = v;
+  const hash = (x: unknown): x is string => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
+  const paths = (x: unknown): x is string[] => Array.isArray(x) && x.length <= COVERAGE_MAX_REPOS
+    && x.every((p, i) => typeof p === 'string' && p.length <= 255 && /^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+$/.test(p) && (i === 0 || x[i - 1] < p));
+  if (!hash(mapping_revision) || !hash(digest)) return bad('value', 'expected full mapping and coverage digests');
+  if (!paths(repositories) || repositories.length === 0 || !paths(covered) || !covered.every((p) => repositories.includes(p))) {
+    return bad('value', 'expected sorted unique scope and covered repositories');
+  }
+  if (result !== 'merged' && result !== 'open' && result !== 'incomplete' && result !== 'unknown') return bad('value.result', 'expected a coverage result');
+  if (covered.length < repositories.length && result !== 'unknown') return bad('value.result', 'partial coverage is unknown');
+  if (typeof observed_at !== 'number' || !Number.isSafeInteger(observed_at) || observed_at < 0 || observed_at > now
+    || a.lapses_at === undefined || a.lapses_at <= now || a.lapses_at > observed_at + COVERAGE_MAX_MS) {
+    return bad('lapses_at', 'expected a live observation of no more than five minutes');
+  }
+  return { mapping_revision, repositories, covered, result, digest, observed_at };
 }
 
 /** The standard schema is checked first. Bind its ref to the stored subject and leave next to the course. */

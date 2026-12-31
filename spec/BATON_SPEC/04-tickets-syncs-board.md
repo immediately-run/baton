@@ -317,6 +317,9 @@ numbers.
   `std:decision@1` read from git (R-BTN-191). On a post with a runner's machine key the CLI omits
   them, and Baton drops any it finds there without refusing the board; an arena synced
   only by machine key detects no outside work and counts no answers from git.
+  - **Coverage is separate from arrival.** A merge reference records the fact found by that sync,
+    not which pull requests are open now. The course can refresh its coverage independently
+    (R-BTN-131, R-BTN-181). Coverage never arrives, releases a hold, or confirms a completion.
   - **A leg done by hand is a fact leg.** A course names, as legs of their own, the hand acts it
     accepts: each a leg with `arrives` (R-BTN-69), one outcome, and its own `from`, so the course
     file says exactly where a hand act may move a ticket. The kinds, each read for the ticket's

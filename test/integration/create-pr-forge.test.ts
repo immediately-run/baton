@@ -26,11 +26,14 @@ import { protocolViolations } from '../../src/local/testCourse';
 import protocolExamples from '../fixtures/protocol/messages.json';
 import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
 import { extractHistory, previousRunner } from '../../scripts/lib/previousRunner.mjs';
-import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, TOKENS, withCore } from '../helpers';
+import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, SSH_KEYS, TOKENS, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
+import { COOPERATIVE } from '../../src/core/policy';
+import { mappedCoverageScope, readMappedCoverage } from '../../src/defaults/pr-coverage';
+import { compareCoverage, COVERAGE_TYPE, type CoverageObservation } from '../../src/shared/coverage';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -556,6 +559,82 @@ describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
       .toEqual([{ weighed_at: time }]);
   });
 });
+
+it('S-BTN-309 reads live mapped coverage independently of the recorded merge', async () => {
+  await setup(true, undefined, true, undefined, true);
+  const service = SSH_KEYS['vm-ed'];
+  const other = SSH_KEYS['vm-p256'];
+  const path = '/v1/repositories/home/attestations';
+  const policy = (base_version: number, sources: string[]) => keyCall(owner, '/v1/owner/home/policy', { base_version,
+    policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, [COVERAGE_TYPE]: sources.map((key) => `service:${key}`) } },
+  }, 'PUT');
+  expect(await policy(1, [service.fingerprint, other.fingerprint])).toMatchObject({ status: 200 });
+  for (const f of [forge!, sibling!]) Object.assign(f.pr, { state: 'closed', merged_at: new Date(time).toISOString(), merge_commit_sha: f.pr.head.sha });
+  gitText(home, 'push', '-q', 'origin', `refs/remotes/origin/${branch}:main`);
+  await sync();
+  expect(board.attestations).toContainEqual(expect.objectContaining({ type: 'std:arrival@1', ref: expect.stringMatching(/^[a-f0-9]{40}$/) }));
+  const position = await station();
+  const history = () => rows('SELECT * FROM ticket_history WHERE ticket_id = ?', ticket);
+  const beforeHistory = await history();
+  const ask = { ticket: { id: ticket }, repositories: [siblingRepo, CODE_REPO],
+    forge_home: { path: CODE_REPO, forge: 'github' as const, webBase: `https://github.com/${CODE_REPO}` } };
+  const scope = mappedCoverageScope(ask);
+  const get = async (mapping = scope) => {
+    const r = await keyCall(owner, `${path}?type=${COVERAGE_TYPE}&live=1&subject=T-1&mapping_revision=${mapping.mapping_revision}`, undefined, 'GET');
+    expect(r.status).toBe(200);
+    return r.json.coverage as CoverageObservation | null;
+  };
+  const record = (key = service, mapping = ask) => readMappedCoverage(mapping, { env: { GH_TOKEN: 'fixture' } }, time, String(time))
+    .then(async (body) => { expect(await keyCall(key, path, body)).toMatchObject({ status: 200 }); return body; });
+  const stored = () => rows<{ value_json: string }>('SELECT value_json FROM attestations WHERE ticket_id = ? AND type = ? ORDER BY id', ticket, COVERAGE_TYPE);
+  const tickReading = async () => { time += 1000; await setClock(time); };
+  expect(await get()).toBeNull();
+  const original = await record();
+  expect(await keyCall(owner, path, original)).toMatchObject({ status: 403 });
+  expect(await keyCall(service, path, { ...original, value: { ...original.value, prs: [PR_URL] } })).toMatchObject({ status: 400 });
+  const baseline = await get();
+  expect(baseline).toEqual({ ...original.value, ticket, lapses_at: original.lapses_at, source: service.fingerprint, result: 'merged' });
+  expect(await stored()).toEqual([{ value_json: JSON.stringify(original.value) }]);
+
+  const list = `/repos/${siblingRepo}/pulls?state=all`;
+  const secondPage = `${list}&page=2`;
+  const f = sibling!;
+  f.routes[list] = [[f.pr], secondPage];
+  const fork = { ...f.pr, number: 8, state: 'open', merged_at: null, merge_commit_sha: null, head: { ...f.pr.head, repo: { id: 8 } } };
+  f.routes[secondPage] = [fork];
+  await tickReading();
+  await record();
+  expect(f.calls).toContain(secondPage);
+  expect(compareCoverage(scope, baseline, await get(), time)).toBe('same');
+  const remap = { ...ask, prRefs: [`https://github.com/${siblingRepo}/pull/8`] };
+  expect(await get(mappedCoverageScope(remap))).toBeNull();
+  await tickReading();
+  f.routes[secondPage] = [fork, { ...fork, number: 9, head: f.pr.head }];
+  await record(); // No board sync after the recorded merge.
+  const changed = await get();
+  expect(changed?.result).toBe('open');
+  expect(compareCoverage(scope, baseline, changed, time)).toBe('changed');
+  expect(compareCoverage(mappedCoverageScope(remap), baseline, changed, time)).toBe('unknown');
+
+  delete f.routes[secondPage];
+  await tickReading();
+  expect((await record()).value).toMatchObject({ covered: [CODE_REPO], result: 'unknown' });
+  expect(await get()).toBeNull();
+  f.routes[secondPage] = [fork];
+  await tickReading();
+  await record();
+  await record(other, remap); // The explicit fork is mapped under a different revision.
+  expect(await get()).toBeNull();
+  expect(await policy(2, [service.fingerprint])).toMatchObject({ status: 200 });
+  expect(await get()).toMatchObject({ result: 'merged' });
+  const count = (await stored()).length;
+  const live = (await get())!;
+  await setClock(live.lapses_at);
+  expect(await get()).toBeNull();
+  expect(await stored()).toHaveLength(count);
+  expect(await history()).toEqual(beforeHistory);
+  expect(await station()).toEqual(position);
+}, 120_000);
 
 describe('shipped create-pr against a fake forge', () => {
   beforeEach(() => setup());

@@ -649,6 +649,21 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     a Baton record the attested runner key (`std:wrote@1`) or run id (`std:review@1`). Sync
     supersession is R-BTN-191's. A record is in force until it lapses, is revoked, or is
     superseded; revocation never restores the earlier record. Use does not consume it.
+  - **Coverage observations.** `std:coverage@1` is a work record for the ticket alone, accepted
+    only from a signing service key the arena explicitly names for this type and which passes
+    the service-writer role check. No preset admits a writer by default. Its bounded value
+    contains the mapping revision, scoped and covered repository sets, result, digest and
+    observation time (R-BTN-131). Baton checks scope against the ticket's current repository
+    reach, records the authenticated key as the source, and requires expiry no more than five
+    minutes from observation. It does not replace a later observation from that key with an
+    older one. A preview uses the existing attestation read with `type=std:coverage@1`,
+    `live=1`, `subject` and `mapping_revision`. It never posts evidence or supplies a digest.
+    On each read Baton rechecks scope, source admission and expiry; missing, stale, partial,
+    contradictory or mismatched coverage is unknown (`coverage: null`). Historical records are
+    not current coverage. Comparing two accepted live observations checks scope, mapping and
+    coverage before comparing the result and digest. A fresh reading of the same facts matches;
+    a changed result or digest does not. A match covers only those accepted observations, not
+    a lock on future forge state. The record is not a leg requirement or an arrival.
   - **Work requirements.** A leg's `requires.attestations` names a `type` and `subject: work`;
     `head: true` requires the exact work head from R-BTN-191. Optional `writers` intersects
     the policy list. Every `where` test on the value must pass against its literal `value` or
