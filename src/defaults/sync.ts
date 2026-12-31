@@ -59,7 +59,7 @@ import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
-import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { SYNC_CANDIDATE, SYNC_EVIDENCE, SYNC_PRESSURE_RETURNS, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
 /** The control walks' git (B-127): untrimmed — a commit object's bytes are what its SSHSIG
@@ -278,6 +278,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const courses: CourseEntry[] = [];
   for (const c of homeEntries) {
     const resolved = await resolveCourseAt(root, at, c, { cache: args.sourceCache!, warn: log, localSource: builtInSource });
+    if (!record?.supported_features?.includes(SYNC_PRESSURE_RETURNS)
+      && Object.values(resolved.graph.legs ?? {}).some((leg) => leg && typeof leg === 'object' && 'pressure_returns' in leg)) {
+      throw new Error(`course ${c.id} uses pressure_returns; deploy a Baton server advertising ${SYNC_PRESSURE_RETURNS} before enabling these settings`);
+    }
     if (resolved.source) {
       sources.set(c.id, resolved.source);
       if (resolved.source.resolution) courseSources[c.id] = resolved.source.resolution;
@@ -512,7 +516,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     if (graph && [...graph.legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
       attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses, readings,
-        c.id === 'create-pr' ? { journals, compare } : undefined));
+        c.id === 'create-pr' ? { journals, compare, supported: record?.supported_features } : undefined));
     }
     if (outside && graph) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph, patterns: matchPatterns(branchPatterns), repository,
@@ -588,7 +592,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
 
 /** The observer's unique open PR head, or the default base before a ticket's first PR. */
 export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>, readings?: Map<string, ForgeReading>,
-  recovery?: { journals: Map<string, RecordedLeg[]>; compare: (head: string) => string }): PostedAttestation[] {
+  recovery?: { journals: Map<string, RecordedLeg[]>; compare: (head: string) => string; supported?: string[] }): PostedAttestation[] {
   const open = facts.filter((f) => f.state === 'open');
   const patterns = matchPatterns(branchPatterns);
   return tickets.flatMap<PostedAttestation>((ticket) => {
@@ -602,10 +606,13 @@ export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: P
       const review = latestHeadVerdict({ ...pr, headSha: head }, pr.pushedAt);
       const journal = recovery?.journals.get(ticket.id);
       let candidate: ForgeReading['candidate'];
-      if (recovery && journal?.[0]?.leg === 'run-tests' && journal[0].reached === 'reviewed'
+      if (recovery?.supported?.includes(SYNC_CANDIDATE) && journal?.[0]?.leg === 'run-tests' && journal[0].reached === 'reviewed'
         && pr.repository && repository && sameRepoName(pr.repository, repository) && pr.sameRepository === true
         && pr.mergeability !== 'conflict') {
-        const gate = pr.commits?.at(-1)?.sha === head && verifiedMarkers(pr.commits, ticket.id, [journal[0]])[0];
+        // Match the history tip to the live head, then search the whole
+        // branch for the recorded marker, including beneath preparation.
+        const history = pr.commits?.at(-1)?.sha === head ? pr.commits : [];
+        const gate = verifiedMarkers(history, ticket.id, [journal[0]])[0];
         if (!gate) candidate = 'unknown';
         else if (gate.tests === 'red' && gate.tree && !gate.defaultRed) {
           candidate = 'unknown';
@@ -883,6 +890,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
         unconfirmed = Array.isArray(got.unconfirmed) ? (got.unconfirmed as UnconfirmedEnd[]) : [];
         legReleases = Array.isArray(got.leg_releases) ? got.leg_releases.filter((r): r is string => typeof r === 'string') : [];
         record = {
+          ...(Array.isArray(got.supported_features) ? { supported_features: got.supported_features.filter((f): f is string => typeof f === 'string') } : {}),
           ...(got.outside_work === true ? { outside: got as unknown as OutsideRecord } : {}),
           answers: Array.isArray(got.answers) ? got.answers : [],
           legs: Array.isArray(got.legs) ? got.legs : [],
