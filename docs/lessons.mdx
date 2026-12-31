@@ -1333,3 +1333,12 @@ kept `run-tests` at `pr-open` through two suspensions. Its only PR,
 CI on the current merge. Sync offered `review` without marking the stale
 gate exhausted. [Baton #1141](https://github.com/immediately-run/baton/pull/1141)
 adds that signal for non-draft sibling-only changes.
+
+## 2026-12-31 — A running sandbox can be unreachable
+
+**Check the sandbox and the claim separately.** During [IR-190 claim 5485](https://github.com/immediately-run/hq/pull/546),
+the provider listed the sandbox as running for another two hours. Both
+the health request and process listing timed out. The last output followed
+a killed production build in 4 GiB. Even the archive call timed out on
+release. I [recorded the evidence](https://github.com/immediately-run/immediately-run-site-main/pull/997#issuecomment-8248784501)
+for the next fix and verified the stop through Baton's claim history.
