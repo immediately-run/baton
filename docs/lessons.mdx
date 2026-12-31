@@ -1296,3 +1296,12 @@ tests, four still produced the failed tree against `338ed2ca8`. A focused pass
 like [B-721's](https://github.com/immediately-run/baton/pull/1109#issuecomment-8238087638)
 left the full gate red. The other four had changed candidates to test.
 The investigation left the gates and holds in place.
+
+## 2026-12-31 — Check who can take ready work before reopening intake
+
+**Compare the ready tickets' required capabilities with each live runner's grant.**
+The [HQ investigation](https://github.com/immediately-run/hq/pull/546) found ten
+ready implementations while vltava2 was idle. All ten required `human-operator`.
+Neither HQ runner had it. Two held PRs had green tests against an earlier base.
+We left their holds in place and tested [station limits](https://github.com/immediately-run/hq/pull/547)
+separately. Opening intake alone would give those runners no work.
