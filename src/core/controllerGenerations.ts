@@ -3,6 +3,7 @@ import type { Store } from './ports';
 
 export const CONTROLLER_PROOF = 'Baton-Controller-Proof';
 export const HOST_PROOF = 'Baton-Host-Proof';
+export const CONTROLLER_GENERATIONS_MIGRATION = 226;
 
 export function currentController(store: Store, runner: number) {
   return store.exec<{ installation: string; host_hash: string; generation: number; proof_hash: string }>(`

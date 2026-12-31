@@ -10,6 +10,7 @@ import clearHeldPositions from './0219_clear_held_positions.sql';
 import dibberVersions from './0220_dibber_versions.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
 import controllerGenerations from './0226_controller_generations.sql';
+import { CONTROLLER_GENERATIONS_MIGRATION } from '../core/controllerGenerations';
 import courseMetrics from './0218_course_metrics.sql';
 import recovery from './0221_recovery.sql';
 import pendingAnswerId from './0222_pending_answer_id.sql';
@@ -454,5 +455,5 @@ export const MIGRATIONS: Migration[] = [
   { id: PENDING_ANSWER_ID_MIGRATION, sql: pendingAnswerId },
   { id: 223, sql: publicationOperations },
   { id: STATION_WAITS_MIGRATION, sql: stationWaits, backfill: (store, _random, now) => settleStationWaits(store, now(), true) },
-  { id: 226, sql: controllerGenerations },
+  { id: CONTROLLER_GENERATIONS_MIGRATION, sql: controllerGenerations },
 ];

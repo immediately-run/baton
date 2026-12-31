@@ -274,15 +274,16 @@ export class RunnerApi {
   private runnerBySecret(credentialId: string, hash: string) {
     this.credential(credentialId);
     const rows = this.rows<{ id: number; reaped_at: number | null; secret_seen: number; incarnation: number;
-      last_seen_at: number; lease_timeout_ms: number }>(`SELECT id, reaped_at, secret_seen, incarnation, last_seen_at, lease_timeout_ms
-      FROM runners WHERE credential_id = ? AND secret_hash = ? LIMIT 2`, credentialId, hash);
+      last_seen_at: number; lease_timeout_ms: number; protected: number }>(`SELECT r.id, reaped_at, secret_seen, incarnation, last_seen_at,
+      lease_timeout_ms, EXISTS (SELECT 1 FROM runner_installations WHERE runner_id = r.id) AS protected
+      FROM runners r WHERE credential_id = ? AND secret_hash = ? LIMIT 2`, credentialId, hash);
     if (rows.length !== 1) throw new BatonError('unauthenticated', 'runner secret does not identify one session');
     return rows[0];
   }
 
   private authRunnerTx(credentialId: string, hash: string, clientVersion: string | null, proof: string | null, touch: boolean) {
     const w = this.runnerBySecret(credentialId, hash);
-    requireController(this.c.store, w.id, proof);
+    if (w.protected || proof !== null) requireController(this.c.store, w.id, proof);
     if (w.reaped_at != null) throw new BatonError('runner-reaped', 'this runner was reaped; re-key with a heartbeat');
     if (!touch) return w.id;
     // B-237 (R-BTN-196): a call's `last_seen_at` is liveness — it does not move the state version;
@@ -436,12 +437,14 @@ export class RunnerApi {
     const declaredRepos = new Set(hb.courses.map((c) => c.repository));
     const arenaPolicyApplies = cred.id.startsWith('bak_') || cred.cutoverFrozen;
     const now = this.c.now();
-    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number }>(
-      'SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
+    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number; protected: number }>(
+      `SELECT r.id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at,
+        EXISTS (SELECT 1 FROM runner_installations WHERE runner_id = r.id) AS protected
+      FROM runners r WHERE hostname = ? AND session_name = ?`, hb.hostname, hb.session_name)[0];
     let generation: number | undefined;
     let contributedHost: string | undefined;
     if (w) {
-      const bound = requireController(this.c.store, w.id, proof);
+      const bound = w.protected || proof !== null ? requireController(this.c.store, w.id, proof) : undefined;
       generation = bound?.generation;
       contributedHost = bound?.host_hash;
       if (bound && (w.credential_id !== cred.id || (hb.rekey && presented !== w.secret_hash))) {
