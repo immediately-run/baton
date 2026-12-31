@@ -365,7 +365,7 @@ numbers.
 
 - **The sync run.** A run checks out with full history (ancestry needs it), then:
   1. `POST /v1/sync/observation` → `{sha, observation, bars, pushers, runner_pushers, verdict_refs, code_repos, repos_unlisted,
-     provisional, positions, versions, legs, unconfirmed}`, before it reads
+     provisional, positions, versions, legs, unconfirmed, supported_features}`, before it reads
      anything else: Baton's head (null before the first post); a fresh observation number
      (R-BTN-62); the owner bars in force or scheduled (R-BTN-67); the trust inputs (R-BTN-139,
      R-BTN-140; the forge identities, served as `pushers` and `runner_pushers` until B-560),
@@ -378,7 +378,11 @@ numbers.
      ticket's last accepted version; `legs`, the runs claims finished with evidence, newest
      first, each `{ticket, leg, claim_nonce, evidence, reached}`, by which a station function
      judges a marker; and `unconfirmed`, the unconfirmed completed ends that named evidence,
-     as `{ticket, claim, evidence}` with the `ended_at_sha` each named (R-BTN-10);
+     as `{ticket, claim, evidence}` with the `ended_at_sha` each named (R-BTN-10).
+     `supported_features` lists optional board fields this server accepts. An absent
+     list means none. Omit `recovery.candidate` without `recovery-candidate`.
+     If a graph uses `pressure_returns` without `pressure-returns`, stop before
+     posting and report the required server upgrade (R-BTN-79);
   2. fetches and sets `new` to `origin/<default branch>` (the registered branch), then reads
      the ticket source, PRs and code repositories, so everything posted was read after the
      number was handed out; confirmation's every-input rule (R-BTN-10, R-BTN-62) relies on it;

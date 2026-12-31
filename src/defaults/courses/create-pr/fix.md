@@ -93,8 +93,9 @@ pre-merge gate. The next review still waits for CI.
   If there is nothing to fix or merge, do not push just to trigger the gate again.
 - You run after a red home gate only while the merge candidate is still the tree that red tested:
   when anyone has pushed since, or a default-branch move changes the merge, the ticket goes to review
-  without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it
-  ends `blocked`, and the ticket waits for the owner.
+  without you. A run that pushes nothing beyond the stub's merge normally ends `blocked`.
+  With `test_rerun.after_no_push` enabled, the stub can queue one new full test of an
+  unchanged failed candidate at `reviewed`. A repeat needs a fix or an owner decision.
 
 ## For each finding, most severe first
 

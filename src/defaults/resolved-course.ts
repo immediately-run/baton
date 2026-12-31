@@ -76,6 +76,29 @@ export interface CourseRead {
   localSource?: LocalCourseSource;
 }
 
+/** Only scheduling data is arena-local. Never let a flow setting replace a
+ * source's transitions, inputs, capabilities or code. Core validates bounds. */
+export function applyCourseFlow(graph: Record<string, unknown>, flow: unknown) {
+  if (flow === undefined) return;
+  function entries(value: unknown, path: string) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${path}: expected an object`);
+    return Object.entries(value);
+  }
+  for (const [section, settings] of entries(flow, 'flow')) {
+    if (section !== 'stations' && section !== 'legs') throw new Error(`unknown flow section: ${section}`);
+    const allowed = section === 'stations' ? ['high_watermark', 'low_watermark'] : ['max_concurrency', 'pressure_returns'];
+    const members = graph[section] as Record<string, Record<string, unknown>>;
+    for (const [id, values] of entries(settings, `flow.${section}`)) {
+      const path = `flow.${section}.${id}`;
+      if (!members || !Object.hasOwn(members, id)) throw new Error(`${path}: unknown course member`);
+      for (const [key, value] of entries(values, path)) {
+        if (!allowed.includes(key)) throw new Error(`${path}.${key}: unknown flow setting`);
+        members[id][key] = value;
+      }
+    }
+  }
+}
+
 export async function resolveCourseAt(root: string, at: string, c: CourseEntry, { cache, warn, branchHeads, localSource }: CourseRead) {
   rejectRetiredCourseFields(c, `.baton/baton.json courses[${c.id}]`);
   const files = courseFiles(root, at, c.id);
@@ -91,7 +114,9 @@ export async function resolveCourseAt(root: string, at: string, c: CourseEntry, 
     const key = `${pin.namespace.toLowerCase()}/${pin.repository.toLowerCase()}/${pin.ref}`;
     const source = await resolveSource(c.id, c.source, cache, branchHeads?.get(key), warn, localSource);
     if (source.resolution) branchHeads?.set(key, source.resolution.sha);
-    return { files, source, graph: JSON.parse(source.graph), entry: { ...c, ...effectiveCourseSettings(source.entry, c) } };
+    const graph = JSON.parse(source.graph);
+    applyCourseFlow(graph, c.flow);
+    return { files, source, graph, entry: { ...c, ...effectiveCourseSettings(source.entry, c) } };
   }
   const path = `${coursePath(c.id)}/course.json`;
   const file = files.find((f) => f.path === 'course.json' && f.regular);
@@ -100,5 +125,6 @@ export async function resolveCourseAt(root: string, at: string, c: CourseEntry, 
   const raw = JSON.parse(file.read().toString('utf8'));
   rejectRetiredCourseFields(raw, path);
   const { graph, settings } = splitCourseFile(raw);
+  applyCourseFlow(graph, c.flow);
   return { files, source: null, graph, entry: { ...c, ...effectiveCourseSettings(settings, c) } };
 }

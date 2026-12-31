@@ -400,6 +400,36 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     });
   });
 
+  it.each(['reviewed-by-hand', 'reconcile'])('S-BTN-380: preserves %s approval across a no-push retest', (leg) => {
+    const path = [{ leg: 'implement', reached: 'pr-open' }, { leg, reached: 'reviewed' }];
+    const commits = [...head];
+    const legs: RecordedLeg[] = [];
+    const placeOutside = () => stationsPr({
+      tickets: [ticket('A')], closed: new Set(), graph,
+      facts: [pr({ number: 1, commits, reviews: [{ author: 'r', state: 'APPROVED', submittedAt: T0 - 100 }] })],
+      baton: { legs, outside: { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+        positions: { A: { station: 'reviewed', changed_at: T0, path } }, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } },
+    }).stations.A;
+    const gate = (n: number, tests: 'red' | 'green') => {
+      commits.push(marker(n, T0 + n, n - 1, tests));
+      legs.unshift({ ...recorded(n), reached: 'reviewed' });
+      path.push({ leg: 'run-tests', reached: 'reviewed' });
+    };
+    gate(2, 'red');
+    expect(placeOutside().next_leg).toBe('fix');
+    path.push({ leg: 'fix', reached: 'reviewed' });
+    legs.unshift({ ticket: 'A', leg: 'fix', claim_nonce: 'f', from: 'reviewed', reached: 'reviewed', evidence: sha(2) });
+    expect(placeOutside().next_leg).toBe('run-tests');
+    gate(3, 'green');
+    expect(placeOutside().next).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
+    commits.push(work(4, T0 + 4, 3));
+    expect(placeOutside().next_leg).toBe('review');
+    gate(5, 'green');
+    expect(placeOutside().next_leg).toBe('review');
+    legs.splice(1, 1);
+    expect(placeOutside().next_leg).toBe('review');
+  });
+
   it('S-BTN-439: a recorded decide accept requires a pre-merge gate', () => {
     const accepted = [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }, { leg: 'decide', reached: 'adjudicated' }];
     const placeAccepted = (commits: BranchCommit[], legs: RecordedLeg[], path = accepted) => stationsPr({
@@ -510,6 +540,22 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     const both = mixed(green, [recorded(2)], ['success']);
     expect(both.next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(both.decisions).toBeUndefined();
+  });
+
+  it('S-BTN-230: retire a stale first gate when only a non-draft sibling PR remains', () => {
+    const path = [{ leg: 'implement', reached: 'pr-open' }, { leg: 'reconcile', reached: 'pr-open' }];
+    const placeSibling = (checks: (string | null)[], draft = false) => stationsPr({
+      tickets: [ticket('A', { repos: ['o/code'] })], closed: new Set(), graph, repository: 'o/home',
+      facts: [pr({ number: 7, repository: 'o/code', checks, draft, url: 'https://github.com/o/code/pull/7' })],
+      baton: { outside: { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+        positions: { A: { station: 'pr-open', changed_at: T0, path, next_leg: 'run-tests' } },
+        verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } },
+    }).stations.A;
+    const stale = { leg: 'run-tests', state: 'waiting', waiting_on: 'exhausted' };
+    expect(placeSibling(['success']).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }, stale]);
+    expect(placeSibling([null]).next).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }, stale]);
+    expect(placeSibling(['failure']).next).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }, stale]);
+    expect(placeSibling(['success'], true).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   });
 
   it('S-BTN-230: after decide, multiple home PRs wait for pending sibling CI before the next review (B-427)', () => {
