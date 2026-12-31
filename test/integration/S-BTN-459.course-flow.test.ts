@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import file from '../fixtures/courses/roadmap-pr/course.json';
 import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+import { postSession, readSession } from '../lib/needsYouFixture';
 
 const open = placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
 const reviewed = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready']]);
@@ -24,6 +25,23 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-459 local admission and feedback', () => {
+  it('external work keeps its position without occupying the station or blocking intake', async () => {
+    const git = board({ 'pr-open': high });
+    git.add('D', {}, open).add('A');
+    expect((await git.postWithHistory(['D'])).status).toBe(200);
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setAdminKeys(admin);
+    const cookie = await adminSession(admin);
+    const path = '/v1/repositories/docs/tickets/D/overrides';
+    expect(await intake()).toBe('closed');
+    const { reservation_id } = (await postSession(cookie, path, { execution: 'external', confirm: true })).json;
+    expect(await intake()).toBe('open');
+    const summary = await readSession(cookie, '/v1/repositories/docs/courses/roadmap-pr?summary=1');
+    expect(summary.json.stations).toContainEqual(expect.objectContaining({ station: 'pr-open', occupancy: 0, paused: false }));
+    expect((await postSession(cookie, path, { execution: 'factory', reservation_id })).status).toBe(200);
+    expect(await intake()).toBe('closed');
+  });
+
   it('finds the drain past 200 expedited paused filings', async () => {
     const git = board({ 'pr-open': high });
     git.add('D', {}, open);

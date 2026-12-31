@@ -44,8 +44,9 @@ export class Sequences {
           UNION ALL SELECT 1 FROM closed_tickets WHERE ticket_id = ? COLLATE NOCASE
           UNION ALL SELECT 1 FROM external_tickets WHERE ticket_id = ? COLLATE NOCASE
           UNION ALL SELECT 1 FROM claims WHERE ticket_id = ? COLLATE NOCASE
+          UNION ALL SELECT 1 FROM pending_owner_state WHERE ticket_id = ? COLLATE NOCASE AND kind = 'station'
           UNION ALL SELECT 1 FROM ticket_stations WHERE ticket_id = ? COLLATE NOCASE LIMIT 1`,
-        ticket, ticket, ticket, ticket, ticket).toArray().length) throw new BatonError('conflict', `${ticket} is already known; refresh the floor`);
+        ticket, ticket, ticket, ticket, ticket, ticket).toArray().length) throw new BatonError('conflict', `${ticket} is already known; refresh the floor`);
         reserveExternal(this.c.store, this.c.now(), actor, ticket);
       }
       this.c.store.exec(

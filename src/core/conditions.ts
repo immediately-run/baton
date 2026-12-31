@@ -238,6 +238,7 @@ export class Conditions {
 
   /** R-BTN-83: a holder left an arrival without a usable continuation. */
   arrivalNeedsNext(ticket: string, at: number, attention: boolean): void {
+    if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', ticket).length) return;
     const repo = repositoryOf(ticket);
     const type = attention ? SELECTION_ATTENTION : MISSING_NEXT;
     if (this.rows(`SELECT 1 FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, ticket, type).length) return;
@@ -260,6 +261,7 @@ export class Conditions {
     const waits = this.rows<{ ticket_id: string; leg: string; type: string }>(
       `SELECT n.ticket_id, n.leg, 'baton.' || n.waiting_on AS type FROM ticket_next_legs n
        JOIN tickets t ON t.id = n.ticket_id WHERE ${scope} AND n.state = 'waiting'
+       AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
        AND n.waiting_on IN ('input-missing', 'input-version')`, ticket ?? repo);
     const pending = new Map(waits.map((r) => [key(r), r]));
     for (const row of this.rows<{ id: number; ticket_id: string; leg: string; type: string }>(
