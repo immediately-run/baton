@@ -1514,8 +1514,8 @@ describe('merge preflight against a fake home forge', () => {
     expect(forge!.merge.attempts).toBe(0);
   }, 60_000);
 
-  it.each(['before sync', 'after sync'])('S-BTN-380: a push %s after the no-push fix needs review', async (when) => {
-    await failedFinalGate(when === 'after sync');
+  it.each(['before sync', 'after sync', 'after reapproval'])('S-BTN-380: a push %s after the no-push fix needs review', async (when) => {
+    await failedFinalGate(when !== 'before sync');
     expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
     readPrHead();
     await confirmEvidence(forge!.pr.head.sha);
@@ -1523,14 +1523,14 @@ describe('merge preflight against a fake home forge', () => {
     const changed = pushFiles(branch, { 'new.txt': 'unreviewed\n' });
     readPrHead();
     vi.stubEnv('TEST_FULL_PASS', 'yes');
-    if (when === 'after sync') {
+    if (when !== 'before sync') {
       expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
       expect(gitText(remote, 'rev-parse', branch)).toBe(changed);
     }
     await sync();
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'review' });
     expect(forge!.merge.attempts).toBe(0);
-    if (when === 'after sync') {
+    if (when !== 'before sync') {
       const f = forge!;
       const reviewer = { login: 'fixture-reviewer', id: 92 };
       const ref = `refs/heads/${branch}`;
@@ -1542,6 +1542,15 @@ describe('merge preflight against a fake home forge', () => {
         submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-2` });
       await sync();
       expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+      if (when === 'after reapproval') {
+        const again = pushFiles(branch, { 'new.txt': 'another change\n' });
+        readPrHead();
+        await testHead();
+        expect(f.pr.head.sha).toBe(again);
+        await sync();
+        expect(await station()).toEqual({ station: 'reviewed', next_leg: 'review' });
+        return;
+      }
       await testHead();
       expect(f.pr.head.sha).not.toBe(changed);
       await confirmEvidence(f.pr.head.sha);

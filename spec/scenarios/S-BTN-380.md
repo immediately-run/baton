@@ -11,7 +11,8 @@ run the full gate again. Preserve approval from a runner, hand review or
 reconciliation through that self-loop. A content push after the handoff
 requires another review even if a subsequent gate is green. Check both
 before sync and after an offer. A new hand approval of the changed head
-allows a fresh full gate. Green on the unchanged head permits the usual
+allows a fresh full gate only on that head. Push again before testing and
+require another review. Green on the unchanged head permits the usual
 merge checks even after unrelated runs fill the sync journal. A second red
 followed by another no-push fix blocks, even when the marker SHA changed.
 
