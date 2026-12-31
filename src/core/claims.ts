@@ -36,7 +36,7 @@ import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type 
 import { type CourseFlow, FlowSnapshot } from './courseFlow';
 import { END_DETAIL_MAX } from './text';
 import { extendsPath, graphOf, humanOperatorCounts, leaves, resolveLeg, resolveStation, type Graph, type Leg, type Step } from './graph';
-import type { OutsideWork } from './outsideWork';
+import { arrivalRef, type OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, schemaRefs, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
 import { meetsRequiredBar, requiredBarCovers, type Admin } from './admin';
@@ -2187,8 +2187,14 @@ export class Claims {
     // count as attempts, but a leg can see a later hand review (S-BTN-380).
     const start = JSON.parse(c.start_path) as Step[];
     const arrivalsAfter = (index: number) => {
-      const arrivals = start.slice(previous[index].start_len, index ? previous[index - 1].start_len : start.length)
-        .filter((step) => graph?.legs.get(step.leg)?.arrives).map((step) => step.leg);
+      const offset = previous[index].start_len;
+      const arrivals = start.slice(offset, index ? previous[index - 1].start_len : start.length)
+        .flatMap(({ leg }, i) => {
+          if (!graph?.legs.get(leg)?.arrives) return [];
+          const run = start.slice(0, offset + i + 1).filter((s) => s.leg === leg).length;
+          const ref = arrivalRef(this.c.store, c.ticket_id, leg, run);
+          return [{ leg, ...(ref ? { ref } : {}) }];
+        });
       return arrivals.length ? { arrivals_after: arrivals } : {};
     };
     const brief = briefRow?.brief ? JSON.parse(briefRow.brief) as { signed: boolean; signer?: string; commit: string } : null;

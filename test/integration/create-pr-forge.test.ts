@@ -1545,6 +1545,13 @@ describe('merge preflight against a fake home forge', () => {
       if (when === 'after reapproval') {
         const again = pushFiles(branch, { 'new.txt': 'another change\n' });
         readPrHead();
+        const runner = { login: 'fixture-runner', id: 93 };
+        f.routes[`/repos/${CODE_REPO}/collaborators/${runner.login}/permission`] = { permission: 'write', user: runner };
+        f.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(ref)}&direction=desc`] = [{
+          ref, after: again, activity_type: 'push', actor: f.pr.user, timestamp: new Date(time).toISOString(),
+        }];
+        f.reviews.push({ user: runner, author_association: 'MEMBER', state: 'APPROVED', commit_id: again,
+          submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-3` });
         await testHead();
         expect(f.pr.head.sha).toBe(again);
         await sync();
