@@ -8588,6 +8588,7 @@ function changedRetestHead(ctx2, head, branch) {
   if (ctx2.station !== "reviewed") return false;
   const gates = /* @__PURE__ */ new Set();
   for (const attempt of ctx2.previous_attempts ?? []) {
+    if (attempt.arrivals_after?.includes("reviewed-by-hand")) return false;
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "run-tests" && leg.from === "reviewed" && leg.reached === "reviewed") {
