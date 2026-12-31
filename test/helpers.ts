@@ -211,6 +211,11 @@ export function cutover(at = 1, repository = 'docs') {
   return rows('UPDATE repositories SET cutover_at = ? WHERE id = ?', at, repository);
 }
 
+/** Model a changed repository web base without changing its historical records. */
+export function seedRepositoryWebBase(repository: string, webBase: string) {
+  return rows('UPDATE repositories SET web_base = ? WHERE id = ?', webBase, repository);
+}
+
 let requests = 0;
 /** A fresh client-generated `request_id`. */
 export const requestId = () => `req-${++requests}-${Math.random().toString(16).slice(2, 10)}`;

@@ -53,8 +53,9 @@ const READS: Record<string, Route> = {
   [`${BASE}/history`]: { rows: [
     { id: 9, at: NOW - HOUR, kind: 'leg-started', leg: 'leg-b', run: 2, run_id: 'r_01RUN', detail: null, rationale: { ranking: HOSTILE } },
     { id: 8, at: NOW - 2 * HOUR, kind: 'leg-finished', leg: 'leg-a', run: 1, reached: 'station-b', next_leg: 'leg-b', detail: {
-      inputs: [{ name: 'spec', uri: 'git:example-org/docs@abc:spec.md', digest: 'sha256:1111' }],
-      outputs: [{ name: 'result', uri: 'https://github.com/example-org/docs/pull/9' }, { name: 'elsewhere', uri: 'https://evil.example/x' }, { name: 'blob', uri: 's3://bucket/key' }],
+      inputs: [{ name: 'spec', uri: 'git:example-org/docs@abc:spec.md', digest: 'sha256:1111' },
+        { name: 'result', uri: 'https://github.com/example-org/docs/pull/9' },
+        { name: 'elsewhere', uri: 'https://evil.example/x' }, { name: 'blob', uri: 's3://bucket/key' }],
     } },
   ], next_before: 8 },
   [`${BASE}/history?before=8`]: { rows: [{ id: 3, at: NOW - 9 * HOUR, kind: 'position-confirmed', reached: 'station-a', detail: { note: HOSTILE } }] },
@@ -101,6 +102,100 @@ it('S-BTN-289: keeps both evidence links beside runner checks', async () => {
 });
 
 describe('S-BTN-465 ticket status and timeline', () => {
+  it('S-BTN-12: follows IR-300 from reported work to repository ready #8 without inferring success', async () => {
+    const ticket = show({
+      ticket_id: 'docs:IR-300', state: 'unconfirmed', reasons: ['blocked'], claim: null, rank: 138,
+      detail: { reported_leg: 'run-tests', hostname: 'vm', reported_at: NOW, claim_id: 17 },
+      position: { station: 'fixed', next_leg: 'review' }, labels: { stations: { fixed: 'Findings addressed' }, legs: { review: 'Inspect changes' } },
+      resume: { end_reason: 'suspended:fixed', ended_at: NOW, branches: [], prs: [] },
+    });
+    const { routes } = serve(ticket);
+    const { store } = renderApp('/repositories/docs/tickets/T-1');
+    const status = await screen.findByRole('region', { name: 'Current status' });
+    expect(status.textContent).toContain('vm reported finishing run-tests');
+    expect(status.textContent).toContain('Waiting for a sync to confirm the report');
+    expect(status.textContent).toContain('fixed · Findings addressed');
+    expect(status.textContent).toContain('review · Inspect changes');
+    expect(status.textContent).not.toMatch(/reported it done|passed|merged|#138/);
+    expect(within(status).getByRole('link', { name: 'Check Sync' }).getAttribute('href')).toBe('/repositories/docs/sync');
+    expect(await within(status).findByRole('link', { name: 'docs:T-9' })).toBeDefined();
+    routes[BASE] = { ...ticket, state: 'ready', ready_position: 8, reasons: [], detail: {} };
+    routes[`${BASE}/blocks`] = { blocks: [], other: [] };
+    await act(() => store.refresh());
+    expect(status.textContent).toContain('Ready for review · Inspect changes');
+    expect(within(status).getByRole('link', { name: '#8 in the repository queue' }).getAttribute('href')).toBe('/repositories/docs/tickets?state=ready');
+    expect(status.textContent).not.toMatch(/reported finishing|Waiting for a sync|#138/);
+    expect(screen.queryByRole('group', { name: 'The unconfirmed completion' })).toBeNull();
+  });
+
+  it('S-BTN-76: promotes only structured, allowed links and keeps a custom label inert', async () => {
+    const { routes } = serve(show({
+      labels: { stations: {}, legs: { 'leg-b': HOSTILE } },
+      evidence: [{ ref: 'javascript:alert(1)', kind: HOSTILE }, { ref: 'https://elsewhere.test/no', kind: 'PR' }],
+      station: { station: 'unusual', next_leg: 'leg-b', path: [], handoff_url: 'https://github.com/example-org/docs/pull/42' },
+    }));
+    const { store } = renderApp('/repositories/docs/tickets/T-1');
+    const status = await screen.findByRole('region', { name: 'Current status' });
+    const urls = () => [...status.querySelectorAll('a.ext')].map(a => a.getAttribute('href'));
+    expect(urls()).toContain(show().web_url);
+    expect(urls()).toContain('https://github.com/example-org/docs/pull/42');
+    expect(status.textContent).toContain(`leg-b · ${HOSTILE}`);
+    expect(status.querySelector('img')).toBeNull();
+    expect(status.textContent).not.toContain('Next leg');
+    expect(urls().join(' ')).not.toMatch(/javascript|elsewhere/);
+    routes[BASE] = show({ state: 'closed', detail: { end: 'withdrawn', at: NOW }, web_url: 'https://elsewhere.test/source', resume: null });
+    routes[`${BASE}/history`] = { rows: [{ id: 8, at: NOW, kind: 'leg-finished', detail: { end_detail: show().web_url } }] };
+    await act(() => store.refresh());
+    expect(urls()).toEqual([]);
+    expect(status.textContent).toContain('Closed as withdrawn');
+    expect(status.textContent).toContain('Source link unavailable');
+    expect(status.textContent).toContain('No evidence link available');
+  });
+
+  it('S-BTN-465: shows ticket.show output links even before any history is available', async () => {
+    const url = 'https://github.com/example-org/docs/pull/57';
+    serve(show({ resume: null, output_links: [url, 'https://elsewhere.test/no', 'javascript:alert(1)'] }), 'administrator', {
+      [`${BASE}/history`]: { rows: [] },
+    });
+    renderApp('/repositories/docs/tickets/T-1');
+    const status = await screen.findByRole('region', { name: 'Current status' });
+    expect(within(status).getByRole('link', { name: /^Recorded output:/ }).getAttribute('href')).toBe(url);
+    expect(within(status).getAllByRole('link').map(a => a.getAttribute('href')).join(' ')).not.toMatch(/elsewhere|javascript/);
+  });
+
+  it('groups adjacent unapplied arrivals, keeping focus from the first repeat through earlier pages', async () => {
+    const row = (id: number) => ({ id, at: NOW - (10 - id) * HOUR, kind: 'arrival-unapplied', leg: 'custom',
+      detail: { ref: `arrival-${id}`, station: 'draft', why: 'the fact does not leave the current station for that outcome' } });
+    const decision = { id: 4, at: row(4).at, kind: 'decision-answered' };
+    const changed = { ...row(1), detail: { ...row(1).detail, why: 'another cause' } };
+    const { routes } = serve(show({ attempts: [] }), 'administrator', {
+      [`${BASE}/history`]: { rows: [row(6)], next_before: 6 },
+      [`${BASE}/history?before=6`]: { rows: [row(5), decision, row(3), row(2), changed] },
+    });
+    const { store } = renderApp('/repositories/docs/tickets/T-1');
+    const list = await screen.findByRole('list', { name: 'Ticket events' });
+    const event = within(list).getByText('Event details · 6');
+    fireEvent.click(event);
+    event.focus();
+    routes[`${BASE}/history`] = { rows: [row(7), row(6)], next_before: 6 };
+    await act(() => store.refresh());
+    expect(document.activeElement).toBe(event);
+    expect(event.closest('details')?.open).toBe(true);
+    const repeat = within(list).getByText('Show 2 events through #7').closest('details');
+    expect(repeat?.open).toBe(true);
+    expect(within(list).getByText('Earlier course events are not shown yet.')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier course events' }));
+    expect((await within(list).findByText('Show 3 events through #7')).closest('details')).toBe(repeat);
+    expect(repeat?.open).toBe(true);
+    expect(document.activeElement).toBe(event);
+    expect(within(list).queryByText('Earlier course events are not shown yet.')).toBeNull();
+    expect(list.children).toHaveLength(4);
+    expect(list.children[1].textContent).toContain('Decision answered');
+    expect(list.children[3].textContent).toContain('Reason: another cause');
+    expect(list.children[0].textContent).toContain('arrival-5');
+  });
+
   it.each([
     ['T-1 — The first ticket', 'docs:T-1 The first ticket'],
     ['docs:T-1: The first ticket', 'docs:T-1 The first ticket'],
@@ -127,7 +222,8 @@ describe('S-BTN-465 ticket status and timeline', () => {
     renderApp('/repositories/docs/tickets/T-1');
     const status = await screen.findByRole('region', { name: 'Current status' });
     expect(status.querySelector('.status-label')?.textContent).toBe('ready');
-    expect(status.textContent).toContain('Next legleg-b');
+    expect(status.textContent).toContain('Ready for leg-b');
+    expect(within(status).getByRole('link', { name: 'View repository queue' })).toBeDefined();
     expect(status.textContent).toContain('Offer delay: Automatic offers paused');
     expect(status.textContent).not.toMatch(/Recorded blocks|No runner holds|No condition/);
     expect(within(status).getByRole('link', { name: 'Review recovery plan' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
@@ -229,6 +325,12 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect([...runs.querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('http'))).toEqual(['https://claude.ai/code/session_1']);
     expect(runs.textContent).toContain('/var/log/baton/T-1/leg-a');
     expect(runs.textContent).toContain('example-org/sessions:a/b.jsonl');
+    expect(runs.textContent).toContain('Ended at');
+    expect(runs.textContent).toContain('Outcome');
+    expect(runs.textContent).toContain('1 h');
+    expect(runs.textContent).toContain('Not recordedClaim ended: done');
+    expect(runs.querySelector('time')?.dateTime).toBe(new Date(NOW - 5 * HOUR).toISOString());
+    expect(runs.querySelector('details')?.textContent).toContain(new Date(NOW - 4 * HOUR).toISOString());
   });
 
   it('S-BTN-467: asks the open decision above the actions and answers it on the page', async () => {

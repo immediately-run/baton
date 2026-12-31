@@ -61,7 +61,7 @@ export const STATE_MARKS: Record<string, { glyph: string; tone: Tone }> = {
 
 export function StateMark({ state }: { state: unknown }) {
   const word = typeof state === 'string' ? state : '';
-  const mark = STATE_MARKS[word] ?? { glyph: '○', tone: 'mut' as Tone };
+  const mark = Object.hasOwn(STATE_MARKS, word) ? STATE_MARKS[word] : { glyph: '○', tone: 'mut' as Tone };
   return <StatusMark tone={mark.tone} glyph={mark.glyph} label={<Text value={word || '—'} />} />;
 }
 
@@ -159,9 +159,15 @@ export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unk
   );
 }
 
+/** Course labels are display text. A stage (`station`) or step (`leg`) keeps its literal ID. */
+export function PositionName({ id, labels }: { id: string; labels?: Record<string, string> }) {
+  const label = labels && Object.hasOwn(labels, id) ? labels[id] : null;
+  return <><Text mono value={id} />{label && label !== id ? <> · <Text value={label} /></> : null}</>;
+}
+
 /** Why a ticket stands where it does, in one line under its row, from the state's `detail`
  *  alone. Null where the state says it all (a plain ready, a plain running). */
-export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail' | 'eligible_runners'>, repository: string, linkToQueueHealth = true): ReactNode | null {
+export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail' | 'eligible_runners' | 'labels'>, repository: string, linkToQueueHealth = true): ReactNode | null {
   const d = row.detail ?? {};
   switch (row.state) {
     case 'held':
@@ -177,13 +183,17 @@ export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail
       return <>Blocked on <Text value={d.kind ?? 'a block'} /> <Text mono value={ref ?? ''} /></>;
     }
     case 'backing-off':
-      return <>Backing off — <Text value={d.attempt ?? '—'} /> of <Text value={d.max_runs ?? '—'} /> failed attempts{num(d.until) !== null ? <>; offered again <RelTime at={d.until} /></> : null}</>;
+      return <>Backing off — <Text value={d.attempt ?? '—'} /> of <Text value={d.max_runs ?? '—'} /> failed attempts{num(d.until) !== null ? <>; retry delay ends <RelTime at={d.until} /></> : null}</>;
     case 'awaiting-sync':
       return <>Waiting for a sync after the last claim ended.</>;
     case 'waiting-person':
       return <>Decision open — a person answers <Text mono value={d.leg ?? '—'} />{str(d.question_id) ? <> (question <Text mono value={d.question_id} />)</> : null}</>;
-    case 'unconfirmed':
-      return <><Text value={d.hostname ?? 'A runner'} /> reported it done <RelTime at={d.reported_at} />; no snapshot has confirmed it yet</>;
+    case 'unconfirmed': {
+      const reported = str(d.reported_leg);
+      return <><Text value={d.hostname ?? 'A runner'} /> reported {reported
+        ? <>finishing <PositionName id={reported} labels={row.labels?.legs} /></> : 'a finish'}
+        {num(d.reported_at) !== null ? <> <RelTime at={d.reported_at} /></> : null}. Waiting for a sync to confirm the report.</>;
+    }
     case 'suspended':
       if (str(d.reason)) return <><Text value={d.reason} />{str(d.station) ? <> at <Text mono value={d.station} /></> : null}</>;
       return str(d.waits_for) ? <>Resting at <Text mono value={d.station ?? '—'} /> — waits for <Text value={d.waits_for} /></> : <>Resting{str(d.station) ? <> at <Text mono value={d.station} /></> : null}: its queued leg is not posted ready</>;

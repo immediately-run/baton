@@ -1,0 +1,16 @@
+---
+title: B-724 review round 1
+description: Findings and fixes for ticket summary evidence and timeline focus.
+---
+
+[Review round 1](https://github.com/immediately-run/baton/pull/1111#pullrequestreview-6558225754)
+reviewed `c75f0707869054ef258fd4cb43b576076876b951`. Verdict: changes.
+
+- [Blocking: first repeat loses focus](https://github.com/immediately-run/baton/pull/1111#discussion_r5091239575).
+  A singleton retains its event and disclosure when a new matching arrival forms a group.
+- [Blocking: recorded output links never reach Evidence](https://github.com/immediately-run/baton/pull/1111#discussion_r5091239589).
+  Evidence reads the ticket's HTTPS output links directly from `ticket.show`, checked against current pointer reach and the dashboard link policy.
+- [Should-fix: earlier pages close a repeat group](https://github.com/immediately-run/baton/pull/1111#discussion_r5091239600).
+  Groups reuse a matching identity when either end grows; the UI test covers both polling and paging.
+- [Should-fix: real failed runs do not repeat adjacently](https://github.com/immediately-run/baton/pull/1111#discussion_r5096454085).
+  The scenario and test now cover adjacent unapplied arrivals, preserving individual run failures and intervening decisions.

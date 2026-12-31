@@ -10,5 +10,15 @@ The timeline reads newest first, with recorded attempts, outcomes, times, actors
 The override stream follows the ticket across renumberings and excludes events
 from other uses of the same id. Within each stream, ties on time sort by decreasing
 sequence even after paging and refresh. The CLI accepts `--stream overrides`.
+When the active and queued legs match, show the leg once with its custom
+caption and literal id. Use only a known repository queue position or link
+to that queue. A ticket's source and structured evidence precede the timeline.
+The summary links to recorded HTTPS output pointers within current ticket reach,
+even before history loads; URLs in event messages are not evidence. Adjacent
+unapplied arrivals for the same leg, station and cause retain individual details
+behind a count and time range. Decisions and changed causes interrupt a group.
+The first matching arrival on refresh and additional matches from an earlier
+page preserve the retained event's focus and open disclosure. Runs show start, end,
+duration and outcome separately from the whole claim's end reason.
 
 **Rules:** R-BTN-81, R-BTN-112, R-BTN-113, R-BTN-155

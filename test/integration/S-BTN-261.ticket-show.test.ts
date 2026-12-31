@@ -14,7 +14,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   adminSession, claimItem, cutover, Git, keyCall, ORIGIN, register, rows, sessionCall, setAdminKeys, setClock,
-  withCore, setTicketRetry, seedClaimLeg, seedCondition, seedScopeFinding,
+  withCore, setTicketRetry, seedClaim, seedClaimLeg, seedCondition, seedScopeFinding,
 } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
@@ -54,6 +54,24 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-261 the ticket’s read (B-218)', () => {
+  it('S-BTN-12: reports only the last finished leg of the unconfirmed claim and keeps its end separate', async () => {
+    const w = await register('vm-a');
+    const claim_id = await seedClaim({
+      ticket_id: 'docs:T-1', runner_id: w.id, request_id: 'seed:report', nonce: 'abc123', snapshot_sha: '',
+      claimed_at: T0 - HOUR, status: 'completed', ended_at: T0, end_reason: 'suspended:fixed', ended_at_sha: 'c'.repeat(40),
+    });
+    expect((await show('T-1')).json.detail.reported_leg).toBeUndefined();
+    for (const [seq, leg] of ['implement', 'run-tests'].entries()) {
+      await seedClaimLeg({ claim_id, seq: seq + 1, leg, started_at: T0 - HOUR + seq * 1000,
+        finished_at: T0 - HOUR + (seq + 1) * 1000, from_station: 'filed', to_station: 'fixed', started_observation: 1, bars: '[]' });
+    }
+    const { json } = await show('T-1');
+    expect(json).toMatchObject({ state: 'unconfirmed', detail: { claim_id, reported_leg: 'run-tests' } });
+    expect(json.ready_position).toBeUndefined();
+    const runs = await sessionCall(cookie, '/v1/repositories/docs/tickets/T-1/legs/implement/runs');
+    expect(await runs.json()).toMatchObject({ runs: [{ outcome: 'finished', end: 'suspended:fixed' }] });
+  });
+
   it('S-BTN-465: pages recorded holds and lifts without changing the course history stream', async () => {
     await withCore((c) => {
       c.claims.setOverride(owner.fingerprint, 'docs:T-1', { hold: true });
@@ -105,6 +123,9 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     for (const k of LEGACY) expect([k, json[k]]).toEqual([k, (before as Row)[k]]);
     expect(json.children).toEqual([{ ticket_id: 'docs:T-2', station: 'filed' }]);
     expect([json.state, json.reasons, json.detail]).toEqual(['ready', [], {}]);
+    expect(json.ready_position).toBe(1);
+    expect(json.labels).toEqual({ stations: { filed: 'Filed, not started' }, legs: {} });
+    expect((await show('T-3')).json.ready_position).toBe(3);
     expect(json.position).toEqual({ station: 'filed', path_len: 0, next_leg: 'implement', next_source: 'baton' });
     expect([json.course, json.tags, json.claim, json.attempts, json.conditions, json.scope, json.fence, json.resume, json.allowed]).toEqual(['roadmap-pr', [], null, [], [], [], null, null, []]);
     expect(json.overrides).toEqual({ expedite: false, hold: null });

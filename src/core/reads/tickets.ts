@@ -7,6 +7,8 @@
 import { offerCapacity } from '../courseMetrics';
 import { BatonError } from '../http';
 import { MISSING_NEXT, NO_LEG_QUEUED } from '../conditions';
+import { pointerAllowed } from '../contractPointers';
+import { pointerReach } from '../contracts';
 import { qualify, repositoryOf, TICKET_ID } from '../validate';
 import type { PostedDependency } from '../ticketRequirement';
 import { sessionCaller, ACTIONS } from '../actions';
@@ -16,6 +18,7 @@ import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, t
 
 /** `?q=` is matched, never interpreted: a bounded substring of an id or a title. */
 const Q_MAX = 200;
+const OUTPUT_LINK_LIMIT = 16;
 
 /** Enrich only the returned rows, not every stranded ticket on the board. */
 function withRestarts(cx: ReadCtx, rows: TicketRow[]): TicketRow[] {
@@ -114,12 +117,33 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const shown = cx.core.claims.ticketView(id);
   if (!shown) throw new BatonError('not-found', `${id} is not on the board`);
   const row = withEligible(cx, ticketRows(cx, repo).filter((r) => r.ticket_id === id))[0];
+  // S-BTN-12: only the reporting claim's last run can name the report. Do not
+  // substitute an offer or an earlier finished run when the last one did not finish.
+  const report = row?.state === 'unconfirmed' ? cx.sql<{ leg: string; finished_at: number | null }>(
+    'SELECT leg, finished_at FROM claim_legs WHERE claim_id = ? ORDER BY seq DESC LIMIT 1', row.detail.claim_id)[0] : null;
+  const reported = report?.finished_at != null ? report.leg : null;
   const detail = ticketDetail(cx, repo, id, typeof shown.path === 'string' ? shown.path : null, call.sessionLink);
   const station = cx.sql<{ next_source: string; implied_station: string | null }>('SELECT next_source, implied_station FROM ticket_stations WHERE ticket_id = ?', id)[0];
-  const deps = cx.sql<{ depends_at: string }>('SELECT depends_at FROM tickets WHERE id = ?', id)[0];
+  const deps = cx.sql<{ depends_at: string; course_json: string | null }>(
+    `SELECT t.depends_at, c.course_json FROM tickets t LEFT JOIN courses c
+       ON c.repository_id = t.repository_id AND c.id = t.course_id WHERE t.id = ?`, id)[0];
+  // Current course captions for the summary only. Keep the exact station and leg ids
+  // authoritative, including when a custom course supplies no label or has changed.
+  const file = deps?.course_json ? JSON.parse(deps.course_json) : null;
+  const labels = (kind: 'stations' | 'legs', ids: unknown[]) => Object.fromEntries(ids.flatMap(key => {
+    const label = typeof key === 'string' ? file?.[kind]?.[key]?.label : null;
+    return typeof label === 'string' && label.trim() ? [[key, label]] : [];
+  }));
   const waits = (JSON.parse(deps?.depends_at ?? '[]') as PostedDependency[])
     .filter((d) => !d.leg && 'done' in d && d.done).map((d) => d.ticket);
   const needs = cx.core.blocks.outsideNeeds(id);
+  // S-BTN-465: the summary reads recorded pointers, not history prose or output values.
+  // Recheck current ticket reach: it may have changed since the output was recorded.
+  const outputs = cx.sql<{ uri: string }>(`SELECT uri FROM leg_outputs
+    WHERE ticket_id = ? AND uri GLOB 'https://*'
+    ORDER BY recorded_at DESC, leg, run DESC, name LIMIT ?`, id, OUTPUT_LINK_LIMIT);
+  const reach = outputs.length ? pointerReach(cx.core.store, repo, id) : null;
+  const output_links = reach ? [...new Set(outputs.map(o => o.uri).filter(uri => pointerAllowed(uri, reach)))] : [];
   return {
     ...shown,
     ...(needs.length ? { outside_needs: needs } : {}),
@@ -129,7 +153,14 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       course: row.course, tags: row.tags, order: row.order, requires_unmet: row.requires_unmet,
       // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
-      state: row.state, closed: row.closed, reasons: row.reasons, detail: row.detail,
+      state: row.state, closed: row.closed, reasons: row.reasons,
+      detail: reported ? { ...row.detail, reported_leg: reported } : row.detail,
+      // ticketRows has the repository order before filtering or any runner-specific offer view.
+      ...(row.ready_position != null ? { ready_position: row.ready_position } : {}),
+      labels: {
+        stations: labels('stations', [row.position?.station]),
+        legs: labels('legs', [row.position?.next_leg, detail.claim?.leg, reported]),
+      },
       // R-BTN-370: a dependency target's inherited urgency, beside its own.
       ...(row.inherited ? { inherited: row.inherited } : {}),
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),
@@ -138,6 +169,7 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       ...(row.protocol_refusals ? { protocol_refusals: row.protocol_refusals } : {}),
     } : {}),
     ...detail,
+    ...(output_links.length ? { output_links } : {}),
     evidence: cx.sql('SELECT ref, kind FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL ORDER BY found_at, ref', id),
     decisions: openDecisions(cx, call.principal, repo, id),
     allowed: allowedOn(cx, call.principal, repo, detail.overrides.hold),
