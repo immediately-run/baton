@@ -10,7 +10,7 @@ const option = (flag) => {
   return index < 0 ? undefined : args[index + 1];
 };
 const sibling = process.env.TEST_SIBLING_REPO;
-const useSibling = sibling && process.argv.slice(2).some((arg) => arg.startsWith(`repos/${sibling}/`) || arg === `repos/${sibling}` || arg.startsWith(`https://github.com/${sibling}/`));
+const useSibling = sibling && process.argv.slice(2).some((arg) => arg.startsWith(`repos/${sibling}/`) || arg === `repos/${sibling}` || arg.startsWith(`https://github.com/${sibling}/`) || arg.startsWith(`id=${sibling}:`));
 const origin = useSibling ? process.env.TEST_SIBLING_URL : process.env.TEST_FORGE_URL;
 const repo = useSibling ? sibling : process.env.TEST_FORGE_REPO;
 const pr = new RegExp(`^https://github\\.com/${repo}/pull/(\\d+)$`).exec(target)?.[1];
@@ -42,8 +42,8 @@ try {
       const { query, id } = Object.fromEntries(fields);
       let data;
       if (query === 'query { __typename }') data = { __typename: 'Query' };
-      else if (query?.includes('markPullRequestReadyForReview') && /^fixture-pr-\d+$/.test(id)) {
-        await request(`/pulls/${id.split('-').at(-1)}/ready`, 'POST');
+      else if (query?.includes('markPullRequestReadyForReview') && id === `${repo}:7`) {
+        await request('/pulls/7/ready', 'POST');
         data = { markPullRequestReadyForReview: { pullRequest: { id, isDraft: false } } };
       } else throw new Error('unexpected fixture GraphQL document');
       console.log('HTTP/2.0 200 OK\nContent-Type: application/json\n\n' + JSON.stringify({ data }));

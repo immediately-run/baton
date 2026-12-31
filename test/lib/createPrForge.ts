@@ -12,7 +12,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const api = `/repos/${repo}`;
   const prUrl = `https://github.com/${repo}/pull/7`;
   const pr = {
-    number: 7, node_id: 'fixture-pr-7', html_url: prUrl, state: 'open', draft: false, merged_at: null as string | null, merge_commit_sha: null as string | null,
+    number: 7, node_id: `${repo}:7`, html_url: prUrl, state: 'open', draft: false, merged_at: null as string | null, merge_commit_sha: null as string | null,
     user: author, author_association: 'MEMBER',
     head: { ref: 'claude/T-1-fixture', sha, repo: { id: ids.id } },
     base: { ref: 'main', repo: { id: ids.id } },
