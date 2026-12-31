@@ -831,6 +831,26 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
+  Repository cards and Sync date the accepted source update by `head.received_at` for
+  the current commit. A repeat post of the same commit can leave this time unchanged.
+  Cards link to Sync using the repository list alone (S-BTN-464). Both views say who
+  assigns work: Git in `shadow` mode, Baton in `cut-over`. An absent or unfamiliar mode
+  gets no badge and leaves the allocator unknown.
+
+  Sync (S-BTN-281) separates that update from the first outstanding request
+  (`sync_wanted_at`, R-BTN-94), a delay (`diagnostics.sync_late`), the outstanding
+  observation number (R-BTN-62) and the last dispatch refusal in the selected window.
+  Name the refused workflow when known. Explain that Resync (`repo.resync`) records a
+  request (R-BTN-94), can ask the forge to start the workflow when dispatch is available,
+  and cannot force acceptance. Distinguish an absent adapter (`dispatch.adapter_configured`
+  is false), missing credentials and unknown dispatch configuration. Explain held history,
+  distinguish accepted posts from pending ones and retain exact commits and counters.
+  Identify discrepancies without a known kind or comparison by event and time. Missing
+  evidence stays unknown.
+  Compare the observed sync CLI (`sync_client.version`) independently with the enforced
+  minimum (`min`) and advisory `recommended` using R-BTN-197. A higher observed version
+  needs no downgrade to match a recommendation.
+
   The tenant screens remain read-only, with their terminal commands in keyboard-operable
   disclosures and their effective values and consequences visible without opening them
   (S-BTN-469). Keep these scopes distinct:

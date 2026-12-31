@@ -21,7 +21,7 @@ export function CountText({ n }: { n: unknown }) {
 }
 
 /** Is the repository's mode anything but cut over? (R-BTN-28: `shadow` until the cut-over.) */
-export const isShadow = (row: RepoRow) => row.mode !== undefined && row.mode !== 'cut-over';
+export const isShadow = (row: RepoRow) => row.mode === 'shadow';
 
 export function overviewLinks(repository: string) {
   const board = pathOrNull('repository/board', { repository });

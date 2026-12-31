@@ -1,0 +1,14 @@
+---
+title: B-731 review round 1
+description: Clarify what Resync records, and preserve Sync status through partial and failed reads.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/1116#pullrequestreview-6549766088)
+reviewed `9a19c672b7e22c66a70f59216035c95ea94aabda`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: Resync promises a forge dispatch without an adapter](https://github.com/immediately-run/baton/pull/1116#discussion_r5089784073). | Explain the recorded request first and report adapter registration, without changing eligibility or the POST. Cover absence and older payloads. |
+| [Omitted status looks pending or refused](https://github.com/immediately-run/baton/pull/1116#discussion_r5089784082). | Label missing status unknown. Do not show an acceptance time or control for an unclassified held row. |
+| [A failed refresh discards the last good view](https://github.com/immediately-run/baton/pull/1116#discussion_r5089784087). | Keep the last successful read with a refresh error, while still honoring scope refusals and repository matching. |
+| [Full post commit disclosure is nested in a paragraph](https://github.com/immediately-run/baton/pull/1116#discussion_r5089784096). | Use a block wrapper and test the disclosure markup. |

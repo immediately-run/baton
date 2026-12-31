@@ -284,6 +284,39 @@
   flex: 1 1 220px;
 }
 
+.sync-link,
+.sync-details > summary {
+  min-height: 24px;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--link);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sync-link {
+  display: inline-block;
+}
+
+.sync-details > summary:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.sync-accept .controls,
+.sync-accept .control-form,
+.sync-accept .btn {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sync-accept .btn {
+  height: auto;
+  min-height: 30px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .value-cell details > summary {
   cursor: pointer;
   color: var(--link);

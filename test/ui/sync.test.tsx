@@ -7,7 +7,7 @@
 // links each ticket's history, strikes what Baton had, and draws a hostile `git` value as
 // text; `?since=` round-trips through the URL and the read.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ACTIONS, actionsFor } from '../../src/core/actions';
 import { BoardScreen } from '../../src/dashboard/screens/board/BoardScreen';
 import { SCREENS } from '../../src/core/screens';
@@ -36,7 +36,7 @@ const view = (over: Partial<SyncView> = {}): SyncView => ({
   head: { sha: SHA, parent_sha: null, received_at: NOW - 120_000, ticket_count: 241, observation: 7, source: { kind: 'markdown', versions: null } },
   observation: { last: 7, last_handed_out: 7, outstanding: null },
   last_post: { at: NOW - 120_000, sha: SHA, accepted: true },
-  dispatch: { sync_workflow: '.github/workflows/baton-sync.yml', last_sync_dispatch_at: NOW - 300_000, window: null, last_resync_request_at: null, last_refusal: null },
+  dispatch: { sync_workflow: '.github/workflows/baton-sync.yml', adapter_configured: true, last_sync_dispatch_at: NOW - 300_000, window: null, last_resync_request_at: null, last_refusal: null },
   held: [], mode: { mode: 'cut-over', cutover_at: NOW - 86_400_000 },
   adoptions: [], discrepancies: { since: NOW - 7 * 86_400_000, by_kind: {}, rows: [], truncated: false },
   allowed: ['repo.resync'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, ...over,
@@ -53,6 +53,147 @@ afterEach(() => {
 });
 
 describe('the Sync screen (B-220)', () => {
+  it('S-BTN-281: separates a fresh snapshot, an older pending request and a dispatch refusal across refresh', async () => {
+    const wanted = NOW - 17 * 3_600_000;
+    const { routes, store, calls } = draw(view({
+      sync_wanted_at: wanted, diagnostics: { sync_late: [{ wanted_at: wanted }] },
+      dispatch: { ...view().dispatch, last_refusal: { at: NOW - 60_000, workflow: 'sync', reason: HOSTILE } },
+    }));
+    const summary = await screen.findByRole('region', { name: 'Sync status' });
+    expect(summary.textContent).toContain('Source updateAccepted 2 min ago');
+    expect(summary.textContent).toContain('Delayed · first requested 17 h ago');
+    expect(summary.textContent).toContain('already underway');
+    expect(summary.textContent).toContain(`refused to start a sync 1 min ago · ${HOSTILE}`);
+    expect(summary.querySelector('img')).toBeNull();
+    expect(summary.textContent).toContain('Resync records a request for a fresh update');
+    expect(summary.textContent).toContain('Baton also tries to start the workflow through the forge when dispatch is available');
+    fireEvent.click(within(summary).getByText('Snapshot details'));
+    expect(within(summary).getByText(SHA)).toBeDefined();
+    routes[PATH] = view({ sync_wanted_at: NOW - 3 * 60_000, allowed: [] });
+    await act(() => store.refresh());
+    expect(summary.textContent).toContain('Pending · first requested 3 min ago');
+    expect(summary.textContent).not.toContain(HOSTILE);
+    expect(summary.querySelector('details')?.open).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Resync' })).toBeNull();
+    routes[PATH] = view({ sync_wanted_at: null });
+    await act(() => store.refresh());
+    expect(summary.textContent).toContain('No outstanding request');
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('S-BTN-281: separates a refused unblocked workflow from a sync awaiting a forge credential', async () => {
+    draw(view({
+      dispatch: { ...view().dispatch, last_refusal: { at: NOW - 60_000, workflow: 'unblocked', reason: 'denied' } },
+      diagnostics: { forge_secret_missing: [{ use: 'dispatch' }] },
+    }));
+    const summary = await screen.findByRole('region', { name: 'Sync status' });
+    expect(summary.textContent).toContain('refused to start the unblocked workflow 1 min ago');
+    expect(summary.textContent).toContain('Baton needs a forge credential to start the workflow');
+    expect(summary.textContent).not.toContain('refused to start a sync');
+  });
+
+  it.each([
+    [false, 'Baton has no dispatch adapter configured to start the workflow.'],
+    [undefined, 'This read does not report whether Baton is configured to start the workflow.'],
+  ])('S-BTN-281: explains Resync when adapter registration is %s', async (adapter_configured, message) => {
+    draw(view({ dispatch: { ...view().dispatch, adapter_configured } }));
+    const summary = await screen.findByRole('region', { name: 'Sync status' });
+    expect(summary.textContent).toContain('Resync records a request for a fresh update');
+    expect(summary.textContent).toContain(message);
+    expect(summary.textContent).not.toContain('Baton also tries to start');
+    expect(within(summary).getByRole('button', { name: 'Resync' })).toBeDefined();
+  });
+
+  it('S-BTN-281: keeps the last successful Sync read on refresh failure, but not on a scope refusal', async () => {
+    const { routes, store } = draw(view({ held, allowed: ['repo.resync', 'repo.accept-post'] }));
+    await screen.findByRole('button', { name: 'Resync' });
+    routes[PATH] = () => refuse('internal', 'Temporary failure', 503);
+    await act(() => store.refresh());
+    expect(screen.getByText(/Sync could not be refreshed \(last successful read\)/)).toBeDefined();
+    expect(screen.getByRole('region', { name: 'Sync status' }).textContent).toContain('Source updateAccepted 2 min ago');
+    expect(screen.getByRole('button', { name: 'Resync' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Accept held post · feedbeef' })).toBeDefined();
+    routes[PATH] = view({ head: null });
+    await act(() => store.refresh());
+    expect(screen.queryByText(/Sync could not be refreshed/)).toBeNull();
+    expect(screen.getByRole('region', { name: 'Sync status' }).textContent).toContain('No source update accepted yet');
+    routes[PATH] = () => refuse('forbidden');
+    await act(() => store.refresh());
+    expect(screen.getByText('This repository is not yours or does not exist')).toBeDefined();
+    expect(screen.queryByRole('region', { name: 'Sync status' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Resync' })).toBeNull();
+  });
+
+  it('S-BTN-281: does not infer a pending hold or a refusal from omitted post statuses', async () => {
+    const { accepted_at: _omitted, ...partial } = held[0];
+    draw(view({ held: [partial], allowed: ['repo.accept-post'], last_post: { at: NOW, sha: HELD, code: 'snapshot-rejected' } }));
+    const lastPost = await screen.findByRole('region', { name: 'Last post' });
+    expect(within(lastPost).getByText('Post status unknown')).toBeDefined();
+    expect(lastPost.textContent).not.toContain('refused and held');
+    expect(lastPost.textContent).not.toContain('a rewritten history is held');
+    expect(within(lastPost).getByText('Full post commit').closest('details')?.closest('p')).toBeNull();
+    const heldPosts = screen.getByRole('region', { name: 'Held posts' });
+    expect(within(heldPosts).getByText('Acceptance unknown')).toBeDefined();
+    expect(heldPosts.textContent).not.toContain('automatic acceptance');
+    expect(within(heldPosts).queryByRole('button')).toBeNull();
+  });
+
+  it('S-BTN-281: distinguishes two pending commits with the same prefix and sends the selected one', async () => {
+    const other = HELD.slice(0, -1) + '0';
+    const { calls } = draw(view({ held: [held[0], { ...held[0], sha: other }], allowed: ['repo.accept-post'] }),
+      { 'POST /v1/ui/board/accept': { ok: true } });
+    const section = await screen.findByRole('region', { name: 'Held posts' });
+    expect(within(section).getByRole('button', { name: `Accept held post · ${HELD}` })).toBeDefined();
+    fireEvent.click(within(section).getByRole('button', { name: `Accept held post · ${other}` }));
+    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/board/accept', { repository: 'docs', sha: other }]]));
+  });
+
+  it('S-BTN-281: older and partial reads preserve known delays and do not invent allocation, agreement or version advice', async () => {
+    const { routes, store } = draw(view({ head: null, mode: undefined, diagnostics: { sync_late: [{ wanted_at: NOW - 3_600_000 }] } }));
+    const summary = await screen.findByRole('region', { name: 'Sync status' });
+    expect(summary.textContent).toContain('No source update accepted yet');
+    expect(summary.textContent).toContain('first requested 1 h ago');
+    expect(screen.getByText('Assignment mode unknown.')).toBeDefined();
+    expect(screen.getByText('Not reported')).toBeDefined();
+    expect(document.querySelector('.band .badge')).toBeNull();
+    routes[PATH] = { repository: 'docs', allowed: [] };
+    await act(() => store.refresh());
+    for (const text of ['Accepted update unavailable', 'Request status unavailable', 'Discrepancies unavailable', 'Held posts unavailable']) {
+      expect(document.body.textContent).toContain(text);
+    }
+    expect(screen.queryByRole('button')).toBeNull();
+    routes[PATH] = view({ repository: 'other' });
+    await act(() => store.refresh());
+    expect(screen.getByRole('alert').textContent).toContain('unavailable for this repository');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it.each([
+    ['0.1.17', '0.1.5', '0.1.4', 'Newer than recommended. No downgrade needed.', 'Meets the minimum.'],
+    ['0.1.5+dev.1', '0.1.5', '0.1.5', 'Matches the recommendation.', 'Meets the minimum.'],
+    ['0.1.5-rc.2', '0.1.5', '0.1.4', 'Below recommendation. This is advisory.', 'Meets the minimum.'],
+    ['0.1.3', '0.1.5', '0.1.4', 'Below recommendation.', 'Below minimum. Baton refuses requests'],
+    ['0.1.5', null, '0.1.4', 'Cannot compare versions.', 'Meets the minimum.'],
+    ['0.1.5', '0.1.5', null, 'Matches the recommendation.', 'Cannot verify support.'],
+    [null, '0.1.5', '0.1.4', 'Cannot compare versions.', 'Cannot verify support.'],
+    [HOSTILE, '0.1.5', '0.1.4', 'Cannot compare versions.', 'Cannot verify support.'],
+  ])('S-BTN-281: compares observed %s with advice %s and required minimum %s', async (version, recommended, min, advice, support) => {
+    draw(view({ sync_client: { version, recommended, min, behind: false, missing_evidence: false } }));
+    const client = await screen.findByRole('region', { name: 'Sync CLI' });
+    expect(client.textContent).toContain(version ?? 'Not reported');
+    expect(client.textContent).toContain(advice);
+    expect(client.textContent).toContain(support);
+    expect(client.querySelector('img')).toBeNull();
+  });
+
+  it('S-BTN-281: makes an unclassified discrepancy identifiable without dumping unrelated fields', async () => {
+    const event = { id: 937, ticket_id: null, claim_id: null, at: NOW, extra: 'private value' };
+    draw(view({ discrepancies: { ...view().discrepancies, rows: [event] } }));
+    const table = await screen.findByRole('table', { name: 'Discrepancies' });
+    expect(table.textContent).toContain('Unknown discrepancy');
+    expect(table.textContent).toContain('Event 937 · comparison unavailable');
+    expect(table.textContent).not.toContain('private value');
+  });
   it('draws the recorded control evidence as text', async () => {
     draw(view({ diagnostics: {
       unsigned_control: [{ changes: [{ path: '.baton/baton.json', commits: [SHA] }] }],
@@ -86,15 +227,15 @@ describe('the Sync screen (B-220)', () => {
 
   it('draws the mode, the head linking its forge commit, the observation counter and the last post', async () => {
     draw(view());
-    const head = (await screen.findByRole('heading', { name: 'Head' })).closest('section') as HTMLElement;
+    const head = await screen.findByRole('region', { name: 'Sync status' });
     const commit = within(head).getByRole('link', { name: /cabec94c/ });
     expect([commit.getAttribute('href'), commit.textContent]).toEqual([`https://github.com/example-org/docs/commit/${SHA}`, 'cabec94c (github.com)']);
     expect(head.textContent).toContain('241 tickets · source markdown');
     expect(screen.queryByText('SHADOW')).toBeNull();
-    expect(document.querySelector('.band')!.textContent).toContain('Baton allocates docs’s work');
-    expect(screen.getByText(/every number handed out was posted/)).toBeDefined();
+    expect(document.querySelector('.band')!.textContent).toContain('Baton assigns work.');
+    expect(screen.getByText(/No observation outstanding/)).toBeDefined();
     expect(screen.getByText('accepted')).toBeDefined();
-    expect(screen.getByText(/The list of outstanding wants is not built yet/).textContent).toContain('R-BTN-94');
+    expect(head.textContent).toContain('Request status unavailable');
     // The forge link is web_base's alone: a git repository has no commit page, a hostile base none.
     expect(commitHref({ forge: 'git', web_base: 'https://git.example/x' }, SHA)).toBeNull();
     expect(commitHref({ forge: 'gitlab', web_base: 'https://gitlab.example/g/p/' }, SHA)).toBe(`https://gitlab.example/g/p/-/commit/${SHA}`);
@@ -111,8 +252,10 @@ describe('the Sync screen (B-220)', () => {
 
   it('shows the reported sync version beside the recommendation and explains the evidence warning', async () => {
     draw(view({ sync_client: { version: '0.1.4', recommended: '0.1.5', behind: true, missing_evidence: true } }));
-    expect((await screen.findByText('Behind recommendation')).closest('p')?.textContent).toContain('Sync CLI: 0.1.4 · Baton recommends 0.1.5');
-    expect(screen.getByText(/did not declare evidence support/).textContent).toContain('docs’s sync CLI (0.1.4) did not declare evidence support');
+    const client = await screen.findByRole('region', { name: 'Sync CLI' });
+    expect(client.textContent).toContain('Observed0.1.4');
+    expect(client.textContent).toContain('Recommended0.1.5 · Below recommendation.');
+    expect(screen.getByText(/did not declare evidence support/).textContent).toContain('warning did not block the post');
   });
 
   it('a refused resync is drawn as its code and message, as text', async () => {
@@ -129,7 +272,7 @@ describe('the Sync screen (B-220)', () => {
     const rows = [...section.querySelectorAll('.needs-row')] as HTMLElement[];
     expect(rows.map((r) => r.querySelector('.needs-kind')!.textContent)).toEqual(['‖Held', '‖Accepted']);
     expect(within(rows[1]).queryByRole('button')).toBeNull();
-    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Accept a held board post' }));
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Accept held post · feedbeef' }));
     await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/board/accept', { repository: 'docs', sha: HELD }]]));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('refused and held')).toBeDefined();
@@ -166,7 +309,7 @@ describe('the Sync screen (B-220)', () => {
     // No entry forces a resync, and the page says why.
     expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['repo.accept-post', 'repo.cutover', 'repo.resync', 'scope.resolve']);
     expect(screen.queryByRole('button', { name: /[Ff]orc/ })).toBeNull();
-    expect(screen.getByText(/Forcing the head onto a rewritten history is not built/).textContent).toContain('R-BTN-11');
+    expect(screen.getByText(/Resync cannot force a history change/).textContent).toContain('R-BTN-11');
   });
 
   it('confirms a pending adoption from Running on the Board', async () => {
@@ -189,7 +332,7 @@ describe('the Sync screen (B-220)', () => {
   it('a read that allows none draws no control, whatever the registry lists; an owner’s read has no adoptions section', async () => {
     const { adoptions: _none, ...owner } = view({ mode: { mode: 'shadow', cutover_at: null }, allowed: [], held: [{ sha: HELD, parent_sha: SHA, head_sha: SHA, ticket_count: 1, received_at: NOW, auto_accept_at: NOW + 1, accepted_at: null }] });
     draw(owner as SyncView);
-    await screen.findByRole('heading', { name: 'Head' });
+    await screen.findByRole('heading', { name: 'Sync status' });
     expect(screen.queryByRole('button', { name: /Resync|Accept|Cut|Confirm/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Adoptions' })).toBeNull();
   });
