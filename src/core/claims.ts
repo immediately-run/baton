@@ -383,7 +383,7 @@ type ClaimChoice = { item: ItemFacts; advice: Record<string, unknown> | null; re
 /** The SQL of a session claim's lease end (R-BTN-372): its last call or renewal — or, after a
  *  downtime, the recovery's stamp (R-BTN-9) — plus the lease it named. Alias `c`. The same
  *  expression as the `claims_session_lease` index, which the alarm's lapse query searches. */
-export const SESSION_LEASE_END = '(CASE WHEN c.lease_recovered_at > c.renewed_at THEN c.lease_recovered_at ELSE c.renewed_at END) + c.lease_timeout_ms';
+const SESSION_LEASE_END = '(CASE WHEN c.lease_recovered_at > c.renewed_at THEN c.lease_recovered_at ELSE c.renewed_at END) + c.lease_timeout_ms';
 
 export class Claims {
   constructor(private readonly c: Ctx) {}

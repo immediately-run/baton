@@ -8,7 +8,7 @@
 import type { SessionLinkView } from './links';
 import { claimFleetSql, isClaimLeaseLive } from './runnerLiveness';
 import { ATTEMPTS_HOLD_AT } from './attempts';
-import { CLAIM_LEASE_END_SQL, SESSION_LEASE_END, claimIsStalled, type Recommendation } from './claims';
+import { claimIsStalled, type Recommendation } from './claims';
 import { fileUrl, type Forge } from './links';
 import type { BatonCore } from './baton';
 import type { Row, Store } from './ports';
@@ -136,11 +136,15 @@ const list = (json: unknown): string[] => {
   }
 };
 
+// R-BTN-9, R-BTN-372: recovery extends either lease from the later of its last
+// heartbeat/renewal and recovery. A frozen API deadline still wins.
 const HOLDER_SQL = `COALESCE(w.hostname, 'Personal session') AS hostname, COALESCE(w.session_name, c.person) AS session_name,
   COALESCE(w.kind, 'session') AS kind, COALESCE(w.last_seen_at, c.renewed_at) AS last_seen_at,
-  COALESCE(w.last_activity_at, c.renewed_at) AS last_activity_at, COALESCE(w.lease_timeout_ms, c.lease_timeout_ms) AS lease_timeout_ms,
-  c.api_lease_cap_at, CASE WHEN c.person IS NOT NULL THEN ${SESSION_LEASE_END}
-    WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS lease_ends_at`;
+  CASE WHEN c.person IS NOT NULL THEN c.renewed_at ELSE w.last_activity_at END AS last_activity_at,
+  COALESCE(w.lease_timeout_ms, c.lease_timeout_ms) AS lease_timeout_ms, c.api_lease_cap_at,
+  CASE WHEN w.kind = 'legacy' THEN NULL ELSE COALESCE(c.api_lease_cap_at,
+    CASE WHEN c.lease_recovered_at > COALESCE(w.last_seen_at, c.renewed_at) THEN c.lease_recovered_at
+      ELSE COALESCE(w.last_seen_at, c.renewed_at) END + COALESCE(w.lease_timeout_ms, c.lease_timeout_ms)) END AS lease_ends_at`;
 
 type Held = {
   id: number; ticket_id: string; runner_id: number | null; status: string; claimed_at: number; ended_at: number | null; hostname: string; session_name: string;

@@ -41,12 +41,12 @@ export class Sequences {
         // A stale or dishonest floor must never turn allocation into a takeover.
         const ticket = `${repo}:${id}`;
         if (this.c.store.exec(`SELECT 1 WHERE
-          EXISTS (SELECT 1 FROM tickets WHERE id = ? COLLATE NOCASE)
-          OR EXISTS (SELECT 1 FROM closed_tickets WHERE ticket_id = ? COLLATE NOCASE)
-          OR EXISTS (SELECT 1 FROM external_tickets WHERE ticket_id = ? COLLATE NOCASE)
-          OR EXISTS (SELECT 1 FROM claims WHERE ticket_id = ? COLLATE NOCASE)
-          OR EXISTS (SELECT 1 FROM pending_owner_state WHERE ticket_id = ? COLLATE NOCASE AND kind = 'station')
-          OR EXISTS (SELECT 1 FROM ticket_stations WHERE ticket_id = ? COLLATE NOCASE)`,
+          EXISTS (SELECT 1 FROM tickets WHERE lower(id) = lower(?))
+          OR EXISTS (SELECT 1 FROM closed_tickets WHERE lower(ticket_id) = lower(?))
+          OR EXISTS (SELECT 1 FROM external_tickets WHERE lower(ticket_id) = lower(?))
+          OR EXISTS (SELECT 1 FROM claims WHERE lower(ticket_id) = lower(?))
+          OR EXISTS (SELECT 1 FROM pending_owner_state WHERE lower(ticket_id) = lower(?) AND kind = 'station')
+          OR EXISTS (SELECT 1 FROM ticket_stations WHERE lower(ticket_id) = lower(?))`,
         ticket, ticket, ticket, ticket, ticket, ticket).toArray().length) throw new BatonError('conflict', `${ticket} is already known; refresh the floor`);
         reserveExternal(this.c.store, this.c.now(), actor, ticket);
       }

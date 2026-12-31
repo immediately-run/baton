@@ -776,9 +776,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `credentials`, `sync_keys`, `runner_grants`,
     `runner_cutover`, `runner_cutover_activity`, `runner_cutover_capabilities`,
     `runner_cutover_keys`, `runner_cutover_grants`,
-    `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
+    `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`,
     `sequences`, `external_tickets` (including reservations with no live ticket),
-    `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
+    `external_resources`, `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
     `instance_settings`, `ticket_stations`, `person_needs_met`, `run_restarts`.
     The `attestations` section is audit-only and is discarded on import (R-BTN-181).
