@@ -1,5 +1,6 @@
 import { DEPENDENCY_NOTICE_BACKFILL } from './dependencyNotices';
 import { PENDING_ANSWER_ID_MIGRATION } from './questions';
+import { PUBLICATION_OPERATIONS_MIGRATION } from './publicationOperations';
 import { STATION_WAITS_MIGRATION } from './stationWaits';
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
@@ -20,7 +21,7 @@ import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings, DIBBER_VERSIONS_MIGRATION } from './instanceSettings';
 import { eventHead, logEvent } from './db';
-import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
+import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, SEQUENCE_KIND, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import { CLEAR_HELD_POSITIONS_MIGRATION, heldPositionFault, holdPosition, type HeldPositionKind } from './heldPosition';
 import type { Forge } from './links';
@@ -64,6 +65,8 @@ export const SECTIONS: readonly Section[] = [
   { table: 'owner_bars', order: 'id' },
   { table: 'ticket_overrides', order: 'ticket_id', ticketScoped: { kind: 'override' } },
   { table: 'closed_tickets', order: 'ticket_id' },
+  { table: 'sequences', order: 'repository_id, kind' },
+  { table: 'external_tickets', order: 'ticket_id' },
   { table: 'external_resources', order: 'name' },
   { table: 'resource_instances', order: 'name' },
   { table: 'instance_serves', order: 'instance, resource' },
@@ -286,7 +289,9 @@ export class OwnerState {
     const sealedAt = this.sealedAt();
     if (sealedAt == null) throw new BatonError('conflict', 'the export is of a sealed Baton: freeze, let the claims drain, then seal (R-BTN-88)');
     const sections: Record<string, Record<string, unknown>[]> = {};
+    const schema = this.schemaVersion();
     for (const s of [...SECTIONS, ...(withHistory ? HISTORY_SECTIONS : [])]) {
+      if (schema < 225 && (s.table === 'sequences' || s.table === 'external_tickets')) continue;
       const rows = this.sectionRows(s.table, s.order);
       if (s.table === 'repositories') {
         // Older link edits could leave a trigger pointing at a removed or replaced
@@ -335,7 +340,6 @@ export class OwnerState {
         || row.retry_after != null || row.runs_json != null || row.exhausted_retry_position != null;
     });
     sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
-    const schema = this.schemaVersion();
     // Migration ids are allocated ahead of landing; a larger id does not
     // imply that every smaller migration has been applied.
     if (this.rows('SELECT 1 FROM _baton_migrations WHERE id = ?', ROSTER_MIGRATION).length) {
@@ -433,7 +437,17 @@ export class OwnerState {
       if (!Number.isSafeInteger(r.id)) bad('runners row', 'an integer id is required');
       if (!str(r.hostname) || !str(r.session_name)) bad('runners row', `${JSON.stringify(r.id)}: hostname and session_name are required`);
     }
-    for (const table of ['closed_tickets', 'ticket_overrides']) {
+    for (const r of sections.sequences ?? []) {
+      if (!str(r.repository_id) || !repoIds.has(r.repository_id) || !str(r.kind) || !SEQUENCE_KIND.test(r.kind)
+        || !instant(r.last_number)) bad('sequences row', 'invalid repository, kind or last number');
+    }
+    for (const r of sections.external_tickets ?? []) {
+      if (!str(r.ticket_id) || !repoIds.has(r.ticket_id.split(':')[0]) || !str(r.reservation_id)
+        || !/^[a-f0-9]{32}$/.test(r.reservation_id) || !str(r.set_by) || !r.set_by || !instant(r.set_at)) {
+        bad('external_tickets row', 'invalid reservation');
+      }
+    }
+    for (const table of ['closed_tickets', 'ticket_overrides', 'external_tickets']) {
       for (const r of sections[table] ?? []) {
         if (!str(r.ticket_id) || !TICKET_ID.test(r.ticket_id)) bad(`${table} row`, `ticket_id ${JSON.stringify(r.ticket_id)} is not a qualified id`);
       }
@@ -493,9 +507,9 @@ export class OwnerState {
   }
 
   private schemaVersion(): number {
-    // Arena notices, live boards, deferred person answers and queue telemetry aren't exported.
-    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, ?, ?)',
-      DEPENDENCY_NOTICE_BACKFILL, PENDING_ANSWER_ID_MIGRATION, STATION_WAITS_MIGRATION)[0].n;
+    // Arena notices, live boards, deferred person answers, publication receipts and queue telemetry aren't exported.
+    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, ?, ?, ?)',
+      DEPENDENCY_NOTICE_BACKFILL, PENDING_ANSWER_ID_MIGRATION, PUBLICATION_OPERATIONS_MIGRATION, STATION_WAITS_MIGRATION)[0].n;
   }
 
   /** Step 4 (§4.8): the import — one transaction, into an empty Baton of the same schema, every
@@ -518,11 +532,11 @@ export class OwnerState {
     // Queue measurements, the held-position repair and the recovery
     // readings add no exported columns.
     // Dibber adds a nullable setting.
-    const compatible = [213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, DIBBER_VERSIONS_MIGRATION, 221].includes(mine);
+    const compatible = [213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, DIBBER_VERSIONS_MIGRATION, 221, 225].includes(mine);
     const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || compatible)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
     const olderCompatible = compatible && b.schema_version < mine &&
-      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, DIBBER_VERSIONS_MIGRATION].includes(b.schema_version);
+      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217, 218, CLEAR_HELD_POSITIONS_MIGRATION, DIBBER_VERSIONS_MIGRATION, 221].includes(b.schema_version);
     if (b.schema_version !== mine && !legacy && !beforeCutover && !olderCompatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
@@ -537,6 +551,7 @@ export class OwnerState {
     if (!this.isEmpty()) throw new BatonError('conflict', 'the import is into an empty Baton alone (R-BTN-88)');
     for (const { table } of SECTIONS) {
       if ((legacy || beforeCutover) && table.startsWith('runner_cutover')) continue;
+      if (b.schema_version < 225 && (table === 'sequences' || table === 'external_tickets')) continue;
       if (!Object.hasOwn(sections, table)) bad('sections', `missing ${table}; export again from an updated source`);
     }
     this.validate(sections);

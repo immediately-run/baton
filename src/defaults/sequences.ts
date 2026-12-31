@@ -152,6 +152,7 @@ export async function takeNumber(o: {
   kind: string;
   floor?: number | null;
   forTicket?: string | null;
+  externalPrefix?: string;
   headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
 }): Promise<{ kind: string; number: number; home?: ForgeRegistration }> {
@@ -161,13 +162,18 @@ export async function takeNumber(o: {
     answer = await send(o.url, {
       method: 'POST',
       path: `/v1/repositories/${encodeURIComponent(o.repository)}/sequences/${encodeURIComponent(o.kind)}/next`,
-      body: { ...(o.floor != null ? { floor: o.floor } : {}), ...(o.forTicket != null ? { for: o.forTicket } : {}) },
+      body: { ...(o.floor != null ? { floor: o.floor } : {}), ...(o.forTicket != null ? { for: o.forTicket } : {}),
+        ...(o.externalPrefix ? { execution: 'external', prefix: o.externalPrefix } : {}) },
       headers: o.headers,
     }, o.keyFile, o.fetchImpl) as typeof answer;
   } catch (e) {
     throw new Undetermined(`the ${o.kind} sequence of ${o.repository}`, `Baton at ${o.url} is unreachable (${e instanceof Error ? e.message : String(e)})`);
   }
   if (answer.status >= 200 && answer.status < 300 && Number.isSafeInteger(answer.json?.number)) {
+    if (o.externalPrefix && (answer.json?.execution !== 'external' || answer.json.kind !== o.kind
+      || (answer.json.number as number) <= (o.floor ?? 0) || answer.json.id !== `${o.externalPrefix}-${answer.json.number}`)) {
+      throw new Error('Baton did not confirm the requested external reservation');
+    }
     const home = registration(answer.json?.home);
     return { kind: o.kind, number: answer.json!.number as number, ...(home ? { home } : {}) };
   }
@@ -254,10 +260,15 @@ export async function nextMain(argv: string[], io: { root?: string; log?: (line:
     else if (kind === '') kind = a;
     else throw new Error(`baton tickets next takes one kind, not ${kind} and ${a}`);
   }
-  const headers = coordinator ? coordinatorHeaders() : undefined;
+  const external = process.env.DIBBER_EXECUTION === 'external';
+  if (process.env.DIBBER_EXECUTION !== undefined && (!external || !coordinator)) {
+    throw new Error('DIBBER_EXECUTION requires external allocation with --coordinator');
+  }
+  const headers = coordinator ? coordinatorHeaders(external) : undefined;
   if (kind === '') throw new Error('baton tickets next <kind> — rule, scenario, gate, migration, ticket[-<prefix>]');
   if (forTicket != null && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(forTicket)) throw new Error(`--for ${forTicket}: not a ticket id of this repository`);
   const parsed = parseKind(kind, root);
+  if (external && (!parsed.prefix || !/^[A-Za-z][A-Za-z0-9]*$/.test(parsed.prefix))) throw new Error('external allocation requires a ticket prefix');
   if (coordinator && io.offline) throw new Error('--coordinator answers with Baton\'s number or not at all — drop --offline (Dibber\'s own `new --offline` is the scan)');
   const remote = io.remote ?? 'origin';
   // A dead or unreachable origin throws here: no floor means no number worth printing, from
@@ -268,10 +279,12 @@ export async function nextMain(argv: string[], io: { root?: string; log?: (line:
     const target = batonTarget(root, io);
     if (target.keyFile != null && target.repository != null) {
       try {
-        const took = await takeNumber({ url: target.url, keyFile: target.keyFile, repository: target.repository, kind: parsed.kind, floor, headers, ...(forTicket != null ? { forTicket } : {}), ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) });
+        const took = await takeNumber({ url: target.url, keyFile: target.keyFile, repository: target.repository, kind: parsed.kind, floor, headers,
+          ...(external ? { externalPrefix: parsed.prefix! } : {}), ...(forTicket != null ? { forTicket } : {}), ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) });
         // B-512: a ticket kind prints its whole id, spelled as the kind word gives the prefix
         // (`ticket-B` → `B-512`), so Dibber takes the id Baton gives as it is (Dibber 0.6.0, DIB-41).
-        if (coordinator) log(parsed.family === 'ticket' ? printOf(parsed, took.number) : String(took.number));
+        if (external) log(JSON.stringify({ id: printOf(parsed, took.number), execution: 'external' }));
+        else if (coordinator) log(parsed.family === 'ticket' ? printOf(parsed, took.number) : String(took.number));
         else log(`✓ ${parsed.kind}: ${printOf(parsed, took.number)} (Baton's sequence, floor ${floor})`);
         return 0;
       } catch (e) {

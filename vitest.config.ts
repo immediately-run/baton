@@ -222,6 +222,9 @@ function gateReport(outputFile: string): Reporter {
 
 export default defineConfig({
   test: {
+    // Gate suites share the host with other claims. Leave standalone and CI
+    // runs unchanged; the CLI's --maxWorkers can override the trial.
+    ...(gateFailuresPath ? { maxWorkers: 2 } : {}),
     ...(reportFile || gateFailuresPath ? { reporters: ['default',
       ...(reportFile ? [gateReport(reportFile)] : []), ...(gateFailuresPath ? [gateReporter] : []),
     ] } : {}),

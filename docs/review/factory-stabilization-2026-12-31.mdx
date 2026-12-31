@@ -1,0 +1,89 @@
+---
+title: "Adversarial review: factory stabilization, 31 December 2026"
+description: "Failure cases for the preparation checklist and the two-arena rehearsal, including a reproduced discrepancy in tester eligibility."
+tags: [review]
+---
+
+# Adversarial review: factory stabilization, 31 December 2026
+
+**Verdict: start preparation, hold the two-week clock.** The
+[checklist](../plans/factory-stabilization-preparation.mdx) and
+[plan](../plans/factory-stabilization.mdx) now require the checks below. These
+are changes to the acceptance criteria. The gateway, fleet and scheduling changes
+still need implementation or evidence from the installed versions.
+
+Scope: Baton `49fb8180a`, Fieldhouse `2a956c7`, HQ `8ba6c59` and the HQ rollout
+record at `9e53f75`. The review used repository evidence and isolated fixtures.
+No live model budget, private workload, deployment or spare machine was tested.
+
+## What blocks kickoff
+
+1. **Both hosts can spend the last allowance.** If ten units remain and each
+   host independently approves seven, the factory commits fourteen. A missed
+   response can free the same allowance a second time. The
+   [December outage](https://github.com/immediately-run/fieldhouse/blob/2a956c7/tickets/FLDH-142.mdx)
+   affected both hosts. P1 now requires a shared limit, reservations and a race
+   test before paid trials. Require a conservative cap even when provider usage
+   arrives late. Stop if the owner's reserve cannot be protected.
+2. **A nominally delegated leg can run entirely on Sol.** The
+   [resolver](https://github.com/immediately-run/fieldhouse/blob/2a956c7/gateway/litellm/minter.py#L169-L207)
+   rejected two different models for one pass in the isolated fixture. With a
+   list on one need it selected only the first model for a single pass.
+   [OpenCode inherits the parent's model](https://opencode.ai/docs/agents)
+   when a child lacks a binding. P3 requires evidence from actual child requests
+   and a refusal test. P4 keeps the [FLDH-54 decision](https://github.com/immediately-run/fieldhouse/blob/2a956c7/tickets/FLDH-54.mdx)
+   visible until an amendment is agreed. A passing fixture cannot authorize a
+   majority rollout.
+3. **An early parent answer can race a child edit.** The reviewed
+   [leg client](https://github.com/immediately-run/fieldhouse/blob/2a956c7/sandbox/e2b/executor/legclient.mjs#L348-L405)
+   checks the parent answer. That alone gives no proof that every child writer
+   stopped. Delay a child past the answer and kill its parent during an edit.
+   P3 requires custody and cleanup before another writer can take over. Require
+   fresh review context and separately verify any policy on contributor identity.
+
+## What blocks a spare tester
+
+**The runner's leg filter and the soak sampler can disagree.** Reproduced on
+both local and Cloudflare test backends at `49fb8180a`. With one unrestricted
+runner, a course containing `implement` and `run-tests`, and only `implement`
+ready:
+
+1. Request an unnamed claim with `legs: ["run-tests"]`. It returns 404,
+   `no-eligible-ticket`.
+2. Take an alarm sample and report the next minute at default thresholds.
+   The report counts one live slot-minute and one idle slot-minute, idle share
+   100%, failing `capacity`.
+3. Request an unrestricted claim for the same runner. It succeeds.
+
+The [claim request](https://github.com/immediately-run/baton/blob/49fb8180a/src/runner/runner.ts#L694-L714)
+supplies the filter. The [capacity calculation](https://github.com/immediately-run/baton/blob/49fb8180a/src/core/claims.ts#L1733-L1764)
+uses server eligibility. The fixture establishes the risk for a broadly eligible
+runner restricted at request time. P5 now requires matching eligibility, placement
+and handoff proof before a live move. If that fails, keep bering and vltava2.
+This optional experiment need not delay the two-host plan.
+
+## What could invalidate a rehearsal
+
+- **A faster local test can delay delivery.** A separate tester may force another
+  handoff or compete for a shared slot. P5 now compares both test stages, peer
+  capacity, queue age, wasted time and confirmed deliveries with routing fixed.
+  The proposed 25% improvement admits a trial only.
+- **A restored ticket can hide a withdrawal.** A missed withdrawal and a later
+  restoration can leave identical ticket trees. Phase 1C now tests this sequence
+  against the intervening commit history. An unchanged source must still incur
+  zero imports. Require separate handling for uncertain history.
+- **A late upgrade can erase earlier evidence.** A phase 4 change to a measured
+  reader or executor can force another 24-hour trial and another landing cohort.
+  P6 schedules the remaining proofs from the last relevant change. Phase 5 needs
+  its own deliveries. Report a late result if the dates no longer fit.
+- **The scorecard can miss the intended population.** Previously opened PRs
+  could satisfy the delivery floor without exercising DeepSeek. Phase 5 now
+  requires delegated deliveries and complete attribution. Conversely, with one
+  previously rescued delivery, an arena needs at least 20 total deliveries to
+  reach 95% unassisted. P6 must account for that load and cost before forecasting
+  a pass.
+
+**Next decision:** the owner sets the preparation cap, protected allowance,
+provider permissions and assignment policy. The operator verifies the actual
+routes and current rollout state. The independent reviewer signs P7 only after
+the evidence for the selected configuration is available.

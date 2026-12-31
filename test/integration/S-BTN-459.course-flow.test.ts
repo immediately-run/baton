@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import file from '../fixtures/courses/roadmap-pr/course.json';
 import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+import { postSession, readSession } from '../lib/needsYouFixture';
 
 const open = placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
 const reviewed = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready']]);
@@ -24,6 +25,50 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-459 local admission and feedback', () => {
+  it('external work keeps its position without occupying the station or blocking intake', async () => {
+    const git = board({ 'pr-open': high });
+    git.add('D', {}, open).add('A');
+    expect((await git.postWithHistory(['D'])).status).toBe(200);
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setAdminKeys(admin);
+    const cookie = await adminSession(admin);
+    const path = '/v1/repositories/docs/tickets/D/overrides';
+    expect(await intake()).toBe('closed');
+    const { reservation_id } = (await postSession(cookie, path, { execution: 'external', confirm: true })).json;
+    expect(await intake()).toBe('open');
+    const summary = await readSession(cookie, '/v1/repositories/docs/courses/roadmap-pr?summary=1');
+    expect(summary.json.stations).toContainEqual(expect.objectContaining({ station: 'pr-open', occupancy: 0, paused: false }));
+    expect((await postSession(cookie, path, { execution: 'factory', reservation_id })).status).toBe(200);
+    expect(await intake()).toBe('closed');
+  });
+
+  it('lets a first-gate fix leave pr-open while reviewed is full', async () => {
+    const git = board({ reviewed: high }, { fix: {
+      from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged', 'reviewed'],
+      pressure_returns: ['reviewed'], max_runs: 30,
+    } });
+    const red = placed('pr-open', [['implement', 'pr-open']], [['fix', 'ready']]);
+    git.add('D', {}, exit).add('A', {}, red).add('R', {}, open);
+    expect((await git.postWithHistory(['D', 'A', 'R'])).status).toBe(200);
+    const w = await register('vm-a');
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:R' })).json).toMatchObject({ rule_code: 'station-pressure' });
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json).toMatchObject({ ticket_id: 'docs:A' });
+  });
+
+  it('keeps final checks runnable when their other departure is full', async () => {
+    const git = board({ 'pr-open': high }, { check: {
+      from: ['pr-open', 'reviewed'], to: ['pr-open', 'reviewed', 'merged'],
+      pressure_returns: ['pr-open', 'reviewed'], max_runs: 3, max_concurrency: 1,
+    } });
+    const final = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['check', 'ready']]);
+    git.add('D', {}, open).add('A', {}, final).add('N');
+    expect((await git.postWithHistory(['D', 'A'])).status).toBe(200);
+    const w = await register('vm-a');
+    expect(await intake()).toBe('closed');
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:N' })).json).toMatchObject({ rule_code: 'station-pressure' });
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json).toMatchObject({ ticket_id: 'docs:A' });
+  });
+
   it('finds the drain past 200 expedited paused filings', async () => {
     const git = board({ 'pr-open': high });
     git.add('D', {}, open);

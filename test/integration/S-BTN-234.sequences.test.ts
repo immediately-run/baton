@@ -70,6 +70,19 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-234 Baton hands out the identifiers (B-176)', () => {
+  it('reserves the exact id only on a matching ticket sequence and keeps abandoned ids', async () => {
+    const external = { execution: 'external', prefix: 'OpS' };
+    for (const body of [{ ...external, prefix: 'B' }, { execution: 'external' }, { prefix: 'OpS' }, { execution: 'unknown' }]) {
+      expect((await take(granted, 'ops', 'ticket-ops', body)).status).toBe(400);
+    }
+    expect((await take(granted, 'ops', 'rule', external)).status).toBe(400);
+    expect((await take(stranger, 'ops', 'ticket-ops', external)).status).toBe(401);
+    expect((await take(granted, 'ops', 'ticket-ops', external)).json).toMatchObject({ kind: 'ticket-ops', id: 'OpS-1', number: 1, execution: 'external' });
+    expect((await take(syncKey, 'ops', 'ticket-ops', external)).json.id).toBe('OpS-2');
+    expect((await take(granted, 'ops', 'ticket-ops', { execution: 'factory' })).json.number).toBe(3);
+    expect(await rows('SELECT ticket_id FROM external_tickets ORDER BY ticket_id')).toEqual([{ ticket_id: 'ops:OpS-1' }, { ticket_id: 'ops:OpS-2' }]);
+  });
+
   it('reads the stored number inside the allocation transaction', async () => {
     await withCore((core) => {
       const store = core.store;
@@ -395,5 +408,12 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     expect(both.map((r) => r.code)).toEqual([0, 0]);
     expect(both.flatMap((r) => r.out).sort()).toEqual(['B-1', 'B-2']);
     expect(await rows('SELECT repository_id, kind, last_number FROM sequences')).toEqual([{ repository_id: 'ops', kind: 'ticket-b', last_number: 2 }]);
+    vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', '2');
+    vi.stubEnv('DIBBER_EXECUTION', 'external');
+    try {
+      const reserved = await repo.tickets('next', 'ticket-B', '--coordinator', '-i', keyFile, '--url', ORIGIN);
+      expect(reserved.out).toEqual(['{"id":"B-3","execution":"external"}']);
+      expect(await rows('SELECT ticket_id FROM external_tickets')).toEqual([{ ticket_id: 'ops:B-3' }]);
+    } finally { vi.unstubAllEnvs(); }
   }, 120_000);
 });

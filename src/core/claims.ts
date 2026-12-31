@@ -36,7 +36,7 @@ import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type 
 import { type CourseFlow, FlowSnapshot } from './courseFlow';
 import { END_DETAIL_MAX } from './text';
 import { extendsPath, graphOf, humanOperatorCounts, leaves, resolveLeg, resolveStation, type Graph, type Leg, type Step } from './graph';
-import type { OutsideWork } from './outsideWork';
+import { arrivalRef, type OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, schemaRefs, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
 import { meetsRequiredBar, requiredBarCovers, type Admin } from './admin';
@@ -165,6 +165,7 @@ interface RunnerFacts {
 }
 
 interface ItemFacts {
+  external: boolean;
   id: string;
   repository: string;
   course: string;
@@ -606,8 +607,9 @@ export class Claims {
     return this.memo(this.cache?.item, id, () => this.readItem(id));
   }
   private readItem(id: string): ItemFacts | null {
-    const r = this.rows<{ id: string; repository_id: string; course_id: string; path: string; requires_clause: string; operator_only: number; rank: number | null; course_fields_json: string | null; expedite: number; last_written_by: string | null; brief: string | null }>(
-      'SELECT id, repository_id, course_id, path, requires_clause, operator_only, rank, course_fields_json, expedite, last_written_by, brief FROM tickets WHERE id = ?', id)[0];
+    const r = this.rows<{ external: number; id: string; repository_id: string; course_id: string; path: string; requires_clause: string; operator_only: number; rank: number | null; course_fields_json: string | null; expedite: number; last_written_by: string | null; brief: string | null }>(
+      `SELECT id, repository_id, course_id, path, requires_clause, operator_only, rank, course_fields_json, expedite, last_written_by, brief,
+        EXISTS (SELECT 1 FROM external_tickets WHERE ticket_id = tickets.id) AS external FROM tickets WHERE id = ?`, id)[0];
     if (!r) return null;
     const requires = r.requires_clause === 'listed'
       ? this.rows<{ name: string }>('SELECT name FROM ticket_requires WHERE ticket_id = ? ORDER BY name', id).map((x) => x.name)
@@ -616,7 +618,7 @@ export class Claims {
       'SELECT station, path, next_leg, to_end, handoff_url FROM ticket_stations WHERE ticket_id = ?', id)[0] ?? null;
     return {
       id: r.id, repository: r.repository_id, course: r.course_id, path: r.path, requires, operator_only: !!r.operator_only, rank: r.rank, courseFields: r.course_fields_json,
-      expedite: !!r.expedite || !!this.override(id)?.expedite,
+      external: !!r.external, expedite: !!r.expedite || !!this.override(id)?.expedite,
       ...((w) => (w ? { last_written_by: w } : {}))(writtenBy(r.last_written_by)),
       ...((b) => (b ? { brief: b } : {}))(briefMark(r.brief)),
       station: s ? { station: s.station, path: JSON.parse(s.path) as Step[], next_leg: s.next_leg, to_end: s.to_end, handoff_url: s.handoff_url } : null,
@@ -752,7 +754,7 @@ export class Claims {
 
   /** `gatesFor`'s inputs for one ticket (§7.2), from Baton's own tables (R-BTN-33). */
   private gate(asker: RunnerFacts | SessionHolder | null, item: ItemFacts, leg: string, phase: Phase, opts: { except?: number; authorized?: boolean; from?: string; holderBars?: string[]; retryAfter?: number | null; removed?: (verdict: GateVerdict, facts: GateContext) => void; missingCapabilities?: (names: string[]) => void } = {}): GateVerdict {
-    const ticket: GateTicket = { repository: item.repository, course: item.course, requires: item.requires, operator_only: item.operator_only };
+    const ticket: GateTicket = { external: item.external, repository: item.repository, course: item.course, requires: item.requires, operator_only: item.operator_only };
     const core = this;
     const person = asker && 'person' in asker ? asker.person : null;
     const w = person == null ? asker as RunnerFacts | null : null;
@@ -946,6 +948,7 @@ export class Claims {
                            AND (c.status = 'active'
                                 OR (c.status = 'completed' AND c.confirmed_at IS NULL)
                                 OR (c.status = 'reaped' AND c.fence_pending = 1)))                             -- rule 3
+           AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = w.id)
            AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = w.id
                            AND (o.hold = 1 OR o.retry_after > :now))                                          -- rules 3, 10
            AND NOT EXISTS (SELECT 1 FROM ticket_blocks k WHERE k.ticket_id = w.id
@@ -1661,7 +1664,8 @@ export class Claims {
       FROM tickets t JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
       JOIN ticket_stations s ON s.ticket_id = t.id
       JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
-      WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
+      WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?)))
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id) ORDER BY t.id`,
     w.grants ? 1 : null, JSON.stringify(Object.keys(w.grants ?? {})))) {
       const item = this.item(q.ticket_id);
       if (!item) continue;
@@ -1741,6 +1745,7 @@ export class Claims {
     const ready = this.rows<{ id: string; repository_id: string }>(`SELECT t.id, t.repository_id FROM ticket_next_legs n
       CROSS JOIN ticket_stations s ON s.ticket_id = n.ticket_id AND s.next_leg = n.leg
       CROSS JOIN tickets t ON t.id = n.ticket_id WHERE n.state = 'ready'
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
       ORDER BY t.repository_id, t.id`);
     const byRepo = groupBy(ready, 'repository_id');
     const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');
@@ -2132,8 +2137,8 @@ export class Claims {
    *  while the repository requires signed control — the record of what counts, with the owner
    *  keys a runner verifies the named commits against itself. */
   private claimResponse(id: number): ClaimAnswer {
-    const c = this.rows<{ id: number; ticket_id: string; nonce: string; snapshot_sha: string; station: string; offered_leg: string | null; course_id: string | null; course_source_json: string | null }>(
-      'SELECT id, ticket_id, nonce, snapshot_sha, station, offered_leg, course_id, course_source_json FROM claims WHERE id = ?', id)[0];
+    const c = this.rows<{ id: number; ticket_id: string; nonce: string; snapshot_sha: string; station: string; offered_leg: string | null; course_id: string | null; course_source_json: string | null; start_path: string }>(
+      'SELECT id, ticket_id, nonce, snapshot_sha, station, offered_leg, course_id, course_source_json, start_path FROM claims WHERE id = ?', id)[0];
     // R-BTN-81's reading of the same two facts (`legFacts`): the course in force for the claim's
     // repository, at the version the registry holds for it.
     const courseVersion = c.course_id
@@ -2152,8 +2157,8 @@ export class Claims {
     const home = this.rows<{ default_branch: string; forge: Forge; github: string; web_base: string | null }>('SELECT default_branch, forge, github, web_base FROM repositories WHERE id = ?', repositoryOf(c.ticket_id))[0];
     const defaultBranch = home?.default_branch ?? null;
     const handoff = this.rows<{ handoff_url: string | null }>('SELECT handoff_url FROM ticket_stations WHERE ticket_id = ?', c.ticket_id)[0]?.handoff_url ?? null;
-    const previous = this.rows<{ id: number; status: string; end_reason: string | null; end_detail: string | null; ended_at_sha: string | null; ended_at: number | null; resume_json: string | null }>(
-      `SELECT id, status, end_reason, end_detail, ended_at_sha, ended_at, resume_json FROM claims WHERE ticket_id = ? AND id < ? AND status != 'active' ORDER BY id DESC`, c.ticket_id, id);
+    const previous = this.rows<{ id: number; status: string; end_reason: string | null; end_detail: string | null; ended_at_sha: string | null; ended_at: number | null; resume_json: string | null; start_len: number }>(
+      `SELECT id, status, end_reason, end_detail, ended_at_sha, ended_at, resume_json, json_array_length(start_path) AS start_len FROM claims WHERE ticket_id = ? AND id < ? AND status != 'active' ORDER BY id DESC`, c.ticket_id, id);
     const answer = this.rows<{ leg: string; option: string; answered_at: number; answered_by: string }>(
       `SELECT leg, option, answered_at, answered_by FROM ticket_questions WHERE ticket_id = ? AND option IS NOT NULL AND answered_at IS NOT NULL`, c.ticket_id)[0];
     const decisionAnswers = this.rows<{ decision: string; answer: string; answered_by: string; answered_at: number; answer_label: string | null }>(
@@ -2183,6 +2188,20 @@ export class Claims {
       FROM tickets WHERE id = ?`, c.ticket_id)[0];
     const requires = JSON.parse(briefRow?.requirements ?? '[]') as string[];
     const graph = c.course_id ? this.stations.graph(repo, c.course_id) : null;
+    // Outside arrivals have no claim leg. Keep them separate so they never
+    // count as attempts, but a leg can see a later hand review (S-BTN-380).
+    const start = JSON.parse(c.start_path) as Step[];
+    const arrivalsAfter = (index: number) => {
+      const offset = previous[index].start_len;
+      const arrivals = start.slice(offset, index ? previous[index - 1].start_len : start.length)
+        .flatMap(({ leg }, i) => {
+          if (!graph?.legs.get(leg)?.arrives) return [];
+          const run = start.slice(0, offset + i + 1).filter((s) => s.leg === leg).length;
+          const ref = arrivalRef(this.c.store, c.ticket_id, leg, run);
+          return [{ leg, ...(ref ? { ref } : {}) }];
+        });
+      return arrivals.length ? { arrivals_after: arrivals } : {};
+    };
     const brief = briefRow?.brief ? JSON.parse(briefRow.brief) as { signed: boolean; signer?: string; commit: string } : null;
     const displaced = c.offered_leg && c.course_id && this.stations.graph(repo, c.course_id)?.legs.get(c.offered_leg)?.reconciles
       ? this.c.outsideWork?.displaced(c.ticket_id) : undefined;
@@ -2215,7 +2234,8 @@ export class Claims {
       // R-BTN-372: after a session claim's lapse, the head its last move reported — the next
       // claimant raises `error.needs-person` rather than build on a branch moved since.
       ...((h) => (h ? { lapsed_head: h } : {}))(this.lapsedHead(previous[0])),
-      previous_attempts: previous.map((p) => ({
+      previous_attempts: previous.map((p, index) => ({
+        ...arrivalsAfter(index),
         claim_id: p.id, status: p.status, end_reason: p.end_reason, detail: p.end_detail, ended_at: p.ended_at,
         ...(p.ended_at_sha ? { ended_at_sha: p.ended_at_sha } : {}),
         resume: p.resume_json ? JSON.parse(p.resume_json) : null, legs: this.legsOf(p.id),
@@ -3361,15 +3381,21 @@ export class Claims {
     // S-BTN-243: collect these tickets' finished runs once, in ticket → claim → leg
     // order. Inlining nested lookups lets SQLite search the course_finishes index
     // across every ticket repeatedly for each candidate fix, review and test.
+    // At reviewed the last non-gate step can be a no-push fix. Keep its
+    // preparation, preceding approval and gates for as long as it is current.
+    // Include reviewed retests only in the leg journal, not the decision window.
     const fixedWindow = `fixed_legs AS MATERIALIZED (
-      SELECT t.id AS ticket_id, l.id, l.leg, l.to_station
+      SELECT t.id AS ticket_id, l.id, l.leg, l.to_station, l.from_station, s.station
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
       CROSS JOIN claims c ON c.ticket_id = t.id CROSS JOIN claim_legs l ON l.claim_id = c.id
-      WHERE ${live} AND s.station = 'fixed' AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
+      WHERE ${live} AND (s.station = 'fixed' OR (? = 1 AND s.station = 'reviewed' AND (
+        SELECT json_extract(step.value, '$.leg') FROM json_each(s.path) step
+        WHERE json_extract(step.value, '$.leg') != 'run-tests' ORDER BY step.key DESC LIMIT 1) = 'fix'))
+        AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
         AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL
     ), fixed AS (
       SELECT ticket_id AS id, MAX(id) AS fix_id FROM fixed_legs
-      WHERE leg = 'fix' AND to_station = 'fixed' GROUP BY ticket_id
+      WHERE leg = 'fix' AND to_station = station AND (station = 'fixed' OR from_station = 'reviewed') GROUP BY ticket_id
     )`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
       `WITH ${fixedWindow}
@@ -3383,7 +3409,7 @@ export class Claims {
        WHERE a.decision_id IN (
          'fix-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'fix'),
          'review-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'review'))
-       ORDER BY answered_at DESC`, repo, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
+       ORDER BY answered_at DESC`, repo, 0, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     // S-BTN-385: a suspension at the current station can be live before the first sync sees it.
@@ -3391,7 +3417,7 @@ export class Claims {
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
       `WITH ${fixedWindow}, reviewed AS (
          SELECT f.id, COALESCE(MAX(l.id), f.fix_id) AS review_id
-         FROM fixed f LEFT JOIN fixed_legs l ON l.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+         FROM fixed f LEFT JOIN fixed_legs l ON l.ticket_id = f.id AND l.leg IN ('review', 'review-resolution') AND l.id < f.fix_id
          GROUP BY f.id, f.fix_id
        ), anchors AS (
          SELECT r.id, COALESCE(MAX(l.id), r.review_id) AS first_id
@@ -3412,14 +3438,14 @@ export class Claims {
            AND k.end_reason = 'suspended:' || s.station
        ), retained AS (
          SELECT l.id FROM anchors a JOIN fixed_legs l ON l.ticket_id = a.id
-         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
+         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'review-resolution', 'merge', 'fix')
        )
        SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
            FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
        FROM (SELECT id FROM recent UNION SELECT id FROM suspended UNION SELECT id FROM retained) picked
        JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
-       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo, SYNC_RECORD_MAX, repo);
+       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, 1, repo, SYNC_RECORD_MAX, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. Oldest first, as many as one post's attestations may carry.
     // Read through the holding index (its predicate restated), never a scan of the tickets: an

@@ -13,10 +13,15 @@ import { admitTenantAlarm, prepareTenantStore, tenantAdmission, TENANT_ID } from
 
 /** `ctx.storage` as the core's Store: the same synchronous SQLite, unchanged. */
 export function durableStore(storage: DurableObjectStorage): Store {
+  let depth = 0;
   return {
     exec: <T = Row>(query: string, ...params: unknown[]) => storage.sql.exec(query, ...(params as SqlValue[])) as unknown as Cursor<T>,
     script: (sql: string) => void storage.sql.exec(sql),
-    transaction: <T>(fn: () => T) => storage.transactionSync(fn),
+    transaction<T>(fn: () => T, options?: { outermost?: boolean }): T {
+      if (options?.outermost && depth !== 0) throw new Error('an outermost transaction is required');
+      depth++;
+      try { return storage.transactionSync(fn); } finally { depth--; }
+    },
   };
 }
 

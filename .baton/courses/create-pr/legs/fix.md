@@ -93,8 +93,9 @@ pre-merge gate. The next review still waits for CI.
   If there is nothing to fix or merge, do not push just to trigger the gate again.
 - You run after a red home gate only while the merge candidate is still the tree that red tested:
   when anyone has pushed since, or a default-branch move changes the merge, the ticket goes to review
-  without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it
-  ends `blocked`, and the ticket waits for the owner.
+  without you. A run that pushes nothing beyond the stub's merge normally ends `blocked`.
+  With `test_rerun.after_no_push` enabled, the stub can queue one new full test of an
+  unchanged failed candidate at `reviewed`. A repeat needs a fix or an owner decision.
 
 ## For each finding, most severe first
 
@@ -141,6 +142,11 @@ child. The command inherits the parent's order or uses the median of ranked open
   or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking
   the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;
   runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.
+- In Baton ticket PRs, do not add a scenario as a row of a table: a scenario is its own file,
+  `spec/scenarios/S-BTN-<n>.md`, its number from `baton tickets next scenario` (B-608), and
+  `spec/BATON_SPEC/15-verification.md` holds no scenario table. If that file conflicts when you
+  merge the default branch, take the default branch's copy and write each scenario row this
+  branch added or changed as its own file.
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
   Two edits are allowed, and only where one of the repository's own checks requires them of this

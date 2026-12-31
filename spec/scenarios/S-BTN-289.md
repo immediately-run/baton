@@ -8,6 +8,11 @@ order: 360
 An observer supporting grouped investigations continues receiving that format until it advertises support for additional counts. Even on a cold start, investigate an aged warning without holds. Other requests can run while a manual investigation waits. A late answer cannot displace advice for different evidence. Distinguish intake from full compatible sessions, abstain on partial fleet coverage, and invalidate advice when offer checks change. Compare complete measured hours for repeated entries and falling finishes. Count retried tickets still queued without a later leg start. Show the unverified check in factory health with its reasoning, uncertainty and sources available separately from recovery actions.
 An alarm below threshold spends no model calls. A sustained idle pause, lack of departures, three matching failures, a stall below the queue limit or a failed retry prompts investigation. A fresh same-head sync can change the remedy; a mismatched or old reading cannot. Manual investigation rechecks the warning and changes no decisions. Parallel investigations leave room for their ranking calls. Unknown comparisons and invalid ranks produce no advice. Only the exact selection in a separate confirmation changes holds. A later hold contributes to the next comparison for that queue and reason.
 A manual investigation requiring two calls cannot start with only one available. Distinguish cooldown seconds, daily and rolling limits, unavailable inference and abstention. An older observer returning an unexplained refusal must not be reported as a known budget failure. No private error text reaches the dashboard.
+Compare the current merge tree with a verified red final gate. A preparation
+push with an unchanged tree or a missing object supplies no retry recommendation.
+An ancestor marker still counts when a descendant changes the candidate tree.
+An unrelated history is inconclusive. An older server receives no comparison.
+Owner holds remain in place even when the tree changed.
 The first full page counts queue time across pages by station and next leg.
 An overlapping hold and gate count once. A retry delay expires without a write.
 A historical window shows the queue as it stood then, separates running time

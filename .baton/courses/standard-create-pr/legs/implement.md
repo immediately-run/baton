@@ -98,7 +98,8 @@ when present). Work only in the home and the code repositories the ticket names.
 ### Declare an outside prerequisite instead of failing
 
 - If work cannot proceed without an outside act, exit 0 with `need person:plain text` or
-  `need release:package@version` on the last line. Give only the missing prerequisite, not
+  `need release:package@version` on the last line. Keep the text after `person:` to
+  128 characters or fewer. Give only the missing prerequisite, not
   credentials, commands or the ticket body. Baton suspends this leg and blocks the ticket
   immediately; no PR or commit on the default branch is needed. A ticket dependency still
   belongs in `depends_on:`. Use the older procedure below only on a runner that does not
@@ -237,6 +238,11 @@ child. The command inherits the parent's order or uses the median of ranked open
   or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking
   the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;
   runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.
+- In Baton ticket PRs, do not add a scenario as a row of a table: a scenario is its own file,
+  `spec/scenarios/S-BTN-<n>.md`, its number from `baton tickets next scenario` (B-608), and
+  `spec/BATON_SPEC/15-verification.md` holds no scenario table. If that file conflicts when you
+  merge the default branch, take the default branch's copy and write each scenario row this
+  branch added or changed as its own file.
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
   Two edits are allowed, and only where one of the repository's own checks requires them of this

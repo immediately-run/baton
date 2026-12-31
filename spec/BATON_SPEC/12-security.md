@@ -84,7 +84,7 @@ These actions take `confirm: true` in the body, or are refused `confirm-required
 CLI offers the action it asks or takes `--yes`; where the dashboard offers it its dialog sends
 the confirmation. Confirmation does not grant authority to perform the action.
 
-- `leg.stop`, `ticket.hold` with `stop_holder: true`, `claim.force-reap`, `claim.fence-clear`, `claim.confirm`, `claim.release`;
+- `leg.stop`, `ticket.external`, `ticket.hold` with `stop_holder: true`, `claim.force-reap`, `claim.fence-clear`, `claim.confirm`, `claim.release`;
 - `repo.cutover`, `adoption.confirm` (legacy, R-BTN-28);
 - `owner.owner.remove`, `owner.grant.revoke`, `owner.sync-key.revoke`, `human-key.revoke`;
 - removal of a policy floor (R-BTN-189);
@@ -263,6 +263,9 @@ of them hold. The policy is Baton state, one document per arena, set by its owne
 read from git. What a policy guarantees is computed from its values (R-BTN-189); a deployment
 that depends on Baton requires guarantees by name and lists them as the policy's floors, which
 Baton enforces.
+
+The internal publisher operation receipt checks current authority (R-BTN-377); it adds no
+policy knob or public action.
 
 Built: one versioned policy document per arena, changed by compare-and-set under its
 approvers and logged (R-BTN-188); the approvers, the refusal of a list no live credential can

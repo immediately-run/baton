@@ -4,10 +4,12 @@ export type ForgeReading = {
   checks: 'unknown' | 'red' | 'green' | 'running';
   review: 'unknown' | 'approve' | 'changes';
   merge: 'unknown' | 'conflict' | 'clean';
+  candidate?: 'changed' | 'unchanged' | 'unknown';
 };
 
 export function forgeSummary(reading: ForgeReading) {
-  return `Checks: ${reading.checks} · Review: ${reading.review} · Merge: ${reading.merge}`;
+  return `Checks: ${reading.checks} · Review: ${reading.review} · Merge: ${reading.merge}`
+    + (reading.candidate ? ` · Tree since failed gate: ${reading.candidate}` : '');
 }
 
 export const remedies = [

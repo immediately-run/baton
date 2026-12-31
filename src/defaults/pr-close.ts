@@ -96,7 +96,7 @@ const MARKER_LEGS = new Set(['converse', 'address']);
  *  reading sees (B-96's review round 1) — so it is committed on that branch itself (round 2). */
 export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; openBlockers?: number; outputs?: unknown; reviewedHeads?: ReviewedHead[] }, run: Exec = exec): Promise<string> {
   // The stub fetched the remote PR head; no closing comment or commit should replace it.
-  if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
+  if (ctx.leg === 'fix' && (result.reached === 'fixed' || result.reached === 'reviewed') && result.fixHead !== undefined) {
     if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
     return result.fixHead;
   }
@@ -178,6 +178,8 @@ export async function testsClose(
 ): Promise<string | null> {
   // B-364: only the forge probe can return this terminal outcome; no test marker exists.
   if (result?.reached === 'merged' && result.next === null && result.tests === undefined) return null;
+  // S-BTN-380: the retest found a different head and returned it to review without testing.
+  if (result?.tests === 'review-required' && result.reached === 'reviewed' && result.next === 'review') return null;
   // B-255: the gate deferred to the CI of the ticket's PRs in other repositories (no PR branch at
   // home): nothing was tested here, so there is no marker to push and no evidence — the claim
   // suspends at its station and the sync reads that CI.

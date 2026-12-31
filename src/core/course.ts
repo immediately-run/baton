@@ -69,7 +69,7 @@ const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations'
 const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry', 'high_watermark', 'low_watermark']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
-const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'max_concurrency', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
+const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'max_concurrency', 'pressure_returns', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
   'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as', 'sessions', 'reported_outcomes']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
@@ -314,6 +314,13 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       }
     } else {
       to = typeof l.to === 'string' ? stationList([l.to], `${at}.to`, true) : stationList(l.to, `${at}.to`, false);
+    }
+    if ('pressure_returns' in l) {
+      const path = `${at}.pressure_returns`;
+      if ('arrives' in l || 'reconciles' in l || 'kind' in l) add('shape', path, 'only an ordinary runner leg can declare pressure returns');
+      for (const station of stationList(l.pressure_returns, path, false, 'expected a nonempty list of self-loop stations')) {
+        if (!from.includes(station) || !to.includes(station)) add('shape', path, `"${station}" must be both a source and an outcome`);
+      }
     }
     if ('reported_outcomes' in l) {
       const path = `${at}.reported_outcomes`;
