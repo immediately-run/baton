@@ -3378,13 +3378,14 @@ export class Claims {
     // across every ticket repeatedly for each candidate fix, review and test.
     // At reviewed the last non-gate step can be a no-push fix. Keep its
     // preparation, preceding approval and gates for as long as it is current.
-    const fixedWindow = (includeRetests: boolean) => `fixed_legs AS MATERIALIZED (
+    // Include reviewed retests only in the leg journal, not the decision window.
+    const fixedWindow = `fixed_legs AS MATERIALIZED (
       SELECT t.id AS ticket_id, l.id, l.leg, l.to_station, l.from_station, s.station
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
       CROSS JOIN claims c ON c.ticket_id = t.id CROSS JOIN claim_legs l ON l.claim_id = c.id
-      WHERE ${live} AND (s.station = 'fixed' ${includeRetests ? `OR (s.station = 'reviewed' AND (
+      WHERE ${live} AND (s.station = 'fixed' OR (? = 1 AND s.station = 'reviewed' AND (
         SELECT json_extract(step.value, '$.leg') FROM json_each(s.path) step
-        WHERE json_extract(step.value, '$.leg') != 'run-tests' ORDER BY step.key DESC LIMIT 1) = 'fix')` : ''})
+        WHERE json_extract(step.value, '$.leg') != 'run-tests' ORDER BY step.key DESC LIMIT 1) = 'fix'))
         AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
         AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL
     ), fixed AS (
@@ -3392,7 +3393,7 @@ export class Claims {
       WHERE leg = 'fix' AND to_station = station AND (station = 'fixed' OR from_station = 'reviewed') GROUP BY ticket_id
     )`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
-      `WITH ${fixedWindow(false)}
+      `WITH ${fixedWindow}
        SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
          WHERE ${live} ORDER BY a.answered_at DESC LIMIT ?)
@@ -3403,13 +3404,13 @@ export class Claims {
        WHERE a.decision_id IN (
          'fix-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'fix'),
          'review-question-' || (SELECT COUNT(*) FROM json_each(s.path) WHERE json_extract(value, '$.leg') = 'review'))
-       ORDER BY answered_at DESC`, repo, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
+       ORDER BY answered_at DESC`, repo, 0, repo, SYNC_RECORD_MAX, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     // S-BTN-385: a suspension at the current station can be live before the first sync sees it.
     // Check the newest evidence-bearing run before filtering, so an older wait cannot be revived.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
-      `WITH ${fixedWindow(true)}, reviewed AS (
+      `WITH ${fixedWindow}, reviewed AS (
          SELECT f.id, COALESCE(MAX(l.id), f.fix_id) AS review_id
          FROM fixed f LEFT JOIN fixed_legs l ON l.ticket_id = f.id AND l.leg IN ('review', 'review-resolution') AND l.id < f.fix_id
          GROUP BY f.id, f.fix_id
@@ -3439,7 +3440,7 @@ export class Claims {
            FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
        FROM (SELECT id FROM recent UNION SELECT id FROM suspended UNION SELECT id FROM retained) picked
        JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
-       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo, SYNC_RECORD_MAX, repo);
+       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, 1, repo, SYNC_RECORD_MAX, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. Oldest first, as many as one post's attestations may carry.
     // Read through the holding index (its predicate restated), never a scan of the tickets: an

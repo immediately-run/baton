@@ -321,10 +321,13 @@ async function openForReview() {
   await sync();
   expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   await sync();
-  expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
-  // The fake home forge must expose the pushed marker to the sync that offers review.
-  if (homeHasForge) readPrHead();
-  await sync();
+  // S-BTN-230: a non-draft sibling alone goes straight to review on green CI.
+  if (homeHasForge) {
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    readPrHead();
+    await sync();
+  }
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
 
