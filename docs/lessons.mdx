@@ -1380,3 +1380,16 @@ read the earlier description from the event. After checking the new
 description against the required block, I pushed an empty commit to
 send a fresh event with the same tree. Rerunning the earlier job would
 have supplied the same stale description.
+
+## 2026-12-31 — A drained runner can still refuse a live upgrade
+
+**Check the supervisor's transfer deadline as well as the runner lease.**
+Both [HQ runners](https://github.com/immediately-run/hq/pull/546) had
+zero claims and over 11,000 seconds left on their runner leases. Both
+refused a paused controller. Bering logged the startup budget check.
+The [supervisor](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/hostSupervisor.mjs#L54-L55)
+also takes the earliest deadline of the executor sessions it still
+tracks. The provider confirmed all four saved sandboxes were gone. I
+restored zero concurrency and verified the original generations. The
+saved records still require independent confirmation under the writer
+lock before a fresh start.
