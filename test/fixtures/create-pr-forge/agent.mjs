@@ -75,7 +75,16 @@ if (leg === 'implement') {
 } else if (leg === 'merge') {
   if (process.env.TEST_MERGE_NOT_RUN) { console.error('the merge agent ran'); process.exit(3); }
   if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('The stub owns the home write')) {
-    console.log(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
+    const lines = [];
+    if (process.env.TEST_SHOULD_FIX) {
+      const { html_url } = JSON.parse(execFileSync('gh', ['api', `repos/${process.env.TEST_FORGE_REPO}/issues/7/comments`, '-X', 'POST', '-f',
+        `body=Follow-up to T-1: preserve the pending item\n\ndepends_on: []\n\n${process.env.TEST_SHOULD_FIX}: A retry clears the pending item before the save finishes.`], { encoding: 'utf8' }));
+      lines.push(`follow-up proposed: ${html_url}`);
+    }
+    lines.push(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
+    const output = lines.join('\n');
+    if (process.env.TEST_MERGE_STDOUT) writeFileSync(process.env.TEST_MERGE_STDOUT, output);
+    console.log(output);
     process.exit(0);
   }
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });

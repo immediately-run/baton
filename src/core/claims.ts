@@ -50,7 +50,7 @@ import { clampLease, REPORT_HORIZON_MS } from './validate';
 import { sessionMayAnswer, type Blocks } from './blocks';
 import { dependencyAnswerId, goOnLabel, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import type { NoProgress } from './noProgress';
-import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
+import { DEPENDENCY, FOLLOW_UP_PROPOSED, NO_PROGRESS, type Conditions } from './conditions';
 import { DEPENDENTS_ON_HOLD, inheritedOf } from './waits';
 import { atRunLimit, countedRuns } from './runRestarts';
 import type { History } from './history';
@@ -113,7 +113,7 @@ export interface Ctx {
   scope: Pick<import('./scope').Scope, 'scopeOf' | 'exceeded'>;
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
-  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'raiseCore' | 'closeCore' | 'resolve' | 'unsupported' | 'raiseBlocking' | 'settleDependencies' | 'dependencyEnded' | 'closeBlocking' | 'arrivalNeedsNext' | 'personNeed'>;
+  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'raiseCore' | 'closeCore' | 'resolve' | 'unsupported' | 'raiseBlocking' | 'settleDependencies' | 'dependencyEnded' | 'closeBlocking' | 'arrivalNeedsNext' | 'personNeed' | 'followUpProposed'>;
   runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
@@ -2536,6 +2536,7 @@ export class Claims {
       // and the report's dropped count (entries that failed their shape, actions beyond its
       // sixteen) is logged as `scope-invalid`, never a refusal.
       this.c.scope.exceeded(claimId, b.scope_exceeded);
+      if (b.follow_up) this.c.conditions.followUpProposed(c.ticket_id, claimId, run, b.follow_up);
       if (b.scope_exceeded?.dropped) this.event('scope-invalid', actor, { dropped: b.scope_exceeded.dropped, claim: claimId }, c.ticket_id, claimId);
     }
     const seq = (this.rows<{ s: number | null }>('SELECT MAX(seq) AS s FROM claim_legs WHERE claim_id = ?', claimId)[0].s ?? 0) + 1;
@@ -2645,6 +2646,7 @@ export class Claims {
         this.exec(`UPDATE messages SET status = 'expired' WHERE to_runner_id = ? AND kind = 'release' AND status IN ('pending','delivered')
                    AND json_extract(payload_json, '$.ticket_id') = ? AND json_extract(payload_json, '$.reason') = 'stale-board'`, runnerId, c.ticket_id);
         this.event('completed', actor, { end_reason: e.end_reason, ended_at_sha: e.ended_at_sha, after: 'released:stale-board' }, c.ticket_id, c.id);
+        if (e.follow_up) this.c.conditions.followUpProposed(c.ticket_id, c.id, null, e.follow_up);
         this.c.blocks.held(c.ticket_id, true);
         this.c.dispatchSync(c.ticket_id);
         return { ok: true };
@@ -2765,6 +2767,7 @@ export class Claims {
         && this.rows(`SELECT 1 FROM runners w, json_each(w.withdrawn_json) WHERE w.id = ? AND value->>'capability' = ?`, runnerId, e.prerequisite.ref).length > 0 });
     if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
+    if (e.follow_up && e.status === 'completed' && finished && endingRun) this.c.conditions.followUpProposed(c.ticket_id, c.id, endingRun, e.follow_up);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
 
@@ -2828,6 +2831,7 @@ export class Claims {
       ...(b.evidence || held ? { detail: { ...(b.evidence ? { evidence: b.evidence } : {}), ...(held ? { override_kind: 'baton' } : {}) } } : {}) });
     if (next != null) this.c.questions?.fromRun(c.ticket_id, next, g.legs.get(next)!, run.run_id);
     this.c.scope.exceeded(c.id, b.scope_exceeded);
+    if (b.follow_up) this.c.conditions.followUpProposed(c.ticket_id, c.id, run, b.follow_up);
     if (b.scope_exceeded?.dropped) this.event('scope-invalid', actor, { dropped: b.scope_exceeded.dropped, claim: c.id }, c.ticket_id, c.id);
     return { ok: true, station: reached, ...(dropped ? { session_url_dropped: dropped } : {}) };
   }
@@ -3690,6 +3694,8 @@ export class Claims {
           const def = graph.legs.get(leg)!;
           if (def.person) this.c.questions?.fromRun(id, leg, def, null, true);
         }
+      } else if (row.type === FOLLOW_UP_PROPOSED) {
+        this.c.blocks.write([id], ['condition']);
       } else if (row.type === NO_PROGRESS || row.type === DEPENDENCY) {
         if (restart === 'park') this.hold(id, 'parked', actor);
         if (row.type === NO_PROGRESS && restart === 'grant') {

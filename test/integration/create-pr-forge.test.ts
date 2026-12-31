@@ -2129,6 +2129,44 @@ describe('merge retries and verification against a fake forge', () => {
     await confirmEvidence(forge!.pr.head.sha);
   }
 
+  it.each([true, false])('S-BTN-481: lands with or without a follow-up proposal (should-fix: %s)', async (shouldFix) => {
+    await approveAndGate();
+    const finding = `${PR_URL}#discussion_r42`;
+    const stdout = join(dir, 'merge.stdout');
+    if (shouldFix) vi.stubEnv('TEST_SHOULD_FIX', finding);
+    vi.stubEnv('TEST_MERGE_STDOUT', stdout);
+    const before = forge!.comments.length;
+    const files = gitText(remote, 'ls-tree', '-r', '--name-only', 'main', 'tickets');
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(forge!.pr.state).toBe('closed');
+    await sync();
+    const type = 'baton.follow-up-proposed';
+    const notices = async () => {
+      const res = await keyCall(owner, '/v1/repositories/home/needs-you', undefined, 'GET');
+      expect(res.status).toBe(200);
+      return res.json.conditions.filter((c: { type: string }) => c.type === type);
+    };
+    const proposals = forge!.comments.slice(before).filter(c => c.body.startsWith('Follow-up to T-1:'));
+    expect(proposals).toHaveLength(shouldFix ? 1 : 0);
+    if (shouldFix) {
+      const [{ body, html_url: url }] = proposals;
+      expect(body).toContain(`depends_on: []\n\n${finding}: A retry clears the pending item`);
+      expect(readFileSync(stdout, 'utf8')).toBe(`follow-up proposed: ${url}\nready-to-land`);
+      const open = await notices();
+      expect(open).toEqual([expect.objectContaining({ ticket_id: ticket, disposition: 'notify', url, detail: { url } })]);
+      const id = open[0].condition_id;
+      const resolved = await keyCall(owner, '/v1/owner/home/tickets/T-1/resolve', { condition_id: id, restart: 'decline' });
+      expect(resolved).toMatchObject({ status: 200, json: { ok: true } });
+      const closed = await keyCall(owner, `/v1/repositories/home/conditions/${id}`, undefined, 'GET');
+      expect(closed.json).toMatchObject({ outcome: 'closed', closed_how: 'resolved' });
+    } else {
+      expect(readFileSync(stdout, 'utf8')).toBe('ready-to-land');
+    }
+    expect(await notices()).toEqual([]);
+    expect(gitText(remote, 'ls-tree', '-r', '--name-only', 'main', 'tickets')).toBe(files);
+  });
+
   it('S-BTN-439: waits for home CI on the green gate marker before offering merge', async () => {
     const markerChecks: { conclusion: string | null }[] = [];
     await approveAndGate(markerChecks);

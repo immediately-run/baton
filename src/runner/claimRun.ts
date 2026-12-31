@@ -20,7 +20,7 @@ import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck 
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
-import { checkEnd, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
+import { checkEnd, followUpComment, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { leaves, passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type RecoveryOperation, type StateFile } from './state';
@@ -1483,11 +1483,13 @@ export class ClaimRun {
         ...(release?.error ? { error: release.error, detail: release.error.message } : {}) }, await this.callHandoff(script, ctx));
     }
     if (verdict.kind !== 'release' && this.executor.api === 2) this.host.legSucceeded?.(this.lifecycleKey(ticket, legName));
+    const proposal = followUpComment((result as { follow_up?: unknown }).follow_up);
+    const followUp = proposal && maskLegOutput(proposal, this.legSecrets) === proposal ? { follow_up: proposal } : {};
     if (verdict.kind === 'done') {
       // A done end carries no hand-off (R-BTN-44 writes one for suspensions and releases);
       // the closing marker and the resume record are its record.
       const done = { end_reason: 'done', reached: verdict.reached, ...(verdict.next !== undefined ? { next: verdict.next } : {}), ...(verdict.detail ? { detail: verdict.detail } : {}), ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { ended_at_sha: closed } : {}) };
-      return await this.finish(claimId, done, null, () => this.callHandoff(script, ctx));
+      return await this.finish(claimId, { ...done, ...followUp }, null, () => this.callHandoff(script, ctx));
     }
     const next = verdict.kind === 'advance' ? verdict.leg : verdict.kind === 'suspend' ? verdict.next : null;
     const person = next != null && course.graph.legs.get(next)?.person ? next : null;
@@ -1496,7 +1498,7 @@ export class ClaimRun {
       && !course.graph.ends.has(verdict.reached) && !course.graph.legs.get(legName)?.reconciles;
     if ((verdict.kind === 'advance' || verdict.kind === 'suspend') && (person != null || unqueuedArrival)) {
       this.auditLeg();
-      const arrival = await this.advance(claimId, { reached: verdict.reached, ...(person != null ? { next: person } : {}), outputs: verdict.outputs,
+      const arrival = await this.advance(claimId, { reached: verdict.reached, ...followUp, ...(person != null ? { next: person } : {}), outputs: verdict.outputs,
         ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl ? { session_url: this.legSessionUrl } : {}),
         ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}) }, at);
       if (!('settle' in arrival)) {
@@ -1515,6 +1517,7 @@ export class ClaimRun {
       // §6.5: only a completed end points at its evidence — a released end carries none.
       return await this.finish(claimId, {
         end_reason: reason, reached: verdict.reached, next: verdict.next,
+        ...(verdict.kind === 'suspend' ? followUp : {}),
         ...(verdict.kind === 'suspend' && verdict.needs ? { needs: verdict.needs } : {}),
         ...(verdict.kind === 'suspend' && verdict.outputs ? { outputs: verdict.outputs } : {}),
         ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}),
@@ -1524,11 +1527,11 @@ export class ClaimRun {
         ...(verdict.kind === 'release' && legName === 'review' && closed && /#(?:issuecomment|pullrequestreview)-\d+$/.test(closed) ? { verdict_ref: closed } : {}),
       }, await this.callHandoff(script, ctx));
     }
-    return await this.advanceLeg(claimId, ticket, prepared, state, execution, verdict, result, closed);
+    return await this.advanceLeg(claimId, ticket, prepared, state, execution, verdict, result, closed, followUp);
   }
 
   private async advanceLeg(claimId: number, ticket: string, prepared: PreparedClaim, state: LegProgress, execution: LegExecution,
-    verdict: Extract<ReturnType<typeof decide>, { kind: 'advance' }>, result: unknown, closed: string | null): Promise<ClaimOutcome | null> {
+    verdict: Extract<ReturnType<typeof decide>, { kind: 'advance' }>, result: unknown, closed: string | null, followUp: { follow_up?: string }): Promise<ClaimOutcome | null> {
     const { course } = prepared;
     const { legName, handoffUrl } = state;
     const { ctx, script, run } = execution;
@@ -1544,6 +1547,7 @@ export class ClaimRun {
     const loopEnd = closed && verdict.reached === state.at ? { finished_self_loop: true, ended_at_sha: closed } : {};
     const suspendHere = async () => this.finish(claimId, {
       end_reason: `suspended:${verdict.reached}`, reached: verdict.reached, next: verdict.leg,
+      ...followUp,
       ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...loopEnd, ...(closed ? { ended_at_sha: closed } : {}),
     }, await this.callHandoff(script, ctx) ?? handoffUrl);
     const bounds = this.o.bounds;
@@ -1563,7 +1567,7 @@ export class ClaimRun {
     // R-BTN-113 (B-4): the advance that finishes the leg carries its session link beside the
     // beats — the last word for the finished run, as the end's is for a claim's last one.
     const keepSession = Boolean(this.session && script);
-    const answer = await this.advance(claimId, { reached: verdict.reached, leg: verdict.leg, bars: verdict.bars, ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl != null ? { session_url: this.legSessionUrl } : {}), ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}), ...this.runInputsReport(prepared.read) }, verdict.reached, keepSession);
+    const answer = await this.advance(claimId, { reached: verdict.reached, leg: verdict.leg, bars: verdict.bars, ...followUp, ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl != null ? { session_url: this.legSessionUrl } : {}), ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}), ...this.runInputsReport(prepared.read) }, verdict.reached, keepSession);
     // The parked report is cleared only when the advance DELIVERED it: a refused advance
     // (§6.13, settled below) never reached the core's report handling, and the end that
     // settles the claim carries it instead — the report rides "the advance or end that

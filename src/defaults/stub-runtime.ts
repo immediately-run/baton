@@ -33,7 +33,7 @@ import { changesBaton, courseDiffBlock, resolvedCourseDiff } from './course-diff
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
-import { checkLegNeeds, checkOutsideNeed } from '../core/validate';
+import { checkLegNeeds, checkOutsideNeed, followUpComment } from '../core/validate';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
@@ -1001,6 +1001,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       throw await preserve(e);
     }
     const { text: out, stderr, conclusion } = received;
+    const proposal = course === 'create-pr' && (fix || leg === 'implement' || leg === 'merge')
+      ? out.trimEnd().split(/\r?\n/).reverse().find(line => line.startsWith('follow-up proposed: ')) : undefined;
+    const followUp = followUpComment(proposal?.slice('follow-up proposed: '.length));
+    const followUpReport = followUp ? { follow_up: followUp } : {};
     // This is an interrupted fix, not a result subject to the no-push or closing-marker checks.
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : undefined;
     if (questionForOwner) throw new LegError('error.needs-person', questionForOwner);
@@ -1030,7 +1034,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           && await homeFixUnchanged(prAsk, legRun, { number, start, oid })
           && fetchDefault(ctx.workdir, defaultBranch(ctx)) === retest.base) {
           fetchPrHead(ctx.workdir, branch, oid);
-          return { reached: 'reviewed', next: 'run-tests', suspend: true, finished_self_loop: true, fixHead,
+          return { reached: 'reviewed', next: 'run-tests', suspend: true, finished_self_loop: true, fixHead, ...followUpReport,
             detail: `Full pre-merge retest requested once: red ${start}, base ${retest.base}, tree ${retest.tree}. No fix pushed.` };
         }
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
@@ -1047,7 +1051,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           }
           if (unchanged) {
             // Sync matches this unchanged fix to a completed review before asking the owner.
-            return { reached: 'fixed', next: ctx.hasDecisionLeg ? 'decide' : null, suspend: true, fixHead,
+            return { reached: 'fixed', next: ctx.hasDecisionLeg ? 'decide' : null, suspend: true, fixHead, ...followUpReport,
               outputs: [fixStartOutput(FIX_START, { repository: ctx.forge_home?.path ?? homeSlug(ctx.workdir) ?? 'origin', sha: preparedFix.start })],
               ...(conclusion ? { conclusion } : {}) };
           }
@@ -1125,7 +1129,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
       const position = positionOf(spec, answer?.answer, ctx.runNumber ?? 1, reviewLimit);
       if (review && position.next === 'decide' && ctx.hasDecisionLeg === false) position.next = 'fix';
-      return { ...position, ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
+      return { ...position, ...followUpReport, ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(reviewedHeads.length ? { reviewedHeads } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
