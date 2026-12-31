@@ -352,8 +352,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     exit 2 without echoing the input. Keyed help still lists only the caller's actions.
     The dashboard definition uses the same reviewed data (`src/shared/publicVocabulary.mjs`).
     Hold and Backoff distinguish an existing assignment from eligibility for new work.
-    The lookup covers the active hold and unhold inputs (R-BTN-12) and retry policy
-    settings (R-BTN-122) without implying that removing a block starts a run.
+    The lookup covers the active hold and unhold inputs (R-BTN-12) and explains the
+    retry policy settings, including the distinction between timed exhaustion retry
+    (R-BTN-122) and manual holds. Removing a block does not guarantee a run starts.
     Check each affected command, flag and enumerated value with a parser fixture, including
     the command metadata in `src/dashboard/screens/credentials/commands.ts` where applicable.
     Match existing action IDs without adding a dispatcher or a new authorization path.

@@ -24,7 +24,10 @@ Removing either of those examples or either `ticket expedite` form fails the che
 The planned priority request sets `expedite` to `true` by default and `false` with `--clear`.
 Open the Hold and Backoff definitions on the ticket page and look them up in the installed
 CLI without credentials. A hold prevents new offers without stopping an existing assignment
-by itself. The end of backoff removes a delay without guaranteeing a start.
+by itself. Current status shows the consequence before opening the definition for both
+primary and secondary holds. The end of backoff removes a delay without guaranteeing a
+start. The lookup explains the owner's delay and failure-limit settings and distinguishes
+the timed retry for attempt exhaustion from a manual hold.
 Removing either term or any of its listed examples fails the inventory. Check the planned
 hold and unhold bodies, stop-holder confirmation with and without `--yes`, and the custom,
 default and exhaustion-timing retry settings without submitting any request.

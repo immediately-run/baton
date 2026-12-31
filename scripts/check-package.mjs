@@ -49,8 +49,11 @@ try {
   // S-BTN-97: dashboard terms and implementation names resolve with no home, key or server.
   for (const [term, ...expected] of [
     ['Runners', 'Implementation: runner, runner_id', 'baton runner status ID'],
-    ['Holds', 'prevents new offers', 'baton ticket hold TICKET\n', 'baton ticket unhold TICKET'],
-    ['retry_after', 'delay before another attempt', 'baton owner settings REPO --retry-first-s', 'baton owner settings REPO --retry default'],
+    ['Holds', 'prevents new offers', 'unanswered attempts-exhausted hold', 'eligible for one automatic retry', 'does not expire manual holds',
+      'baton ticket hold TICKET\n', 'baton ticket unhold TICKET'],
+    ['retry_after', 'delay before another attempt', '--retry-first-s sets the first delay', '--retry-factor multiplies it',
+      '--retry-cap-s caps the delay', 'At --max-failed counted failures, the policy holds the ticket',
+      'baton owner settings REPO --retry-first-s', 'baton owner settings REPO --retry default'],
   ]) {
     const lookup = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['vocabulary', 'show', term],
       { cwd: app, env: { ...env, BATON_URL: 'invalid' }, encoding: 'utf8' });

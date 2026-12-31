@@ -43,10 +43,15 @@ export const vocabulary = [
   ]),
   concept('Holder', 'Holders', ['holder'], 'The runner or person holding a claim; stop and release-holder options apply to runners.', [holdAndStop, bar]),
   concept('Session claim', 'Session claims', ['session.claim'], 'A person holds the ticket from a checkout without a runner to stop.', [session, 'session release ID']),
-  concept('Hold', 'Holds', ['hold', 'held', 'hold_reason', 'ticket.hold', 'ticket.unhold'], 'A pause that prevents new offers for this ticket. It leaves an existing assignment in place unless a separate stop is requested. Lifting the hold removes that block; other requirements still apply.', [
+  concept('Hold', 'Holds', ['hold', 'held', 'hold_reason', 'ticket.hold', 'ticket.unhold'],
+    'A pause that prevents new offers for this ticket. It leaves an existing assignment in place unless a separate stop is requested. Lifting the hold removes that block; other requirements still apply. '
+    + 'The owner setting --exhausted-retry-s sets how long an unanswered attempts-exhausted hold must last before the ticket becomes eligible for one automatic retry. It does not expire manual holds.', [
     'ticket hold TICKET', holdAndStop, `${holdAndStop} --yes`, 'ticket unhold TICKET', 'owner settings REPO --exhausted-retry-s DURATION',
   ]),
-  concept('Backoff', 'Backoffs', ['backoff', 'backing-off', 'retry_after'], 'A delay before another attempt at a failed leg. When the delay ends, the leg can be offered if the other requirements are met, but a runner might not start it right away.', [
+  concept('Backoff', 'Backoffs', ['backoff', 'backing-off', 'retry_after'],
+    'A delay before another attempt at a failed leg. When the delay ends, the leg can be offered if the other requirements are met, but a runner might not start it right away. '
+    + 'In the owner retry policy, --retry-first-s sets the first delay in seconds, --retry-factor multiplies it at each successive failure, and --retry-cap-s caps the delay before a small random adjustment. '
+    + 'At --max-failed counted failures, the policy holds the ticket instead of scheduling another backoff. --retry default restores the built-in retry policy.', [
     'owner settings REPO --retry-first-s FIRST --retry-factor FACTOR --retry-cap-s CAP --max-failed N', 'owner settings REPO --retry default',
   ]),
   concept('Expedite', 'Expedites', ['expedite', 'expedited'], 'Give a ticket earlier consideration; clearing its override may leave inherited priority.', ['ticket expedite TICKET', 'ticket expedite TICKET --clear']),
