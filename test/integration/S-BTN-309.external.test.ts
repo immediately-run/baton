@@ -21,6 +21,9 @@ it('S-BTN-309: an external filing tracks status and dependencies without creatin
   expect(await g.post()).toMatchObject({ status: 200 });
   const w = await register('vm-a');
   expect(await recommended(w.id)).toEqual(['docs:A']);
+  const board = (await readSession(f.cookie, '/v1/repositories/docs/board')).json;
+  expect(board.external).toMatchObject([{ id: 'docs:E-1', source_status: 'in-progress' }]);
+  expect(board.ready).not.toContainEqual(expect.objectContaining({ id: 'docs:E-1' }));
   const list = (await readSession(f.cookie, `${tickets}?state=external`)).json;
   expect(list).toMatchObject({ matched: 1, counts: { external: 1 } });
   expect((await readSession(f.cookie, `${tickets}/E-1`)).json).toMatchObject({
@@ -61,6 +64,13 @@ it('S-BTN-309: only an authorized return of the current reservation restores eli
   expect(next.json.reservation_id).not.toBe(reservation_id);
   expect((await keyCall(f.owner, path, back)).status).toBe(409);
   expect(await recommended(w.id)).toEqual([]);
+  expect((await keyCall(f.owner, path, { hold: true })).status).toBe(200);
+  expect((await keyCall(f.owner, path, { ...back, reservation_id: next.json.reservation_id })).status).toBe(200);
+  expect(await recommended(w.id)).toEqual([]);
+  expect((await readSession(f.cookie, `${tickets}/A`)).json).toMatchObject({ state: 'held', execution: 'factory' });
+  const history = (await readSession(f.cookie, `${tickets}/A/history?stream=overrides`)).json;
+  expect(history.rows.map((r: { detail: { execution?: string } }) => r.detail.execution).filter(Boolean))
+    .toEqual(['factory', 'external', 'factory', 'external']);
 });
 
 it('S-BTN-309: a handover blocks advances and waits for release and the fence', async () => {
