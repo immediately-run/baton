@@ -333,6 +333,8 @@ describe('plan: one request per command', () => {
       ['runner.wind-down', 'runner', 'wind-down', '7'],
       ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
       ['ticket.hold', 'ticket', 'hold', 'docs:A'],
+      ['ticket.external', 'ticket', 'external', 'docs:A', '--yes'],
+      ['ticket.factory', 'ticket', 'factory', 'docs:A'],
       ['ticket.unhold', 'ticket', 'unhold', 'docs:A'],
       ['ticket.expedite', 'ticket', 'expedite', 'docs:A', '--clear'],
     ];

@@ -557,6 +557,7 @@ export class Conditions {
       `SELECT s.ticket_id FROM ticket_stations s JOIN ticket_next_legs n ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
        WHERE n.state = 'waiting' AND n.waiting_since <= ? AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
          AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = s.ticket_id AND o.hold = 1)
+         AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = s.ticket_id)
          AND NOT EXISTS (SELECT 1 FROM conditions d WHERE d.ticket_id = s.ticket_id AND d.type = 'baton.stalled' AND d.outcome = 'open')
        ORDER BY s.ticket_id`, now - STALLED_AFTER_MS, JSON.stringify(BATON_WAITS));
     for (const { ticket_id } of stalled) this.raiseCore('baton.stalled', { ticket: ticket_id });

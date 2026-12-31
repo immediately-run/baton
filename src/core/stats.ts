@@ -142,6 +142,7 @@ export class Stats {
        WHERE substr(t.id, 1, length(?)) = ? AND n.state = 'ready'
          AND COALESCE(last.active, 0) = 0 AND COALESCE(last.unconfirmed, 0) = 0
          AND (last.end_observation IS NULL OR last.end_observation < ?)
+         AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
          AND NOT (COALESCE(o.hold, 0) = 1 OR COALESCE(o.retry_after, 0) > ?)
        GROUP BY t.course_id, n.leg`, prefix, prefix, prefix, prefix, head, now)) {
       leg(r.course_id, r.leg).ready_now = { tickets: r.tickets, oldest_s: r.oldest == null ? null : Math.round(Math.max(0, now - r.oldest) / 1000) };

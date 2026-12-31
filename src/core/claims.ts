@@ -165,6 +165,7 @@ interface RunnerFacts {
 }
 
 interface ItemFacts {
+  external: boolean;
   id: string;
   repository: string;
   course: string;
@@ -382,7 +383,7 @@ type ClaimChoice = { item: ItemFacts; advice: Record<string, unknown> | null; re
 /** The SQL of a session claim's lease end (R-BTN-372): its last call or renewal — or, after a
  *  downtime, the recovery's stamp (R-BTN-9) — plus the lease it named. Alias `c`. The same
  *  expression as the `claims_session_lease` index, which the alarm's lapse query searches. */
-const SESSION_LEASE_END = '(CASE WHEN c.lease_recovered_at > c.renewed_at THEN c.lease_recovered_at ELSE c.renewed_at END) + c.lease_timeout_ms';
+export const SESSION_LEASE_END = '(CASE WHEN c.lease_recovered_at > c.renewed_at THEN c.lease_recovered_at ELSE c.renewed_at END) + c.lease_timeout_ms';
 
 export class Claims {
   constructor(private readonly c: Ctx) {}
@@ -606,8 +607,9 @@ export class Claims {
     return this.memo(this.cache?.item, id, () => this.readItem(id));
   }
   private readItem(id: string): ItemFacts | null {
-    const r = this.rows<{ id: string; repository_id: string; course_id: string; path: string; requires_clause: string; operator_only: number; rank: number | null; course_fields_json: string | null; expedite: number; last_written_by: string | null; brief: string | null }>(
-      'SELECT id, repository_id, course_id, path, requires_clause, operator_only, rank, course_fields_json, expedite, last_written_by, brief FROM tickets WHERE id = ?', id)[0];
+    const r = this.rows<{ external: number; id: string; repository_id: string; course_id: string; path: string; requires_clause: string; operator_only: number; rank: number | null; course_fields_json: string | null; expedite: number; last_written_by: string | null; brief: string | null }>(
+      `SELECT id, repository_id, course_id, path, requires_clause, operator_only, rank, course_fields_json, expedite, last_written_by, brief,
+        EXISTS (SELECT 1 FROM external_tickets WHERE ticket_id = tickets.id) AS external FROM tickets WHERE id = ?`, id)[0];
     if (!r) return null;
     const requires = r.requires_clause === 'listed'
       ? this.rows<{ name: string }>('SELECT name FROM ticket_requires WHERE ticket_id = ? ORDER BY name', id).map((x) => x.name)
@@ -616,7 +618,7 @@ export class Claims {
       'SELECT station, path, next_leg, to_end, handoff_url FROM ticket_stations WHERE ticket_id = ?', id)[0] ?? null;
     return {
       id: r.id, repository: r.repository_id, course: r.course_id, path: r.path, requires, operator_only: !!r.operator_only, rank: r.rank, courseFields: r.course_fields_json,
-      expedite: !!r.expedite || !!this.override(id)?.expedite,
+      external: !!r.external, expedite: !!r.expedite || !!this.override(id)?.expedite,
       ...((w) => (w ? { last_written_by: w } : {}))(writtenBy(r.last_written_by)),
       ...((b) => (b ? { brief: b } : {}))(briefMark(r.brief)),
       station: s ? { station: s.station, path: JSON.parse(s.path) as Step[], next_leg: s.next_leg, to_end: s.to_end, handoff_url: s.handoff_url } : null,
@@ -752,7 +754,7 @@ export class Claims {
 
   /** `gatesFor`'s inputs for one ticket (§7.2), from Baton's own tables (R-BTN-33). */
   private gate(asker: RunnerFacts | SessionHolder | null, item: ItemFacts, leg: string, phase: Phase, opts: { except?: number; authorized?: boolean; from?: string; holderBars?: string[]; retryAfter?: number | null; removed?: (verdict: GateVerdict, facts: GateContext) => void; missingCapabilities?: (names: string[]) => void } = {}): GateVerdict {
-    const ticket: GateTicket = { repository: item.repository, course: item.course, requires: item.requires, operator_only: item.operator_only };
+    const ticket: GateTicket = { external: item.external, repository: item.repository, course: item.course, requires: item.requires, operator_only: item.operator_only };
     const core = this;
     const person = asker && 'person' in asker ? asker.person : null;
     const w = person == null ? asker as RunnerFacts | null : null;
@@ -946,6 +948,7 @@ export class Claims {
                            AND (c.status = 'active'
                                 OR (c.status = 'completed' AND c.confirmed_at IS NULL)
                                 OR (c.status = 'reaped' AND c.fence_pending = 1)))                             -- rule 3
+           AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = w.id)
            AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = w.id
                            AND (o.hold = 1 OR o.retry_after > :now))                                          -- rules 3, 10
            AND NOT EXISTS (SELECT 1 FROM ticket_blocks k WHERE k.ticket_id = w.id
@@ -1661,7 +1664,8 @@ export class Claims {
       FROM tickets t JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
       JOIN ticket_stations s ON s.ticket_id = t.id
       JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
-      WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
+      WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?)))
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id) ORDER BY t.id`,
     w.grants ? 1 : null, JSON.stringify(Object.keys(w.grants ?? {})))) {
       const item = this.item(q.ticket_id);
       if (!item) continue;
@@ -1741,6 +1745,7 @@ export class Claims {
     const ready = this.rows<{ id: string; repository_id: string }>(`SELECT t.id, t.repository_id FROM ticket_next_legs n
       CROSS JOIN ticket_stations s ON s.ticket_id = n.ticket_id AND s.next_leg = n.leg
       CROSS JOIN tickets t ON t.id = n.ticket_id WHERE n.state = 'ready'
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
       ORDER BY t.repository_id, t.id`);
     const byRepo = groupBy(ready, 'repository_id');
     const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');

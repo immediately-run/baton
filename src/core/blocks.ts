@@ -602,6 +602,7 @@ export class Blocks {
   // ── unblocking wakes work (R-BTN-77) ──────────────────────────────────────────────────────
 
   private unblocked(repo: string, ticket: string, cleared: Cleared[]) {
+    if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', ticket).length) return;
     this.c.syncWanted(repo);
     const now = this.c.now();
     const entry = { ticket_id: ticket, cleared };
@@ -809,6 +810,7 @@ export class Blocks {
                                                            OR (status = 'reaped' AND fence_pending = 1)) ORDER BY id`, ticketId);
     for (const h of held) other.push({ kind: h.status === 'active' ? 'claimed' : h.status === 'completed' ? 'unconfirmed-end' : 'fence-pending', detail: { claim_id: h.id } });
     const o = this.rows<{ hold: number; hold_reason: string | null; retry_after: number | null }>('SELECT hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = ?', ticketId)[0];
+    if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', ticketId).length) other.push({ kind: 'externally-managed', detail: null });
     if (o?.hold) other.push({ kind: 'hold', detail: { reason: o.hold_reason } });
     if (o?.retry_after != null && o.retry_after > now) other.push({ kind: 'backoff', detail: { retry_after: o.retry_after } });
     const queued = this.queuedLeg(ticketId);
@@ -917,6 +919,7 @@ export class Blocks {
     }
     const o = this.rows<{ hold: number; hold_reason: string | null; retry_after: number | null }>(
       'SELECT hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = ?', id)[0];
+    if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', id).length) other.push({ kind: 'externally-managed', detail: null, ...refusalEnvelope('externally-managed') });
     if (o?.hold) other.push({ kind: 'hold', detail: { reason: o.hold_reason }, ...refusalEnvelope('held') });
     if (o?.retry_after != null && o.retry_after > now) other.push({ kind: 'backoff', detail: { retry_after: o.retry_after }, ...refusalEnvelope('backing-off', o.retry_after) });
     // Match the requested leg and use only the eligibility facts needed for the bar, not fleet holdings.

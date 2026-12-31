@@ -13,6 +13,7 @@
 // than FLOOR_CAP above the stored number is refused, and gaps are harmless.
 import { BatonError } from './http';
 import { logEvent } from './db';
+import { reserveExternal } from './execution';
 import type { Store } from './ports';
 
 /** The most a `floor` may be above the stored number: gaps are harmless, and a floor that large
@@ -27,19 +28,32 @@ export class Sequences {
   /** `POST /v1/repositories/{repository}/sequences/{kind}/next` (R-BTN-199): the next number of
    *  the repository's `kind` sequence — `max(stored, floor) + 1`, the row written and one
    *  `sequence` event logged, naming the caller and, when given, the ticket it is for. Core
-   *  knows no kind's meaning (value 3): `kind` reached here already matches SEQUENCE_KIND. */
-  next(repo: string, kind: string, floor: number | null, actor: string, forTicket: string | null): { kind: string; number: number } {
+   *  only constructs a ticket id for a validated external allocation. */
+  next(repo: string, kind: string, floor: number | null, actor: string, forTicket: string | null, externalPrefix?: string) {
     const f = floor ?? 0;
     const result = this.c.store.transaction(() => {
       const stored = this.c.store.exec<Row>('SELECT last_number FROM sequences WHERE repository_id = ? AND kind = ?', repo, kind).toArray()[0]?.last_number ?? 0;
       if (f > stored + FLOOR_CAP) return { refused: stored } as const;
       const n = Math.max(stored, f) + 1;
+      if (!Number.isSafeInteger(n)) throw new BatonError('conflict', 'sequence exhausted');
+      const id = externalPrefix ? `${externalPrefix}-${n}` : null;
+      if (id) {
+        // A stale or dishonest floor must never turn allocation into a takeover.
+        const ticket = `${repo}:${id}`;
+        if (this.c.store.exec(`SELECT 1 FROM tickets WHERE id = ? COLLATE NOCASE
+          UNION ALL SELECT 1 FROM closed_tickets WHERE ticket_id = ? COLLATE NOCASE
+          UNION ALL SELECT 1 FROM external_tickets WHERE ticket_id = ? COLLATE NOCASE
+          UNION ALL SELECT 1 FROM claims WHERE ticket_id = ? COLLATE NOCASE
+          UNION ALL SELECT 1 FROM ticket_stations WHERE ticket_id = ? COLLATE NOCASE LIMIT 1`,
+        ticket, ticket, ticket, ticket, ticket).toArray().length) throw new BatonError('conflict', `${ticket} is already known; refresh the floor`);
+        reserveExternal(this.c.store, this.c.now(), actor, ticket);
+      }
       this.c.store.exec(
         'INSERT INTO sequences (repository_id, kind, last_number) VALUES (?, ?, ?) ON CONFLICT (repository_id, kind) DO UPDATE SET last_number = excluded.last_number',
         repo, kind, n);
       logEvent(this.c.store, this.c.now(), 'sequence', actor, { kind, number: n, ...(floor != null ? { floor: f } : {}) },
         forTicket != null ? `${repo}:${forTicket}` : null, null, repo);
-      return { kind, number: n };
+      return { kind, number: n, ...(id ? { id, execution: 'external' } : {}) };
     });
     if (result.refused === undefined) return result;
     // Throw only after recording the refusal, outside the allocation transaction (S-BTN-234).

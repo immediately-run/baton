@@ -116,6 +116,7 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   // The lock Baton holds (B-129): a live claim belongs to its holder until it is released or
   // reaped, whatever the frontmatter says — the takeover and the fresh claim alike.
   if (baton != null) {
+    if (baton.external) return no(`${id} is managed outside the factory`);
     const holder = baton.holders.find((h) => h.ticket_id.endsWith(`:${id}`));
     if (holder) return no(holderRefusal(id, holder, baton.serverTime));
     if (baton.branch && 'held_by_other' in baton.branch) {

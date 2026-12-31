@@ -535,6 +535,10 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     const key = had.key ?? had.path;
     const to = key != null ? byKey.get(key) : undefined;
     if (!had.baton_owned && key != null && to != null && to !== gone) {
+      if (core.sql(`SELECT 1 FROM external_tickets WHERE ticket_id = ? AND (
+        NOT EXISTS (SELECT 1 FROM external_tickets WHERE ticket_id = ?) OR
+        EXISTS (SELECT 1 FROM claims WHERE ticket_id = ? AND (status = 'active' OR (status = 'reaped' AND fence_pending = 1))))`,
+      id, qualify(r, to), id).length) throw new BatonError('conflict', `finish handover and reserve the new id before renumbering ${id}`);
       core.store.exec(
         `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position, hold_since)
          SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position,
