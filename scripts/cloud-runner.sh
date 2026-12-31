@@ -34,6 +34,7 @@
 #   GH_TOKEN                     the GitHub identity a leg reads and writes with (R-BTN-144 keeps
 #                                forge credentials in a leg's environment)
 #   BATON_URL                    the Baton instance (default: production)
+#   BATON_RUN_TESTS_TIMEOUT_S    the cloud host's test gate bound (default: 3600 seconds; §5.8)
 #   BATON_CONFIG                 this host's runner.json, if it keeps one elsewhere than
 #                                ~/.config/baton/runner.json. A host that has a runner.json runs
 #                                with it as it stands; otherwise this script writes its own.
@@ -89,6 +90,10 @@ for tool in git node setsid; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH — the cloud container needs it"
 done
 
+# Keep the proxy, but suppress its experimental Node warning (tests expect empty stderr).
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--disable-warning=UNDICI-EHPA"
+export BATON_RUN_TESTS_TIMEOUT_S="${BATON_RUN_TESTS_TIMEOUT_S-3600}"
+
 # The run's bounds, checked here so --check finds a bad one too (baton run checks the rest).
 [[ "$IDLE_S" =~ ^[0-9]{1,5}$ && $((10#$IDLE_S)) -le 86400 ]] || die "--exit-when-idle-s: an integer from 0 to 86400 (got: $IDLE_S)"
 LEGS="${LEGS//[[:space:]]/}"
@@ -105,6 +110,24 @@ if [ -f "$ROOT/cli/baton.mjs" ]; then CLI="$ROOT/cli/baton.mjs"
 elif [ -f "$ROOT/dist/baton.mjs" ]; then CLI="$ROOT/dist/baton.mjs"
 else die "neither $ROOT/cli/baton.mjs (a checkout) nor $ROOT/dist/baton.mjs (the installed package) exists — run this from the package or a checkout of baton"
 fi
+
+# Drop the container's Git URL rewrites and global settings that leak into test fixtures.
+# Stage both configurations outside the cache so --check and failed preflights leave none behind.
+unset GIT_CONFIG_COUNT
+for name in "${!GIT_CONFIG_KEY_@}" "${!GIT_CONFIG_VALUE_@}"; do
+  unset "$name"
+done
+DRAFT_DIR="$(mktemp -d)"
+DRAFT_DIR="$(absolute "$DRAFT_DIR")"
+trap 'rm -rf "$DRAFT_DIR"' EXIT
+DRAFT_GIT_CONFIG="$DRAFT_DIR/gitconfig"
+: >"$DRAFT_GIT_CONFIG"
+for key in user.name user.email; do
+  if value="$(git config --global --includes --get "$key")"; then
+    git config --file "$DRAFT_GIT_CONFIG" "$key" "$value" || die "could not write this run's gitconfig"
+  fi
+done
+export GIT_CONFIG_GLOBAL="$DRAFT_GIT_CONFIG"
 
 # The home checkout: a clean clone of the registered repository — legs run in its working tree
 # (R-BTN-131), so uncommitted changes are the next leg's to trip over.
@@ -123,6 +146,7 @@ fi
 CACHE="$HOME/.cache/immediately-run/baton/cloud-runner"
 LOG="$CACHE/runner.log"
 PIDFILE="$CACHE/runner.pid"
+RUN_GIT_CONFIG="$CACHE/gitconfig"
 if [ -f "$PIDFILE" ]; then
   OLD_PID="$(tr -d '[:space:]' <"$PIDFILE")"
   if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
@@ -134,14 +158,11 @@ fi
 # The host's configuration (R-BTN-144). A runner.json the host already has is its owner's: this
 # run uses it as it stands, and the doctor names what its mask_env lacks. Without one, the script
 # writes its own, naming every variable of this session the CLI takes for a secret (the endings
-# are mask.ts's namesASecret; a test holds the two together). It is written outside the cache
-# first, so --check leaves nothing behind.
+# are mask.ts's namesASecret; a test holds the two together).
 CONFIG="$(absolute "${BATON_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/baton/runner.json}")"
 OWN_CONFIG=""
 if [ -z "${BATON_CONFIG:-}" ] && [ ! -e "$CONFIG" ]; then
   OWN_CONFIG="$CACHE/runner.json"
-  DRAFT_DIR="$(mktemp -d)"
-  trap 'rm -rf "$DRAFT_DIR"' EXIT
   CONFIG="$DRAFT_DIR/runner.json"
   node -e '
     const secret = (name) => name === "PGPASSWORD" || /_(?:KEY|TOKEN|SECRET|PASSWORD|PAT)$/.test(name);
@@ -176,6 +197,9 @@ note "declares:     $DECLARES"
 if [ -n "$OWN_CONFIG" ]; then note "runner.json:  $OWN_CONFIG (this script's own: the names of the session's secret variables, no values)"
 else note "runner.json:  $CONFIG (this host's, used as it stands)"
 fi
+note "Git:          GIT_CONFIG_COUNT and its indexed variables unset; GIT_CONFIG_GLOBAL=$RUN_GIT_CONFIG (only user.name and user.email)"
+note "Node:         --disable-warning=UNDICI-EHPA appended to NODE_OPTIONS; proxy unchanged"
+note "test bound:   BATON_RUN_TESTS_TIMEOUT_S=$BATON_RUN_TESTS_TIMEOUT_S (subject to the limits in §5.8)"
 note "pid and log:  $PIDFILE / $LOG"
 
 if [ "$CHECK_ONLY" = 1 ]; then
@@ -188,6 +212,8 @@ fi
 # flight — so it leaves this process's session and outlives this script.
 mkdir -p "$CACHE"
 [ -z "$OWN_CONFIG" ] || mv -f "$CONFIG" "$OWN_CONFIG"
+mv -f "$DRAFT_GIT_CONFIG" "$RUN_GIT_CONFIG"
+export GIT_CONFIG_GLOBAL="$RUN_GIT_CONFIG"
 cd "$HOME_DIR"
 # A shell launched from a leg would carry its BATON_* leg environment down to the runner; only
 # the credential, the endpoints and the identity pass through (start-runner.sh's scrub).

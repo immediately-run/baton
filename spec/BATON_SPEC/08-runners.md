@@ -129,6 +129,15 @@ and [recovery across runner upgrades](../proposals/runner-upgrades.md).
   - **Credentials** are the machine key (R-BTN-13). No key, no sidecar, no claim. A CLI runner
     heartbeats under `--hostname`, else `BATON_HOSTNAME`, else its host's name.
 
+- **The cloud launcher** (S-BTN-475). `scripts/cloud-runner.sh` removes `GIT_CONFIG_COUNT` and
+  its indexed key and value variables before preflight and launch. It points `GIT_CONFIG_GLOBAL`
+  at a file it writes in its runner cache, copying only `user.name` and `user.email` from the
+  container's global Git configuration. It leaves the host's `runner.json` alone if supplied.
+  It appends `--disable-warning=UNDICI-EHPA` to `NODE_OPTIONS` without changing proxy variables.
+  It defaults `BATON_RUN_TESTS_TIMEOUT_S` to 3600 if unset, subject to the gate's bounds (§5.8).
+  `--check` runs preflight under the same settings, prints the launch settings without secret
+  values (R-BTN-144), and leaves no launcher files behind.
+
 ### 8.2 Keys and grants
 
 - **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: built` A machine key

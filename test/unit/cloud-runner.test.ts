@@ -340,6 +340,46 @@ exec sleep 600` });
     } finally { w.cleanup(); }
   });
 
+  it('S-BTN-475: preflight and launch use clean Git and Node settings and a 3600 s test bound', () => {
+    const w = world({ node: `{
+  env | sort | grep -E '^(GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+)|NODE_OPTIONS|NODE_USE_ENV_PROXY|HTTPS_PROXY|BATON_RUN_TESTS_TIMEOUT_S)=' || :
+  git config --global --list
+} >"$HOME/$2-settings"` });
+    try {
+      const original = join(w.home, '.gitconfig');
+      const contents = '[user]\n\tname = Cloud Test\n\temail = cloud@test\n[commit]\n\tgpgsign = true\n[credential]\n\thelper = test-helper\n';
+      writeFileSync(original, contents);
+      const out = run(w, [], {
+        GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.https://github.com/.insteadOf', GIT_CONFIG_VALUE_0: 'ssh://fake/',
+        GIT_CONFIG_KEY_2: 'user.name', GIT_CONFIG_VALUE_2: 'not the global name',
+        NODE_OPTIONS: '--no-deprecation', NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://proxy.test:8080',
+      });
+      expect(out.status, out.stderr).toBe(0);
+      const expected = [
+        'BATON_RUN_TESTS_TIMEOUT_S=3600', 'HTTPS_PROXY=http://proxy.test:8080',
+        'NODE_OPTIONS=--no-deprecation --disable-warning=UNDICI-EHPA', 'NODE_USE_ENV_PROXY=1',
+        'user.name=Cloud Test', 'user.email=cloud@test', '',
+      ].join('\n');
+      for (const phase of ['doctor', 'run']) expect(readFileSync(join(w.home, `${phase}-settings`), 'utf8')).toBe(expected);
+      expect(existsSync(join(CACHE(w.home), 'gitconfig'))).toBe(true);
+      expect(readFileSync(original, 'utf8')).toBe(contents);
+    } finally { w.cleanup(); }
+  });
+
+  it('S-BTN-475: keeps a host test bound and prints the clean settings without leaving files in --check', () => {
+    const w = world({ node: '[ "$2" = doctor ] && [ "$BATON_RUN_TESTS_TIMEOUT_S" = 5400 ] && [ -f "$GIT_CONFIG_GLOBAL" ]' });
+    try {
+      const before = readdirSync(w.dir, { recursive: true }).sort();
+      const out = run(w, ['--check'], { TMPDIR: w.dir, BATON_RUN_TESTS_TIMEOUT_S: '5400' });
+      expect(out.status, out.stderr).toBe(0);
+      expect(out.stdout).toContain('BATON_RUN_TESTS_TIMEOUT_S=5400');
+      expect(out.stdout).toContain('--disable-warning=UNDICI-EHPA');
+      expect(out.stdout).toContain('GIT_CONFIG_COUNT');
+      expect(out.stdout).toContain(join(CACHE(w.home), 'gitconfig'));
+      expect(readdirSync(w.dir, { recursive: true }).sort()).toEqual(before);
+    } finally { w.cleanup(); }
+  });
+
   it('a run that is over within the first second is an end, and a failure is still a death', () => {
     const quick = (code: number) => {
       const w = world({ node: `[ "$2" = doctor ] && exit 0
