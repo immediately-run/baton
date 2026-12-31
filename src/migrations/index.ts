@@ -14,6 +14,8 @@ import recovery from './0221_recovery.sql';
 import pendingAnswerId from './0222_pending_answer_id.sql';
 import publicationOperations from './0223_publication_operations.sql';
 import stationWaits from './0224_station_waits.sql';
+import runnerOccupancy from './0227_runner_occupancy.sql';
+import { OCCUPANCY_MIGRATION, seedOccupancy } from '../core/runnerOccupancy';
 import { settleStationWaits, STATION_WAITS_MIGRATION } from '../core/stationWaits';
 import { PENDING_ANSWER_ID_MIGRATION } from '../core/questions';
 import courseFlow from './0217_course_flow.sql';
@@ -453,4 +455,5 @@ export const MIGRATIONS: Migration[] = [
   { id: PENDING_ANSWER_ID_MIGRATION, sql: pendingAnswerId },
   { id: 223, sql: publicationOperations },
   { id: STATION_WAITS_MIGRATION, sql: stationWaits, backfill: (store, _random, now) => settleStationWaits(store, now(), true) },
+  { id: OCCUPANCY_MIGRATION, sql: runnerOccupancy, backfill: (store, _random, now) => seedOccupancy(store, now()) },
 ];

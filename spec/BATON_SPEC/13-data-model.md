@@ -295,3 +295,26 @@ column above that holds it.
 listed under [Claims and leg runs](#sec-13-5); and the event kinds `adopted`, `cutover` and `shadow-conflict`.
 
 The legacy `unsigned-control` event kind stays until signed control is removed (B-566).
+
+### Runner-key occupancy (R-BTN-380)
+
+Settle the previous rates in the transaction changing the inputs, on half-open
+intervals with a persisted high-water timestamp per key (R-BTN-32). A backward
+clock step contributes nothing until caught up. Reads project unfinished time
+without updating any scheduling state (R-BTN-196). Retain seven days of UTC hour
+buckets plus the current bucket, integrating the rates that were in force then.
+Separate outside work and estimated coverage. Pre-installation time and sampled
+alternatives while coordination is off are unmeasured. Keep opaque ticket
+references only in current samples. Retirement removes alternatives immediately;
+purge erases the arena's samples, rollups and scores and starts a fresh coverage
+interval on affected keys. Owner exports do not include this derived state
+(R-BTN-88); import begins a fresh epoch.
+
+| Table | Key | Columns | Purpose |
+|---|---|---|---|
+| `occupancy_keys` | `key` | `at`, `since`, `enabled`, `absent_at`, `empty_at`, `estimated`, `rates` JSON | Committed projection and coverage epoch (R-BTN-380) |
+| `occupancy_scores` | `(key, arena)` | `weight`, `balance` (decimal fixed-point string) | Continuing comparison, not historical usage (R-BTN-380) |
+| `occupancy_samples` | `claim` | `sample` JSON | Bounded alternatives retained only while the claim is active (R-BTN-380) |
+| `occupancy_hours` | `(key, hour, arena)` | `actual`, `target` (fixed-point), `outside`, `estimated` | UTC rollups, independent of the comparison score (R-BTN-380) |
+| `occupancy_changes` | `key` | — | Keys to settle before the current transaction commits (R-BTN-380) |
+| `occupancy_exclusions` | `(key, arena)` | — | Alternatives invalidated in the current transaction (R-BTN-380) |
