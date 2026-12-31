@@ -1275,3 +1275,24 @@ confirmed IR-306, the board still showed closed intake. `confirm` had 10 tickets
 `decide` had 11 against limits of six each. Every automated queue was within bounds.
 [HQ #541](https://github.com/immediately-run/hq/pull/541) used the existing expedite
 lane for the three affected filings and preserved the pending decisions.
+
+## 2026-12-31 — A parked handoff can fill a runner's last slot
+
+**Check the pending operation and its deadline before treating a live claim as evidence
+of execution.** On bering, [HQ claim 5480](https://github.com/immediately-run/hq/pull/546)
+hit its three-hour deadline. The executor refused the handoff and E2B confirmed the
+sandbox was gone. The runner preserved the uncertain operation and
+[counted it against its only slot](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/runner.ts#L635-L644).
+Heartbeats renewed the lease. The two-hour inactivity warning was still 26 minutes
+away at 05:46 UTC. Check whether a timeout was delivered or withdrawn before
+predicting a reap. A null deadline alone cannot tell you which happened.
+
+## 2026-12-31 — A green PR can still occupy a held fix queue
+
+**Compare the trial merge tree with the failed test marker before retrying a fix.**
+On [Baton's board](https://github.com/immediately-run/hq/pull/546) all 18 fixes
+were held. Ten PRs conflicted. Of the eight mergeable heads with passing GitHub
+tests, four still produced the failed tree against `338ed2ca8`. A focused pass
+like [B-721's](https://github.com/immediately-run/baton/pull/1109#issuecomment-8238087638)
+left the full gate red. The other four had changed candidates to test.
+The investigation left the gates and holds in place.
