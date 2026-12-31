@@ -174,6 +174,13 @@ replace the sender's fence (R-BTN-6).
   session works a ticket (its git branch matches a course's current or previous
   `branch_pattern`, R-BTN-51), it asks Baton's holder query instead and refuses when Baton
   cannot be reached. The sidecar also checks on its own timer.
+- **Baton's controller fence** (unnumbered, §8.1, S-BTN-480). The current proof of an enrolled
+  controller is checked in the same transaction as the holder effect, including lease upkeep,
+  claim, advance, conditions, receipts, end, message acknowledgement, activity and reading writes,
+  and the legacy adopt and shadow paths. A request that loses to takeover or fallback is refused
+  `session-taken`, even if it passed admission before the switch. Earlier commits stand, including
+  receipts still within their existing lifetime. A switch is not a heartbeat or a grant; it
+  does not carry a timing or safety-stop exemption. Owner and alarm safety stops remain independent.
 - **Independent guard for recoverable executor calls** (unnumbered, S-BTN-384, R-BTN-107).
   The host selects and authenticates a guard outside the replaceable controller, with custody of
   any non-transferable locks. Arm the environment before dispatch with its own expiry at or before

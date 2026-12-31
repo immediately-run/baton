@@ -97,7 +97,9 @@ and [recovery across runner upgrades](../proposals/runner-upgrades.md).
       runner `released:lease-lost`, never left to idle (R-BTN-6).
     - `messages` are the pending messages (§6), marked `delivered` in the same transaction, and
       the delivered ones not yet acknowledged, re-sent until they are (§6.9).
-  - Every runner call updates `last_seen_at` and the runner's `client_version` (R-BTN-197). Lease
+  - Session-authenticated calls update `last_seen_at` and the runner's `client_version` (R-BTN-197).
+    A protected controller updates those fields only with a committed call; the host's controller
+    operations do not update them. Lease
     upkeep has its own rate bucket and no per-tenant cap (R-BTN-135).
 - **R-BTN-14 (runner secrets).** `status: built` The sidecar generates a random 256-bit secret and sends its
   SHA-256 on the first heartbeat for a new `(hostname, session_name)`; Baton stores the hash and
@@ -112,6 +114,28 @@ and [recovery across runner upgrades](../proposals/runner-upgrades.md).
     lease lost (R-BTN-6).
   - The secret separates sessions against accidents only: sessions of one OS user can read each
     other's files. The boundary between machines is the key.
+- **Supervised controller binding** (unnumbered, S-BTN-480). A host may enroll a **new** runner
+  session in protocol 1 with `controller_binding: {protocol: 1, installation}` on its first
+  heartbeat. `installation` uses the session-name syntax. The host generates a private host proof
+  and a distinct controller proof; both are 32 random bytes in lowercase hex. The enrollment
+  carries them in `Baton-Host-Proof` and `Baton-Controller-Proof` in addition to the session's
+  usual runner authentication. Baton stores only their digests. The host keeps its own proof out
+  of the controller and legs and gives only the current controller its generation proof. A host
+  requires `controller_generation: 1` in the enrollment reply before using the protected protocol;
+  absence is not negotiation. Later heartbeats on the binding return the current generation.
+  - The binding cannot be installed on a legacy session, removed by a re-key, or moved to another
+    credential. A protected re-key must prove the old session secret as well as the current
+    controller. No runner-secret-only path can act as a protected controller.
+  - The host reads `GET /v1/runner/controller?installation=…` with the runner credential, session
+    secret and `Baton-Host-Proof`. `POST` to the same URL with `{expected, proof_hash}` replaces
+    the controller only if the protected session is not expired, the expected generation is current,
+    and the new SHA-256 proof digest has not been installed before. Baton increments the generation
+    itself. Fallback uses a fresh proof and the same compare-and-swap, never an old generation.
+    A replay with a previously committed expectation is `conflict`. The host reads back instead
+    of assuming its switch did not commit. The answer gives the protocol and authoritative generation
+    with its proof digest, runner and incarnation, last-seen and lease state, and current claim state (active and up to
+    32 most recent ended claims in arenas the key can still access). It proves no exact end outcome
+    and does not replay a controller request. Neither host call renews the lease.
 - **R-BTN-91 (the doorbell).** `status: specified R3-1260` Not built: a runner learns of a queued message at its next
   heartbeat. The design, a WebSocket on which Baton rings a runner to heartbeat at once, is in
   [the proposal page](../proposals/checks-and-executors.md).

@@ -2028,3 +2028,28 @@ export function checkRosterAttestation(body: unknown): RosterAttestation {
   }
   return { type: ROSTER_TYPE, value: { host, source, members: [...new Set(members)].sort() } };
 }
+/** Host-only controller protocol fields are bounded before hashing or SQL. */
+export function checkControllerProof(value: string | null, field: string): string | null {
+  if (value !== null && !/^[0-9a-f]{64}$/.test(value)) bad(field, 'must be 64 lowercase hex characters');
+  return value;
+}
+
+export function checkControllerInstallation(value: unknown): string {
+  if (typeof value !== 'string' || !SESSION_NAME.test(value)) return bad('installation', 'invalid installation id');
+  return value;
+}
+
+export function checkControllerEnrollment(value: unknown): string | undefined {
+  if (value === undefined) return;
+  if (!isObj(value) || value.protocol !== 1) return bad('controller_binding', 'requires controller protocol 1');
+  return checkControllerInstallation(value.installation);
+}
+
+export function checkControllerSwitch(value: unknown) {
+  const { expected, proof_hash } = (value ?? {}) as { expected?: unknown; proof_hash?: unknown };
+  if (typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 1 || expected >= Number.MAX_SAFE_INTEGER) {
+    return bad('expected', 'must be a positive integer with a successor');
+  }
+  if (typeof proof_hash !== 'string') return bad('proof_hash', 'must be a SHA-256 digest');
+  return { expected, proof_hash: checkControllerProof(proof_hash, 'proof_hash')! };
+}
