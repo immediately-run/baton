@@ -1,6 +1,7 @@
 import { TICKET_ID } from '../../../core/validate';
 import { Link, pathOf, pathOrNull } from '../../app/router';
 import { shortSha, span } from '../../lib/format';
+import { Definition } from '../../lib/Definition';
 import { ExtLink, safeHref, useLinkContext } from '../../lib/links';
 import type { Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
@@ -70,6 +71,8 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
           if (kind === 'bars') return <p key={i}>Available runners are barred by tag <Text mono value={d?.tag} />.</p>;
           return <details key={i}><summary>Other reported reason: <Text value={kind} /></summary><JsonText value={detail} /></details>;
         })}
+        {hold || states.includes('held') ? <Definition term="Hold" /> : null}
+        {states.includes('backing-off') || other.some(({ kind }) => kind === 'backoff') ? <Definition term="Backoff" /> : null}
         {t.waits_for?.length ? <p>Posted dependencies (must finish before any leg starts): {t.waits_for.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</p> : null}
       </div> : why ? <p>{why}</p> : null}
       <OpenItems t={t} repository={repository} />

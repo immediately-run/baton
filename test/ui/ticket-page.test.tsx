@@ -142,6 +142,21 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(status.textContent).toContain('Unplaced');
   });
 
+  it.each([
+    ['Hold', { reasons: ['held'] }, /leaves an existing assignment in place/],
+    ['Backoff', { state: 'backing-off', claim: null, detail: { attempt: 2, max_runs: 3, until: NOW + HOUR } }, /a runner might not start it right away/],
+  ] satisfies [string, Partial<TicketShow>, RegExp][])('S-BTN-97: explains %s in the ticket status', async (term, ticket, meaning) => {
+    const { calls } = serve(show(ticket));
+    renderApp('/repositories/docs/tickets/T-1');
+    const status = within(await screen.findByRole('region', { name: 'Current status' }));
+    const summary = status.getByText(`What does “${term}” mean?`);
+    fireEvent.click(summary);
+    expect(summary.closest('details')?.open).toBe(true);
+    expect(status.getByText(meaning)).toBeDefined();
+    expect(status.getByText(`baton vocabulary show ${term}`)).toBeDefined();
+    expect(calls.every(call => call.method === 'GET')).toBe(true);
+  });
+
   it('keeps the Queue health link for a stored capability block after the blocks read loads', async () => {
     serve(show({ state: 'blocked', position: { station: 'draft', next_leg: 'leg-a' }, claim: null, detail: { kind: 'capability', ref: 'cap-x' } }), 'administrator', {
       [`${BASE}/blocks`]: { blocked: true, blocks: ['cap-x', 'cap-y'].map(ref => ({ kind: 'capability', ref, leg: 'leg-b', since: NOW })), other: [] },

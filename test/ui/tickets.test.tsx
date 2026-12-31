@@ -169,7 +169,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(rowOf('READY').querySelector('.chip-unmet')).toBeNull();
     expect(bandOf('DEP').textContent).toBe('Waiting on docs:READY');
     expect(within(bandOf('DEP')).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/READY');
-    expect(bandOf('BACKOFF').textContent).toBe('Backing off — 2 of 3 failed attempts; offered again in 1 h');
+    expect(bandOf('BACKOFF').textContent).toBe('Backing off — 2 of 3 failed attempts; retry delay ends in 1 h');
     expect(bandOf('REST').textContent).toBe('Resting at station-b — waits for label-w');
     expect(bandOf('DONE').textContent).toBe('Closed as done 1 h ago');
     expect(rowOf('READY').querySelector('[data-label="Position"]')!.textContent).toBe('station-a → leg-a');

@@ -46,11 +46,17 @@ try {
   // The runner bundle and its leg wrapper load: `run` reaches its credential check (§6.4) and
   // stops there, so nothing contacts a Baton. The environment is cleared of any real credential.
   const env = { PATH: process.env.PATH, HOME: dir };
-  // S-BTN-97: the same public term as the Runners screen, with no home, key or server.
-  const lookup = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['vocabulary', 'show', 'Runners'],
-    { cwd: app, env: { ...env, BATON_URL: 'invalid' }, encoding: 'utf8' });
-  if (lookup.status !== 0 || !lookup.stdout.includes('Implementation: runner, runner_id') || !lookup.stdout.includes('baton runner status ID')) {
-    fail(`packed vocabulary lookup: ${lookup.stdout}${lookup.stderr}`);
+  // S-BTN-97: dashboard terms and implementation names resolve with no home, key or server.
+  for (const [term, ...expected] of [
+    ['Runners', 'Implementation: runner, runner_id', 'baton runner status ID'],
+    ['Holds', 'prevents new offers', 'baton ticket hold TICKET\n', 'baton ticket unhold TICKET'],
+    ['retry_after', 'delay before another attempt', 'baton owner settings REPO --retry-first-s', 'baton owner settings REPO --retry default'],
+  ]) {
+    const lookup = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['vocabulary', 'show', term],
+      { cwd: app, env: { ...env, BATON_URL: 'invalid' }, encoding: 'utf8' });
+    if (lookup.status !== 0 || !expected.every(text => lookup.stdout.includes(text))) {
+      fail(`packed vocabulary lookup for ${term}: ${lookup.stdout}${lookup.stderr}`);
+    }
   }
   // Match loadCourse: the leg is outside the consumer's node_modules ancestry.
   const script = join(mkdtempSync(join(dir, 'baton-legs-')), 'leg.mjs');
