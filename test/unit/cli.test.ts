@@ -23,6 +23,34 @@ import { call as hostCall } from '#host';
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
 
+it('S-BTN-309: ticket factory reads the reservation and sends exactly that id once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-factory-'));
+  const file = join(dir, 'owner.key');
+  const fetch = vi.spyOn(globalThis, 'fetch');
+  const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  try {
+    createApiKey(file);
+    const reservation_id = 'e'.repeat(32);
+    const run = () => main(['ticket', 'factory', 'docs:T-1', '-i', file, '--dev', '--url', ORIGIN]);
+    fetch.mockResolvedValueOnce(Response.json({ detail: {} }));
+    expect(await run()).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(Response.json({ detail: { reservation_id } }))
+      .mockResolvedValueOnce(Response.json({ code: 'conflict' }, { status: 409 }));
+    expect(await run()).toBe(1);
+    const path = `${ORIGIN}/v1/repositories/docs/tickets/T-1`;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenNthCalledWith(1, path, expect.objectContaining({ method: 'GET' }));
+    expect(fetch).toHaveBeenNthCalledWith(2, `${path}/overrides`, expect.objectContaining({ method: 'POST' }));
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ execution: 'factory', reservation_id });
+  } finally {
+    fetch.mockRestore();
+    out.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it('S-BTN-220: ticket show prints the landing role with its limit and does not label unclassified accounts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'baton-ticket-show-'));
   const file = join(dir, 'reader.key');
@@ -333,6 +361,8 @@ describe('plan: one request per command', () => {
       ['runner.wind-down', 'runner', 'wind-down', '7'],
       ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
       ['ticket.hold', 'ticket', 'hold', 'docs:A'],
+      ['ticket.external', 'ticket', 'external', 'docs:A', '--yes'],
+      ['ticket.factory', 'ticket', 'factory', 'docs:A'],
       ['ticket.unhold', 'ticket', 'unhold', 'docs:A'],
       ['ticket.expedite', 'ticket', 'expedite', 'docs:A', '--clear'],
     ];

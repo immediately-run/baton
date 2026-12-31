@@ -166,8 +166,9 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     (R-BTN-203) as a piece of the ticket's evidence, once per `ref`. A sync `std:arrival@1` refused
     only because the policy admits no `sync` writer for it is kept the same way, as `merged-early`
     when it is a `pr-merged`, else as a `fact` piece naming its leg. In every transaction that
-    changes a ticket's station, queued leg, claim, hold or evidence, Baton queues the reconcile leg
-    (`reconciles`, R-BTN-69) leaving the ticket's station when all hold: evidence is unweighed; no
+    changes a ticket's station, queued leg, claim, execution, hold or evidence, Baton queues the reconcile leg
+    (`reconciles`, R-BTN-69) leaving the ticket's station when all hold: execution is factory
+    (R-BTN-12); evidence is unweighed; no
     claim is active and nothing holds the ticket; the leg has runs left (R-BTN-63); and the queued
     leg is not a person leg, a suspended leg, nor one an owner's route, a retry's `exhausted` leg
     or an expiry placed (R-BTN-83). It replaces the queued leg, and Baton records the displaced leg

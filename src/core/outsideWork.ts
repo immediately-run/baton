@@ -220,6 +220,8 @@ export class OutsideWork {
   }
 
   queue(id: string) {
+    // R-BTN-203: facts still arrive; weighing evidence would start a runner.
+    if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', id).length) return;
     const pos = this.position(id);
     if (!pos) return;
     const g = this.c.graph(pos.repository_id, pos.course_id);
