@@ -1370,3 +1370,13 @@ queued `decide` at `fixed`. The runner's `6b400970` and the sync's
 `0e56db5a` shipped the same script, which checked only the prepared home
 head. The [refresh](https://github.com/immediately-run/baton/pull/1142)
 checks mapped sibling heads too. Existing owner decisions remain open.
+
+## 2026-12-31 — The course check reads the PR description at push time
+
+**Update the resolved course diff before pushing a settings change.**
+I pushed the revised thresholds on [#1143](https://github.com/immediately-run/baton/pull/1143)
+first. [CI](https://github.com/immediately-run/baton/actions/runs/52950616426/job/163939079374)
+read the earlier description from the event. After checking the new
+description against the required block, I pushed an empty commit to
+send a fresh event with the same tree. Rerunning the earlier job would
+have supplied the same stale description.
