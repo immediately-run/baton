@@ -298,12 +298,13 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
   it('S-BTN-289 / S-BTN-459: negotiate comparisons and refuse unsupported pressure returns before posting', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-mixed-sync-'));
+    execFileSync('git', ['-C', dir, 'remote', 'set-url', 'origin', 'https://github.com/o/home.git']);
     const factsFile = join(keyDir, 'facts.json');
     const head = 'a'.repeat(40);
     const parent = 'b'.repeat(40);
     writeFileSync(join(dir, 'tickets/one.mdx'), '---\nid: T-1\ntitle: One\n---\n');
     writeFileSync(factsFile, JSON.stringify([{ number: 1, head: 'claude/T-1-work', headSha: head,
-      repository: 'immediately-run/docs', sameRepository: true, state: 'open', pushedAt: 1, checks: [], reviews: [],
+      repository: 'o/home', sameRepository: true, state: 'open', pushedAt: 1, checks: [], reviews: [],
       commits: [{ sha: head, at: 1, empty: true, parent,
         message: `Baton-Tests: red\nBaton-Tested: ${parent}\nBaton-Tested-Tree: ${parent}\nBaton-Claim: c` }] }]));
     commitAll(dir);
@@ -323,7 +324,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(await seen.at(-1)!.json()).toMatchObject({ tickets: [{ recovery: { head, candidate: 'unknown' } }] });
     const config = join(dir, '.baton/baton.json');
     const settings = JSON.parse(readFileSync(config, 'utf8'));
-    settings.courses = [{ id: 'create-pr', flow: { legs: { fix: { pressure_returns: ['reviewed'] } } } }];
+    settings.courses[0].flow = { legs: { fix: { pressure_returns: ['reviewed'] } } };
     writeFileSync(config, JSON.stringify(settings));
     commitAll(dir);
     seen.length = 0;
