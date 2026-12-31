@@ -1360,3 +1360,13 @@ the sandbox answered health checks while the build and agent waited on disk.
 Major page faults kept rising with about 180 MiB available and no swap.
 Stopping just the verified build processes freed over 2 GiB and the same
 agent resumed testing. The production gate still needs a successful build.
+
+## 2026-12-31 — A merged fix can still be absent from the shipped script
+
+**Compare the generated leg at the runner pin with the behavior the source
+tests cover.** [B-740](https://github.com/immediately-run/baton/pull/1128)
+had landed before three HQ fixes updated sibling PRs. All three still
+queued `decide` at `fixed`. The runner's `6b400970` and the sync's
+`0e56db5a` shipped the same script, which checked only the prepared home
+head. The [refresh](https://github.com/immediately-run/baton/pull/1142)
+checks mapped sibling heads too. Existing owner decisions remain open.
