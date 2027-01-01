@@ -375,14 +375,9 @@ export class RunnerApi {
    *  absent, logging `deprecated-field`. */
   async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null,
     controller: { proof: string | null; enrollment?: { installation: string; host: string } } = { proof: null }): Promise<BeatAnswer> {
-    // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
-    // it declares — and read as absent while the history's Migrations entry lasts.
-    if (body && typeof body === 'object' && !Array.isArray(body) && (body as { uses?: unknown }).uses !== undefined) {
-      this.c.deprecated.note(this.c.now(), `credential:${credentialId}`, 'heartbeat.uses', 'heartbeat');
-    }
-    const fields = ['tier_ceiling', 'tier_ceilings'].filter((f) => body != null && Object.hasOwn(Object(body), f));
-    this.c.deprecated.tierFields(this.c.now(), `credential:${credentialId}`, fields.map((f) => `heartbeat.${f}`), 'heartbeat');
     const hb = checkHeartbeat(body, this.transcriptRepos());
+    const raw = body as Record<string, unknown>;
+    const fields = ['tier_ceiling', 'tier_ceilings'].filter((f) => Object.hasOwn(raw, f));
     // R-BTN-47 (B-173): a course the heartbeat declares of a retired repository is dropped,
     // never a refusal (R-BTN-3) — the old holder can still heartbeat and report its fence.
     // Dropped before the settings hash, so what is hashed is what is stored; a course of an
@@ -410,7 +405,17 @@ export class RunnerApi {
       ...(hb.provides.length ? { provides: hb.provides } : {}),
       ...(hb.withdrawn.length ? { withdrawn: hb.withdrawn } : {}),
     }));
-    const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion, controller));
+    const answer = this.c.store.transaction(() => {
+      const reply = this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion, controller);
+      // Only a heartbeat that passes the session fence can extend a compatibility window.
+      const now = this.c.now();
+      const actor = `credential:${credentialId}`;
+      this.c.deprecated.tierFields(now, actor, fields.map((f) => `heartbeat.${f}`), 'heartbeat');
+      // B-168 (R-BTN-76): read retired `uses` as absent. Note it after the sunset check,
+      // since note also remembers the sighting in memory.
+      if (raw.uses !== undefined) this.c.deprecated.note(now, actor, 'heartbeat.uses', 'heartbeat');
+      return reply;
+    });
     return {
       ...answer,
       ...(coursesRetired.length ? { courses_retired: [...new Set(coursesRetired)] } : {}),
@@ -422,7 +427,6 @@ export class RunnerApi {
     // B-253: the profile, serialized once — the same bytes compared, stored and hashed.
     const profileJson = hb.profile ? JSON.stringify(hb.profile) : null;
     const cred = this.credential(credentialId);
-    if (hb.legacy_protection) this.c.deprecated.protection(this.c.now(), `credential:${credentialId}`);
     if (hb.hostname !== cred.hostname) throw new BatonError('forbidden', `this credential may register only ${cred.hostname}`);
     // B-104 (R-BTN-174, §11.1's refusal deleted): a heartbeat's declaration is recorded as
     // declared — every holding rests on the runner's own statement, and what it is granted
@@ -460,6 +464,7 @@ export class RunnerApi {
     } else if (proof) {
       throw new BatonError('forbidden', 'no controller binding for this runner session');
     }
+    if (hb.legacy_protection) this.c.deprecated.protection(now, `credential:${credentialId}`);
     if (hb.secret_hash && (!w || hb.rekey)) {
       if (proof === hb.secret_hash || contributedHost === hb.secret_hash) {
         throw new BatonError('invalid-params', 'runner secret must be separate');

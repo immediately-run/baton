@@ -1,11 +1,12 @@
 // S-BTN-480: controller authorization is checked at the effect, on both stores.
-import { expect, it, vi } from 'vitest';
-import { call, claimItem, cutover, Git, hbBody, register, requestId, setClock, sha256, tick, TOKENS, withCore } from '../helpers';
+import { expect, inject, it, vi } from 'vitest';
+import { call, claimItem, cutover, Git, hbBody, payload, register, requestId, setClock, sha256, syncCall, tick, TOKENS, withCore } from '../helpers';
 import { CONTROLLER_PROOF, HOST_PROOF } from '../../src/core/controllerGenerations';
 import { runnerRoute } from '../../src/core/routes/runner';
 import { LINK } from '../lib/needsYouFixture';
 
-const now = Date.parse('2026-12-10T12:00:00Z');
+const now = Date.parse('2026-12-10T23:59:00Z');
+const instance = 'acct:fixture';
 const root = '/v1/runner';
 const host = 'a'.repeat(64);
 const proofs = ['b', 'c', 'd'].map((c) => c.repeat(64));
@@ -27,11 +28,22 @@ function send(path: string, secret: string | null, body?: unknown, headers: Reco
   });
 }
 
-async function setup(shadow = false) {
+async function setup(mode: 'normal' | 'shadow-report' | 'adopt' = 'normal') {
   await setClock(now);
-  const git = new Git().add('ONE').add('TWO');
-  expect((await git.post()).status).toBe(200);
-  if (!shadow) await cutover(now);
+  if (mode === 'adopt') {
+    const board = inject('board');
+    const items = board.states.B.state.items as Record<string, unknown>[];
+    const item = items.find((item) => item.id === 'R3-9001');
+    if (!item) throw new Error('board fixture is missing its in-progress ticket');
+    expect((await syncCall('/v1/sync/board', payload(board.shas.B, null, {
+      items: [{ ...item, id: 'LEGACY', since: '2026-12-10' }], ready: [],
+    }))).status).toBe(200);
+    expect(await withCore((core) => core.cutover.cutover('fixture', { repository: 'docs', confirm: true })))
+      .toMatchObject({ imported: ['docs:LEGACY'] });
+  } else {
+    expect((await new Git().add('ONE').add('TWO').post()).status).toBe(200);
+    if (mode !== 'shadow-report') await cutover(now);
+  }
   const secret = 'fixture-protected-secret';
   const first = hbBody('vm-a', { secret_hash: await sha256(secret), controller_binding: binding });
   const initial = await send('heartbeat', null, first, { [HOST_PROOF]: host, [CONTROLLER_PROOF]: proofs[0] });
@@ -66,14 +78,17 @@ async function snapshot(runner: number) {
       activities: data('SELECT * FROM activities ORDER BY id'),
       messages: data('SELECT * FROM messages ORDER BY id'),
       readings: data('SELECT * FROM instance_readings ORDER BY instance, source, kind'),
+      adoptions: data('SELECT * FROM adoptions ORDER BY ticket_id'),
+      deprecated: data('SELECT * FROM deprecated_fields ORDER BY field, actor, day'),
+      deprecatedEvents: data("SELECT * FROM events WHERE kind = 'deprecated-field' ORDER BY seq"),
     };
   });
 }
 
 it.each(mutations.flatMap((kind) => [1, 2].map((generation) => ({ kind, generation }))))(
   'S-BTN-480: serializes $kind on both sides of the switch from generation $generation', async ({ kind, generation }) => {
-    const f = await setup(kind === 'shadow-report');
-    const claim = kind === 'claim' || kind === 'shadow-report' ? 0 : await f.claim();
+    const f = await setup(kind === 'shadow-report' || kind === 'adopt' ? kind : 'normal');
+    const claim = kind === 'claim' || kind === 'shadow-report' || kind === 'adopt' ? 0 : await f.claim();
     const path = `claims/${claim}`;
     if (kind === 'conditions' || kind === 'receipt') {
       expect((await f.invoke(`${path}/advance`, { leg: 'implement', ...(kind === 'receipt' ? { operation_id } : {}) })).status).toBe(200);
@@ -85,11 +100,18 @@ it.each(mutations.flatMap((kind) => [1, 2].map((generation) => ({ kind, generati
     }
     let message: number | undefined;
     if (kind === 'messages') {
-      message = await withCore((c) => c.sql<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
-        VALUES ('release', '{}', 'owner', ?, ?, 'pending') RETURNING id`, f.runner_id, now)[0].id);
+      message = await withCore((core) => core.runners.sendMessage('fixture', {
+        kind: 'release', to_runner_id: f.runner_id, payload: { ticket_id: 'docs:ONE', reason: 'requested' },
+      }).id);
+    }
+    if (kind === 'readings') {
+      await withCore((core) => {
+        core.resources.addResource('fixture', { name: 'quota:fixture', scope: 'account', detail_schema: { type: 'object' } });
+        core.resources.addInstance('fixture', { name: instance, serves: ['quota:fixture'], repositories: ['docs'] });
+      });
     }
     const request = {
-      heartbeat: ['heartbeat', hbBody('vm-a')],
+      heartbeat: ['heartbeat', hbBody('vm-a', { uses: [instance], tier_ceilings: {} })],
       claim: ['claim', { request_id: requestId(), ticket_id: 'docs:ONE' }],
       advance: [`${path}/advance`, { leg: 'implement', operation_id }],
       conditions: [`${path}/conditions`, { type: 'interact', operation_id }],
@@ -98,16 +120,31 @@ it.each(mutations.flatMap((kind) => [1, 2].map((generation) => ({ kind, generati
       'invalid-prerequisite': [`${path}/end`, { end_reason: 'released:blocked', reached: 'filed', prerequisite: { kind: 'capability', ref: 'missing:cap' } }],
       activities: ['activities', { activities: [{ id: 'fixture', claim_id: claim, kind: 'other', started_at: now, source: 'skill' }] }],
       messages: [`messages/${message}/ack`, {}],
-      readings: ['readings', { readings: [{ instance: 'absent', available: false }] }],
-      adopt: ['adopt', {}],
+      readings: ['readings', { readings: [{ instance, available: false }] }],
+      adopt: ['adopt', { ticket_id: 'docs:LEGACY' }],
       'shadow-report': ['shadow-report', { transition: 'claim', ticket_id: 'docs:ONE', status: 'in-progress', nonce: 'abcdef', at: now }],
     }[kind] as [string, unknown];
     if (generation === 2) expect((await f.rotate(1)).status).toBe(200);
     const before = await f.invoke(...request, proofs[generation - 1]);
-    const expected = kind === 'invalid-prerequisite' ? 409 : kind === 'adopt' ? 400 : 200;
+    const expected = kind === 'invalid-prerequisite' ? 409 : 200;
     expect(before.status, JSON.stringify(await before.clone().json())).toBe(expected);
     const committed = await snapshot(f.runner_id);
-    await setClock(now + 1_000);
+    if (kind === 'heartbeat') {
+      expect(committed.deprecated).toMatchObject([
+        { field: 'heartbeat.tier_ceilings', seen_at: now }, { field: 'heartbeat.uses', seen_at: now },
+      ]);
+      expect(committed.deprecatedEvents).toHaveLength(2);
+    }
+    if (kind === 'readings') {
+      expect(await before.json()).toEqual({ ok: true, refused: [] });
+      expect(committed.readings).toMatchObject([{ instance, source: `runner:${f.runner_id}`, available: 0, observed_at: now }]);
+    }
+    if (kind === 'adopt') {
+      const { claim_id } = await before.json() as { claim_id: number };
+      expect(committed.adoptions).toEqual([{ ticket_id: 'docs:LEGACY', claim_id, runner_id: f.runner_id, requested_at: now }]);
+    }
+    // Cross the deprecation day boundary and let the reading rate limit elapse.
+    await setClock(now + 61_000);
 
     // Park at the asynchronous body read. For every non-heartbeat route, request
     // admission has already succeeded by the time the transfer commits.
