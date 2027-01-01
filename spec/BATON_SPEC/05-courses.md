@@ -696,6 +696,9 @@ tickets. See [the proposed call semantics](../proposals/conditions.md#sec-3).
     `released:cannot-finish:contract-input`, not a failed attempt: the ticket is held at once
     (`hold_reason: non-retryable:contract-input`) and raises `baton.contract`, whose `detail`
     names the input, the schema, and the producing leg and version.
+  - The [production delivery evidence contract](../delivery-evidence.md) defines course-side
+    meaning for its versioned evidence. It does not extend the runner's output envelope or
+    grant any new pointer reach.
 - **R-BTN-108 (one envelope, named schemas, one validator).** `status: partly B-521` Leg outputs and readings
   are one mechanism.
   - **Core owns the envelope.** A leg output is `{name, schema: "<id>@<version>", uri?,

@@ -1,0 +1,139 @@
+import { canonicalJson } from '../../core/policy';
+import { GIT_POINTER, HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, POINTER_DIGEST, POINTER_MAX_LENGTH, S3_POINTER } from '../../shared/contractPointerShapes.mjs';
+import { validate, VALUE_MAX_BYTES } from '../../shared/schema.mjs';
+import { observationKinds, type DeliveryPlan, type EvidencePolicy, type EvidenceRead, type ExposureObservation,
+  type Observation, type ObservationKind, type Rollout } from './contract';
+import { changeKey, deliveryDigest, pinDeliveryPlan, revisionKey, unique, type PinnedDeliveryPlan } from './plan';
+import { deliverySchema, validHealthValue } from './schemas';
+
+interface ObservationContext {
+  pin: PinnedDeliveryPlan;
+  policy: EvidencePolicy;
+  now: number;
+  /** Required for traffic evidence; taken from the independently resolved deployment receipt. */
+  rollout?: Rollout;
+}
+export interface AcceptedObservation {
+  observation: Observation;
+  writer: string;
+  pointer: EvidenceRead['pointer'];
+}
+export type ObservationReads = Partial<Record<ObservationKind, readonly EvidenceRead[]>>;
+
+const sameRollout = (a: Rollout, b: Rollout): boolean => canonicalJson(a) === canonicalJson(b);
+const invalid = (reason: string): never => { throw new Error(`delivery evidence: ${reason}`); };
+function parseJson(text: string): unknown {
+  try { return JSON.parse(text); } catch { return invalid('invalid JSON'); }
+}
+function decodeBody(body: Uint8Array): string {
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body); } catch { return invalid('invalid UTF-8'); }
+}
+
+function readObservation(read: EvidenceRead, kind: ObservationKind, plan: DeliveryPlan, context: ObservationContext): AcceptedObservation {
+  const { source, writer, pointer: { uri, digest }, body } = read;
+  const admitted = context.policy.inputs[kind];
+  if (source !== plan.inputs[kind].source || source !== admitted.source || !admitted.writers.includes(writer)
+      || plan.inputs[kind].maxAgeMs > admitted.maxAgeMs) invalid('source or writer not admitted');
+  if (uri.length > POINTER_MAX_LENGTH || !POINTER_DIGEST.test(digest) ||
+      !(GIT_POINTER.test(uri) || S3_POINTER.test(uri) || (uri.length <= HTTPS_POINTER_MAX_LENGTH && HTTPS_POINTER.test(uri)))) invalid('invalid pointer');
+  if (body.byteLength > VALUE_MAX_BYTES) invalid('observation body exceeds limit');
+  const text = decodeBody(body);
+  if (deliveryDigest(text) !== digest) invalid('integrity mismatch');
+  const raw = parseJson(text);
+  const faults = validate(raw, `delivery:${kind}@1`, deliverySchema);
+  if (faults.length) invalid(`invalid ${kind} observation at ${faults[0].path || '/'}`);
+  const observation = raw as Observation;
+  const { now } = context;
+  const fresh = (at: number) => at >= plan.startedAt && at <= now && now - at <= plan.inputs[kind].maxAgeMs;
+  if (observation.planDigest !== context.pin.digest) invalid('observation belongs to another attempt');
+  if (!fresh(observation.observedAt)) invalid('observation is stale or outside the attempt clock');
+
+  if (observation.kind === 'forge') {
+    if (!plan.requiredChanges.some(({ id, repository }) => id === observation.requirement && repository === observation.change.repository)) {
+      invalid('unrequested forge change');
+    }
+  } else if (observation.kind === 'release') {
+    if (!unique(observation.revisions.map(revisionKey))) invalid('ambiguous release membership');
+  } else {
+    if (!context.rollout || !sameRollout(context.rollout, observation.rollout) || observation.environment !== plan.environment
+        || !plan.audience.includes(observation.cohort)) invalid('sample belongs to another rollout or audience');
+    const { from, to } = observation.window;
+    if (from < plan.startedAt || from >= to || to > observation.observedAt || !fresh(to)) invalid('invalid or stale sample window');
+    if (observation.kind === 'exposure') {
+      const { replacement, rollout, state, eligibleRequests, servedRequests } = observation;
+      if (servedRequests > eligibleRequests || (state === 'superseded') !== (replacement !== null)
+          || (replacement && replacement.id === rollout.id && replacement.generation <= rollout.generation)) invalid('inconsistent exposure');
+    } else if (observation.kind === 'functional') {
+      if (observation.check !== plan.functional.id || observation.passed > observation.runs) invalid('inconsistent functional sample');
+    } else {
+      const check = plan.health.find((item) => item.id === observation.check);
+      if (!check || check.unit !== observation.unit || !validHealthValue(observation.value, observation.unit)) invalid('inconsistent health sample or unit');
+    }
+  }
+  return { observation, writer, pointer: { uri, digest } };
+}
+
+function checkConflicts(records: AcceptedObservation[]): void {
+  const changes = new Map<string, string>();
+  const manifests = new Map<string, string>();
+  const streams = new Map<string, (ExposureObservation | Extract<Observation, { check: string }>)[]>();
+  for (const { observation: item } of records) {
+    if (item.kind === 'forge') {
+      const key = changeKey({ repository: item.change.repository, id: item.requirement });
+      if (changes.has(key) && changes.get(key) !== item.change.revision) invalid('conflicting forge revisions');
+      changes.set(key, item.change.revision);
+    } else if (item.kind === 'release') {
+      const key = canonicalJson(item.artifact);
+      const revisions = canonicalJson(item.revisions.map(revisionKey).sort());
+      if (manifests.has(key) && manifests.get(key) !== revisions) invalid('conflicting release membership');
+      manifests.set(key, revisions);
+    } else if ('window' in item) {
+      const key = canonicalJson([item.kind, item.cohort, 'check' in item ? item.check : null]);
+      const stream = streams.get(key) ?? [];
+      stream.push(item);
+      streams.set(key, stream);
+    }
+  }
+  const exposure = new Map<string, ExposureObservation[]>();
+  for (const stream of streams.values()) {
+    stream.sort((a, b) => a.window.from - b.window.from);
+    for (let i = 1; i < stream.length; i++) {
+      const previous = stream[i - 1];
+      if (previous.window.to > stream[i].window.from || (previous.kind === 'exposure' && previous.state !== 'active')) {
+        invalid('overlapping samples or observations after a terminal exposure');
+      }
+    }
+    const first = stream[0];
+    if (first.kind === 'exposure') exposure.set(first.cohort, stream as ExposureObservation[]);
+  }
+  for (const { observation: item } of records) {
+    if (item.kind !== 'functional' && item.kind !== 'health') continue;
+    if (!exposure.get(item.cohort)?.some((sample) => sample.servedRequests > 0 && sample.window.from <= item.window.from
+        && sample.window.to >= item.window.to)) invalid('sample lacks matching exposure coverage');
+  }
+}
+
+/** An empty, partial or terminal set can be sound evidence. Acceptance is not delivery success. */
+export function validateDeliveryObservations(reads: ObservationReads, context: ObservationContext): AcceptedObservation[] {
+  const raw = parseJson(context.pin.canonical);
+  if (pinDeliveryPlan(raw, context.policy, context.pin.digest).canonical !== context.pin.canonical) invalid('noncanonical plan pin');
+  const plan = raw as DeliveryPlan;
+  if (!Number.isSafeInteger(context.now) || context.now < plan.startedAt || context.now > plan.deadline) invalid('outside the attempt clock');
+  if (context.rollout && validate(context.rollout, 'delivery:rollout@1', deliverySchema).length) invalid('invalid rollout subject');
+  const seen = new Map<string, AcceptedObservation>();
+  for (const kind of observationKinds) {
+    const items = reads[kind] ?? [];
+    if (items.length > 64) invalid('too many observations');
+    for (const read of items) {
+      const record = readObservation(read, kind, plan, context);
+      const key = `${kind}/${record.observation.id}`;
+      const previous = seen.get(key);
+      if (previous && (previous.pointer.digest !== record.pointer.digest || previous.writer !== record.writer
+          || previous.pointer.uri !== record.pointer.uri)) invalid('conflicting observation id');
+      if (!previous) seen.set(key, record);
+    }
+  }
+  const accepted = [...seen.values()];
+  checkConflicts(accepted);
+  return accepted;
+}
