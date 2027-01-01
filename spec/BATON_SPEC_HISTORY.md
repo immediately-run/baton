@@ -18,6 +18,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2027-01-01 — Share a leg pool across hosts and verify a just-pushed merge.**
+  Rules changed: R-BTN-79, R-BTN-131.
+  R-BTN-79 adds an optional host limit inside the overall leg limit. R-BTN-131
+  permits bounded reads for an unchanged open PR after the stub pushes the tested
+  merge. S-BTN-459 and S-BTN-231 cover the limits and the delivery checks.
+
 - **2026-12-31 — Keep final checks available when admission pauses.**
   Rules changed: R-BTN-79, R-BTN-131, R-BTN-134. A shared check can identify
   outcomes that return only to their source. Arenas configure scheduling on

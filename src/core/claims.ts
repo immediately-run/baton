@@ -139,6 +139,7 @@ const workKey = (h: Holder, runner: { credential_id: string } | null): string =>
 
 interface RunnerFacts {
   id: number;
+  hostname: string;
   kind: string;
   incarnation: number;
   lease_timeout_ms: number;
@@ -517,7 +518,7 @@ export class Claims {
 
   private runner(id: number): RunnerFacts {
     const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants' | 'protocol'> & { created_by: string | null; protocol_json: string | null }>(
-      `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency, w.protocol_json,
+      `SELECT w.id, w.hostname, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency, w.protocol_json,
               (SELECT COUNT(*) FROM claims k WHERE k.runner_id = w.id AND k.status = 'active') AS held,
               (SELECT COUNT(*) FROM runners s JOIN claims k ON k.runner_id = s.id
                WHERE s.credential_id = w.credential_id AND k.status = 'active') AS keyHeld, c.created_by
@@ -777,7 +778,7 @@ export class Claims {
       // R-BTN-178: rule 11's fact — the seats claims other than the asking one hold (a claim's
       // own seat never counts against it, so an advance excludes the advancing claim here).
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
-      get flow() { return opts.authorized ? undefined : core.c.flow.check(item, leg, opts.except, opts.from, core.cache?.flow); },
+      get flow() { return opts.authorized ? undefined : core.c.flow.check(item, leg, opts.except, opts.from, core.cache?.flow, w?.hostname); },
       missingCapabilities: opts.missingCapabilities,
     };
     // R-BTN-372: a session claim asks as itself — its own rule 4 set and rule `sessions`.
@@ -1508,7 +1509,7 @@ export class Claims {
           .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
       },
       get seats() { return core.seatFacts(item, leg, null); },
-      get flow() { return core.c.flow.check(item, leg, undefined, undefined, core.cache?.flow); },
+      get flow() { return core.c.flow.check(item, leg, undefined, undefined, core.cache?.flow, w.hostname); },
     });
     if (!verdict.ok) return verdict.code;
     if (!q.expedite && !q.candidate?.expedite && this.isIntakeClosed(item, q.station, q.leg, q.at_start ? [] : undefined)) return 'intake';

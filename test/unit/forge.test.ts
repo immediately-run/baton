@@ -13,8 +13,29 @@ import { forgeApi, hostOf, NAMED_FORGES, openRequestPr, protectedRefusal, reques
 import { forgeClient, forgeReader } from '../../src/defaults/forges';
 import { FORGE_SHAPES } from '../../src/core/forges';
 import { ticketRepositories } from '../../src/defaults/pr-verify';
+import { landingOrigin } from '../../src/defaults/pr-merge-candidate';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { gateOfBranch, readHomePrCommits, verifiedMarkers } from '../../src/defaults/pr-markers';
+
+it('S-BTN-439: refuses a literal URL that pushInsteadOf would redirect despite an explicit pushurl', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'baton-landing-'));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  try {
+    git('init', '-q');
+    const url = 'https://code.example/project.git';
+    git('remote', 'add', 'origin', url);
+    git('remote', 'set-url', '--push', 'origin', url);
+    expect(landingOrigin(cwd)).toBe(url);
+    git('config', 'url.https://other.example/.pushInsteadOf', 'https://code.example/');
+    expect(git('remote', 'get-url', '--push', 'origin')).toBe(url);
+    expect(() => landingOrigin(cwd, url)).toThrow('interpreted again');
+    const empty = join(cwd, 'empty');
+    writeFileSync(empty, '');
+    vi.stubEnv('GIT_CONFIG', empty);
+    try { expect(() => landingOrigin(cwd, url)).toThrow('interpreted again'); }
+    finally { vi.unstubAllEnvs(); }
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
 
 describe('S-BTN-386: host-routed REST', () => {
   const repo = { forge: 'github', path: 'o/r', webBase: 'https://github.com/o/r' } as const;
