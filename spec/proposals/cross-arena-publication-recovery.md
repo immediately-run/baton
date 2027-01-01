@@ -66,12 +66,13 @@ has been added by B-704.
 
 ## Disposable replay
 
-`test/integration/S-BTN-241.dependency-preflight.test.ts` models the publication sequence
-using separate, complete fixture snapshots, not partial posts at the merged head. A and B
-start at `...01`, with an unrelated ticket already on each board. Both unsplit posts refuse
-in either order. The staged replay accepts A1 at A `...02`; a stale base and a late post using
-a released observation leave both boards unchanged. A retry accepts B1 at B `...02`, and
-the full A batch accepts at A `...03`. An unrelated claim succeeds and A2 remains blocked
-because published B1 is not done. This verifies publication order and existing gates; the
-proposed wire protocol, retained-row version proof and recovery-specific gates still need
-their own integration tests before rollout to a live arena.
+`test/integration/S-BTN-241.dependency-preflight.test.ts` holds the merged candidates fixed
+at A `...14` and B `...15`. Both boards start at `...01` with an unrelated ticket. Both full
+posts initially refuse. A test-only fixture write models admitting A1, without moving A's
+accepted head or posting a partial snapshot to the server. During interruption, A2 remains
+withheld and a real claim of the unrelated A ticket succeeds. A stale base and a late post
+using a released observation leave both boards unchanged. With a fresh observation, the
+unchanged B snapshot accepts at `...15`, and then the unchanged A snapshot at `...14`. A2
+is now published but remains blocked because B1 is not done. This exercises the production
+claims and full-post checks; the proposed wire protocol, retained-row version proof and
+recovery-specific gates still need their own tests before rollout to a live arena.

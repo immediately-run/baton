@@ -1,0 +1,13 @@
+---
+title: B-704 review round 1
+description: Findings and fixes for cross-arena dependency preflight and recovery.
+---
+
+Reviewed `e687d0652c32a42e37e508ff0be3311d952b3639`.
+[Forge review](https://github.com/immediately-run/baton/pull/1154#pullrequestreview-6582936202).
+Verdict: changes requested.
+
+- [Completed whole-ticket waits](https://github.com/immediately-run/baton/pull/1154#discussion_r5116217227): retain foreign whole-ticket `done` predicates for acceptance, even after the read reports completion. Test that a visibility change refuses the post without mutating the board.
+- [Intermediate cycles](https://github.com/immediately-run/baton/pull/1154#discussion_r5116217229): check stages against retained edges. Test that both unsplit posting orders refuse even though the final overlay is acyclic.
+- [Mixed additions and edits](https://github.com/immediately-run/baton/pull/1154#discussion_r5116217233): verify split stages for both additions and edits. Replay the order for two new targets and an edited dependent.
+- [Interrupted recovery](https://github.com/immediately-run/baton/pull/1154#discussion_r5116217235): model additive admission with a test-only fixture and fixed candidate heads. Test an unrelated claim and a withheld dependent during interruption, then finish the unchanged snapshots through the existing full-post route.

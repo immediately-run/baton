@@ -620,7 +620,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   station, url}`: the doneness station functions gate a leg on (R-BTN-120), and `url`, the
   target file's link built from its registration, null for a closed target or a `git`
   config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
-  the sync fails whole before it posts.
+  the sync fails whole before it posts. A foreign Markdown `waits_for` reference is included in
+  the post even when the read reports it done, so acceptance can recheck it. A done target
+  satisfies the posted predicate (R-BTN-120).
 - **Check a filing before landing (S-BTN-241).** `baton tickets dependency-check FILE [-i KEY]
   [--url URL]` sends `POST /v1/tickets/dependency-check` with a JSON manifest
   `{arenas: [{repository, sha, base, tickets: [{id, depends_on?, waits_for?}]}]}`. The key must
@@ -641,10 +643,15 @@ The fingerprint stores no ticket content and is an optimization, never authority
   - The graph includes both Markdown wait forms. This flags a whole-ticket wait cycle before
     filing; it does not change how R-BTN-120 handles cycles in accepted `depends_at` entries.
     Limits are 32 arenas, 500 proposed tickets, 2,000 submitted references, and a reachable
-    graph of at most 2,000 visited IDs and 10,000 edges. An unreadable or truncated graph
-    cannot produce a clean result or a filing order. For an additions-only split without other
-    blockers, `filing_order` lists prerequisite-first groups of qualified IDs. Wait for each
-    group's board posts to be accepted before filing the next; publication is not completion.
+    graph of at most 2,000 visited IDs and 10,000 edges, counting both retained and proposed
+    edges. An unreadable or truncated graph cannot produce a clean result or a filing order.
+    An acyclic final graph is not enough: the bounded check verifies each stage against the
+    graph that would still be accepted at that stage. `split-required` means there are proposed
+    targets to publish first or no verified order for posting the unsplit batches. When the
+    check finds an order, `filing_order` lists stages of qualified IDs (new tickets or edits,
+    one arena per stage) for a split or a multi-arena sequence. A null order with
+    `split-required` means the check did not establish a safe sequence. Wait for each stage's
+    board post to be accepted before filing the next; publication is not completion.
   - Exit 0 means the supplied dependency check is clear, 1 means fix or split the filing or
     refresh a stale base, and 2 means the check is unavailable, including `--offline`, missing
     key or unsupported server. The check reserves no observation and grants no authority.

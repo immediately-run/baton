@@ -1,6 +1,6 @@
 // S-BTN-241 / B-704: disposable boards, exercised on both hosts.
 import { beforeEach, expect, it } from 'vitest';
-import { cutover, Git, keyCall, observe, rows, setAdminKeys, setClock, syncCall, syncToken } from '../helpers';
+import { cutover, Git, keyCall, observe, rows, seedTicketRow, setAdminKeys, setClock, syncCall, syncToken } from '../helpers';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
@@ -85,6 +85,37 @@ it('reports a real cycle through an accepted board and refuses the write without
   expect(await state()).toEqual(before);
 });
 
+it.each([false, true])('does not clear acyclic edits that cannot post in either order (reverse=%s)', async (reverse) => {
+  expect(await a.add('A-1').add('A-2').post()).toMatchObject({ status: 200 });
+  expect(await b.add('B-1', { repos: batonRepos }).add('B-2', { repos: batonRepos, ...startWait('docs:A-2') }).post()).toMatchObject({ status: 200 });
+  expect(await a.add('A-1', startWait('baton:B-1')).post()).toMatchObject({ status: 200 });
+  const plan = { arenas: [
+    proposed('docs', a.head, [{ id: 'A-1' }, { id: 'A-2', depends_on: ['baton:B-2'] }]),
+    proposed('baton', b.head, [{ id: 'B-1', depends_on: ['docs:A-1'] }, { id: 'B-2' }]),
+  ] };
+  const before = await state();
+  expect(await keyCall(owner, preflight, plan)).toMatchObject({ status: 200, json: {
+    status: 'split-required', cycle: null, references: [],
+    filing_order: [['baton:B-2'], ['docs:A-1', 'docs:A-2'], ['baton:B-1']],
+  } });
+  a.add('A-1').add('A-2', startWait('baton:B-2'));
+  b.add('B-1', { repos: batonRepos, ...startWait('docs:A-1') }).add('B-2', { repos: batonRepos });
+  for (const board of reverse ? [b, a] : [a, b]) {
+    expect(await board.post()).toMatchObject({ status: 400, message: expect.stringContaining('dependency cycle across repositories') });
+    expect(await state()).toEqual(before);
+  }
+});
+
+it('verifies a split with new targets and an edit to a published dependent', async () => {
+  expect(await a.add('A-2').post()).toMatchObject({ status: 200 });
+  expect(await keyCall(owner, preflight, batch())).toMatchObject({ status: 200, json: {
+    status: 'split-required', filing_order: [['docs:A-1'], ['baton:B-1'], ['docs:A-2']],
+  } });
+  expect(await a.add('A-1').post()).toMatchObject({ status: 200 });
+  expect(await b.add('B-1', { repos: batonRepos, ...startWait('docs:A-1') }).post()).toMatchObject({ status: 200 });
+  expect(await a.add('A-2', wholeWait('baton:B-1')).post()).toMatchObject({ status: 200 });
+});
+
 it('reports missing and withdrawn references, and does not probe presence after visibility changes', async () => {
   b.add('WITHDRAWN', { repos: batonRepos }).add('DONE', { repos: batonRepos });
   expect(await b.post()).toMatchObject({ status: 200 });
@@ -113,32 +144,60 @@ it('reports missing and withdrawn references, and does not probe presence after 
   expect(await state()).toEqual(before);
 });
 
-it('replays complete split fixture snapshots, interrupted after the first head, without releasing a real wait', async () => {
-  const old = batch();
-  // Model the recovery sequence with separately publishable fixture heads, never a partial post
-  // at the merged head. A-2 remains on the refused fixture until B-1 is published.
-  expect(await a.add('A-1').post()).toMatchObject({ status: 200 });
-  expect(a.head).toBe(sha(2));
-  expect(await keyCall(owner, preflight, old)).toMatchObject({ status: 200, json: { status: 'stale-head', stale: ['docs'] } });
+it('rechecks visibility at acceptance even after the dependency read reported a whole-ticket target done', async () => {
+  expect(await b.add('DONE', { repos: batonRepos }).post()).toMatchObject({ status: 200 });
+  expect(await b.close('DONE', 'done').post()).toMatchObject({ status: 200 });
+  const read = await syncCall('/v1/sync/dependencies', { ids: ['baton:DONE'] });
+  expect(read.status).toBe(200);
+  expect(await read.json()).toMatchObject({ dependencies: [{ ticket: 'baton:DONE', done: true }] });
+  const docsOwner = await makeKey('ssh-ed25519', 'docs-only');
+  expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).toMatchObject({ status: 200 });
   const before = await state();
-  const stale = await syncCall('/v1/sync/board', a.body(sha(99), sha(1)));
-  expect(stale.status).toBe(409);
+  expect(await a.add('A-2', wholeWait('baton:DONE')).post()).toMatchObject({ status: 400, message: expect.stringContaining('less visible') });
   expect(await state()).toEqual(before);
+});
+
+it('models additive recovery at unchanged merged heads across an interruption', async () => {
+  a.add('A-1').add('A-2', wholeWait('baton:B-1'));
+  b.add('B-1', { repos: batonRepos, ...startWait('docs:A-1') });
+  const plan = batch();
+  plan.arenas[0].sha = sha(20);
+  plan.arenas[1].sha = sha(21);
+  const mergedA = a.body(sha(20), a.head);
+  const mergedB = b.body(sha(21), b.head);
+  const postA = (extra = {}) => syncCall('/v1/sync/board', { ...mergedA, ...extra });
+  const postB = (extra = {}) => syncCall('/v1/sync/board', { ...mergedB, ...extra }, token);
+  expect((await postA()).status).toBe(400);
+  expect((await postB()).status).toBe(400);
+  await cutover(now);
+  const runner = await grantedRunner(owner, 'docs', 'recovery-fixture', []);
+  expect(await keyCall(owner, '/v1/owner/baton/grants', { public_key: runner.key.publicKey, hostname: runner.hostname })).toMatchObject({ status: 200 });
+  expect(await runner.beat({ concurrency: 2 })).toMatchObject({ status: 200 });
+
+  // Model just the additive commit of the proposed protocol, using a fixture-only write.
+  // A-1 is independently admissible; A-2 is withheld without mutating either merged body.
+  await seedTicketRow({ id: 'docs:A-1', repository_id: 'docs', local_id: 'A-1', path: 'tickets/A-1.mdx', title: 'A-1',
+    status: 'live', node: 'blocked', queue: 'autonomous', tags: '[]', requires_clause: 'absent', depends_on: '[]', blocked_by: '[]',
+    repos: '[]', snapshot_sha: mergedA.sha, row_hash: 'recovery-fixture' });
+  expect(await rows('SELECT id FROM tickets ORDER BY id')).toEqual([{ id: 'baton:OLD-B' }, { id: 'docs:A-1' }, { id: 'docs:OLD-A' }]);
+  const claim = (id: string, attempt: string) => runner.call('/v1/runner/claim', { request_id: `recovery-${id}-${attempt}`, ticket_id: `docs:${id}` });
+  expect((await claim('A-2', 'interrupted')).status).not.toBe(200);
+  expect(await claim('OLD-A', 'interrupted')).toMatchObject({ status: 200 });
+  const before = await state();
+  expect(before.heads).toEqual([{ repository_id: 'baton', sha: sha(1) }, { repository_id: 'docs', sha: sha(1) }]);
+  expect((await postA({ parent_sha: sha(0) })).status).toBe(409);
   const interrupted = await observe(token);
   expect(interrupted.status).toBe(200);
   expect((await syncCall('/v1/sync/observation', { release: interrupted.json.observation }, token)).status).toBe(200);
-  const late = await syncCall('/v1/sync/board', b.body(sha(99), b.head, { observation: interrupted.json.observation }), token);
-  expect(late.status).toBe(409);
+  expect((await postB({ observation: interrupted.json.observation })).status).toBe(409);
   expect(await state()).toEqual(before);
-  expect(await b.add('B-1', { repos: batonRepos, ...startWait('docs:A-1') }).post()).toMatchObject({ status: 200 });
-  expect(await a.add('A-2', wholeWait('baton:B-1')).post()).toMatchObject({ status: 200 });
-  expect((await state()).heads).toEqual([{ repository_id: 'baton', sha: sha(2) }, { repository_id: 'docs', sha: sha(3) }]);
-  await cutover(now);
-  const runner = await grantedRunner(owner, 'docs', 'split-fixture', []);
-  expect(await keyCall(owner, '/v1/owner/baton/grants', { public_key: runner.key.publicKey, hostname: runner.hostname })).toMatchObject({ status: 200 });
-  const claim = (id: string) => runner.call('/v1/runner/claim', { request_id: `split-${id}`, ticket_id: `docs:${id}` });
-  expect(await claim('A-2')).toMatchObject({ json: { code: 'blocked' } });
-  expect(await claim('OLD-A')).toMatchObject({ status: 200 });
+  const retry = await observe(token);
+  expect(retry.status).toBe(200);
+  expect((await postB({ observation: retry.json.observation })).status).toBe(200);
+  expect(await keyCall(owner, preflight, plan)).toMatchObject({ status: 200, json: { status: 'stale-head', stale: ['baton'] } });
+  expect((await postA()).status).toBe(200);
+  expect((await state()).heads).toEqual([{ repository_id: 'baton', sha: mergedB.sha }, { repository_id: 'docs', sha: mergedA.sha }]);
+  expect(await claim('A-2', 'final')).toMatchObject({ json: { code: 'blocked' } });
   const next = await runner.call('/v1/runner/recommendations');
   expect(next.json.recommendations.map((r: { ticket_id: string }) => r.ticket_id)).not.toContain('docs:A-2');
 });

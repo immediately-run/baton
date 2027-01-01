@@ -5195,6 +5195,20 @@ describe('readBoard resolves qualified dependencies against their boards (B-113)
     expect(none.stations()['T-1'].next).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
   }, 30_000);
 
+  it('S-BTN-241: a completed foreign whole-ticket wait still reaches board acceptance', async () => {
+    dir = await scaffold();
+    writeFileSync(join(dir, 'tickets', 'one.mdx'), '---\nid: T-1\ntitle: One\nwaits_for: [baton:T-9]\n---\n');
+    commitAll(dir);
+    const done = answering(true);
+    const facts = join(dir, 'facts.json');
+    writeFileSync(facts, '[]');
+    const args = parseSyncArgs(['--root', dir, '--url', 'https://baton.test', '--facts', facts, '--token', 't1'], {});
+    expect(await syncMain({ ...args, transport: done.transport, log: () => {} })).toBe(0);
+    expect(done.asked).toEqual([['baton:T-9']]);
+    expect(done.tickets()).toMatchObject([{ id: 'T-1', depends_on: [], depends_at: [{ ticket: 'baton:T-9', done: true }] }]);
+    expect(done.stations()['T-1'].next).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
+  }, 30_000);
+
   it('a self-qualified dependency — the checkout\'s own id, `.git` and all — reads as its local id, never asked of the read (round 1)', async () => {
     // Round 1's case: the map named the own repository with a `.git` suffix (or not at all), so
     // `docs:T-9` posted by docs was sent to the read — which refused it as another

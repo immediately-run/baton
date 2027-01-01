@@ -262,6 +262,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const foreign = qualified.filter((d) => ownRepoId == null || !d.startsWith(`${ownRepoId}:`));
+  const foreignIds = new Set(foreign);
   if (foreign.length) {
     if (!resolveDeps) throw new Error(`tickets name cross-repository dependencies (${foreign.join(', ')}) that this run cannot resolve — the sync's dependencies read was not given (B-113)`);
     for (const d of await resolveDeps(foreign)) if (d.done) doneIds.add(d.ticket);
@@ -475,7 +476,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       if (!startLeg && !t.depends_at) continue;
       t.depends_at = [
         ...(startLeg ? [...new Set(t.depends_on)].filter((id) => !doneIds.has(id)).map((ticket) => ({ ticket, done: true as const, leg: startLeg })) : []),
-        ...(t.depends_at ?? []).filter((d) => settings.batonClosure || !doneIds.has(d.ticket)),
+        // The post must recheck foreign whole-ticket waits even if the earlier read
+        // saw them done. A retained done predicate is satisfied, not an open gate.
+        ...(t.depends_at ?? []).filter((d) => settings.batonClosure || !doneIds.has(d.ticket)
+          || ('done' in d && !d.leg && foreignIds.has(d.ticket))),
       ];
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
