@@ -1405,3 +1405,22 @@ arrived at 19:07, occupancy reached nine. At 19:11 the board reported
 The [first draft gate](https://github.com/immediately-run/hq/pull/546)
 had spent 79 minutes testing a base that moved. I kept the full gate
 and measured the oldest ready test separately from station occupancy.
+
+## 2027-01-01 — A merge can land before the leg reports an open PR
+
+**Compare the delivered tree with the recorded gate before considering
+a retry.** GitHub dates [B-732's merge](https://github.com/immediately-run/baton/pull/1122)
+to 22:51:06 UTC. Bering reported the PR open at 22:51:19. I checked the
+parents of [the deployed commit](https://github.com/immediately-run/baton/commit/17147b47df3dee3413a103bfff6af76b09b50ba3)
+and found the tested base and green marker. Its tree matched the record.
+[Sync](https://github.com/immediately-run/baton/actions/runs/53060287342)
+confirmed that commit while the new merge hold remained. The verified
+delivery and the missing course completion need separate reporting.
+
+## 2027-01-01 — A choice to wait can queue a fix immediately
+
+**Check the queue after recording an owner decision that depends on a
+release.** [R3-1417](https://github.com/immediately-run/hq/pull/552)
+received `fix-1` to wait for the shared splitter. The next sync offered
+`fix` because the PR was open. I held the unclaimed ticket and proposed
+an explicit prerequisite for the missing version and import path.
