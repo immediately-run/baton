@@ -1,0 +1,11 @@
+---
+title: "PR #1167: per-host test limits, round 1"
+description: "The updated sync CLI already retries a busy observation."
+---
+
+Independent [Sol review](https://github.com/immediately-run/baton/pull/1167#issuecomment-8283585223)
+of `3fdd58d688cc24c05db3a661419b66e24bb0d378`. **Verdict: approve.**
+
+The workflow comment described an older CLI. I checked the pinned source
+and corrected the comment: the CLI retries once by default and exits
+nonzero if the observation is still busy. The workflow steps are unchanged.
