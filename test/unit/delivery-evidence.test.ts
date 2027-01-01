@@ -4,7 +4,7 @@ import { observationKinds, type EvidenceReader } from '../../src/defaults/delive
 import { validateDeliveryObservations } from '../../src/defaults/delivery/observations';
 import { pinDeliveryPlan } from '../../src/defaults/delivery/plan';
 import { deliverySchema, deliverySchemas } from '../../src/defaults/delivery/schemas';
-import { deliveryFixture, evidenceRead } from '../fixtures/courses/delivery';
+import { deliveryFixture, evidenceRead } from '../fixtures/delivery';
 
 describe('S-BTN-497 production delivery evidence', () => {
   it('executes all schema fixtures through a disposable reader for a shared release and two cohorts', async () => {

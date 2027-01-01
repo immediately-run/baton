@@ -1,5 +1,5 @@
-import { observationKinds, type DeliveryPlan, type EvidencePolicy, type EvidenceRead, type Observation, type ObservationKind } from '../../../src/defaults/delivery/contract';
-import { deliveryDigest, pinDeliveryPlan } from '../../../src/defaults/delivery/plan';
+import { observationKinds, type DeliveryPlan, type EvidencePolicy, type EvidenceRead, type Observation, type ObservationKind } from '../../src/defaults/delivery/contract';
+import { deliveryDigest, pinDeliveryPlan } from '../../src/defaults/delivery/plan';
 
 export function evidenceRead(observation: Observation): EvidenceRead {
   const text = JSON.stringify(observation);
