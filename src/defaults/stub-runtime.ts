@@ -829,6 +829,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       return `${reason}${log}\n${detail}`;
     };
     const answerRule = ask && `print ${ask.values.join(' or ')} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ''}`;
+    const proposalReport = (out: string): { follow_up?: string } => {
+      if (course !== 'create-pr' || !(fix || leg === 'implement' || leg === 'merge')) return {};
+      const prefix = 'follow-up proposed: ';
+      const marker = out.trimEnd().split(/\r?\n/).reverse().find(line => line.startsWith(prefix));
+      const url = followUpComment(marker?.slice(prefix.length));
+      return url ? { follow_up: url } : {};
+    };
     type Received = { text: string; stderr: string; conclusion: Conclusion | null };
     const runOnce = (extra: Record<string, string>) => new Promise<Received>((resolve, reject) => {
       const echo = process.env.BATON_VERBOSE === '1';
@@ -972,7 +979,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (code === 0) { resolve({ text: so, stderr: stderr(), conclusion: null }); return; }
         const reason = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig);
         const message = failureMessage(reason, so, stderr());
-        reject(code === 126 || code === 127 ? new LegError('error.spec', message) : code != null ? new AgentExitError(message) : new Error(message));
+        const failure = code === 126 || code === 127 ? new LegError('error.spec', message) : code != null ? new AgentExitError(message) : new Error(message);
+        reject(Object.assign(failure, proposalReport(so)));
       });
     });
     // B-433: a run of several blind passes starts the agent once per pass, at once, each with its
@@ -1006,20 +1014,25 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     try {
       received = passCount > 1 ? await runPasses() : await runOnce(scope);
     } catch (e) {
+      const preserveFailure = async () => {
+        const failure = await preserve(e);
+        // Implement recovery can replace the error; the proposal is independent of that result.
+        if (e instanceof Error && 'follow_up' in e && failure instanceof Error) {
+          Object.assign(failure, { follow_up: e.follow_up });
+        }
+        return failure;
+      };
       if (verify === 'pr' && e instanceof AgentExitError && !ctx.abortSignal?.aborted) {
         // If the forge cannot verify an open PR, Git can still recover the commit.
         // Neither result changes the failed agent exit into an arrival.
         try { await verifyOpen(); }
-        catch { throw await preserve(e); }
+        catch { throw await preserveFailure(); }
         throw e;
       }
-      throw await preserve(e);
+      throw await preserveFailure();
     }
     const { text: out, stderr, conclusion } = received;
-    const proposal = course === 'create-pr' && (fix || leg === 'implement' || leg === 'merge')
-      ? out.trimEnd().split(/\r?\n/).reverse().find(line => line.startsWith('follow-up proposed: ')) : undefined;
-    const followUp = followUpComment(proposal?.slice('follow-up proposed: '.length));
-    const followUpReport = followUp ? { follow_up: followUp } : {};
+    const followUpReport = proposalReport(out);
     // This is an interrupted fix, not a result subject to the no-push or closing-marker checks.
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : undefined;
     if (questionForOwner) throw new LegError('error.needs-person', questionForOwner);
@@ -1155,7 +1168,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const failure = await preserve(failed(e));
       // A posted proposal outlives failed verification. Carry it on the failure, without
       // manufacturing an arrival or treating the forge read as optional.
-      if (followUp && failure instanceof Error) Object.assign(failure, followUpReport);
+      if (failure instanceof Error) Object.assign(failure, followUpReport);
       throw failure;
     }
   } finally {

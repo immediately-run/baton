@@ -11,8 +11,9 @@ the ticket has one open `baton.follow-up-proposed` notice with only the comment 
 A person resolves the notice; neither Baton nor the leg files a ticket. With no open
 should-fix findings, the merge still lands and no proposal or notice appears.
 A failed forge read after landing does not report a successful merge, but the proposal still
-appears in Needs you. A refused advance that settles at the reached station also keeps the
-proposal. Equivalent forge host spelling is accepted; a PR outside the ticket's repository reach
-cannot raise a proposal notice.
+appears in Needs you. If the agent reports a proposal and then exits nonzero, the notice
+also appears without a successful end or a home merge. A refused advance that settles at the
+reached station also keeps the proposal. Equivalent forge host spelling is accepted; a PR
+outside the ticket's repository reach cannot raise a proposal notice.
 
 **Rules:** R-BTN-131, R-BTN-163

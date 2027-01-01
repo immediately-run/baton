@@ -2142,9 +2142,9 @@ describe('merge retries and verification against a fake forge', () => {
     await confirmEvidence(forge!.pr.head.sha);
   }
 
-  it.each(['open', 'absent', 'resolved', 'read-failed'])('S-BTN-508: lands with or without a follow-up proposal (%s)', async (mode) => {
+  it.each(['open', 'absent', 'resolved', 'read-failed', 'agent-failed'])('S-BTN-508: handles a follow-up proposal (%s)', async (mode) => {
     await approveAndGate();
-    const shouldFix = mode === 'open' || mode === 'read-failed';
+    const shouldFix = mode !== 'absent' && mode !== 'resolved';
     const finding = { id: 42, html_url: `${PR_URL}#discussion_r42`, body: 'Should-fix: A retry clears the pending item before the save finishes.' };
     forge!.routes[`/repos/${CODE_REPO}/pulls/7/comments`] = [
       { id: 41, body: 'Nit: Rename the pending item.' },
@@ -2155,18 +2155,24 @@ describe('merge retries and verification against a fake forge', () => {
     const stdout = join(dir, 'merge.stdout');
     vi.stubEnv('TEST_READ_FINDINGS', '1');
     vi.stubEnv('TEST_MERGE_STDOUT', stdout);
+    if (mode === 'agent-failed') vi.stubEnv('TEST_MERGE_EXIT_NONZERO', '1');
     const before = forge!.comments.length;
+    const main = gitText(remote, 'rev-parse', 'main');
     const files = gitText(remote, 'ls-tree', '-r', '--name-only', 'main', 'tickets');
     const { outcome, log } = await run('merge');
     if (mode === 'read-failed') {
       expect(outcome?.end_reason).not.toBe('done');
       expect(log.join('\n')).toContain('cannot verify T-1’s PRs merged');
+    } else if (mode === 'agent-failed') {
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+      expect(log.join('\n')).toContain('the agent exited with code 3');
+      expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
     } else {
       expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
     }
-    expect(forge!.pr.state).toBe('closed');
+    expect(forge!.pr.state).toBe(mode === 'agent-failed' ? 'open' : 'closed');
     forge!.merge.failReadAfterDelivery = false;
-    await sync();
+    if (mode !== 'agent-failed') await sync();
     const type = 'baton.follow-up-proposed';
     const notices = async () => {
       const res = await keyCall(owner, '/v1/repositories/home/needs-you', undefined, 'GET');

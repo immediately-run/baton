@@ -91,6 +91,10 @@ if (leg === 'implement') {
     const output = lines.join('\n');
     if (process.env.TEST_MERGE_STDOUT) writeFileSync(process.env.TEST_MERGE_STDOUT, output);
     console.log(output);
+    if (process.env.TEST_MERGE_EXIT_NONZERO) {
+      console.error('delivery uncertain');
+      process.exit(3);
+    }
     process.exit(0);
   }
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
