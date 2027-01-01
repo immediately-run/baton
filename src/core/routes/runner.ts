@@ -2,14 +2,17 @@ import type { ClaimAnswer } from '../../shared/runner-wire';
 import type { BatonCore } from '../baton';
 import { BatonError, CLIENT_HEADER, json, readJson } from '../http';
 import { clientVersionOf } from '../../shared/versions.mjs';
-import { CAPABILITY_NAME, checkClaim, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
+import { CAPABILITY_NAME, checkClaim, checkControllerEnrollment, checkControllerInstallation, checkControllerProof, checkControllerSwitch, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
 import { repositoryOf } from '../registry';
 import { requireFleetScope, runnerViewResponse } from '../runnerViews';
 import type { Courier } from '../notices';
 import { authenticated, verifySigned } from './principal';
-import { holderTicket, liveRepoParam, requireGrant, runnerSecret } from './kit';
+import { controllerProof, holderTicket, liveRepoParam, requireGrant, runnerSecret } from './kit';
 import { noteIdle, type IdleDetail } from '../idleReasons';
 import { requireRunnerKeyPolicy, runnerKeyAllowed } from '../runnerKeyPolicy';
+
+import { CONTROLLER_PROOF, HOST_PROOF } from '../controllerGenerations';
+import { sha256Hex } from '../runnerApi';
 
 type RunnerAuthCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'admin'>;
 type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config' | 'queueHealth'>;
@@ -59,17 +62,26 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
   const p = url.pathname;
   const m = req.method;
   const { cred, secret } = principal;
-  const tx = <T>(f: () => T): T => core.store.transaction(f);
   // The stats and conditions list (§14) are served by reads/repository.ts (B-192).
   if (p.startsWith('/v1/runner/')) {
     if (!cred) throw new BatonError('unauthenticated', 'no runner principal');
     // R-BTN-197: every runner call records its Baton-Client as the runner's own statement of
     // its version (§13.3), with the heartbeat and with the secret-authenticated calls alike.
     const client = clientVersionOf(req.headers.get(CLIENT_HEADER));
+    const proof = req.headers.has(CONTROLLER_PROOF) ? await controllerProof(req) : null;
+    const rawHost = checkControllerProof(req.headers.get(HOST_PROOF), HOST_PROOF);
+    if ((m === 'POST' || m === 'GET') && p === '/v1/runner/controller') {
+      const installation = checkControllerInstallation(url.searchParams.get('installation'));
+      const change = m === 'POST' ? checkControllerSwitch(await readJson(req)) : undefined;
+      return json(await core.runners.controllerState(cred, secret, installation, rawHost && await sha256Hex(rawHost), change));
+    }
     if (m === 'POST' && p === '/v1/runner/heartbeat') {
       const body = await readJson(req);
       // The hashing is async; the writes happen in one transaction after it (§3: atomic).
-      return json(await core.runners.heartbeat(cred, secret, body, client));
+      const installation = checkControllerEnrollment((body as { controller_binding?: unknown } | null)?.controller_binding);
+      if ((installation !== undefined) !== (rawHost !== null)) throw new BatonError('invalid-params', 'host proof is required only for enrollment');
+      const enrollment = installation && rawHost ? { installation, host: await sha256Hex(rawHost) } : undefined;
+      return json(await core.runners.heartbeat(cred, secret, body, client, { proof, enrollment }));
     }
     const view = p.slice('/v1/runner/'.length);
     if (m === 'GET' && view === 'doctor') {
@@ -92,7 +104,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
           : view === 'instances' ? core.claims.instanceView(scope, core.resources) : core.claims.launchCandidates(scope));
     }
     if (m === 'GET' && p === '/v1/runner/mode') {
-      await core.runners.authRunner(cred, secret, client);
+      await core.runners.authRunner(cred, secret, client, proof);
       // §11: `?repository=` — each repository cuts over on its own (R-BTN-28). R-BTN-47
       // (B-173): a retired one is as one never registered.
       const { id: repo } = liveRepoParam(core.registry, url.searchParams.get('repository'), () => ['invalid-params', 'repository: must be a registered repository id']);
@@ -108,7 +120,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const branch = (url.searchParams.get('branch') ?? '').replace(/^refs\/heads\//, '');
       if (!GIT_REPO.test(gitRepo)) throw new BatonError('invalid-params', 'repo: must be owner/name');
       if (!GIT_BRANCH.test(branch)) throw new BatonError('invalid-params', 'branch: must be a branch name');
-      const caller = secret ? await core.runners.authRunner(cred, secret, client) : null;
+      const caller = secret ? await core.runners.authRunner(cred, secret, client, proof) : null;
       const result = core.claims.branchHolder(caller, gitRepo, branch);
       requireRegistrationScope(core, cred, result.tickets.map(repositoryOf));
       return json(result);
@@ -120,10 +132,19 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // caller's own claim is not "another".
       const item = holderTicket(core.registry, holder[1]);
       requireRegistrationScope(core, cred, [repositoryOf(item)]);
-      const caller = secret ? await core.runners.authRunner(cred, secret, client) : null;
+      const caller = secret ? await core.runners.authRunner(cred, secret, client, proof) : null;
       return json(core.claims.holder(caller, item));
     }
-    const runnerId = await core.runners.authRunner(cred, secret, client);
+    const authenticate = await core.runners.prepareRunner(cred, secret, client, proof);
+    // Keep ordinary runner liveness on refused calls. Protected calls touch it only
+    // in the same transaction as the authenticated effect.
+    const runnerId = core.store.transaction(() => authenticate(proof === null));
+    const tx = <T>(f: () => T, touch = true): T => core.store.transaction(() => {
+      // Enrollment is restricted to new session rows, so an ordinary session
+      // admitted above cannot acquire a binding while this request reads its body.
+      if (proof !== null && authenticate(touch) !== runnerId) throw new BatonError('session-taken', 'runner identity changed');
+      return f();
+    });
     if (m === 'POST' && p === '/v1/runner/claim') {
       const body = await readJson(req);
       // B-127 (round 2, the pairing): the claim and the standing signed-control record are
@@ -136,8 +157,8 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // snapshot itself; a signed read must be its ancestor) burned the honest claim as
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
-      tx(() => core.blocks.lapseAttestations(false));
-      const answer = claimWithIdle(core, runnerId, body, () => {
+      tx(() => core.blocks.lapseAttestations(false), false);
+      const answer = claimWithIdle(core, tx, runnerId, body, () => {
         const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, evidence));
         const ticket = String(a.ticket_id ?? '');
         if (ticket.includes(':')) {
@@ -155,13 +176,13 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       });
       return json({ ...answer, ...await claimControl(core, String(answer.ticket_id ?? ''), Number(answer.claim_id ?? 0)) });
     }
-    if (m === 'GET' && p === '/v1/runner/next') return json(core.claims.next(runnerId));
+    if (m === 'GET' && p === '/v1/runner/next') return json(tx(() => core.claims.next(runnerId)));
     if (m === 'GET' && p === '/v1/runner/recommendations') {
       // §11: `?limit=`, default 10, applied after the merge (R-BTN-61).
       const raw = url.searchParams.get('limit');
       const limit = raw == null ? 10 : Number(raw);
       if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new BatonError('invalid-params', 'limit: must be an integer from 1 to 50');
-      return json(core.claims.recommendations(runnerId, limit, url.searchParams.get('all') === '1'));
+      return json(tx(() => core.claims.recommendations(runnerId, limit, url.searchParams.get('all') === '1')));
     }
     const receipt = /^\/v1\/runner\/claims\/(\d+)\/receipts\/(advance|conditions)$/.exec(p);
     if (m === 'POST' && receipt) {
@@ -177,7 +198,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const advance = /^\/v1\/runner\/claims\/(\d+)\/advance$/.exec(p);
     if (m === 'POST' && advance) {
       const body = await readJson(req);
-      tx(() => core.blocks.lapseAttestations(false));
+      tx(() => core.blocks.lapseAttestations(false), false);
       return json(tx(() => {
         requireClaimKeyPolicy(core, cred, runnerId, Number(advance[1]));
         return recorded(core, runnerId, Number(advance[1]), 'advance', body,
@@ -191,27 +212,31 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const end = /^\/v1\/runner\/claims\/(\d+)\/end$/.exec(p);
     if (m === 'POST' && end) {
       const body = await readJson(req);
-      requireClaimKeyPolicy(core, cred, runnerId, Number(end[1]));
-      // R-BTN-126 (round 1 B9, round 2 r2-5): a blocked end's ref must be a well-formed
-      // capability the runner declares — judged before the request's transaction, so the
-      // invalid end's recording (a failed attempt, ended transient) commits whether or not
-      // the answer is the error.
-      const prereq = (body as { prerequisite?: { kind?: string; ref?: unknown } }).prerequisite;
-      if ((body as { end_reason?: string }).end_reason === 'released:blocked' && prereq?.kind === 'capability') {
-        if (typeof prereq.ref !== 'string' || !CAPABILITY_NAME.test(prereq.ref)) throw new BatonError('invalid-params', 'prerequisite: must be a capability name (R-BTN-126)');
-        // The withdrawal heartbeat may arrive before the blocked end, including when
-        // several of this runner's claims use the same capability.
-        const declared = core.sql(`SELECT 1 FROM claims c JOIN runners w ON w.id = c.runner_id
-          WHERE c.id = ? AND c.runner_id = ? AND (
-            EXISTS (SELECT 1 FROM runner_capabilities wc WHERE wc.runner_id = w.id AND wc.capability = ?)
-            OR EXISTS (SELECT 1 FROM json_each(w.withdrawn_json) WHERE value->>'capability' = ?))`,
-        Number(end[1]), runnerId, prereq.ref, prereq.ref);
-        if (!declared.length) {
-          core.store.transaction(() => core.claims.invalidPrerequisiteEnd(runnerId, Number(end[1]), prereq.ref as string));
-          throw new BatonError('invalid-prerequisite', `prerequisite: ${prereq.ref} is not a capability this runner declares (R-BTN-126)`);
+      const settled = tx(() => {
+        requireClaimKeyPolicy(core, cred, runnerId, Number(end[1]));
+        // R-BTN-126 (round 1 B9, round 2 r2-5): a blocked end's ref must be a well-formed
+        // capability the runner declares — return the refusal from the transaction so the
+        // invalid end's recording (a failed attempt, ended transient) commits whether or not
+        // the answer is the error.
+        const prereq = (body as { prerequisite?: { kind?: string; ref?: unknown } } | null)?.prerequisite;
+        if ((body as { end_reason?: string } | null)?.end_reason === 'released:blocked' && prereq?.kind === 'capability') {
+          if (typeof prereq.ref !== 'string' || !CAPABILITY_NAME.test(prereq.ref)) throw new BatonError('invalid-params', 'prerequisite: must be a capability name (R-BTN-126)');
+          // The withdrawal heartbeat may arrive before the blocked end, including when
+          // several of this runner's claims use the same capability.
+          const declared = core.sql(`SELECT 1 FROM claims c JOIN runners w ON w.id = c.runner_id
+            WHERE c.id = ? AND c.runner_id = ? AND (
+              EXISTS (SELECT 1 FROM runner_capabilities wc WHERE wc.runner_id = w.id AND wc.capability = ?)
+              OR EXISTS (SELECT 1 FROM json_each(w.withdrawn_json) WHERE value->>'capability' = ?))`,
+          Number(end[1]), runnerId, prereq.ref, prereq.ref);
+          if (!declared.length) {
+            core.claims.invalidPrerequisiteEnd(runnerId, Number(end[1]), prereq.ref as string);
+            return new BatonError('invalid-prerequisite', `prerequisite: ${prereq.ref} is not a capability this runner declares (R-BTN-126)`);
+          }
         }
-      }
-      return json(tx(() => core.claims.end(runnerId, Number(end[1]), body)));
+        return core.claims.end(runnerId, Number(end[1]), body);
+      });
+      if (settled instanceof BatonError) throw settled;
+      return json(settled);
     }
     // B-234 (R-BTN-160, R-BTN-195): the report a runner sends for each raise its channel
     // check passed. One transaction, like the advance and the end: the condition's row, its
@@ -230,11 +255,11 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // R-BTN-76, R-BTN-101: what a leg met — on its own runner instances and on any account
       // instance listing a repository its key works on.
       const body = await readJson(req);
-      return json(core.resources.post({ kind: 'runner', runnerId, credential: cred }, body, grantedRepos(core, cred)));
+      return json(tx(() => core.resources.post({ kind: 'runner', runnerId, credential: cred }, body, grantedRepos(core, cred))));
     }
     if (m === 'POST' && p === '/v1/runner/activities') {
       const body = await readJson(req);
-      return json(core.runners.activities(runnerId, body));
+      return json(tx(() => core.runners.activities(runnerId, body)));
     }
     const ack = /^\/v1\/runner\/messages\/(\d+)\/ack$/.exec(p);
     if (m === 'POST' && ack) {
@@ -277,16 +302,15 @@ export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'n
   } else throw new BatonError('forbidden', 'only a courier key or a machine key delivers notices (R-BTN-57)');
   const p = url.pathname;
   const m = req.method;
-  const tx = <T>(f: () => T): T => core.store.transaction(f);
   if (m === 'POST' && p === '/v1/courier/notices/claim') {
     const body = signed.req.headers.get('Content-Length') === '0' || !signed.req.body ? null : await readJson(signed.req);
     const limit = checkNoticeClaim(body);
-    return json(tx(() => core.notices.claim(who, limit)));
+    return json(core.store.transaction(() => core.notices.claim(who, limit)));
   }
   const mark = /^\/v1\/courier\/notices\/([^/]+)$/.exec(p);
   if (m === 'POST' && mark) {
     const body = await readJson(signed.req);
-    return json(tx(() => core.notices.mark(who, mark[1], body)));
+    return json(core.store.transaction(() => core.notices.mark(who, mark[1], body)));
   }
   if (m === 'GET' && p === '/v1/courier/decisions') return json(core.notices.decisions(who));
   throw new BatonError('not-found', `no route ${m} ${p}`);
@@ -372,22 +396,23 @@ export async function probeRoute(core: Parameters<typeof verifySigned>[0] & Pick
 
 /** B-244: an idle refusal may queue a notification, but never commits the refused claim's
  *  transaction. The existing unblocked alarm sends the committed queue. */
-function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'blocks' | 'claims' | 'queueHealth'>, runnerId: number, body: unknown, claim: () => T): T {
+function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'blocks' | 'claims' | 'queueHealth'>,
+  tx: <R>(f: () => R, touch?: boolean) => R, runnerId: number, body: unknown, claim: () => T): T {
   try {
-    return core.store.transaction(() => {
+    return tx(() => {
       const answer = claim();
       core.store.exec('DELETE FROM runner_idle WHERE runner_id = ?', runnerId);
       return answer;
     });
   } catch (e) {
     if (e instanceof BatonError) {
-      core.store.transaction(() => core.claims.observeQueue(core.queueHealth, runnerId, body, e));
+      tx(() => core.claims.observeQueue(core.queueHealth, runnerId, body, e), false);
     }
     if (e instanceof BatonError && (e.code === 'no-eligible-ticket' || e.code === 'not-eligible' || e.code === 'stale-skills')) {
       const seconds = Number(core.config.BATON_IDLE_NOTIFY_AFTER_S);
       const threshold = (Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1800) * 1000;
-      core.store.transaction(() => noteIdle(core.store, runnerId, core.now(), threshold, e.extra.detail as IdleDetail | undefined,
-        (repo) => core.blocks.queueIdleTrigger(repo)));
+      tx(() => noteIdle(core.store, runnerId, core.now(), threshold, e.extra.detail as IdleDetail | undefined,
+        (repo) => core.blocks.queueIdleTrigger(repo)), false);
     }
     throw e;
   }

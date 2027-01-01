@@ -1,0 +1,19 @@
+---
+title: "B-698: controller generation fencing, round 1"
+description: "Disposition of the heartbeat, reading, adoption and verification findings."
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/1148#pullrequestreview-6582102757)
+reviewed `e711780b2fc5aff2d33d572f44618c8ef07bfbb9`.
+**Verdict: changes requested.**
+
+1. [Heartbeat bookkeeping](https://github.com/immediately-run/baton/pull/1148#discussion_r5115518073)
+   now runs in the fenced heartbeat transaction. The race crosses a day boundary and checks that
+   the rejected heartbeat leaves deprecation sightings and events unchanged.
+2. [Reading and adoption](https://github.com/immediately-run/baton/pull/1148#discussion_r5115518076)
+   now exercise successful writes before the switch and check that neither stored row changes
+   after a delayed request. The reading fixture advances past the report rate limit before the
+   delayed request is released.
+3. [Full verification](https://github.com/immediately-run/baton/pull/1148#discussion_r5115518081)
+   surfaced a raw SQL insert in the message fixture, which the scenario boundary check rejects.
+   The fixture now uses the normal message command. See the thread for the clean-run result.

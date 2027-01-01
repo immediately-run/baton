@@ -32,6 +32,7 @@ import type { Config, Row, SqlValue, Store } from './ports';
 import { liveness, nonScheduling } from './stateVersion';
 import { REPORT_AGE_FROM, REPORTS_FROM } from './runnerViews';
 import { missingProtocolByRunner, protocolStatus } from './protocolDiagnostics';
+import { currentController, installGeneration, requireController } from './controllerGenerations';
 
 const CLOSE_GRACE_MS = 10 * 60_000; // §6.9: closing updates are accepted 10 minutes after a claim ends
 
@@ -259,17 +260,32 @@ export class RunnerApi {
    *  presented `X-Runner-Secret` (R-BTN-14). A reaped runner is refused until it re-keys.
    *  R-BTN-197: the call's `Baton-Client` is recorded as the runner's `client_version` beside
    *  its `last_seen_at` — the runner's own statement, NULL when the call named no version. */
-  async authRunner(credentialId: string, secret: string | null, clientVersion: string | null = null) {
-    if (!secret) throw new BatonError('unauthenticated', 'X-Runner-Secret is required after the first heartbeat');
-    const hash = await sha256Hex(secret);
-    return this.c.store.transaction(() => this.authRunnerTx(credentialId, hash, clientVersion));
+  async authRunner(credentialId: string, secret: string | null, clientVersion: string | null = null, proof: string | null = null) {
+    const authenticate = await this.prepareRunner(credentialId, secret, clientVersion, proof);
+    return this.c.store.transaction(() => authenticate());
   }
 
-  private authRunnerTx(credentialId: string, hash: string, clientVersion: string | null = null) {
+  async prepareRunner(credentialId: string, secret: string | null, clientVersion: string | null, proof: string | null) {
+    if (!secret) throw new BatonError('unauthenticated', 'X-Runner-Secret is required after the first heartbeat');
+    const hash = await sha256Hex(secret);
+    return (touch = true) => this.authRunnerTx(credentialId, hash, clientVersion, proof, touch);
+  }
+
+  private runnerBySecret(credentialId: string, hash: string) {
     this.credential(credentialId);
-    const w = this.rows<{ id: number; reaped_at: number | null; secret_seen: number }>('SELECT id, reaped_at, secret_seen FROM runners WHERE credential_id = ? AND secret_hash = ?', credentialId, hash)[0];
-    if (!w) throw new BatonError('unauthenticated', 'no runner holds this secret');
+    const rows = this.rows<{ id: number; reaped_at: number | null; secret_seen: number; incarnation: number;
+      last_seen_at: number; lease_timeout_ms: number; protected: number }>(`SELECT r.id, reaped_at, secret_seen, incarnation, last_seen_at,
+      lease_timeout_ms, EXISTS (SELECT 1 FROM runner_installations WHERE runner_id = r.id) AS protected
+      FROM runners r WHERE credential_id = ? AND secret_hash = ? LIMIT 2`, credentialId, hash);
+    if (rows.length !== 1) throw new BatonError('unauthenticated', 'runner secret does not identify one session');
+    return rows[0];
+  }
+
+  private authRunnerTx(credentialId: string, hash: string, clientVersion: string | null, proof: string | null, touch: boolean) {
+    const w = this.runnerBySecret(credentialId, hash);
+    if (w.protected || proof !== null) requireController(this.c.store, w.id, proof);
     if (w.reaped_at != null) throw new BatonError('runner-reaped', 'this runner was reaped; re-key with a heartbeat');
+    if (!touch) return w.id;
     // B-237 (R-BTN-196): a call's `last_seen_at` is liveness — it does not move the state version;
     // the first presentation of the secret does.
     const now = this.c.now();
@@ -277,6 +293,47 @@ export class RunnerApi {
     if (w.secret_seen) liveness(this.c.store, seen);
     else seen();
     return w.id;
+  }
+
+  /** Host-only CAS and readback. Neither path authenticates as a controller or touches liveness. */
+  async controllerState(credential: string, secret: string | null, installation: string, host: string | null,
+    switchTo?: { expected: number; proof_hash: string }) {
+    if (!secret || !host) throw new BatonError('unauthenticated', 'runner secret and host proof are required');
+    const hash = await sha256Hex(secret);
+    return this.c.store.transaction(() => {
+      const w = this.runnerBySecret(credential, hash);
+      const bound = currentController(this.c.store, w.id);
+      if (!bound || bound.installation !== installation || bound.host_hash !== host) {
+        throw new BatonError('forbidden', 'host proof does not match this installation and session');
+      }
+      let generation = bound.generation;
+      let proofHash = bound.proof_hash;
+      if (switchTo) {
+        if (switchTo.expected !== generation) throw new BatonError('conflict', 'controller generation has changed');
+        if (w.reaped_at !== null || w.last_seen_at + w.lease_timeout_ms <= this.c.now()) {
+          throw new BatonError('runner-reaped', 'cannot transfer an expired runner');
+        }
+        if (switchTo.proof_hash === host || switchTo.proof_hash === hash) {
+          throw new BatonError('invalid-params', 'controller proof must be separate');
+        }
+        proofHash = switchTo.proof_hash;
+        installGeneration(this.c.store, w.id, ++generation, proofHash);
+      }
+      const { granted } = this.credential(credential);
+      const claims = this.rows<{ ticket_id: string }>(`SELECT c.id AS claim_id, c.ticket_id, c.request_id, c.status,
+        c.station, c.leg, c.deadline_at, c.end_reason, c.ended_at, c.confirmed_at, l.run_id, l.seq
+        FROM claims c LEFT JOIN claim_legs l ON l.claim_id = c.id AND l.finished_at IS NULL AND l.abandoned_at IS NULL
+        WHERE c.runner_id = ? AND (c.status = 'active' OR c.id IN (SELECT id FROM claims
+          WHERE runner_id = ? AND status <> 'active' ORDER BY id DESC LIMIT 32)) ORDER BY c.id`, w.id, w.id)
+        .filter(({ ticket_id }) => {
+          const repo = repositoryOf(ticket_id);
+          return runnerKeyAllowed(this.c.store, credential, repo) && this.rows(`SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL
+            AND (? = 0 OR EXISTS (SELECT 1 FROM runner_grants WHERE repository_id = ? AND credential_id = ? AND revoked_at IS NULL))`,
+          repo, Number(granted), repo, credential).length;
+        });
+      return { protocol: 1, generation, proof_hash: proofHash, runner_id: w.id, incarnation: w.incarnation,
+        last_seen_at: w.last_seen_at, lease_timeout_ms: w.lease_timeout_ms, reaped_at: w.reaped_at, claims };
+    });
   }
 
   /** §6.8: the repositories any transcript pointer may name — the union of what each registered
@@ -316,15 +373,11 @@ export class RunnerApi {
    *  claim, the messages, the stale courses and the mode. A `uses` a runner still sends is its
    *  retired declaration that it uses account instances (B-168): the heartbeat reads it as
    *  absent, logging `deprecated-field`. */
-  async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null): Promise<BeatAnswer> {
-    // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
-    // it declares — and read as absent while the history's Migrations entry lasts.
-    if (body && typeof body === 'object' && !Array.isArray(body) && (body as { uses?: unknown }).uses !== undefined) {
-      this.c.deprecated.note(this.c.now(), `credential:${credentialId}`, 'heartbeat.uses', 'heartbeat');
-    }
-    const fields = ['tier_ceiling', 'tier_ceilings'].filter((f) => body != null && Object.hasOwn(Object(body), f));
-    this.c.deprecated.tierFields(this.c.now(), `credential:${credentialId}`, fields.map((f) => `heartbeat.${f}`), 'heartbeat');
+  async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null,
+    controller: { proof: string | null; enrollment?: { installation: string; host: string } } = { proof: null }): Promise<BeatAnswer> {
     const hb = checkHeartbeat(body, this.transcriptRepos());
+    const raw = body as Record<string, unknown>;
+    const fields = ['tier_ceiling', 'tier_ceilings'].filter((f) => Object.hasOwn(raw, f));
     // R-BTN-47 (B-173): a course the heartbeat declares of a retired repository is dropped,
     // never a refusal (R-BTN-3) — the old holder can still heartbeat and report its fence.
     // Dropped before the settings hash, so what is hashed is what is stored; a course of an
@@ -352,18 +405,28 @@ export class RunnerApi {
       ...(hb.provides.length ? { provides: hb.provides } : {}),
       ...(hb.withdrawn.length ? { withdrawn: hb.withdrawn } : {}),
     }));
-    const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion));
+    const answer = this.c.store.transaction(() => {
+      const reply = this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion, controller);
+      // Only a heartbeat that passes the session fence can extend a compatibility window.
+      const now = this.c.now();
+      const actor = `credential:${credentialId}`;
+      this.c.deprecated.tierFields(now, actor, fields.map((f) => `heartbeat.${f}`), 'heartbeat');
+      // B-168 (R-BTN-76): read retired `uses` as absent. Note it after the sunset check,
+      // since note also remembers the sighting in memory.
+      if (raw.uses !== undefined) this.c.deprecated.note(now, actor, 'heartbeat.uses', 'heartbeat');
+      return reply;
+    });
     return {
       ...answer,
       ...(coursesRetired.length ? { courses_retired: [...new Set(coursesRetired)] } : {}),
     };
   }
 
-  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'> } {
+  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null,
+    { proof, enrollment }: { proof: string | null; enrollment?: { installation: string; host: string } }): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'>; controller_generation?: number } {
     // B-253: the profile, serialized once — the same bytes compared, stored and hashed.
     const profileJson = hb.profile ? JSON.stringify(hb.profile) : null;
     const cred = this.credential(credentialId);
-    if (hb.legacy_protection) this.c.deprecated.protection(this.c.now(), `credential:${credentialId}`);
     if (hb.hostname !== cred.hostname) throw new BatonError('forbidden', `this credential may register only ${cred.hostname}`);
     // B-104 (R-BTN-174, §11.1's refusal deleted): a heartbeat's declaration is recorded as
     // declared — every holding rests on the runner's own statement, and what it is granted
@@ -378,8 +441,38 @@ export class RunnerApi {
     const declaredRepos = new Set(hb.courses.map((c) => c.repository));
     const arenaPolicyApplies = cred.id.startsWith('bak_') || cred.cutoverFrozen;
     const now = this.c.now();
-    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number }>(
-      'SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
+    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number; protected: number }>(
+      `SELECT r.id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at,
+        EXISTS (SELECT 1 FROM runner_installations WHERE runner_id = r.id) AS protected
+      FROM runners r WHERE hostname = ? AND session_name = ?`, hb.hostname, hb.session_name)[0];
+    let generation: number | undefined;
+    let contributedHost: string | undefined;
+    if (w) {
+      const bound = w.protected || proof !== null ? requireController(this.c.store, w.id, proof) : undefined;
+      generation = bound?.generation;
+      contributedHost = bound?.host_hash;
+      if (bound && (w.credential_id !== cred.id || (hb.rekey && presented !== w.secret_hash))) {
+        throw new BatonError('forbidden', 'protected sessions cannot move credentials or re-key without the old secret');
+      }
+      if (enrollment && (!bound || bound.host_hash !== enrollment.host || bound.installation !== enrollment.installation || generation !== 1 || hb.rekey)) {
+        throw new BatonError('conflict', 'controller binding requires a new runner session');
+      }
+    } else if (enrollment) {
+      if (!proof || proof === enrollment.host || proof === hb.secret_hash || enrollment.host === hb.secret_hash || hb.rekey) {
+        throw new BatonError('invalid-params', 'enrollment requires separate host, controller and runner secrets');
+      }
+    } else if (proof) {
+      throw new BatonError('forbidden', 'no controller binding for this runner session');
+    }
+    if (hb.legacy_protection) this.c.deprecated.protection(now, `credential:${credentialId}`);
+    if (hb.secret_hash && (!w || hb.rekey)) {
+      if (proof === hb.secret_hash || contributedHost === hb.secret_hash) {
+        throw new BatonError('invalid-params', 'runner secret must be separate');
+      }
+      const collisions = this.rows<{ binding: number | null }>(`SELECT i.runner_id AS binding FROM runners r LEFT JOIN runner_installations i ON i.runner_id = r.id
+        WHERE r.credential_id = ? AND r.secret_hash = ? AND r.id <> ?`, cred.id, hb.secret_hash, w?.id ?? 0);
+      if (collisions.some((c) => enrollment || proof || c.binding != null)) throw new BatonError('conflict', 'runner secret is already in use');
+    }
     if (arenaPolicyApplies) {
       const denied = [...declaredRepos].filter((repo) => !runnerKeyAllowed(this.c.store, cred.id, repo)).sort();
       if (denied.length) {
@@ -418,6 +511,13 @@ export class RunnerApi {
         hb.hostname, hb.session_name, hb.secret_hash, cred.id, hb.harness, hb.kind, hb.model_id ?? null,
         hb.lease_timeout_s * 1000, profileJson, clientVersion, now, now, activityAt ?? null);
       w = this.rows<typeof w>('SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
+      if (enrollment && proof) {
+        const inserted = this.rows(`INSERT INTO runner_installations VALUES (?, ?, ?)
+          ON CONFLICT (host_hash) DO NOTHING RETURNING runner_id`, w.id, enrollment.installation, enrollment.host);
+        if (!inserted.length) throw new BatonError('conflict', 'host proof is already bound');
+        installGeneration(this.c.store, w.id, 1, proof);
+        generation = 1;
+      }
     } else {
       // R3-1239's handover: a session registered under a bearer token, or under a key since
       // revoked, may continue under its machine's key — the same name, and the session proved
@@ -574,6 +674,7 @@ export class RunnerApi {
     );
     return {
       runner_id: w.id,
+      ...(generation === undefined ? {} : { controller_generation: generation }),
       ...(refusedReports.length ? { reports_refused: refusedReports.map(({ index }) => index), report_refusals: refusedReports } : {}),
       incarnation: fresh.incarnation,
       lease_timeout_s: fresh.lease_timeout_ms / 1000,

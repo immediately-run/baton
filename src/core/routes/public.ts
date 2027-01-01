@@ -6,7 +6,7 @@ import { checkSequenceTake, COURSE_ID, SEQUENCE_KIND, repositoryOf } from '../va
 import { boardView } from '../views';
 import type { SessionLinkView } from '../links';
 import type { ReadCall, ReadPrincipal } from '../reads/kit';
-import { liveRepoParam, pathSegment, requireGrant, runnerSecret, ticketOf } from './kit';
+import { controllerProof, liveRepoParam, pathSegment, requireGrant, runnerSecret, ticketOf } from './kit';
 import { requireRunnerKeyPolicy } from '../runnerKeyPolicy';
 import { authenticated } from './principal';
 import { forgeCoordinates } from '../registry';
@@ -179,7 +179,7 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
     const who = url.searchParams.get('runner');
     if (who != null) {
       if (who !== 'me' || role !== 'runner') throw new BatonError('invalid-params', 'runner: only `me`, from a runner session');
-      runner = await core.runners.authRunner(cred, runnerSecret(req), clientVersionOf(req.headers.get(CLIENT_HEADER)));
+      runner = await core.runners.authRunner(cred, runnerSecret(req), clientVersionOf(req.headers.get(CLIENT_HEADER)), await controllerProof(req));
     }
     if (blocks[3] === 'prerequisites') {
       const leg = url.searchParams.get('leg');

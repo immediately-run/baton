@@ -2,8 +2,15 @@ import type { OwnerState } from '../ownerState';
 import { BatonError, type ErrorCode } from '../http';
 import type { Registry } from '../registry';
 import type { Store } from '../ports';
-import { checkRepositoryId, qualify, repositoryOf, TICKET_ID } from '../validate';
+import { checkControllerProof, checkRepositoryId, qualify, repositoryOf, TICKET_ID } from '../validate';
 import { hasGrant } from '../grants';
+import { CONTROLLER_PROOF } from '../controllerGenerations';
+import { sha256Hex } from '../runnerApi';
+
+export function controllerProof(req: Request): Promise<string> | null {
+  const raw = checkControllerProof(req.headers.get(CONTROLLER_PROOF), CONTROLLER_PROOF);
+  return raw === null ? null : sha256Hex(raw);
+}
 
 export function pathSegment(raw: string): string {
   try {
