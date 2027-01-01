@@ -1,0 +1,11 @@
+---
+title: "B-737: cloud runner, round 1"
+description: "Review findings and fixes for global Git identity and preflight staging."
+---
+
+[Review of `1d71485ce1aa4f77d5a745d57737bfa18c5bcdba`](https://github.com/immediately-run/baton/pull/1150#pullrequestreview-6578554554).
+**Verdict: changes requested.**
+
+- [Blocking: split global config](https://github.com/immediately-run/baton/pull/1150#discussion_r5112587512). Read both default global config files in Git's normal order. A regression test verifies that the home name overrides the XDG name, the XDG email survives, and checkout-local values are not copied.
+- [Blocking: checkout-specific identity](https://github.com/immediately-run/baton/pull/1150#discussion_r5112587517). Resolve conditional includes in the runner checkout. A regression test launches from elsewhere and uses an explicit global config instead of the default files.
+- [Should-fix: staging dirties the checkout](https://github.com/immediately-run/baton/pull/1150#discussion_r5112587521). Stage in Git's metadata directory rather than the worktree. A regression test sets `TMPDIR` to the checkout and verifies `--check` succeeds and leaves no files.
