@@ -214,6 +214,8 @@ the PR carrying it". Under this proposal:
   for a written ticket, the version the sync posted — on Dibber its file's blob id, which is a hash
   of its bytes — and for a Baton-created ticket no post has shown, the SHA-256 of its canonical `{course, title, description, fields}`, since the course
   decides what runs.
+  For a called child, the [call preflight contract](../BATON_SPEC/05-courses.md#sec-5-5-call-preflight)
+  (R-BTN-111) defines the input digest that the child approval must bind.
   Baton holds both without holding a written ticket's content (R-BTN-33). Before a leg that
   requires approval acts, the holder checks it: a runner's stub reads the ticket at that version;
   for a session claim, Baton compares the approval with the version the latest post shows, or with

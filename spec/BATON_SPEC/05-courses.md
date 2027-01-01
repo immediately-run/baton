@@ -793,6 +793,57 @@ tickets. See [the proposed call semantics](../proposals/conditions.md#sec-3).
     course the arena lists other than its own. The kit checks that what it provides meets
     each such course's input; a child filed on another course is a script fault. The file also
     accepts `lifetime` (`parent` or `station`), which nothing acts on yet.
+
+  <a id="sec-5-5-call-preflight"></a>
+
+  **Call preflight (B-751).** The pure version 1 contract below does not add course file
+  keys, a policy write API, a source write, or any new path to creating a ticket.
+
+  The calling leg's registered declaration is `{version: 1, creation, later_publication}`.
+  `creation` is `source-first` or `internal`; the remaining flag is a boolean. An absent
+  declaration means source-first with no later publication. The arena restriction is
+  `{version: 1, creation, allow_later_publication, require_file_merge, record_on_failure,
+  forbid_descendant_publication}`. Its default is `source-only` with all flags false.
+  Unknown keys and versions are refused. Baton supplies the arena restriction and the
+  inherited prohibition; neither is ticket input.
+
+  | Leg requests | `source-only` | `either` | `internal-only` |
+  |---|---|---|---|
+  | Source first | Allow | Allow | Refuse |
+  | Source first with later publication | Refuse | Refuse | Refuse |
+  | Internal, no later publication | Refuse | Allow | Allow |
+  | Internal, with later publication | Refuse | If allowed by the arena | If allowed by the arena |
+
+  - File merge and record-on-failure both require the source-first path, even if later
+    publication would otherwise be allowed. An internal-only restriction with either
+    requirement is itself invalid. Source failure never switches the path.
+  - An inherited prohibition refuses source creation and later publication. Pass it to
+    descendants unchanged; an arena can also set `forbid_descendant_publication` to add it
+    to the child's descendants without changing this child's path. Whether the caller has
+    a source record is immaterial.
+  - The checked result pins the path and the applicable flags. Recheck against current
+    restrictions before any effect. A valid plan for later publication confers no authority
+    to publish; that act needs separate authorization. Dispatch, binding and admission are
+    not part of this validator (R-BTN-165).
+
+  A call's version 1 input descriptor has exactly `{version, course, course_version,
+  parent_brief_version, reader_ref, content_digest, fields}`. The course and its version
+  must match the selected target. The reader reference must match the authorized one
+  supplied by Baton; it and the parent brief version are opaque tokens of 1–128 ASCII
+  letters, digits, dots, underscores or hyphens, beginning with a letter or digit. Neither
+  is an endpoint or credential. `content_digest` is `sha256:` followed by 64 lower-case
+  hexadecimal digits. Each of at most 16 approved fields is `{name, schema, digest}` with
+  a distinct contract name, a known versioned schema and a digest in the same format.
+  Required field names and schema identity or refinement come from the target's ordinary
+  start signature (R-BTN-109); any additional fields are bound to the digest too. There
+  are no inline values or ticket text (R-BTN-33). The reader and byte/schema verification
+  stay outside this check (R-BTN-98).
+
+  The input digest is SHA-256 over canonical JSON of that descriptor with its fields
+  sorted by name. The invocation digest is SHA-256 over canonical JSON of
+  `{version: 1, slots: [{slot, input_digest}, …]}`; use 1–32 slots with distinct opaque
+  tokens and checked descriptor digests, in request order. Canonical JSON sorts object
+  keys and preserves array order (R-BTN-188). Neither digest is an approval on its own.
 - **R-BTN-112 (declarative views; Baton's renderers).** `status: built B-54` A schema may carry `x-baton-view`:
   `{title?, summary?, fields?: [{label, pointer, as, unit?, max?, tones?}]}`, ≤ 4 KB and ≤ 24
   fields.

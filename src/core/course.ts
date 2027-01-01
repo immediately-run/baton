@@ -44,7 +44,8 @@ const VOCABULARY = new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(
 export const COURSE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const ID = COURSE_ID;
 /** An input's or output's name: no `.`, which `from: "<leg>.<output>"` separates on. */
-const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+export const CONTRACT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const NAME = CONTRACT_NAME;
 /** A `short_waits` label is a `waiting_on` label, compared as a string (R-BTN-69, §6). */
 const WAIT_LABEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 // The validator's work bound (spec-silent, recorded on R3-1231): the graph pass touches at
