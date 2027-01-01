@@ -1435,3 +1435,16 @@ but their first network requests failed. I verified the old sandboxes
 were gone and the pending ends cleared on heartbeat recovery. A
 [fresh reading](https://github.com/immediately-run/baton/actions/runs/53104728366)
 returned both tickets to the queue. Their existing drafts survived.
+
+## 2027-01-01 — Fresh heartbeats can coexist with a lost local lease
+
+**Check the local loss flag and confirmed run timestamp before trusting
+an idle service after sleep.** Bering HQ claimed IR-361, then disowned
+the claim before a leg started. The server still saw a live runner.
+The [supervisor](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/hostSupervisor.mjs#L35-L37)
+refused to restart with `lease_lost` set. I verified the empty claim
+and cleanup records, backed up the stopped installation and used the
+approved paused CLI's [normal startup recovery](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/runner.ts#L1022-L1023).
+It cleared the flag after a fresh heartbeat. The supervisor then started
+on the same pin and identity. The [intervention](https://github.com/immediately-run/hq/pull/546)
+records the checks that preceded recovery.
