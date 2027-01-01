@@ -190,6 +190,7 @@ export class BatonCore {
     // B-126 (R-BTN-194): ticket provenance, read from the push deliveries the webhooks record.
     this.provenance = new Provenance({ store }, ports.config.BATON_PROVENANCE_IDENTITIES);
     this.blocks = new Blocks({ store, notifications, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
+      graph: (repo, course) => this.stations.graph(repo, course),
       decisions: {
         opened: (ticket, ids) => this.notices.opened(ticket, ids),
         closed: (ticket, ids) => this.notices.closed(ticket, ids),

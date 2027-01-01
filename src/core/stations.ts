@@ -368,6 +368,7 @@ export class Stations {
       if (leg !== t.next_leg) {
         this.renameQueuedLeg(t.id, t.next_leg, leg);
         this.exec('UPDATE ticket_next_legs SET leg = ? WHERE ticket_id = ? AND leg = ?', leg, t.id, t.next_leg);
+        this.exec(`UPDATE ticket_decisions SET leg = ? WHERE ticket_id = ? AND source = 'sync' AND leg = ?`, leg, t.id, t.next_leg);
       }
       if (!leaves(g, leg, station)) this.courseChanged(t.id, leg, this.c.now());
     }

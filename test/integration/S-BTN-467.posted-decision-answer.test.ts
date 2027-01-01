@@ -8,8 +8,8 @@
 //   5. an omitted decision survives an unchanged owner wait; an unanswered closure is withdrawn.
 // Runs on both hosts.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { keyCall, placed, rows } from '../helpers';
-import { fixture, postSession, readAs, readSession, REVIEWED, type Fixture, type Json } from '../lib/needsYouFixture';
+import { course, keyCall, placed, rows } from '../helpers';
+import { COURSE, fixture, postSession, readAs, readSession, REVIEWED, type Fixture, type Json } from '../lib/needsYouFixture';
 import { makeKey } from '../lib/sshKeys';
 
 const ROUNDS = {
@@ -38,6 +38,13 @@ const closures = async () => {
 const notices = () => rows<Json>(`SELECT state FROM notices WHERE ticket_id = 'docs:D' AND kind = 'decision' AND ref = ?`, ROUNDS.id);
 const grant = () => rows<Json>(`SELECT runs_json FROM ticket_overrides WHERE ticket_id = 'docs:D'`);
 const can = (d: Json) => Object.fromEntries(d.options.map((o: Json) => [o.id, o.answerable]));
+const renamedCourse = (version: number, alias: boolean) => {
+  const { adjudicate, ...legs } = COURSE.legs;
+  return course(version, version, { course: { ...COURSE, legs: {
+    ...legs, arbitrate: { ...adjudicate, ...(alias ? { renamed_from: 'adjudicate' } : {}) },
+  } } });
+};
+const arbitrate = placed('reviewed', REVIEWED, [['arbitrate', 'waiting', 'owner']]);
 
 describe('S-BTN-467 a posted decision is answered from the dashboard', () => {
   it('lists the decision, its question and what each option does, on Needs you and on the ticket', async () => {
@@ -98,13 +105,55 @@ describe('S-BTN-467 a posted decision is answered from the dashboard', () => {
     expect(await notices()).toEqual([{ state: 'closed' }]);
   });
 
-  it('withdraws a decision replaced by another for the same waiting leg', async () => {
-    const replacement = { ...ROUNDS, id: 'review-rounds-4' };
-    f.git.place('D', { ...waiting, decisions: [replacement] });
+  it('keeps an omitted decision across a course rename and after the alias is removed', async () => {
+    f.git.registry = [renamedCourse(4, true)];
+    f.git.place('D', arbitrate);
     expect((await f.git.post()).status).toBe(200);
-    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: replacement.id })]);
+    expect((await ticket()).position.next_leg).toBe('arbitrate');
+    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: ROUNDS.id, leg: 'arbitrate' })]);
+    f.git.registry = [renamedCourse(5, false)];
+    expect((await f.git.post()).status).toBe(200);
+    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: ROUNDS.id, leg: 'arbitrate' })]);
+    expect(await closures()).toEqual([]);
+    expect((await keyCall(f.owner, '/v1/owner/docs/tickets/D/resolve', { decision: ROUNDS.id, answer: 'round' })).status).toBe(200);
+    expect(await grant()).toEqual([{ runs_json: '{"review":1}' }]);
+  });
+
+  it('retains a decision posted under an alias, then withdraws it when replaced via the alias', async () => {
+    f.git.registry = [renamedCourse(4, true)];
+    f.git.place('D', { ...waiting, decisions: [ROUNDS] });
+    expect((await f.git.post()).status).toBe(200);
+    f.git.place('D', arbitrate);
+    expect((await f.git.post()).status).toBe(200);
+    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: ROUNDS.id, leg: 'arbitrate' })]);
+    expect(await closures()).toEqual([]);
+    const replacement = { ...ROUNDS, id: 'review-rounds-4' };
+    f.git.place('D', { ...arbitrate, decisions: [replacement] });
+    expect((await f.git.post()).status).toBe(200);
+    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: replacement.id, leg: 'arbitrate' })]);
     expect(await closures()).toEqual([{ kind: 'decision-withdrawn', detail: { decision: ROUNDS.id } }]);
     expect(await answers()).toEqual([]);
+  });
+
+  it('strips the URL from an omitted decision when its repository is removed, but keeps it answerable', async () => {
+    const url = 'https://github.com/immediately-run/ops/pull/42';
+    f.git.add('D', { repos: ['immediately-run/ops'] }, { ...waiting, decisions: [{ ...ROUNDS, url }] });
+    expect((await f.git.post()).status).toBe(200);
+    const [opened] = await needsYou();
+    expect(opened.url).toBe(url);
+    const courier = await makeKey('ssh-ed25519', 'docs-courier');
+    expect((await keyCall(f.owner, '/v1/owner/docs/couriers', { public_key: courier.publicKey, asks: ['owner'] })).status).toBe(200);
+
+    f.git.add('D', {}, placed('reviewed', REVIEWED, [['adjudicate', 'waiting', 'owner']]));
+    expect((await f.git.post()).status).toBe(200);
+    expect(await needsYou()).toEqual([{ ...opened, url: null }]);
+    const claimed = await keyCall(courier, '/v1/courier/notices/claim', {});
+    expect(claimed.status).toBe(200);
+    expect(claimed.json.notices).toEqual([expect.objectContaining({ decision: expect.objectContaining({ id: ROUNDS.id }) })]);
+    expect(claimed.json.notices[0].decision).not.toHaveProperty('url');
+    expect(await closures()).toEqual([]);
+    expect((await keyCall(f.owner, '/v1/owner/docs/tickets/D/resolve', { decision: ROUNDS.id, answer: 'round' })).status).toBe(200);
+    expect(await grant()).toEqual([{ runs_json: '{"review":1}' }]);
   });
 
   it('withdraws the open decision when the ticket closes', async () => {

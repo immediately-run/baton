@@ -23,6 +23,7 @@ import { isDependencyAnswerId } from './decisionTypes';
 import { GATE_CODES, meetsCourseFloor } from './gates';
 import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
 import { protocolBlockMessages } from './protocolDiagnostics';
+import { resolveLeg, type Graph } from './graph';
 
 export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need', 'condition', 'attestation'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
@@ -61,6 +62,7 @@ export const TRANSITIVE_LEVELS = 5;
 export interface Ctx {
   store: Store;
   now: () => number;
+  graph: (repo: string, course: string) => Graph | null;
   /** Whether runner `id` would pass the claim gates for the ticket now (R-BTN-77's messages). */
   fits: (runnerId: number, ticketId: string) => boolean;
   /** R-BTN-80: a ticket's decisions were first stored, or closed — their notices follow, in the
@@ -530,8 +532,8 @@ export class Blocks {
       `SELECT ticket_id, decision_id FROM decision_answers WHERE ${mine}`, repo, repo));
     const decisionsAll = byTicket(this.rows<{ ticket_id: string; decision_id: string; leg: string; asks: string; url: string | null; question: string | null; options_json: string | null }>(
       `SELECT ticket_id, decision_id, leg, asks, url, question, options_json FROM ticket_decisions WHERE ${mine} AND source = 'sync' ORDER BY ticket_id, decision_id`, repo, repo));
-    // R-BTN-92's link bases, read only when a ticket posts a decision, and once per distinct
-    // `repos:` list (B-241) — the home's forge and code repositories are the post's own.
+    // R-BTN-92's current link bases, read only when checking a decision URL, and once per
+    // distinct `repos:` list (B-241).
     let reposOf: Map<string, string> | null = null;
     const bases = new Map<string, { forge: Forge; webBase: string }[]>();
     const basesOf = (id: string) => {
@@ -542,17 +544,21 @@ export class Blocks {
       if (!b) bases.set(key, (b = ticketRepositories(this.c.store, home.id, JSON.parse(key) as string[])));
       return b;
     };
-    const live = this.rows<{ id: string; local_id: string; closed_as: string | null; owner_wait: string | null }>(
-      `SELECT t.id, t.local_id, c.closed_as,
+    const live = this.rows<{ id: string; local_id: string; course_id: string; closed_as: string | null; owner_wait: string | null }>(
+      `SELECT t.id, t.local_id, t.course_id, c.closed_as,
               CASE WHEN n.state = 'waiting' AND n.waiting_on = 'owner' THEN n.leg END AS owner_wait
        FROM tickets t LEFT JOIN closed_tickets c ON c.ticket_id = t.id
        LEFT JOIN ticket_stations s ON s.ticket_id = t.id
        LEFT JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg
        WHERE t.repository_id = ?`, repo);
-    for (const { id, local_id, closed_as, owner_wait } of live) {
+    for (const { id, local_id, course_id, closed_as, owner_wait } of live) {
       const st = closed_as == null ? stations.get(local_id) : undefined;
-      const legs = new Set((st?.next ?? []).map((n) => n.leg));
-      const repos = () => basesOf(id);
+      const stored = decisionsAll.get(id) ?? [];
+      if (!st?.decisions?.length && !stored.length) continue;
+      const graph = this.c.graph(repo, course_id);
+      const name = (leg: string) => (graph && resolveLeg(graph, leg)) ?? leg;
+      const legs = new Set((st?.next ?? []).map((n) => name(n.leg)));
+      const checkedUrl = (url: string | null | undefined) => url && basesOf(id).some((b) => underWebBase(url, b.webBase)) ? url : null;
       // B-110: a decision the owner has answered (`decision_answers`) is never posted open again —
       // a sync that read its observation before the answer would otherwise reopen it.
       const answered = new Set((answeredAll.get(id) ?? []).map((r) => r.decision_id));
@@ -562,16 +568,18 @@ export class Blocks {
         dropped.push(`${id}:decision:${d.id}`);
         return false;
       }).map((d) => ({
-        id: d.id, leg: d.leg && legs.has(d.leg) ? d.leg : '', asks: d.asks, url: d.url && repos().some((b) => underWebBase(d.url!, b.webBase)) ? d.url : null,
+        id: d.id, leg: d.leg && legs.has(name(d.leg)) ? name(d.leg) : '', asks: d.asks, url: checkedUrl(d.url),
         question: d.question ?? null, options: d.options?.length ? JSON.stringify(d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) }))) : null,
       }));
-      const haveDecisions = (decisionsAll.get(id) ?? []).map(({ decision_id, leg, asks, url, question, options_json }) =>
+      const haveDecisions = stored.map(({ decision_id, leg, asks, url, question, options_json }) =>
         ({ id: decision_id, leg, asks, url, question, options: options_json }));
       // A missing post is not an answer. Keep the checked question and options while Baton's
       // queued leg still waits for the owner, unless the post supplies a replacement for it.
-      if (closed_as == null && owner_wait != null && !decisions.some((d) => d.leg === owner_wait)) {
+      const waitingLeg = owner_wait == null ? null : name(owner_wait);
+      if (closed_as == null && waitingLeg != null && !decisions.some((d) => d.leg === waitingLeg)) {
         const postedIds = new Set(decisions.map((d) => d.id));
-        decisions.push(...haveDecisions.filter((d) => d.leg === owner_wait && !postedIds.has(d.id) && !answered.has(d.id)));
+        decisions.push(...haveDecisions.filter((d) => name(d.leg) === waitingLeg && !postedIds.has(d.id) && !answered.has(d.id))
+          .map((d) => ({ ...d, leg: waitingLeg, url: checkedUrl(d.url) })));
       }
       decisions.sort((a, b) => (a.id < b.id ? -1 : 1));
       const decisionsChanged = JSON.stringify(haveDecisions) !== JSON.stringify(decisions);

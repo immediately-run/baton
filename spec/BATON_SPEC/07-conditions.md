@@ -179,9 +179,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       and what each option does. The ticket's page draws the same decision.
 
     A snapshot that omits an unanswered decision leaves it and its options open while its
-    leg is still Baton's queued leg and waits on `owner` (R-BTN-39). The omitted decision
-    closes when that leg or wait changes, the ticket closes, or the snapshot posts a
-    replacement for that leg. Its notices close with it (R-BTN-80), and its history records
+    leg is still Baton's queued leg and waits on `owner` (R-BTN-39). Leg associations follow
+    course renames (R-BTN-64), and any retained link must pass the current link rule (R-BTN-92).
+    The omitted decision closes when that leg or wait changes, the ticket closes, or the
+    snapshot posts a replacement for that leg. Its notices close with it (R-BTN-80), and its history records
     the closure (R-BTN-81). A recorded answer closes the decision, and no later post of the
     same id reopens it.
 
