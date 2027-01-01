@@ -172,7 +172,6 @@ it('models additive recovery at unchanged merged heads across an interruption', 
   await cutover(now);
   const runner = await grantedRunner(owner, 'docs', 'recovery-fixture', []);
   expect(await keyCall(owner, '/v1/owner/baton/grants', { public_key: runner.key.publicKey, hostname: runner.hostname })).toMatchObject({ status: 200 });
-  expect(await runner.beat({ concurrency: 2 })).toMatchObject({ status: 200 });
 
   // Model just the additive commit of the proposed protocol, using a fixture-only write.
   // A-1 is independently admissible; A-2 is withheld without mutating either merged body.
@@ -182,7 +181,9 @@ it('models additive recovery at unchanged merged heads across an interruption', 
   expect(await rows('SELECT id FROM tickets ORDER BY id')).toEqual([{ id: 'baton:OLD-B' }, { id: 'docs:A-1' }, { id: 'docs:OLD-A' }]);
   const claim = (id: string, attempt: string) => runner.call('/v1/runner/claim', { request_id: `recovery-${id}-${attempt}`, ticket_id: `docs:${id}` });
   expect((await claim('A-2', 'interrupted')).status).not.toBe(200);
-  expect(await claim('OLD-A', 'interrupted')).toMatchObject({ status: 200 });
+  const unrelated = await claim('OLD-A', 'interrupted');
+  expect(unrelated).toMatchObject({ status: 200 });
+  expect(await runner.call(`/v1/runner/claims/${unrelated.json.claim_id}/end`, { end_reason: 'released:requested' })).toMatchObject({ status: 200 });
   const before = await state();
   expect(before.heads).toEqual([{ repository_id: 'baton', sha: sha(1) }, { repository_id: 'docs', sha: sha(1) }]);
   expect((await postA({ parent_sha: sha(0) })).status).toBe(409);
@@ -197,7 +198,8 @@ it('models additive recovery at unchanged merged heads across an interruption', 
   expect(await keyCall(owner, preflight, plan)).toMatchObject({ status: 200, json: { status: 'stale-head', stale: ['baton'] } });
   expect((await postA()).status).toBe(200);
   expect((await state()).heads).toEqual([{ repository_id: 'baton', sha: mergedB.sha }, { repository_id: 'docs', sha: mergedA.sha }]);
-  expect(await claim('A-2', 'final')).toMatchObject({ json: { code: 'blocked' } });
+  const blocked = await claim('A-2', 'final');
+  expect(blocked, JSON.stringify(blocked.json)).toMatchObject({ json: { code: 'blocked' } });
   const next = await runner.call('/v1/runner/recommendations');
   expect(next.json.recommendations.map((r: { ticket_id: string }) => r.ticket_id)).not.toContain('docs:A-2');
 });
