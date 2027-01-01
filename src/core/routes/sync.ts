@@ -12,7 +12,7 @@ import { forgeCoordinates, type Repository } from '../registry';
 import { verifySigned } from './principal';
 import { liveRepoParam, requireGrant } from './kit';
 import { isOutsideWork } from '../outsideWork';
-import { SYNC_CANDIDATE, SYNC_EVIDENCE, SYNC_PRESSURE_RETURNS } from '../../shared/syncProtocol';
+import { SYNC_CANDIDATE, SYNC_EVIDENCE, SYNC_HOST_LIMIT, SYNC_PRESSURE_RETURNS } from '../../shared/syncProtocol';
 import { keepRoster, rosterSource } from '../roster';
 
 type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'syncWants' | 'requestSync' | 'random'>;
@@ -79,7 +79,7 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       if (expectsEvidence) core.observations.expectEvidence(repo, observation.observation);
       const home = core.registry.get(repo)!;
       return json({ ...observation, home: { ...forgeCoordinates(home), forge_repo_id: home.forge_repo_id },
-        supported_features: [SYNC_CANDIDATE, SYNC_PRESSURE_RETURNS],
+        supported_features: [SYNC_CANDIDATE, SYNC_PRESSURE_RETURNS, SYNC_HOST_LIMIT],
         ...(kind !== 'runner' && home.forge !== 'git' ? { roster_source: rosterSource(core.store, repo) } : {}),
         ...(request?.outside_work === true ? outsideWorkRecord(core, repo, observation.sha) : {}), bars: core.admin.bars([repo], core.now(), true).map(({ repository_id: _r, ...b }) => b), code_repos: codeReposOf(core.store, repo), pushers: pushersOf(core.store, repo), ...record, ...(expectsEvidence ? { required_features: [SYNC_EVIDENCE] } : {}), ...ticketObservation(core, repo), signing_keys: await core.admin.signingKeys(repo), require_signed_control: !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repo)[0]?.flag });
     }

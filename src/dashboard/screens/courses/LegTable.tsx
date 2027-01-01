@@ -29,6 +29,7 @@ export function LegTable({ file, legs, onPick }: { file: unknown; legs: readonly
           <span className={l.queue?.over ? 'tone-warn' : undefined}>
             {l.queue?.depth ?? 0}{l.queue?.max_queue != null ? <> of {l.queue.max_queue}</> : null}{l.queue?.over ? l.queue.intake === 'closed' ? ' ▲ intake closed' : ' ▲ over limit' : ''}
             {l.max_concurrency ? <> · {l.slots_held}/{l.max_concurrency} slots held</> : null}
+            {l.max_per_host ? <> · limit {l.max_per_host} per host</> : null}
           </span>
         ) },
         { head: 'Requires', cell: (l) => {

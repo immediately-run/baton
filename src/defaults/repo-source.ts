@@ -52,7 +52,7 @@ export interface CourseEntry extends CourseSettings {
   source?: string;
   flow?: {
     stations?: Record<string, { high_watermark: number; low_watermark?: number }>;
-    legs?: Record<string, { max_concurrency?: number; pressure_returns?: string[] }>;
+    legs?: Record<string, { max_concurrency?: number; max_per_host?: number; pressure_returns?: string[] }>;
   };
 }
 
