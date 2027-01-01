@@ -1424,3 +1424,14 @@ release.** [R3-1417](https://github.com/immediately-run/hq/pull/552)
 received `fix-1` to wait for the shared splitter. The next sync offered
 `fix` because the PR was open. I held the unclaimed ticket and proposed
 an explicit prerequisite for the missing version and import path.
+
+## 2027-01-01 — Sleep can leave the shared test slot occupied
+
+**Check the server's claim end time and both runner heartbeats after
+the host wakes.** Bering slept at 01:05 UTC while [B-748](https://github.com/immediately-run/baton/pull/1156)
+held the only test slot. Baton reaped it at 04:16. Vltava2 started the
+next gate at 04:17. Both services on Bering were still active on wake,
+but their first network requests failed. I verified the old sandboxes
+were gone and the pending ends cleared on heartbeat recovery. A
+[fresh reading](https://github.com/immediately-run/baton/actions/runs/53104728366)
+returned both tickets to the queue. Their existing drafts survived.
