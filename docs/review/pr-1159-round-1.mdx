@@ -1,0 +1,17 @@
+---
+title: "PR #1159: host limits and merge verification, round 1"
+description: "Keep the selected forge and stop verification on cancellation."
+---
+
+Independent [Sol review](https://github.com/immediately-run/baton/pull/1159#issuecomment-8276807482)
+of `4c02b616554eebfc35432394d58f039da5544e5f`. **Verdict: changes requested.**
+
+1. A successful response could arrive after cancellation. Pass the leg signal
+   through REST pagination, check after reads and guard the Git checks and
+   final result. Test abort during a successful response.
+2. A legacy GitLab checkout could switch to GitHub for verification. Carry
+   the selected forge through the push and test a GitLab origin without
+   registered coordinates.
+
+Both fixes are in `d44f969b8`. Refresh generated launchers separately
+after landing the source change.

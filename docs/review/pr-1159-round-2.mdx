@@ -1,0 +1,16 @@
+---
+title: "PR #1159: host limits and merge verification, round 2"
+description: "Check the original transfer target and handle cancellation during Git and GitHub CLI reads."
+---
+
+Independent [Sol review](https://github.com/immediately-run/baton/pull/1159#issuecomment-8276943242)
+of `7c59e49f3fdbdeae30c5026c429a4631d4d18ec0`. **Verdict: changes requested.**
+
+1. The agent could repoint the checkout before the stub's second forge
+   lookup. Retain the selected forge and compare the resolved fetch and
+   push destinations before landing. Recheck the destination for each
+   push attempt and before fetching the default branch. The regression
+   swaps in another clone containing the same refs.
+2. Synchronous Git could prevent the runner's release from reaching the
+   abort handler. Run post-push Git and GitHub CLI reads asynchronously
+   with the leg signal. Check for cancellation after the ancestry read.
