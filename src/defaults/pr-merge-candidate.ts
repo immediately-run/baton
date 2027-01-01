@@ -46,8 +46,18 @@ export function testedCandidateTree(checkout: string, { base, tested, tree }: { 
   return candidate;
 }
 
+/** Keep the resolved transport private: an origin may include a credential. */
+export function landingOrigin(checkout: string, expected?: string) {
+  const url = checkoutGit(checkout, 'remote', 'get-url', '--all', 'origin');
+  if (!url || url.includes('\n') || (expected != null && url !== expected)
+      || checkoutGit(checkout, 'remote', 'get-url', '--push', '--all', 'origin') !== url) {
+    throw new LegError('error.blocked', 'the home fetch or push target changed or is ambiguous');
+  }
+  return url;
+}
+
 /** S-BTN-439: land only the tree Baton tested, as a child of the tested default tip. */
-export async function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }, signal?: AbortSignal) {
+export async function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }, origin: string, signal?: AbortSignal) {
   const { base, head } = gate;
   const git = (...args: string[]) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
@@ -58,7 +68,10 @@ export async function landTestedCandidate(checkout: string, branch: string, gate
   try {
     // A plain push could accept a concurrently advanced base that is already an ancestor
     // through the other parent. Use an explicit lease for equality, not to permit a rewind.
-    await retryPush(() => git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, 'origin', `${candidate}:${ref}`), signal);
+    await retryPush(() => {
+      landingOrigin(checkout, origin);
+      return git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, 'origin', `${candidate}:${ref}`);
+    }, signal);
   } catch (e) {
     if (e instanceof LegError || signal?.aborted) throw e;
     throw new LegError('error.transient', `the tested candidate push was not confirmed; verify delivery and retest if the base moved: ${String(e)}`);

@@ -958,7 +958,7 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
    *  and `--state merged` answer; a repository absent fails to read. */
   const forge = (answers: Record<string, { open: unknown[]; merged: unknown[] }>): PrExec => (cmd, args) => {
     if (cmd === 'git') {
-      if (args.join(' ') === 'remote get-url origin') return 'https://github.com/immediately-run/baton.git';
+      if (args[0] === 'remote') return 'https://github.com/immediately-run/baton.git';
       if (args[0] === 'check-ref-format' || args[0] === 'fetch' || args[0] === 'merge-base') return '';
       if (args[0] === 'rev-parse') return 'c'.repeat(40);
       throw new Error(`git ${args.join(' ')}: not scripted`);
@@ -976,6 +976,7 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
   const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, head: { ref: headRefName, sha: 'a'.repeat(40), repo: { id: 1 } },
     base: { ref: 'main', repo: { id: 1 } }, merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: 'b'.repeat(40) });
   const landed = { number: 357, head: 'a'.repeat(40), merge: 'b'.repeat(40), branch: 'claude/B-259-export', base: 'main',
+    origin: 'https://github.com/immediately-run/baton.git',
     target: { forge: 'github' as const, path: 'immediately-run/baton', webBase: 'https://github.com/immediately-run/baton' } };
 
   it('uses the selected legacy GitLab target and stops on cancellation during a successful read', async () => {
@@ -1001,12 +1002,30 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
       return args[0] === 'remote' ? 'https://gitlab.com/immediately-run/baton.git' : forge({})(cmd, args, dir);
     };
     const selected = await mappedHomePr(ask(), run);
-    const delivery = { ...landed, target: selected!.target, signal: abort.signal };
+    const delivery = { ...landed, target: selected!.target, origin: 'https://gitlab.com/immediately-run/baton.git', signal: abort.signal };
     await expect(verifyPrsMerged(ask(), run, delivery)).resolves.toEqual(['#357']);
     cancel = true;
     reads.length = 0;
     await expect(verifyPrsMerged(ask(), run, delivery)).rejects.toThrow('released during read');
     expect(reads).toHaveLength(1);
+  });
+
+  it('refuses a moved origin and observes a release during the final ancestry read', async () => {
+    vi.stubEnv('GH_TOKEN', '').stubEnv('GITHUB_TOKEN', '');
+    const abort = new AbortController();
+    const run = forge({ '': { open: [], merged: [pr(357)] } });
+    const reads = {
+      gh: async (args: string[]) => run('gh', args, checkout),
+      git: async (args: string[]) => {
+        if (args[0] === 'merge-base') {
+          await Promise.resolve();
+          abort.abort(new Error('released during ancestry'));
+        }
+        return run('git', args, checkout);
+      },
+    };
+    await expect(verifyPrsMerged(ask(), run, { ...landed, reads, origin: 'different' })).rejects.toThrow('fetch target changed');
+    await expect(verifyPrsMerged(ask(), run, { ...landed, reads, signal: abort.signal })).rejects.toThrow('released during ancestry');
   });
 
   it('S-BTN-231: rereads an unchanged open home PR after a push and verifies the exact delivery and siblings', async () => {

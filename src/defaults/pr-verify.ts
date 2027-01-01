@@ -507,6 +507,8 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
 
 interface HomeDelivery {
   number: number; branch: string; head: string; base: string; merge: string; target: ForgeRepo; signal?: AbortSignal;
+  origin: string;
+  reads?: { git(args: string[]): Promise<string>; gh(args: string[]): Promise<string> };
 }
 
 /** S-BTN-231: only the stub's own successful push warrants waiting for the
@@ -543,11 +545,17 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec, landed?: Home
   const signal = landed?.signal;
   signal?.throwIfAborted();
   if (landed) ask = { ...ask, forge_home: landed.target };
-  const checkedRun: PrExec = (cmd, args, dir) => {
+  const git = async (args: string[], what: string, ancestry = false) => {
     signal?.throwIfAborted();
-    const result = run(cmd, args, dir);
-    signal?.throwIfAborted();
-    return result;
+    try {
+      const result = landed?.reads ? await landed.reads.git(args) : run('git', args, ask.checkout);
+      signal?.throwIfAborted();
+      return result.trim();
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (ancestry && (e as { status?: number } | null)?.status === 1) return null;
+      throw unread(what, e);
+    }
   };
   const fetchImpl: typeof fetch = (url, init) => {
     signal?.throwIfAborted();
@@ -564,7 +572,7 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec, landed?: Home
     try {
       const target = targetOf(ask, repo ?? undefined) ?? routedPrTarget(ask, run, repo);
       const eligible = (prs: PrListItem[]) => prs.filter((pr) => owns(ask, slug, repo, pr));
-      const client = target ? forgeClient(target, { run: checkedRun, checkout: ask.checkout, fetchImpl }) : null;
+      const client = target ? forgeClient(target, { run, readCli: landed?.reads?.gh, checkout: ask.checkout, fetchImpl }) : null;
       const read = async (): Promise<MergedRead> => {
         if (!(target || ask.forge_home)) {
           const cli = (args: string[]) => run('gh', args, ask.checkout);
@@ -600,7 +608,7 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec, landed?: Home
   const facts = (await Promise.all(claimed.map(async (f) => {
     let defaultBranch: string;
     try { defaultBranch = await f.defaultBranch!(); }
-    catch (e) { throw unread(`could not read the default branch in ${label(f.repo)} to verify the merge`, e); }
+    catch (e) { signal?.throwIfAborted(); throw unread(`could not read the default branch in ${label(f.repo)} to verify the merge`, e); }
     return f.merged!.map((p) => ({ state: 'merged' as const, repository: f.repo ?? slug ?? undefined, base: p.baseRefName,
       defaultBranch, mergeSha: p.mergeSha, label: `${f.repo ?? ''}#${p.number}`, remote: f.remote! }));
   }))).flat();
@@ -614,12 +622,16 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec, landed?: Home
     const ref = `refs/heads/${pr.defaultBranch}`;
     const key = `${pr.remote}\0${ref}`;
     if (!checked.has(key)) {
-      readGit(checkedRun, ask.checkout, ['check-ref-format', ref], `could not validate the default branch ref for ${pr.label}`);
-      readGit(checkedRun, ask.checkout, ['fetch', '-q', '--no-tags', '--', pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
-      checked.set(key, readGit(checkedRun, ask.checkout, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], `could not read FETCH_HEAD for ${pr.label}`).trim());
+      await git(['check-ref-format', ref], `could not validate the default branch ref for ${pr.label}`);
+      if (landed && pr.remote === 'origin' && await git(['remote', 'get-url', '--all', 'origin'], 'could not check home origin') !== landed.origin) {
+        throw new LegError('error.blocked', 'the home fetch target changed after landing');
+      }
+      await git(['fetch', '-q', '--no-tags', '--', pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
+      checked.set(key, (await git(['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], `could not read FETCH_HEAD for ${pr.label}`))!);
     }
     const tip = checked.get(key)!;
-    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? '') || !ancestor(pr.mergeSha!, tip, checkedRun, ask.checkout)) {
+    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? '')
+        || await git(['merge-base', '--is-ancestor', pr.mergeSha!, tip], 'could not check git ancestry', true) == null) {
       throw new LegError('error.blocked', `the merge commit of ${pr.label} is not on ${pr.repository ?? 'the checkout repository'}'s default branch ${pr.defaultBranch}`);
     }
   }

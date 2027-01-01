@@ -1087,6 +1087,9 @@ It is not among the shipped courses.
     fast-forwards the exact tested default tip to a merge commit with the recorded tree and
     the recorded PR tip as its second parent. A moved default tip refuses the write. The
     write does not lease the PR branch. A test waiver applies only before the first review.
+    Keep the selected home forge across the agent call. Require a single
+    unchanged Git destination for both fetch and push when landing the
+    tested candidate and checking its ancestry.
     After the stub pushes this merge, if the only open home PR still has the
     selected number, repository, branch, head and base, repeat the home forge
     read after 2, 5, 10 and 20 seconds at most, stopping on cancellation or a

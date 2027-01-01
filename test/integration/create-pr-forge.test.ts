@@ -2327,6 +2327,19 @@ exec "$TEST_REAL_GIT" "$@"
     expect(gitText(remote, 'rev-parse', 'main')).toBe(advanced);
   });
 
+  it('S-BTN-439: refuses an agent change to origin even with identical branches', async () => {
+    await approveAndGate();
+    const other = join(dir, 'other.git');
+    gitText(home, 'clone', '--bare', remote, other);
+    const main = gitText(remote, 'rev-parse', 'main');
+    vi.stubEnv('TEST_REPLACE_ORIGIN', other);
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(log.join('\n')).toContain('home fetch or push target changed');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+    expect(gitText(other, 'rev-parse', 'main')).toBe(main);
+  });
+
   it('S-BTN-439: leaves a green candidate open if the merge agent does not clear it', async () => {
     await approveAndGate();
     const main = gitText(remote, 'rev-parse', 'main');
