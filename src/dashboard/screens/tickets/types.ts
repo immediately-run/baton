@@ -13,6 +13,7 @@ export interface RunnerName {
 
 /** One ticket as `GET …/tickets` lists it. */
 export interface TicketRow {
+  execution?: 'external' | 'factory';
   ticket_id: string;
   title: string | null;
   course: string | null;
@@ -45,7 +46,7 @@ export interface TicketsAnswer {
 
 export interface Claim {
   claim_id: number;
-  runner_id: number;
+  runner_id: number | null;
   hostname: string;
   session_name: string;
   leg: string | null;

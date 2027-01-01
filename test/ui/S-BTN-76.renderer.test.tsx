@@ -65,6 +65,13 @@ const NAMED: [PageId, string, string][] = [
   ['repository/conditions/{condition}', 'a condition’s free text', '.page-sub'],
   ['repository/conditions', 'a condition type', '.needs-list'],
   ['repository/attestations', 'an attestation value', '.value-cell'],
+  ['repository/attestations', 'an unfamiliar attestation type', 'tbody th'],
+  ['repository/access', 'a grant’s label', 'table[aria-label="Grants in force"]'],
+  ['repository/access', 'a key’s fingerprint', 'table[aria-label="Owner keys"]'],
+  ['repository/policy', 'a guarantee’s name', '.guarantees'],
+  ['repository/policy', 'a policy document’s value', '.doc-box'],
+  ['repository/rules', 'a setting’s key and value', 'table[aria-label="Owner settings"]'],
+  ['repository/rules', 'a bar’s reason', 'table[aria-label="Owner bars"]'],
   ['repository/sync', 'a discrepancy’s kind', 'main'],
 ];
 

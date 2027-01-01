@@ -47,7 +47,8 @@ const EVENTS: Record<string, string> = {
 function HistoryEvent({ row, repository }: { row: HistoryRow; repository: string }) {
   const d = isObj(row.detail) ? row.detail : null;
   const label = row.kind === 'override'
-    ? d?.hold === 1 ? 'Hold set' : (d?.hold === 0 || d?.hold_lifted === true) ? 'Hold lifted'
+    ? d?.execution === 'external' ? 'Moved outside the factory' : d?.execution === 'factory' ? 'Returned to factory'
+      : d?.hold === 1 ? 'Hold set' : (d?.hold === 0 || d?.hold_lifted === true) ? 'Hold lifted'
       : d?.expedite === 1 ? 'Expedite set' : d?.expedite === 0 ? 'Expedite cleared'
         : d?.retry_after != null ? 'Retry delayed' : 'Override changed'
     : Object.hasOwn(EVENTS, row.kind) ? EVENTS[row.kind] : null;
