@@ -1,0 +1,27 @@
+---
+title: "PR #1141: final gates and station limits, round 1"
+description: "Approval across a retest, comparisons after a push, station pressure and older board readers."
+---
+
+Independent Sol [recovery](https://github.com/immediately-run/baton/pull/1141#issuecomment-8248140662)
+and [queue](https://github.com/immediately-run/baton/pull/1141#issuecomment-8248153149)
+reviews of `f00e4c2c797ecdd1dd2133c9d05d7524dceee3f5`.
+**Verdict: changes requested.**
+
+1. Reproduced the lost outside approval. Look through a `fix` from `reviewed`
+   back to `reviewed` when finding the last verdict. Tests cover hand review
+   and reconciliation, a green retest and a later push reopening the gate.
+2. The tip check matched the loaded history to the live head. The existing
+   marker search already covered that entire history. Separated the checks
+   and tested unchanged and changed descendants, a missing object, a moved
+   tip and unrelated history. Those tests passed before the refactor.
+3. Keep `pressure_returns` in the arena settings in
+   [Baton #1143](https://github.com/immediately-run/baton/pull/1143) and
+   [HQ #547](https://github.com/immediately-run/hq/pull/547). Both declare
+   `reviewed` for `fix`. Putting it in the home graph before deployment
+   would send a new field through the old sync workflow to the old validator.
+   Added a claim test with `reviewed` full and documented the setting.
+4. The observation now advertises support for comparisons and pressure
+   returns. Sync omits comparisons for older servers and refuses a configured
+   pressure return before sending the board. The mixed-version test uses a
+   recorded final red.

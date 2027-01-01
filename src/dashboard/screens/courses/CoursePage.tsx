@@ -46,7 +46,7 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
         ['timeout', f.timeoutS != null ? seconds(f.timeoutS) : <span className="mut">none</span>],
         ['outputs', f.outputs.length ? <Text mono value={f.outputs.join(', ')} /> : <span className="mut">none named</span>],
         ['queue', queueWords(leg) ?? <>{leg.queue.depth} queued, no bound</>],
-        ['slots held', leg.max_concurrency ? `${leg.slots_held} of ${leg.max_concurrency}` : 'no bound'],
+        ['slots held', leg.max_concurrency ? `${leg.slots_held} of ${leg.max_concurrency}${leg.max_per_host ? ` · limit ${leg.max_per_host} per host` : ''}` : 'no bound'],
       ]} />
       <h4>Blocked tickets</h4>
       <Table

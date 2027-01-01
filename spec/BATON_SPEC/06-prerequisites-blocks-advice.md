@@ -154,7 +154,14 @@ Not built, each a design its rule below still states:
     `ticket_requires` writes its rows in the same transaction. One runner's answer is rule 4,
     computed on the spot. After a capability block has stood for 24 hours, the alarm raises
     one arena `baton.capability-missing` naming the capability. It closes when no aged block
-    for that capability remains. Queue health reports aged work separately (R-BTN-79).
+    for that capability remains. A protocol capability block (R-BTN-133) explains the missing
+    message by its canonical id when known, or identifies an unknown protocol capability by its
+    exact ref. It names the arena's visible live runners that do not declare it and their
+    reported client builds (R-BTN-197), or saying when a build was not reported. It tells a
+    runner operator to upgrade a listed runner, or to bring a supporting runner online if none
+    is listed. Queue health (R-BTN-79) and open `baton.capability-missing` notices carry that same
+    explanation at read time, without waiting for another alarm.
+    The explanation changes neither the stored block nor the gate.
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
@@ -169,7 +176,10 @@ Not built, each a design its rule below still states:
     ticket would now pass the gates for, one `unblocked` message (§6.9), updated in place while
     pending, at most 20 tickets (oldest dropped), expired by the alarm when the runner stops
     being live; an idle `baton runner start` then attempts a claim (R-BTN-72). Baton records a
-    sync want (R-BTN-94).
+    sync want (R-BTN-94). For external execution (R-BTN-12), record the event without
+    waking a runner, requesting a sync or queuing a dispatch. On takeover remove this
+    ticket from pending wakes and dispatches, preserving other tickets and idle alerts.
+    A wake already delivered grants no right to claim.
   - **The unblocked trigger** goes with workflow dispatch (B-559). Built today, Baton also
     dispatches the arena's `unblocked_trigger` (R-BTN-94) when set, with one input
     `tickets`, a JSON array of `{ticket, cleared}`: one dispatch per 30 seconds per arena
@@ -426,7 +436,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   |---|---|---|---|
   | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route, Baton's own transition or a completed end's `next`), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116, else `not-selected`), an edge from the claim's station within its run limit, with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
   | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets (an own expedite, R-BTN-12, or an inherited one, R-BTN-370), other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
-  | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
+  | 3 | Factory execution, no other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: execution and hold | `externally-managed`, `claimed`, `held` |
   | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities ∪ verdict.requires) ⊆ declared ∩ grant(repository)`, matched by name or, for an at-least type, by value (R-BTN-174); `runner:` counts once declared (R-BTN-133); the ticket's `human-operator` only where R-BTN-121 counts it; a session claim's set is R-BTN-372's, and a runner's claim naming an open join request meets `human-operator` for the requested leg's run where its grant admits it, as recommendations and `launch-candidates` count it while the request is open (R-BTN-374); no clause is met by all | claim, advance | `missing-capability` |
   | 7 | The key holds a grant for the ticket's arena (R-BTN-58); a session claim's caller is admitted by R-BTN-372 instead | claim, advance | `not-granted` |
   | 8 | Tags meet none of the leg's posted barred tags, the owner bars in force for its course or `*` (at an advance those with `applies: claim+advance`) and, at an advance, the holder's `bars`; required bars met by posted bars joined with the holder's `bars` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag`; rule 8 `policy` |
@@ -474,7 +484,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
   | `capacity` | `capacity-full`, `leg-full`, `station-pressure`, `max-claims`, `quota` |
-  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `policy` | `held`, `externally-managed`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
   | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `dibber-pin`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
   | `unavailable` | `unavailable`, `internal`, `sealed` |
@@ -602,11 +612,45 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   `advice_json` and ticket history (including exports with history), never ranks on it and
   never includes it in the fleet view. The dashboard shows it as escaped text. A claim against Baton's advice (such as the expedite bound) records `advice-overridden`; changing the order does not.
 
-### 6.8 Owner overrides: expedite and hold
+### 6.8 Execution and owner overrides
 
-- **R-BTN-12 (expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
+- **R-BTN-12 (execution, expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
   show.
+  - **External execution.** Baton tracks the ticket's source status, history, dependencies
+    and outside work (R-BTN-203). Closure follows R-BTN-74 and satisfies the same dependencies.
+    No runner or session may claim or start a leg, even by name. Skip legacy import and
+    refuse adoption. Readiness reports `externally-managed`. Omit the ticket from offers,
+    launcher demand, wake-ups, factory queues, station pressure and queue health warnings.
+    Defer new questions about exhausted runner legs until return, when Baton checks
+    the run limits again. Existing unanswered blockers retain their ordinary rules.
+    Keep the course position for a possible return. Existing claims retain their seats and
+    fences. Preserve the history of actual runs; passive changes create no runner activity.
+  - **Baton alone holds execution.** A new ticket defaults to factory unless reserved
+    external when allocating its id (R-BTN-199). Before the first sync the reservation
+    excludes the id without creating a live ticket. Git cannot initiate or cancel a transfer.
+    A confirmed owner or administrator command on a live ticket sets the exclusion and
+    requests `owner-stop` for the current claim alone in the same transaction. If a
+    claim wins first it is that holder; if the takeover wins first the claim fails.
+    Repeat takeover returns the same reservation without duplicating a stop. A running
+    holder may end its claim; the exclusion prevents any further leg start.
+    While a claim is active or a fence pending, report the handover as pending. Verify
+    that handover has finished in Baton before working outside. No command fences an
+    independent actor at the forge. The recorded actor identifies who reserved work.
+    The reservation does not arbitrate between multiple outside workers.
+  - The exclusion survives source edits, omission, closure and reopening, retries,
+    lifting holds and instance moves (R-BTN-88). It has no timeout. Once handover has
+    finished and the outside worker has stopped, an owner or administrator can return a
+    live ticket to factory execution immediately through the API. Name the current
+    `reservation_id`, a fresh opaque identifier for each exclusion. It conveys no
+    authority. Refuse missing, stale or already released reservations, including delayed
+    retries after a second takeover. The CLI reads the id before returning the ticket;
+    the dashboard uses the displayed reservation. No sync is required
+    for the transfer. Re-evaluate the ordinary gates and outstanding evidence in that
+    transaction. A return does not lift a hold, satisfy a prerequisite or reset the
+    course. Record each change as an `override` naming actor, ticket and execution.
+    A source closure or disappearance cannot delete an exclusion. Repository purge
+    removes the arena's reservations and sequences.
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
     (R-BTN-122). **Hold** leaves a running leg alone unless `stop_holder: true` is requested

@@ -31,6 +31,7 @@ import {
 import type { Config, Row, SqlValue, Store } from './ports';
 import { liveness, nonScheduling } from './stateVersion';
 import { REPORT_AGE_FROM, REPORTS_FROM } from './runnerViews';
+import { missingProtocolByRunner, protocolStatus } from './protocolDiagnostics';
 
 const CLOSE_GRACE_MS = 10 * 60_000; // §6.9: closing updates are accepted 10 minutes after a claim ends
 
@@ -844,14 +845,6 @@ export class RunnerApi {
     return this.enqueueMessage(owner, m.to_runner_id, m.kind, m.payload);
   }
 
-  /** R-BTN-12: called in the same transaction as the authorized hold. A ticket without a
-   *  holder is still held; a delayed stop must not stop a later claim after a lift. */
-  stopHolder(owner: string, ticket: string) {
-    const held = this.rows<{ id: number; runner_id: number }>(
-      `SELECT id, runner_id FROM claims WHERE ticket_id = ? AND status = 'active'`, ticket)[0];
-    if (held) this.enqueueMessage(owner, held.runner_id, 'release', { ticket_id: ticket, claim_id: held.id, reason: 'owner-stop' });
-  }
-
   private enqueueMessage(owner: string, runner: number, kind: string, payload: Record<string, unknown> | null) {
     return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
       VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id`,
@@ -1012,6 +1005,7 @@ export class RunnerApi {
         return same ? { ok: true, claim_id: holder.id } : conflict('already-held');
       }
       if (holder) return conflict(`held-by-runner:${holder.runner_id}`);
+      if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', r.ticket_id).length) return conflict('externally-managed');
       const mine = this.activeClaim(runnerId);
       if (mine) return conflict(`runner-holds:${mine.ticket_id}`);
       const head = this.rows<{ sha: string | null }>('SELECT sha FROM board_head WHERE repository_id = ?', repo)[0]?.sha ?? '';
@@ -1072,7 +1066,8 @@ export class RunnerApi {
                                        ORDER BY w.id` : 'ORDER BY hostname, id'}`, ...(page ? [page.repository, page.after, page.limit] : []));
     const ids = JSON.stringify(runners.map((r) => r.id));
     if (!runners.length) return [];
-    const capabilities = groupBy(this.rows(`SELECT runner_id, capability, declared FROM runner_capabilities${page ? ' WHERE runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY capability`, ...(page ? [ids] : [])), 'runner_id');
+    const capabilities = groupBy(this.rows<{ runner_id: number; capability: string; declared: string }>(`SELECT runner_id, capability, declared FROM runner_capabilities${page ? ' WHERE runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY capability`, ...(page ? [ids] : [])), 'runner_id');
+    const missing = missingProtocolByRunner(this.c.store, now, page?.repository);
     const courses = groupBy(this.rows(`SELECT f.runner_id, f.repository_id AS repository, f.course_id AS course, f.version, c.min_runner_version
                                        FROM runner_courses f LEFT JOIN courses c ON c.repository_id = f.repository_id AND c.id = f.course_id
                                        ${page ? 'WHERE f.runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY f.repository_id, f.course_id`, ...(page ? [ids] : [])), 'runner_id');
@@ -1103,6 +1098,7 @@ export class RunnerApi {
         profile: w.profile_json == null ? null : JSON.parse(w.profile_json as string) as Record<string, unknown>,
         alive,
         capabilities: capabilities.get(id) ?? [],
+        ...protocolStatus(capabilities.get(id) ?? [], missing.get(id) ?? []),
         ...(typeof withdrawn_json === 'string' ? { withdrawn: JSON.parse(withdrawn_json) } : {}),
         courses: courses.get(id) ?? [],
         // R-BTN-4 (B-188): every claim the runner holds; `claim`, the oldest, for readers before it.

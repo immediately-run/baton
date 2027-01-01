@@ -4,7 +4,7 @@ description: "A recommendation, not built: one owner per ticket field across eve
 ---
 # Proposal — who owns a ticket: Baton its course state, the store the work
 
-**Status:** tickets: none yet
+**Status:** scheduled — [B-755](../../tickets/B-755.mdx), [B-756](../../tickets/B-756.mdx), [B-760](../../tickets/B-760.mdx)
 
 A recommendation. An **arena** is the unit Baton
 coordinates — one ticket source, its configuration and everything Baton owns about its tickets
@@ -14,6 +14,9 @@ coordinates — one ticket source, its configuration and everything Baton owns a
 [human intent and autonomy](../../docs/context/human-intent.mdx), which says what changes when a
 person, not an agent, drives an act. Nothing here changes a rule yet; every rule and
 page it would change is in [Amends](#amends).
+
+The scheduled work covers approval and versioned inputs for internal children
+and their later publication. The remaining ownership changes are still proposals.
 
 ## The goal
 
@@ -148,8 +151,10 @@ open world, extended from the position to every Baton-owned fact.
   and first leg queued, before any store holds it. What such a ticket is — what its legs read,
   whether its store gets a file and who writes it, the one overdue condition, withdrawal before
   the file, its provenance and what Baton keeps — is the one design in the
-  [Baton-created tickets proposal](baton-born-tickets.md#4-baton-created-tickets) §4, which jobs
-  and episodes share.
+  [Baton-created tickets proposal](baton-born-tickets.md#sec-4) §4, which jobs
+  and episodes share. The [extension to calls](baton-born-tickets.md#sec-4-5)
+  applies child creation approvals even when the calling course keeps the child
+  entirely inside Baton.
 - **A ticket created in the store is imported.** One the sync finds that Baton has never seen is
   placed at its course's start, as a first post is today (R-BTN-39), under the id its Dibber file
   carries. A tracker's issue gets a new Baton id, written back to the issue once the tracker's
@@ -296,16 +301,18 @@ fields?, claim?}`.
   start leg's claim at once — no runner is offered it, so nothing races — and works it with the
   person ([Session claims](#session-claims)).
 
-The first users are a reworked `bug-report` (its first leg `describe-bug`) and `new-feature`, a new
-course (its first leg `specify`): **interactive agent legs**, joinable, with a deadline, which raise
-`interact` when a runner holds them and are worked directly when a person's session does. Both
-declare `"record": "always"`, so the store holds each ticket they start.
+The proposed `bug-report` example starts a bounded investigation of a reported failure.
+Its `describe-bug` leg is joinable, with a deadline, and raises `interact` when a
+runner holds it. With `"record": "always"`, the store holds each ticket it starts.
+The earlier `new-feature` example would have put an ordinary specification discussion
+on a `specify` leg. That discussion stays in the person's harness under the
+[current product scope](../../docs/context/product.mdx#where-baton-starts).
 
 ## Session claims
 
 Placed in BATON_SPEC on 2026-12-08 as [R-BTN-372](../BATON_SPEC/09-claims.md#sec-9-1) (B-327),
-with its gates in §6.6, its fence in R-BTN-26 and its reap in §9.4 and §9.5; the CLI form is
-B-328, the MCP form B-331. One change from this design, by the owner's ruling of 2026-12-08: rule
+with its gates in §6.6, its fence in R-BTN-26 and its reap in §9.4 and §9.5. Owners can
+claim from the CLI (B-328); MCP claims remain proposed (B-331). One change from this design, by the owner's ruling of 2026-12-08: rule
 4 does not bind as written here; a session claim meets `human-operator` and every capability of a
 type declared `"from": "executor"` (R-BTN-121), so a person may work an operator leg.
 

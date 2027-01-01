@@ -755,6 +755,64 @@ export function checkSessionClaim(body: unknown): { request_id: string; ticket_i
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 export const GIT_SHA = /^[0-9a-f]{40}$/;
 
+const PUBLICATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+export const checkPublicationId = matches(PUBLICATION_ID, 'operation_id');
+
+function publicationObject(value: unknown, field: string, keys: string[]) {
+  if (!isObj(value) || Object.keys(value).some(k => !keys.includes(k))) return bad(field, 'unknown or invalid fields');
+  return value;
+}
+
+function publicationInteger(value: unknown, field: string) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : bad(field, 'must be a non-negative safe integer');
+}
+
+/** These IDs come from the authenticated adapter, never from a publication request. */
+export function checkPublicationScope(scope: { arena: string; lineage: string }) {
+  return {
+    arena: matches(PUBLICATION_ID, 'arena')(scope.arena),
+    lineage: matches(PUBLICATION_ID, 'lineage')(scope.lineage),
+  };
+}
+
+export function checkPublicationActor(actor: unknown) {
+  return matches(TAG, 'actor')(actor);
+}
+
+export function checkPublicationBinding(value: unknown) {
+  const b = publicationObject(value, 'binding', ['turn', 'reservation', 'generation', 'expires_at', 'policy_revision', 'evidence_revision', 'affected']);
+  const t = publicationObject(b.turn, 'turn', ['kind', 'claim', 'run', 'id']);
+  const turn = t.kind === 'run' && !Object.hasOwn(t, 'id') ? {
+    kind: t.kind, claim: publicationInteger(t.claim, 'turn.claim'), run: matches(PUBLICATION_ID, 'turn.run')(t.run),
+  } as const : t.kind === 'manual' && !Object.hasOwn(t, 'claim') && !Object.hasOwn(t, 'run') ? {
+    kind: t.kind, id: matches(PUBLICATION_ID, 'turn.id')(t.id),
+  } as const : bad('turn', 'must identify a claim and run or a manual turn');
+  if (!Array.isArray(b.affected) || b.affected.length > 64) return bad('affected', 'must list at most 64 lineage IDs');
+  return {
+    turn, reservation: matches(PUBLICATION_ID, 'reservation')(b.reservation),
+    generation: publicationInteger(b.generation, 'generation'), expires_at: publicationInteger(b.expires_at, 'expires_at'),
+    policy_revision: publicationInteger(b.policy_revision, 'policy_revision'),
+    evidence_revision: publicationInteger(b.evidence_revision, 'evidence_revision'),
+    affected: [...new Set(Array.from(b.affected, matches(PUBLICATION_ID, 'affected')))].sort(),
+  };
+}
+
+/** A course resolves aliases to a stable forge repository ID before handing over a target. */
+export function checkPublicationCandidate(value: unknown) {
+  const c = publicationObject(value, 'candidate', ['forge', 'host', 'repository', 'ref', 'base', 'head', 'commit', 'tree', 'digest']);
+  const ref = matches(GIT_BRANCH, 'candidate.ref')(c.ref);
+  if (!/^refs\/[^/]+\/.+/.test(ref) || ref.split('/').some(s => !s || s.startsWith('.') || s.endsWith('.lock')))
+    return bad('candidate.ref', 'must be a full Git ref');
+  return {
+    forge: matches(REPOSITORY_ID, 'candidate.forge')(c.forge),
+    host: typeof c.host === 'string' && c.host.length <= 259 ? matches(FORGE_HOST, 'candidate.host')(c.host) : bad('candidate.host', 'invalid forge host'),
+    repository: checkForgeRepositoryId(c.repository, 'candidate.repository'), ref,
+    base: matches(GIT_SHA, 'candidate.base')(c.base), head: matches(GIT_SHA, 'candidate.head')(c.head),
+    commit: matches(GIT_SHA, 'candidate.commit')(c.commit), tree: matches(GIT_SHA, 'candidate.tree')(c.tree),
+    digest: matches(SHA256_HEX, 'candidate.digest')(c.digest),
+  };
+}
+
 /** A course source's branch: the restricted alphabet and Git's ref component rules. */
 export function isSourceBranch(ref: unknown): ref is string {
   return typeof ref === 'string' && ref.length > 0 && ref !== 'HEAD' && !/[^A-Za-z0-9._/-]/.test(ref)
@@ -1249,23 +1307,29 @@ export function checkRecommendedDibber(v: unknown): string {
  *  number the caller sees in git, and `for`, a ticket the number is for. `for` is recorded,
  *  never trusted: it names a ticket for the event, and decides nothing. */
 export interface SequenceTake {
+  externalPrefix?: string;
   floor: number | null;
   forTicket: string | null;
 }
 /** The `next` request's body, validated before any SQL (§12.3): `floor` a non-negative integer,
  *  `for` a local ticket id; unknown fields refused. */
-export function checkSequenceTake(v: unknown): SequenceTake {
+export function checkSequenceTake(v: unknown, kind: string): SequenceTake {
   if (v === undefined || v === null) return { floor: null, forTicket: null };
   if (!isObj(v)) bad('body', 'must be {floor?, for?}');
   const r = v as Record<string, unknown>;
-  for (const k of Object.keys(r)) if (!['floor', 'for'].includes(k)) bad(k, 'is not a sequence field');
+  for (const k of Object.keys(r)) if (!['floor', 'for', 'execution', 'prefix'].includes(k)) bad(k, 'is not a sequence field');
+  if (r.execution !== undefined && (!/^ticket-.+/.test(kind) || (r.execution !== 'external' && r.execution !== 'factory'))) {
+    bad('execution', 'must be external or factory on a ticket sequence');
+  }
+  const externalPrefix = r.execution === 'external' ? matches(/^[A-Za-z][A-Za-z0-9]{0,24}$/, 'prefix')(r.prefix) : undefined;
+  if (externalPrefix ? `ticket-${externalPrefix.toLowerCase()}` !== kind : r.prefix !== undefined) bad('prefix', 'must match the external ticket sequence');
   let floor: number | null = null;
   if (r.floor !== undefined && r.floor !== null) {
     if (!Number.isSafeInteger(r.floor) || (r.floor as number) < 0) bad('floor', 'must be a non-negative integer');
     floor = r.floor as number;
   }
   const forTicket = optional(r.for, matches(LOCAL_ID, 'for')) ?? null;
-  return { floor, forTicket };
+  return { floor, forTicket, ...(externalPrefix ? { externalPrefix } : {}) };
 }
 
 /** B-113 (§4.3): what the sync's dependencies read (`POST /v1/sync/dependencies`) carries —
@@ -1592,9 +1656,17 @@ export function checkGrantMaxClaims(value: unknown): number | undefined {
 }
 
 /** R-BTN-12: stop_holder is an option on setting a hold, never on lifting one. */
-export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean } {
+export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean; execution?: 'external' | 'factory'; reservation_id?: string } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
+  if (b.execution !== undefined) {
+    if (b.execution !== 'external' && b.execution !== 'factory') return bad('execution', 'must be external or factory');
+    const field = b.execution === 'external' ? 'confirm' : 'reservation_id';
+    for (const k of Object.keys(b)) if (k !== 'execution' && k !== field) bad(`body.${k}`, 'unknown field');
+    if (b.execution === 'factory') return { execution: b.execution, reservation_id: matches(/^[a-f0-9]{32}$/, field)(b.reservation_id) };
+    checkConfirm(b);
+    return { execution: b.execution };
+  }
   for (const k of Object.keys(b)) if (!['expedite', 'hold', 'stop_holder', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
   for (const k of ['expedite', 'hold', 'stop_holder']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
   if (b.expedite === undefined && b.hold === undefined) bad('body', 'names expedite or hold');

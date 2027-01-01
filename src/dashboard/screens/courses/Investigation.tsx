@@ -27,7 +27,7 @@ const actions: Record<Remedy, [string, string]> = {
   changes: ['Address requested changes', 'Review the findings on the observed head. Check the new verdict after the fix.'],
   waiting: ['Wait for checks', 'Let the outstanding checks finish and verify the result on the same head.'],
   recurred: ['Investigate the failed retry', 'Compare the new attempt with the earlier failure. Leave the hold in place until the cause changes.'],
-  revision: ['Retest the changed revision', 'The synced head differs from the last run. Confirm the new revision addresses the blocker before retrying.'],
+  revision: ['Retest the changed revision', 'The head or candidate tree changed. Confirm the new revision addresses the blocker before retrying.'],
   environment: ['Check the runner environment', 'The report mentions an environment problem. Compare the runner with a healthy one before retesting.'],
   verify: ['Review a possible retry', 'Sync found green checks, an approval and no conflicts. Verify the original blocker cleared, then try one ticket.'],
   contract: ['Repair the contract mismatch', 'Compare the recorded input or output with the leg schema. Validate the corrected data before retrying.'],

@@ -412,6 +412,13 @@ var stampedProtocolEntry = (id) => {
   return !optional2 || entry2?.kind === "ctx" ? entry2 : void 0;
 };
 var protocolCapability = ({ kind, name, version }) => `runner:${kind}:${name.replace(/[_.]/g, "-")}.${version}`;
+var messagesByStem = /* @__PURE__ */ new Map();
+for (const entry2 of Object.values(PROTOCOL)) {
+  const stem = protocolCapability({ ...entry2, version: 1 }).slice(0, -2);
+  const entries = messagesByStem.get(stem) ?? [];
+  entries.push(entry2);
+  messagesByStem.set(stem, entries);
+}
 var protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== "baseline").map(protocolCapability);
 
 // src/shared/schema.mjs
@@ -436,7 +443,7 @@ var reconcile = optional(["fetched_course", "graph"]);
 var rows = {
   "create-pr/implement": ["?ctx:can_interact@1", "std:ticket-dependency@1", "result:needs@1"],
   "create-pr/review": ["?ctx:replay@1", "?ctx:has_decide@1", "?ctx:fetched_course@1", "?ctx:graph@1", "std:review-question@1"],
-  "create-pr/fix": ["?ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1", "std:review-question@1", ...decision],
+  "create-pr/fix": ["?ctx:can_interact@1", "?ctx:claim.offered_leg@1", "result:finished_self_loop@1", "std:git.commit@1", "std:review-question@1", ...decision],
   "create-pr/merge": ["result:finished_self_loop@1", ...decision, "std:owner-question@1"],
   "create-pr/run-tests": ["result:finished_self_loop@1", "ctx:signal@1", ...optional(["deadline_at", "runner_host"]), "std:host-flaky@1", ...decision, "std:owner-question@1", "std:head-question@1"]
 };
@@ -693,6 +700,7 @@ var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
 var bad = (field, why) => {
   throw new BatonError("invalid-params", `${field}: ${why}`);
 };
+var matches = (re, field) => (v) => typeof v === "string" && re.test(v) ? v : bad(field, `must match ${re}`);
 var REPORT_HORIZON_MS = 6 * 36e5;
 var NUM = "number";
 var BOOL = "boolean";
@@ -716,6 +724,8 @@ var DETAIL_SCHEMAS = {
   "decision-packet": { ...COMMON, item: TEXT },
   other: { ...COMMON }
 };
+var PUBLICATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+var checkPublicationId = matches(PUBLICATION_ID, "operation_id");
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DEPENDENCY_EVIDENCE = displayLine(200);
 var DECISION_OPTION_LABEL = displayLine(100);
@@ -791,6 +801,7 @@ var DECIDE_LEG = {
   kind: "person",
   asks: "owner",
   answer_source: "person",
+  max_queue: 6,
   from: ["pr-open", "reviewed", "fixed", "adjudicated"],
   to: ["reviewed", "fixed", "adjudicated"],
   options: [
@@ -835,7 +846,7 @@ var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { requires: { capabilities: [] }, version: 1, from: ["pr-open", "reviewed", "adjudicated"], to: ["pr-open", "reviewed", "adjudicated", "merged"], reported_outcomes: ["merged"], drawn_as: "check", max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    "run-tests": { requires: { capabilities: [] }, version: 1, from: ["pr-open", "reviewed", "adjudicated"], to: ["pr-open", "reviewed", "adjudicated", "merged"], reported_outcomes: ["merged"], drawn_as: "check", max_runs: 30, max_queue: 15, inputs: DECIDE_INPUT, outputs: {
       "gate-question": { schema: HEAD_QUESTION_SCHEMA, required: false },
       "gate-unavailable": { schema: OWNER_QUESTION_SCHEMA, required: false },
       "host-flaky": { schema: HOST_FLAKY_SCHEMA, required: false }
@@ -845,15 +856,15 @@ var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { "review-question": { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
-    "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], reported_outcomes: ["merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
-    adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { version: 1, from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
+    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, max_queue: 8, outputs: { "review-question": { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
+    "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, max_queue: 6, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged", "reviewed"], reported_outcomes: ["merged"], max_runs: 30, max_queue: 8, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
+    adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", max_queue: 8, autonomous: true, label: "The owner answers the last round" },
+    merge: { version: 1, from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, max_queue: 6, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
-    confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
+    confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, max_queue: 6, label: "A person confirms it was already delivered" },
     "opened-by-hand": { from: ["filed"], to: "pr-open", arrives: { fact: "pr-opened", next: "run-tests" } },
     "reviewed-by-hand": { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: 3, arrives: { fact: "pr-verdict", next: { approve: "run-tests", changes: "fix" } } },
     "fixed-by-hand": { from: ["pr-open", "reviewed", "fixed"], to: "fixed", max_runs: 3, arrives: { fact: "pr-pushed", next: "review" } },
@@ -1084,6 +1095,9 @@ function noPushPlacement(path, pr, markers, journal, input, bounds) {
   const rounds = path.filter((step) => isReviewRound(step.leg)).length;
   const ownerQuestion = input.reviews.questions.get(reviewRun.evidence);
   if (ownerQuestion) {
+    const reviewStep = path.findLastIndex((step) => isReviewRound(step.leg));
+    const answerStep = path[reviewStep + 1];
+    if (reviewStep >= 0 && answerStep?.leg === "decide" && answerStep.reached === "reviewed") return;
     const decision3 = reviewQuestionDecision(rounds, ownerQuestion, pr.url ?? null);
     if (!decision3.options?.some((o) => o.id === input.answers.get(decision3.id))) {
       return { ...at("fixed", path, []), decisions: [decision3] };
@@ -1139,8 +1153,8 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const rounds = bounds.gate ? input.reviews.historical.length + input.reviews.current.length : walked.filter((s) => s.leg === "review").length;
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1).reached;
-  const verdict = bounds.gate ? input.outsideVerdict ?? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
-  const replacementAtReviewed = bounds.gate && isReplacementAtReviewed(last, input.reviews);
+  const verdict = input.retestChanged ? void 0 : bounds.gate ? input.outsideVerdict ?? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
+  const replacementAtReviewed = bounds.gate && (input.retestChanged || isReplacementAtReviewed(last, input.reviews));
   const spent = (input.reviewRuns ?? rounds) >= bounds.rounds;
   const fixed = last === "fixed" || replacementAtReviewed;
   const afterGate = fixed && path.slice(path.findLastIndex((step) => isReviewRound(step.leg)) + 1).some((step) => step.leg === "run-tests" && (step.reached === "reviewed" || step.reached === "adjudicated"));
@@ -1313,6 +1327,10 @@ function stationsPr(ctx2) {
     const question = stationQuestions.get(t.id);
     let questionPlacement;
     if (bounds.gate && recorded?.station === "reviewed" && recorded.path?.at(-1)?.leg === "review" && question) {
+      if (recorded.next_leg === "decide" && graph.legs?.decide && (open.length > 0 || mine.length === 0)) {
+        stations[t.id] = at("reviewed", recorded.path, [{ leg: "decide", state: "ready", waiting_on: null }]);
+        continue;
+      }
       const round = recorded.path.filter((step) => isReviewRound(step.leg)).length;
       const decision2 = reviewQuestionDecision(round, question.value, question.evidence.split("#")[0]);
       const answer = ctx2.baton?.answers?.find((a) => a.ticket === t.id && a.decision === decision2.id);
@@ -1403,7 +1421,17 @@ function stationsPr(ctx2) {
     const homeCi = testedMergeGate === "green" && pr ? siblingCiOf([pr]) : "green";
     const checkedMergeGate = combine(homeCi === "red" ? "red" : testedMergeGate);
     const mergeGate = checkedMergeGate === "green" && homeCi === "running" ? "ci" : checkedMergeGate;
-    const outsideVerdict = position?.station === "reviewed" && ["reviewed-by-hand", "reconcile"].includes(position.path.findLast((s) => s.leg !== "run-tests")?.leg ?? "") ? verdictsOf(fact).at(-1) : void 0;
+    const path = position?.path ?? [];
+    const last = path.findLastIndex((s) => s.leg !== "run-tests");
+    const retest = position?.station === "reviewed" && path[last]?.leg === "fix" && path[last].reached === "reviewed" && path[last - 1]?.reached === "reviewed";
+    const prepared = journal[phaseEnd];
+    const prior = path[last]?.leg === "reviewed-by-hand" ? path.slice(0, last).findLast((s) => !["run-tests", "reviewed-by-hand"].includes(s.leg)) : void 0;
+    const reapproved = position?.station === "reviewed" && prior?.leg === "fix" && prior.reached === "reviewed";
+    const renewed = reapproved && recorded?.hand_review_ref ? verdictsOf(fact).find((v) => v.url === recorded.hand_review_ref) : void 0;
+    const expected = reapproved ? renewed?.headSha : prepared?.leg === "fix" && prepared.from === "reviewed" && prepared.reached === "reviewed" ? prepared.evidence : void 0;
+    const retestChanged = (retest || reapproved) && (open.length !== 1 || !readableHead || !expected || contentHeads(pr.commits, counted.get(pr).filter((m) => mergeRuns.has(m.sha) && m.sha !== expected))(head) !== expected);
+    const approval = retest ? path.slice(0, last).findLast((s) => s.leg !== "run-tests") : path[last];
+    const outsideVerdict = position?.station === "reviewed" && !retestChanged && ["reviewed-by-hand", "reconcile"].includes(approval?.leg ?? "") ? renewed ?? verdictsOf(fact).at(-1) : void 0;
     const input = {
       gate,
       mergeGate,
@@ -1419,18 +1447,19 @@ function stationsPr(ctx2) {
       questionFix,
       questionFixes,
       pendingConflictReview,
-      reviewRuns: recorded?.run_counts?.review
+      reviewRuns: recorded?.run_counts?.review,
+      retestChanged
     };
     const fixedPlacement = position?.station === "fixed" && fact.state === "open" && !pendingConflictReview && open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : void 0;
     let placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const waiting = home.length === 1 && home[0].commits && defaultRedWait(home[0].commits, counted.get(home[0]), journal);
-    if (waiting && ci !== "red" && fact.state === "open" && !questionPlacement && (position ?? placed).station !== "fixed") {
-      const { station, path } = position ?? placed;
+    if (waiting && !retestChanged && ci !== "red" && fact.state === "open" && !questionPlacement && (position ?? placed).station !== "fixed") {
+      const { station, path: path2 } = position ?? placed;
       const ready = !waiting.unchanged || ctx2.defaultHead != null && waiting.marker.base !== ctx2.defaultHead && ctx2.defaultChecks != null && siblingCiOf([{ checks: ctx2.defaultChecks }]) === "green";
-      placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
+      placed = at(station, path2, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" && readableHead || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || retestChanged || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || position.station === "pr-open" && ["run-tests", "review", bounds.back].includes(queued) && !home.length && open.length > 0 && !hasDraft && (placed.next_leg === "review" || placed.next_leg === bounds.back) || position.station === "pr-open" && queued === "review" && placed.next_leg === "run-tests" && readableHead || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "run-tests" && placed.next_leg === "merge" || position.station === "adjudicated" && position.path.at(-1)?.leg === "decide" && ["run-tests", "merge", "fix"].includes(queued) && ["run-tests", "merge", "fix"].includes(placed.next_leg) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

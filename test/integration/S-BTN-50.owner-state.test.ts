@@ -9,7 +9,7 @@
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedPosition, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
-import { seedExpediteOverride, seedLegacyHeldPlacement, seedPreRepairHeldPositions } from '../lib/ownerStateFixture';
+import { seedExpediteOverride, seedLegacyHeldPlacement, seedPreRepairHeldPositions, wipeForImport as wipe } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindClearHeldPositionsMigration, rewindCourseFlowAndMetrics, rewindDibberVersionsMigration, rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { rewindRosterMigration } from '../lib/rosterFixture';
@@ -43,27 +43,21 @@ beforeEach(async () => {
 const adminPost = (path: string, body: unknown = {}) => keyCall(admin, path, body);
 const withDigest = (backup: Record<string, unknown>) => ({ ...backup, digest: sha256HexSync(canonicalJson(backup)) });
 
-/** Empty the instance for an import (§4.8): the harness fabricates a fresh Baton, as the move's
- *  target is one; the policy log's append-only triggers (R-BTN-188) go for the wipe alone. */
-async function wipe() {
-  await rows('DROP TRIGGER IF EXISTS repository_policies_no_update');
-  await rows('DROP TRIGGER IF EXISTS repository_policies_no_delete');
-  for (let pass = 0; pass < 20; pass++) {
-    const tables = (await rows<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_baton_%' AND name NOT LIKE '_cf_%' AND name != 'state_version'`)).map((t) => t.name);
-    let stuck = 0;
-    for (const t of tables) {
-      try {
-        await rows(`DELETE FROM "${t}"`);
-      } catch {
-        stuck++; // a foreign key waits for its parent — the next pass takes it
-      }
-    }
-    if (!stuck) return;
-  }
-  throw new Error('the wipe could not empty the instance');
-}
-
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('S-BTN-234: restores the sequence and reservation before the first source posting', async () => {
+    const path = '/v1/repositories/docs/sequences/ticket-b/next';
+    const request = { execution: 'external', prefix: 'B' };
+    expect((await adminPost(path, request)).json.id).toBe('B-1');
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const backup = (await keyCall(admin, '/v1/admin/export')).json;
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', backup)).status).toBe(200);
+    expect(await rows('SELECT * FROM external_tickets')).toEqual(backup.sections.external_tickets);
+    expect((await adminPost(path, request)).json.id).toBe('B-2');
+  });
+
   it('restores open migrated-grant notices but not completed reviews (S-BTN-450)', async () => {
     const path = '/v1/admin/runner-credential-cutover';
     const action = (action: string, fields = {}) => adminPost(path, { action, confirm: true, ...fields });
@@ -115,7 +109,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
-  it.each([212, 213, 215, 217, 218, 219, 220])('imports owner schema %i without receipts or queue measurements', async (version) => {
+  it.each([212, 213, 215, 217, 218, 219, 220, 221])('imports owner schema %i without receipts or queue measurements', async (version) => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;

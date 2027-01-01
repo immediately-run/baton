@@ -351,6 +351,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     lookup: it reads no key, home or server and offers no authority. Unknown inputs
     exit 2 without echoing the input. Keyed help still lists only the caller's actions.
     The dashboard definition uses the same reviewed data (`src/shared/publicVocabulary.mjs`).
+    Hold and Backoff distinguish an existing assignment from eligibility for new work.
+    The lookup covers the active hold and unhold inputs (R-BTN-12) and explains the
+    retry policy settings, including the distinction between timed exhaustion retry
+    (R-BTN-122) and manual holds. Removing a block does not guarantee a run starts.
     Check each affected command, flag and enumerated value with a parser fixture, including
     the command metadata in `src/dashboard/screens/credentials/commands.ts` where applicable.
     Match existing action IDs without adding a dispatcher or a new authorization path.
@@ -379,6 +383,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `ticket history <ticket> [--stream overrides]` | a ticket's history or its override events, following renumberings | R-BTN-81 |
   | `ticket why <ticket> [--replay]` | the latest selection verdict and why | R-BTN-205 |
   | `ticket hold <ticket> [--stop-holder [--yes]]`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` | the overrides | R-BTN-12, R-BTN-186 |
+  | `ticket external <ticket> [--yes]`, `ticket factory <ticket>` | confirm takeover, or return to the factory after outside work stops | R-BTN-12 |
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |
@@ -482,7 +487,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-630 B-631`
+- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: partly B-631`
   The Dibber that files tickets under Baton's coordinator (R-BTN-199) is held to a floor and a
   recommendation of its own, as R-BTN-197 holds the CLI. The floor protects arenas from a Dibber
   Baton no longer serves; it is not a control, since a caller can name any version.
@@ -572,6 +577,8 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
 | Claim | `claim, claim_id` | `admin claim confirm ID`; `admin claim release ID`; `admin claim reap ID`; `admin claim fence-clear ID`; `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
 | Holder | `holder` | `ticket hold TICKET --stop-holder`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders` |
 | Session claim | `session.claim` | `session claim TICKET --leg LEG --lease SECONDS`; `session release ID` |
+| Hold | `hold, held, hold_reason, ticket.hold, ticket.unhold` | `ticket hold TICKET`; `ticket hold TICKET --stop-holder`; `ticket hold TICKET --stop-holder --yes`; `ticket unhold TICKET`; `owner settings REPO --exhausted-retry-s DURATION` |
+| Backoff | `backoff, backing-off, retry_after` | `owner settings REPO --retry-first-s FIRST --retry-factor FACTOR --retry-cap-s CAP --max-failed N`; `owner settings REPO --retry default` |
 | Expedite | `expedite, expedited` | `ticket expedite TICKET`; `ticket expedite TICKET --clear` |
 | Status | `runner.status-request, status_request, status request` | `runner status ID` |
 | Wind down | `runner.wind-down, wind-down` | `runner wind-down ID` |
@@ -800,17 +807,20 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
     nor are roster-based sign-in admission (B-483; the roster read is built, R-BTN-66) and the MCP flow for that session (B-485, B-73).
 
 - **A ticket's state.** Every live ticket is drawn under one state word. A ticket a snapshot
-  reported closed is `closed`. Any other takes the first of these that applies, and lists every
+  reported closed is `closed`. Show execution independently of state, with source status,
+  pending handover and execution controls on the ticket (R-BTN-12).
+  Otherwise take the first of these that applies, and list every
   later one that applies as its `reasons`:
   1. `unconfirmed`: a completion no later snapshot has confirmed (R-BTN-10);
-  2. `running`: a live claim;
-  3. `waiting-person`: unclaimed, its queued leg a person's (R-BTN-116);
-  4. `held`: a hold (R-BTN-12);
-  5. `blocked`: `blocked_since` stands (R-BTN-75);
-  6. `backing-off`: a backoff not yet over (R-BTN-122);
-  7. `awaiting-sync`: unclaimed, not a person's, its queued leg ready and waiting on the
+  2. `running`: a live claim, including a session claim during an external handover;
+  3. `external`: external execution before an end station, with its own Tickets tab;
+  4. `waiting-person`: unclaimed, its queued leg a person's (R-BTN-116);
+  5. `held`: a hold (R-BTN-12);
+  6. `blocked`: `blocked_since` stands (R-BTN-75);
+  7. `backing-off`: a backoff not yet over (R-BTN-122);
+  8. `awaiting-sync`: unclaimed, not a person's, its queued leg ready and waiting on the
      snapshot clause (§6.6 rule 1);
-  8. `suspended`: unclaimed, not a person's, its queued leg posted but not ready, or the
+  9. `suspended`: unclaimed, not a person's, its queued leg posted but not ready, or the
      snapshot placing it at no station. A ticket at a non-end station with no leg queued also
      reads `suspended`, with the reason that no leg is queued. `baton tickets list` shows the
      reason and any offered `baton.missing-next` restarts (R-BTN-163).
@@ -879,8 +889,34 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   and sync keys addresses redirect to Access; the former settings, bars and consents addresses
   redirect to Rules. These addresses are not screens. Goals and unbuilt features have no screen;
   a credential kind is shown in Access only when its read is built.
+  Access, Policy, Rules and Attestations lead with scope and consequence (S-BTN-477). Access
+  states each kind of key, what it may do on this arena and how many the read lists before any
+  fingerprint, qualifying grants, revocations and loosenings by the applicable approval lists
+  (R-BTN-188). Policy separates document and legacy named floors from optional guarantees using
+  the policy read's `guarantees`, `floors` and `legacy_floors` (R-BTN-189), never a preset's name.
+  An unmet guarantee no floor names is optional and not a failure. A broken floor is shown with
+  its consequence. Stored settings whose enforcement is unbuilt are separate from settings in force.
+  Rules shows each setting's value in force, a duration in readable units beside its stored
+  seconds. A value not set is "Unset"; where a known built-in default applies, say so without
+  inventing its value. Attestations shows what was reported (such as the chosen option), about
+  what (including the subject head when present), by whom and whether it is in force, as a report
+  and not as proof. Its filter offers the types the page can name and the read lists beside the
+  exact `type` input, and keeps a type neither names. Exact keys, stored values, the policy
+  document, raw attestation fields and the unprojected value, and each signed command stay
+  available in disclosures that open from the keyboard. The labels map to implementation
+  names as follows: "required floor" is an entry of `floors` or a named row in `legacy_floors`;
+  "optional guarantee" is an entry of `guarantees` that no floor names; "restrictions on runners"
+  are owner bars (`bars`); "reminder interval" is
+  `remind_after_s`; on Attestations "about" is `subject`, "reported by" is `writer`, and
+  "validity" is computed from `lapses_at`, `revoked_at` and `superseded_by`, with the replacement
+  id available in details. These screens add no write control and no read.
   For remaining screen design, see [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens).
   Every value a screen draws reaches it as a text node (§12.3).
+  Runner cards show the reported client build (R-BTN-197) and declared protocol messages
+  (R-BTN-133). Each live runner's card marks the messages it does not declare that a queued
+  ready leg in the arena needs, even when a different runner can take the leg. The runner read
+  and the state read share this projection (§14); state covers the runner's arenas together.
+  Ticket, Queue health and Conditions draw the protocol upgrade explanation from R-BTN-75.
 
 ### 11.5 People and linked identities
 

@@ -1,0 +1,13 @@
+---
+title: "S-BTN-477 Access, Policy, Rules and Attestations lead with scope and consequences"
+description: "The four repository settings screens say who may act, what is required and what a statement reports before any fingerprint, key or code, and keep every exact value and command on demand."
+section: "§11"
+order: 477
+---
+Access states the three kinds of key, what each may do on this repository and how many the read lists, before any fingerprint. An owner key's grant, revocation and loosening authority is qualified by the applicable approval lists. A grant with no limit in the read is unset, never a number.
+Policy counts document floors and legacy named floors separately, apart from optional guarantees. Status comes from the read's computed guarantees, never from a preset's name or a legacy floor's reported broken list. The `cooperative` preset's six unmet guarantees with no floor are six optional guarantees not provided. An unmet guarantee that either kind of floor names is required and shown with the consequence for claims and advances, including a broken legacy floor with no document floors. A floor with missing guarantee state says so. A guarantee the page cannot describe is drawn by its exact name. A stored `merge.checks: required` is shown as not enforced, and the CLI key `merge.reviews` is kept with its stored value.
+Rules names each setting with its value in force, durations in readable units with the stored seconds beside them. An unset retry uses Baton's built-in default; the page does not guess the value. Other settings with no default reported name none. An unexpected retry shape is drawn as stored.
+Attestations draws each statement as a report, not proof: what was reported, about what, by whom and whether it is still in force. Two decisions on the same ticket with different options and subject heads are distinguishable before opening details. The replaced record is superseded, shows its replacement id in details and is omitted by In force only. Raw details include even value keys omitted by a schema view. The known-type picker and exact input write the same URL parameter; unfamiliar types stay selectable and are drawn verbatim.
+On all four screens the exact keys, stored values, policy document, fingerprints, raw attestation fields and every existing command stay available in native disclosures that open from the keyboard, and long values wrap at phone width. An owner's session reaches the four screens and no administrator screen from the sidebar; a refused read draws the refusal and none of the explanation. None of the screens gains a write control.
+
+**Rules:** §11.4, R-BTN-155, R-BTN-188, R-BTN-189, R-BTN-181, R-BTN-112, R-BTN-122

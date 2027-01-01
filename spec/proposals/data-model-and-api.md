@@ -177,17 +177,12 @@ Design: R-BTN-140's consent (proposed). `POST /v1/admin/repositories` also takes
 
 ## Session claims, operator work and join requests
 
-The tables and routes of R-BTN-372 (B-328, B-331), R-BTN-373 (B-330) and R-BTN-374 (B-332).
+Owner-key session claims already use [§14's `/v1/session/claims`](../BATON_SPEC/14-api.md#sec-14)
+and [§13's claim records](../BATON_SPEC/13-data-model.md#sec-13-5).
+[Operator work](operator-work.md) covers the remaining read (B-330), personal MCP tools
+(B-331), join requests (B-332) and dashboard (B-333).
 
-- `claims` gains `holder` (`runner` \| `session`), `person` (the session claim's person: its
-  key's fingerprint until the roster is built; NULL for a runner's), `lease_timeout_s` and
-  `renewed_at` (a session claim's lease, R-BTN-372), and `join_request_id` (the request a
-  runner's claim names, else NULL); `runner_id` is NULL on a session claim, and `request_id` is
-  unique per `person` there.
-- `messages` gains `to_claim_id`, which addresses a message to a session claim in place of
-  `to_runner_id`; the message routes take either.
-- A claim answer after a session claim's lapse carries `lapsed_head`, the head its last move
-  reported (R-BTN-372).
+- `claims` gains `join_request_id` (the request a runner's claim names, else NULL).
 - A runner's claim (§9.1) takes `join_request?`; a recommendation, a claim answer and a
   `launch-candidates` entry carry `join_request: {id} \| null` (R-BTN-374).
 
@@ -197,9 +192,6 @@ The tables and routes of R-BTN-372 (B-328, B-331), R-BTN-373 (B-330) and R-BTN-3
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/repositories/{repository}/session-claims` | owner, member, or a person's MCP credential carrying one | `{request_id, ticket_id, leg?, lease_timeout_s?}` | §9.1's claim response with `holder: "session"`, `branch` and the brief; refused as §6.6 refuses a session claim | R-BTN-372 |
-| `POST /v1/repositories/{repository}/session-claims/{id}/renew` | the claim's person | `{}` | `{claim, messages[], lease_ends_at}` | R-BTN-372 |
-| `POST /v1/repositories/{repository}/session-claims/{id}/advance`, `…/end`, `…/handoff`, `…/conditions` | the claim's person | as the runner routes' bodies | as the runner routes'; each renews the lease and carries `{claim, messages[]}` | R-BTN-372 |
 | `GET/HEAD /v1/repositories/{repository}/operator-work` | owner, member, administrator, or a session or person's MCP credential carrying one | `?blocked=1` | `{legs: [{ticket_id, title, leg, station, ready_since, expedite, open_to: ["session" \| "request"], assignee?, join_request: {id, state} \| null}], blocked?: [... + {rule, rule_code}], mine: {session_claims: [{claim_id, ticket_id, leg}], join_requests: [{id, ticket_id, leg, state}]}}` | R-BTN-373 |
 | `POST /v1/ui/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request` | session (administrator, owner), acting as `human` | `{}` | `{id, url}`; refused with the gate's refusal, `invalid-params` for a leg not queued or not an operator leg, `conflict` naming a live request | R-BTN-374 |
 | `POST /v1/ui/join-requests/{id}/withdraw` | session: the requester's, or an owner's | `{}` | `{ok: true}` | R-BTN-374 |

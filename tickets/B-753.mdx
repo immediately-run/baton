@@ -1,0 +1,52 @@
+---
+id: B-753
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-753 — Retry a source-backed course call without filing a second child
+description: A tracker can accept a child before Baton receives the spawning result. Repeating the filing after a lost response must recover the same work.
+depends_on: [B-752]
+project: baton
+---
+
+**Depends on:** B-752.
+
+**Spec:** [Calls and settlement](../spec/proposals/conditions.md#sec-3), [Tracker choices](../spec/proposals/production-delivery.md#which-tickets-appear-in-the-tracker). Course calls from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A tracker can accept a child before Baton receives the spawning result. Repeating the filing after a lost response must recover the same work.
+
+### What to build
+
+1. Persist a bounded intent in Baton before any write: arena, parent, spawning leg, original run, ordered slot ids, approved input digest and pinned policy. A replacement holder of this parent must recover that intent under its own lease. Only a deliberate fresh invocation after reconciliation gets a new identity.
+2. Require conditional creation or an idempotency key at the source, plus authoritative lookup by binding. Replay preflight before resuming the Markdown writer or tracker fixture. If identity, authorization or effect cannot be proved, stop. Retain the binding through the parent lifetime and replay window. Never switch to internal creation.
+3. Reconcile the accepted end before scheduling another run. Return the prior result on authorized replay, reject changed input, and keep a deliberate correction distinct. Preserve approval and pending-admission behavior.
+
+### Trust
+
+Check holder and scope before writes. An issue title or user-supplied parent id cannot establish ownership. Treat a conflicting binding as unresolved.
+
+### Invariants
+
+Preserve source-first filing under [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) and recover effects by identity under [R-BTN-25](../spec/BATON_SPEC/09-claims.md#sec-9-8). Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-489` — retry a source-backed course call without filing a second child. Use disposable fixtures.
+
+- Drop the response after writing the first of two children and again after end acceptance. Resume from a clean checkout, including with a closed first child.
+- Change the second input, spoof the lookup or lose access; no duplicate is created. A new corrective invocation gets a distinct id.
+- Race stale and current holders after a pre-end crash. Expire the original binding or tighten policy during a partial batch; no second write or implicit new invocation is allowed.
+
+### Exit criteria
+
+- [ ] The fault-injected source records exactly one child per requested slot and the parent waits on the original list.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

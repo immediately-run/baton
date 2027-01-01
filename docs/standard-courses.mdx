@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, runs a deterministic test gate before the first review and before merge, reviews and fixes it, hands the last round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate (until B-524), merge, the person legs confirm and decide, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, runs a deterministic test gate before the first review and before merge, reviews and fixes it, hands the last round's blockers to the owner, merges | implement, run-tests, review, review-resolution, fix, adjudicate (until B-524), merge, the person legs confirm and decide | `merged`, `confirmed` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -27,10 +27,45 @@ rely on it.
 | `create-spec` | designs a specification in conversation with the owner, reviews it adversarially, addresses blocking findings in a second conversation, adjudicates what three rounds leave open, merges | converse, review, address, adjudicate, merge | `merged` |
 | `spec-to-tickets` | takes a merged specification a one-sentence request names, decomposes it into child tickets — one per section, each with tests and exit criteria from the spec's words — checks the set against the spec's coverage, and files the children under the request | decompose, check, file | `filed` |
 
+**Choosing a course.** Use `create-pr` when the work you want Baton to coordinate
+ends at the repository. Its merge checks cannot tell you whether the change reached
+production or how it behaved there. The [proposed delivery course](../spec/proposals/production-delivery.md)
+would call `create-pr` and follow the change into production. It is not shipped.
+
+`create-spec`, `draft-ticket` and `spec-to-tickets` remain available. Teams can
+also do that work in their usual harness and bring the resulting tickets to Baton.
+Everyday design discussions need no course or claim.
+
 `create-pr` is the default. It replaced the `pr` course, which an arena scaffolded before
 keeps until it switches. Its operator legs (BATON_SPEC [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6)) are `implement` and `fix`,
-each allowing a person's session claim ([R-BTN-372](../spec/BATON_SPEC/09-claims.md#sec-9-1)), so an `OP` ticket waits for a person only
-there; not built, B-329.
+each allowing a person's session claim ([R-BTN-372](../spec/BATON_SPEC/09-claims.md#sec-9-1)).
+An `OP` ticket's `human-operator` requirement applies only to those two legs.
+The person legs `decide` and `confirm` still wait for the owner.
+
+To limit how many PRs await review, add `flow` to the arena's `create-pr` entry in
+`.baton/baton.json`. The same settings work on a sourced course. For example:
+
+```json
+{
+  "flow": {
+    "stations": { "pr-open": { "high_watermark": 8, "low_watermark": 5 } },
+    "legs": { "run-tests": { "max_concurrency": 1, "pressure_returns": ["pr-open"] } }
+  }
+}
+```
+
+At eight admitted tickets in `pr-open`, new implementations pause until five remain.
+The first watermark makes every `max_queue` a warning for admission. Held and running
+tickets count. Both test stages share one slot in this arena. Final tests can still run:
+`run-tests` reaches `pr-open` only when it started there. Only declare such returns for
+outcomes the leg cannot produce from another station. See
+[R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4) for the claim rules.
+
+Deploy server support before setting `pressure_returns`. Sync stops before
+posting if its observation lacks `pressure-returns`. For a `reviewed` watermark
+on the standard v9 course, include `reviewed` in `pressure_returns` on
+`run-tests`, `fix` and `merge`. Otherwise a full `reviewed` station can also
+stop a first-gate fix leaving `pr-open`. Keep `review` as a producer.
 
 The default order within a course and arena is [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)'s, an open join request ([R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3)) placed after expedite.
 
@@ -98,7 +133,7 @@ Two things in `create-pr` run without an agent (2026-10-24):
   output record the host, files, and rerun times. Otherwise the gate remains red. The review
   instructions surface the recorded marker's note;
   the Board shows the latest recoveries and counts recovered runs by file over the last seven
-  days, capped at the latest 1,000 recoveries. The pre-merge gate requires a clean full run and does not rerun.
+  days, capped at the latest 1,000 recoveries. The pre-merge gate requires a clean full run.
   A check that is held open for something Baton does not do would keep every ticket at `ci`.
   Name it in `.baton/baton.json`, for example `"ignored_checks": ["review-gate"]`, and it
   neither holds nor fails a PR. Every other check still counts.
@@ -128,9 +163,13 @@ Two things in `create-pr` run without an agent (2026-10-24):
   tested, taking the red from Baton's record (the last finished `run-tests` run's marker), never
   from a marker on the branch. A different tree, from a push by anyone since or a default-branch
   move that changes the merge, reaches `fixed` with `review` next and starts no agent (B-495).
-  The same tree runs the agent, which must push: a run that pushes nothing beyond the stub's
+  The same tree runs the agent. By default a run that pushes nothing beyond the stub's
   preparatory merge ends `error.blocked`, held at once, and sync does not count the
-  preparation-only push as a fix (B-231, B-347). A `fix` run to address review
+  preparation-only push as a fix (B-231, B-347). With `test_rerun.after_no_push: true`
+  and a `fix` self-loop at `reviewed`, a normally finished fix on a single home PR
+  can request one fresh full gate on the unchanged failed tree. The stub checks
+  the recorded marker, base and prepared head. It records that head as evidence
+  and stays at `reviewed`. A second no-push fix on the same tree blocks. A `fix` run to address review
   findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it) while the review
   rounds stay at 3: the gate is deterministic and cheap, and spending retries there harms
   nothing the way a wasted review round does. A repository whose suite runs longer than the
@@ -199,9 +238,13 @@ its answered fix goes to review after CI.
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
 review or a fix finds only the owner's findings open, when a merge needs a person to land the
 change, and when the test gate cannot choose between PRs. No runner is offered it. A `review` that
-answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
-pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
-next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
+answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above). For a `fix`
+eligible to ask the owner, the stub compares the home branch against its head after preparation.
+For a ticket spanning repositories, it also compares every mapped open PR before and after the
+agent runs, including the home PR mapping. A moved head, a new mapped PR, or a forge read the
+stub can't complete sends `fixed` to the usual CI-waited `review`. If the comparison confirms
+that nothing was pushed to any mapped PR, the fix instead names `decide` at `fixed` (B-449).
+Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
 runs before the question exists. B-522 adds the fallback: a claim that ends after any other
 arrival at `pr-open`, `reviewed`, `fixed` or `adjudicated` with no next leg queued, no verdict
 and no `next` (except for a finished self-loop, which leaves a selection want,
@@ -322,12 +365,14 @@ reaches `fixed`, the next review runs after CI, and approval runs the pre-merge 
 one PR left. `fix` reaches `reviewed` and runs a fix. If several home PRs still need to land and
 cannot be gated individually, the owner merges them by hand; Baton does not launch a merge agent.
 
-**Review may run under the credential that wrote the change.** `review` names nothing in
-`no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own
-sandbox, isolated from the others, so a different credential adds no independence, and a
-deployment with one runner must still be able to review (the owner, 2026-11-25; B-30 had set
-`implement` and `fix` there). The review instructions require a different model when the runner
-offers one.
+**One runner can implement and review.** Standard `review` sets no
+`no_chain_from` restriction ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)).
+The review instructions require a model different from the ones used for
+`implement` and `fix` whenever possible. Report an unknown authoring model or
+unavailable alternative in the review. A second credential alone proves no
+model change. The executor must still support the course's passes and fresh
+reviewers. Isolation depends on the deployment ([§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)).
+See [the proposal for stricter requirements and session reuse](../spec/proposals/checks-and-executors.md#sec-2-3).
 
 ## A ticket already delivered
 
@@ -339,25 +384,12 @@ every named commit is on it; one that is not refuses the answer and fails the le
 leg reaches `delivered` — an outcome, not a failed attempt — with the commit as the end's
 evidence and the line as its detail, shown on the ticket's history. There the person leg
 `confirm` waits for a direct answer from the owner under Needs you; an answer in git does not
-count. `baton decision answer <repository>:<ticket> confirmed` queues the deterministic `archive`
-leg; `filed` sends it back to `implement` without writing to git and another delivery opens a
-fresh question. `archive` runs the pinned `dibber done` (the host's `BATON_DIBBER`, else the pin) to
-mark the ticket `done` in place, then `git mv`s it to `archive/`. It rebases the moved ticket's
-relative links and rewrites relative links from other tickets to that file in the same commit.
-Code examples, absolute URLs and fragment-only links stay as written. The close checks paths
-within the worktree without following symlinks. If it cannot locate a link to rewrite exactly,
-or a rewritten link loses its existing target, it ends `error.spec` without pushing. Dibber
-finds a ticket by its canonical name (`<id>.md` or `<id>.mdx`), so a file named otherwise is
-refused unwritten. The commit names the
-latest delivery's commits, and the next sync observes the closure without another person step.
-In a Dibber store that names Baton as its coordinator the `archive` leg goes: Baton's end station
-closes the ticket and its file stays where it is (R-BTN-74, B-557).
+count. `baton decision answer <repository>:<ticket> confirmed` takes the standard course
+to its `confirmed` end. `filed` sends it back to `implement` without writing to git and
+another delivery opens a fresh question. In a Dibber store that names Baton as its
+coordinator, Baton closes the ticket in place (R-BTN-74, B-557).
 On upgrade, a legacy git confirmation reopens the owner's question rather than queuing archive.
-If a legacy end truncated its commit list, the archive lists only the complete recorded commit
-ids and explicitly notes that the evidence is incomplete.
-Upgrade Baton before posting the new course, and use a runner that declares
-`runner:claim-evidence` for the archive leg. The agent's word
-alone never closes a ticket. If the commit list cannot fit in the end record, the delivered
+The agent's word alone never closes a ticket. If the commit list cannot fit in the end record, the delivered
 answer is refused rather than silently dropping commit ids.
 
 ## Work done outside Baton

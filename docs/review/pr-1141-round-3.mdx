@@ -1,0 +1,15 @@
+---
+title: "PR #1141: hand approval and journal turnover, round 3"
+description: "Pass outside arrivals between claims and retain the evidence for an active retest."
+---
+
+[Independent Sol review](https://github.com/immediately-run/baton/pull/1141#issuecomment-8248682454)
+of `9c11ae2dad72a19b3af50e100f8bff12961c3e08`. **Verdict: changes requested.**
+
+1. The claim response lists outside arrivals between attempts separately
+   from the runs. A new hand approval ends the earlier retest comparison.
+   The fake forge now pushes a change, registers a hand approval, tests
+   the new head and exercises merge.
+2. The sync observation retains the active retest's preparation, approval
+   and gates. The fake forge fills the recent history with 2,000 other
+   runs and checks the green retest still permits merge.

@@ -68,7 +68,9 @@ export function fleetSummary(store: Store, repo: string, queues: { course: strin
     GROUP BY t.course_id, s.station ORDER BY t.course_id, s.station`, repo).toArray();
   const counts = store.exec<{ course: string; leg: string; ready: number; waiting: number }>(`SELECT t.course_id AS course, n.leg,
     sum(n.state = 'ready') AS ready, sum(n.state = 'waiting') AS waiting FROM tickets t
-    JOIN ticket_next_legs n ON n.ticket_id = t.id WHERE t.repository_id = ? GROUP BY t.course_id, n.leg`, repo).toArray();
+    JOIN ticket_next_legs n ON n.ticket_id = t.id WHERE t.repository_id = ?
+    AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
+    GROUP BY t.course_id, n.leg`, repo).toArray();
   const legs = new Map(queues.map((q) => [JSON.stringify([q.course, q.leg]), { ready: 0, waiting: 0, ...q }]));
   for (const count of counts) {
     const key = JSON.stringify([count.course, count.leg]);

@@ -18,7 +18,7 @@ export class FlowSnapshot {
   held = new Map<string, Map<string, number[]>>();
 }
 export type FlowRefusal =
-  | { code: 'leg-full'; leg: string; slots_held: number; max_concurrency: number }
+  | { code: 'leg-full'; leg: string; slots_held: number; max_concurrency: number; scope?: 'host' }
   | { code: 'station-pressure'; leg: string; stations: string[] };
 
 // Each ticket has one selected action (R-BTN-83). Multiple outcomes of
@@ -29,6 +29,9 @@ function destinations(g: Graph, leg: string, from: string, pending: boolean): st
   // the graph's union of outcomes are unreachable unless explicitly named.
   const targets = new Set(action?.reconciles ? Object.keys(action.reconciles) : action?.to);
   targets.delete(from);
+  // S-BTN-459: the union of a shared check's self-loops includes other
+  // departures that this run cannot fill. A new admission still checks start.
+  for (const station of action?.pressureReturns ?? []) targets.delete(station);
   if (pending) targets.add(g.start);
   return [...targets].filter((s) => g.thresholds.has(s));
 }
@@ -79,7 +82,9 @@ export class CourseFlow {
       }
       const counts = this.rows<{ station: string; n: number }>(`SELECT s.station, COUNT(*) AS n
         FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
-        WHERE t.repository_id = ? AND t.course_id = ? AND (s.admitted OR s.path_len > 0) GROUP BY s.station`, repo, course);
+        WHERE t.repository_id = ? AND t.course_id = ? AND (s.admitted OR s.path_len > 0)
+        AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
+        GROUP BY s.station`, repo, course);
       const depths = new Map(counts.map((r) => [r.station, r.n]));
       for (const p of this.pressure(repo, course)) {
         const n = depths.get(p.station) ?? 0;
@@ -99,17 +104,20 @@ export class CourseFlow {
     const paused = new Set(this.pressure(repo, course).filter((p) => p.paused).map((p) => p.station));
     const pending = this.rows<{ leg: string; n: number }>(`SELECT s.next_leg AS leg, COUNT(*) AS n
       FROM tickets t JOIN ticket_stations s ON t.id = s.ticket_id WHERE t.repository_id = ? AND t.course_id = ?
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
       AND s.station = ? AND NOT s.admitted AND s.path_len = 0 AND s.next_leg IS NOT NULL GROUP BY s.next_leg`, repo, course, g.start);
     if (!pending.length) pending.push({ leg: g.startLeg, n: 0 });
     return pending.map(({ leg, n }) => ({ leg, pending: n,
       paused: destinations(g, leg, g.start, true).filter((s) => paused.has(s)) }));
   }
 
-  assignments(repo: string, course: string, g: Graph) {
+  assignments(repo: string, course: string, g: Graph, hostname?: string) {
     const held = new Map<string, number[]>();
     for (const r of this.rows<Assignment>(`SELECT id, slot_leg FROM claims WHERE course_id = ?
       AND (status = 'active' OR fence_pending = 1) AND slot_leg IS NOT NULL
-      AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) = ?`, course, repo)) {
+      AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) = ?
+      ${hostname == null ? '' : 'AND runner_id IN (SELECT id FROM runners WHERE hostname = ?)'}`,
+      course, repo, ...(hostname == null ? [] : [hostname]))) {
       const leg = resolveLeg(g, r.slot_leg) ?? r.slot_leg;
       if (!held.has(leg)) held.set(leg, []);
       held.get(leg)!.push(r.id);
@@ -118,7 +126,7 @@ export class CourseFlow {
   }
 
   check(item: { repository: string; course: string; id: string }, leg: string, except?: number, from?: string,
-    cache?: FlowSnapshot): FlowRefusal | undefined {
+    cache?: FlowSnapshot, hostname?: string): FlowRefusal | undefined {
     const { repository: repo, course, id } = item;
     const g = this.graph(repo, course);
     if (!g) return;
@@ -130,6 +138,16 @@ export class CourseFlow {
       const held = pool.get(leg) ?? [];
       if (held.length >= limit && (except == null || !held.includes(except))) {
         return { code: 'leg-full', leg, slots_held: held.length, max_concurrency: limit };
+      }
+      const localLimit = g.legs.get(leg)?.maxPerHost;
+      if (localLimit != null && hostname != null) {
+        const hostKey = `${key}\0${hostname}`;
+        const local = cache?.held.get(hostKey) ?? this.assignments(repo, course, g, hostname);
+        cache?.held.set(hostKey, local);
+        const ids = local.get(leg) ?? [];
+        if (ids.length >= localLimit && (except == null || !ids.includes(except))) {
+          return { code: 'leg-full', leg, scope: 'host', slots_held: ids.length, max_concurrency: localLimit };
+        }
       }
     }
     if (!g.thresholds.size) return;
@@ -188,7 +206,8 @@ export class CourseFlow {
       FROM tickets t JOIN ticket_stations s ON t.id = s.ticket_id
       JOIN board_head h ON h.repository_id = t.repository_id
       LEFT JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg
-      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id WHERE t.repository_id = ? LIMIT 5001`, this.now(), this.now(), repo);
+      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id WHERE t.repository_id = ?
+      AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id) LIMIT 5001`, this.now(), this.now(), repo);
     if (tickets.length > 5000) return incomplete;
     const deps = this.rows<{ ticket_id: string; on_ticket: string }>(`SELECT d.ticket_id, d.on_ticket
       FROM ticket_dependents d JOIN ticket_blocks b ON b.ticket_id = d.ticket_id AND b.ref = d.ref AND b.leg = d.leg

@@ -1,0 +1,19 @@
+---
+title: "PR #1141: stale approval and changing sibling CI, round 2"
+description: "Check the prepared head at sync, test and merge, and follow changing CI through stored queue selections."
+---
+
+Independent Sol [recovery](https://github.com/immediately-run/baton/pull/1141#issuecomment-8248429039)
+and [queue](https://github.com/immediately-run/baton/pull/1141#issuecomment-8248437297)
+reviews of `9cef7dfe514546e2e1ef4fec402f237599cd11cd`.
+**Verdict: changes requested.**
+
+1. Compare the prepared head recorded by the no-push fix with the live PR,
+   looking through only subsequent recorded gate markers. Sync sends changed
+   content to review. The test runner checks again after selection and the
+   merge guard refuses a different head. The fake forge covers a push before
+   and after selection. Both outside approval fixtures also test a later green
+   on unreviewed content.
+2. For non-draft sibling PRs alone, retire stale first review and fix offers
+   as checks change. The fake forge now checks the stored next leg and CI wait
+   across pending, red and green observations.

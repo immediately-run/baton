@@ -15,7 +15,7 @@ For the names people see on screen and how they map to these terms, see the
 **Arena.** What one Baton coordinates as a unit: one **ticket source**; one Baton configuration
 (`.baton/`), kept in a git repository, the arena's **config repository**; everything Baton owns
 about those tickets — where each stands in its course, its history, claims and attestations; and
-the arena's owners, its policy and its grants (and, proposed, its roster and its notifier
+the arena's owners, its policy, its grants and its roster (and, proposed, its notifier
 keys). Its sync tells Baton which tickets its source holds and what git shows of them; where each
 stands is Baton's own record (R-BTN-39). One Baton serves many arenas. What an arena
 covers is its owners' choice (the owner, 2026-11-26). The arena a CLI command acts on is
@@ -43,14 +43,22 @@ withdrawal — the **writer**. The default is the
 markdown source, the store a git folder (R-BTN-74). A writer that Baton drives, and one that
 shows a station's status or adds a note, is [proposed, not built](../../spec/proposals/tickets-and-sources.md).
 
+**External execution.** Baton tracks the ticket and its progress while people or tools work
+outside the factory. Baton stores this exclusion from allocation or takeover until
+an owner or administrator returns the ticket through the API (R-BTN-12).
+
 **Launcher.** A process outside Baton that starts runner sessions for the work Baton lists as
 waiting, handing each a ticket it may prefer; Baton reserves nothing for it (R-BTN-201).
 
 **Course.** The state machine a ticket follows: **stations** it rests at and **legs** it runs
-between them. Defined in `course.json`; changed by a commit.
+between them. Defined in `course.json`; changed by a commit. Parent and child
+describe the relationship between tickets. A course definition has neither role.
 
 **Station.** A place a ticket rests between legs (`filed`, `reviewed`, `merged`). An **end
-station** finishes the ticket.
+station** finishes the ticket. **Completion** tells a dependent that the work
+finished. The **outcome** tells it how the work ended. A prerequisite that needs
+a particular result must name it or check the corresponding evidence
+([R-BTN-120](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)).
 
 **Leg.** One edge of the course (`implement`, `review`, `merge`). The ticket's **queued leg** is
 the one it runs next.
@@ -213,10 +221,10 @@ session in Spotter, the leg's ACP multiplexer, as that person: `view` on an auto
 `steer` otherwise. The dashboard's Open leg page mints one and Baton records that it did, never
 the token (R-BTN-113, R-BTN-195).
 
-**Operator leg, join request** (specified, not built). An operator leg is a runner leg a person
+**Operator leg, join request.** An operator leg is a runner leg a person
 works, named in its course's `operator_legs` (or its start leg by default): where a course has
 any, the only legs where an `OP` ticket's `human-operator` counts, each open to a session claim
-(R-BTN-121). A join request is an owner's
+(R-BTN-121). A proposed join request is an owner's
 or administrator's ask, from the dashboard, that a runner run a ticket's queued operator leg for
 them to join: advice that puts the leg first after expedite, met by the one claim that serves it,
 and leading its requester to Open leg page (R-BTN-374).
@@ -330,7 +338,8 @@ work, never the lock or the record; how strongly a person must prove an act is t
 separate axis ([human intent](human-intent.mdx)). An agent leg a person joins stays agent-driven.
 Not to be confused with an **autonomous leg**, which never asks for a person (R-BTN-195).
 
-**Person, roster** ([specified, not built](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
+**Person, roster.** [People and forge sign-in](../../spec/BATON_SPEC/11-people.md#sec-11-5)
+are specified; [roster sync and reads](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1) are built.
 A person is the tenant's record of someone, for accountability and notification: their own keys
 and the identities linked to them, a forge account verified by signing in with the forge. A
 person confers no authority; roles stay on keys. An arena's **roster** is the people whose
@@ -340,27 +349,31 @@ arena chooses (`roster.source`); the arena's sync reads it from the forge and po
 says which identity — a key, a roster entry, an MCP credential — gives which power
 ([people](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 
-**Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
-rather than a runner: over MCP with their MCP credential (driver `person`), or from the person's
-CLI (`baton session claim`), which holds the lease and the `pre-push` fence and is no runner. One
+**Session claim** (R-BTN-372). A claim held by a person's own session. An owner can use
+`baton session claim` in a checkout; the CLI holds the lease and installs the `pre-push`
+fence. Member keys and personal MCP credentials are planned. One
 claim like any other, leased, on legs whose course allows sessions; fenced where the CLI holds it;
 a lapsed one is requeued, and its next claimant is told the head the lapsed claim last reported.
 It meets `human-operator`, so a person may work an operator leg in their own session.
 
 The next entries describe the decided design, not yet built.
 
-**Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#12-decisions)).
+**Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#sec-12)).
 A ticket Baton creates from a person's start (`course.start`), a trigger or an issue occurrence,
 with no ticket-source record unless its course asks for one; canary episodes are never written
 even if the course asks ([issues decision 1](../../spec/proposals/issues.md#13-decisions),
 [§5.4](../../spec/proposals/issues.md#54-episodes-the-issue-tickets)).
 
-**Parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
-[§3](../../spec/proposals/baton-born-tickets.md#3-terms)). A definition in git of a trigger and
+**Called child** ([proposed extension](../../spec/proposals/baton-born-tickets.md#sec-4-5)).
+A separate ticket for a course invocation. It can have its own source record or
+live only in Baton. A call ties it to the spawning run of its parent ticket.
+
+**Trigger parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#sec-12),
+[§3](../../spec/proposals/baton-born-tickets.md#sec-3)). A definition in git of a trigger and
 the jobs it makes, kept in a ticket source or declared as an arena parent.
 
-**Arena parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
-[§5.1](../../spec/proposals/baton-born-tickets.md#51-a-parent)). A parent declared in the arena's
+**Arena parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#sec-12),
+[§5.1](../../spec/proposals/baton-born-tickets.md#sec-5-1)). A trigger parent declared in the arena's
 `.baton/baton.json` instead of in a ticket source.
 
 **Job** ([decision 9](../../spec/proposals/baton-born-tickets.md#12-decisions)). The Baton-created
@@ -425,6 +438,8 @@ to refresh both excerpts.
 | Claim | `claim, claim_id` |
 | Holder | `holder` |
 | Session claim | `session.claim` |
+| Hold | `hold, held, hold_reason, ticket.hold, ticket.unhold` |
+| Backoff | `backoff, backing-off, retry_after` |
 | Expedite | `expedite, expedited` |
 | Status | `runner.status-request, status_request, status request` |
 | Wind down | `runner.wind-down, wind-down` |

@@ -58,7 +58,8 @@ export async function resolvedCourseDiff(root: string, base: string, head: strin
     const violations = validateCourse(resolved.graph, arena);
     if (violations.length) throw new Error(`${c.id} at ${at}: ${violations.map(({ path, message }) => `${path}: ${message}`).join('; ')}`);
     const graph = graphOf(resolved.graph);
-    return { graph, version: resolved.entry.version ?? 1, minRunner: resolved.entry.min_runner_version };
+    return { graph, version: resolved.entry.version ?? 1, minRunner: resolved.entry.min_runner_version,
+      afterNoPush: resolved.entry.test_rerun?.after_no_push };
   };
   try {
     const lines: string[] = [];
@@ -75,6 +76,10 @@ export async function resolvedCourseDiff(root: string, base: string, head: strin
       change('.start', a?.graph.start, b?.graph.start);
       change('.start_leg', a?.graph.startLeg, b?.graph.startLeg);
       change('.end', a && set([...a.graph.ends]), b && set([...b.graph.ends]));
+      change('.test_rerun.after_no_push', a?.afterNoPush, b?.afterNoPush);
+      for (const station of set([...(a?.graph.thresholds.keys() ?? []), ...(b?.graph.thresholds.keys() ?? [])])) {
+        change(`.stations.${station}.watermarks`, a?.graph.thresholds.get(station), b?.graph.thresholds.get(station));
+      }
       for (const leg of set([...(a?.graph.legs.keys() ?? []), ...(b?.graph.legs.keys() ?? [])])) {
         const x = a?.graph.legs.get(leg);
         const y = b?.graph.legs.get(leg);
@@ -84,6 +89,9 @@ export async function resolvedCourseDiff(root: string, base: string, head: strin
         change(`${path}.max_runs`, x?.maxRuns, y?.maxRuns);
         change(`${path}.max_duration`, x?.maxDuration, y?.maxDuration);
         change(`${path}.max_queue`, x?.maxQueue, y?.maxQueue);
+        change(`${path}.max_concurrency`, x?.maxConcurrency ?? undefined, y?.maxConcurrency ?? undefined);
+        change(`${path}.max_per_host`, x?.maxPerHost, y?.maxPerHost);
+        change(`${path}.pressure_returns`, x?.pressureReturns && set(x.pressureReturns), y?.pressureReturns && set(y.pressureReturns));
         change(`${path}.from`, x && set(x.from), y && set(y.from));
         change(`${path}.to`, x && set(x.to), y && set(y.to));
         change(`${path}.version`, x?.version, y?.version);

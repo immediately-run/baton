@@ -10,6 +10,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.1 The lock and claiming
 
+Publisher operation receipts (R-BTN-377) are separate from claims and do not renew them or
+replace the sender's fence (R-BTN-6).
+
 - **R-BTN-4 (the lock).** `status: partly B-352 B-580 B-582` At most one `active` claim per ticket, enforced by a partial unique
   index. A claim holds one ticket through a run of its legs. A new runner's claim must fit both
   ceilings, each counting active claims across every arena (a session claim fits R-BTN-372's
@@ -288,10 +291,13 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
 - `detail` is free text of at most 200 characters under the untrusted-text rule (§12), stored
   and shown, never read; R-BTN-33 names it among its exceptions. A `detail` on a suspension or a
   done end is the end's `detail`, stored on the claim and on the finished run's history row
-  beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish:transient` because its leg
-  failed carries the failure's last line — for an agent's failure, the agent's own last line of
-  output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
-  (R-BTN-144).
+  beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish` because its leg
+  failed carries the failure's last line, masked (R-BTN-144). When a standard agent stub reports
+  a failed check or agent exit (R-BTN-131), that line gives the stub's finding first and the
+  agent's last non-blank stdout line second, or the finding alone when there is no stdout.
+  The stub masks both before clipping either, marks each cut and gives both room within the
+  detail limit. Stderr stays in the log. A designated diagnostic, such as a transient check
+  refusal, a PR-head recovery or a `.baton/` hand-off, keeps its own detail.
 - A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
   112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
   optional schema namespace, and a decimal version of at most six digits), and the runner's
@@ -472,7 +478,10 @@ history row. R-BTN-122 governs a repeated host-side end.
   outcome, the legs run, the end reason and detail, and the transcript pointers. Core reads no
   particular activity kind.
   - The claim response for a ticket with earlier ended claims carries `previous_attempts`,
-    newest first, each `{claim_id, status, end_reason, detail, ended_at, ended_at_sha?, resume, legs}`,
+    newest first, each `{claim_id, status, end_reason, detail, ended_at, ended_at_sha?, resume, legs, arrivals_after?}`,
+    `arrivals_after` listing in order any outside arrivals `{leg, ref?}` between that
+    attempt and the next claim on the recorded path. They do not count as runs by
+    the claimant. Match the exact recorded reference when checking a hand verdict.
     `legs` naming each run's `run_id` (R-BTN-63) and, for a run that finished or gave up with
     one, the `evidence` its advance or end passed. The proposed `BATON_RESUME` data file is not
     built (R-BTN-144). The claim response and leg context also carry `person_answer` when the

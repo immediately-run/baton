@@ -202,6 +202,19 @@ function gateReport(outputFile: string): Reporter {
       if (errors.length || reason === 'interrupted') return;
       await junit.onInit(context);
       await junit.onTestRunEnd(modules);
+      // Compare hosts even when the XML stays on the runner. Preserve repeated
+      // names, distinguish projects and ignore worker order. Diagnostic only.
+      const cases: string[] = [];
+      const skipped: string[] = [];
+      for (const module of modules) {
+        for (const test of module.children.allTests()) {
+          const id = [module.project.name, module.relativeModuleId, test.fullName];
+          cases.push(JSON.stringify(id));
+          const result = test.result();
+          if (result.state === 'skipped') skipped.push(JSON.stringify([...id, test.options.mode, result.note]));
+        }
+      }
+      console.log(`Baton suite v1: cases=${cases.length}:${sha(cases.sort().join('\n'))} skipped=${skipped.length}:${sha(skipped.sort().join('\n'))}`);
     },
     onInit(ctx) { context = ctx; },
   };
@@ -209,6 +222,9 @@ function gateReport(outputFile: string): Reporter {
 
 export default defineConfig({
   test: {
+    // Gate suites share the host with other claims. Leave standalone and CI
+    // runs unchanged; the CLI's --maxWorkers can override the trial.
+    ...(gateFailuresPath ? { maxWorkers: 2 } : {}),
     ...(reportFile || gateFailuresPath ? { reporters: ['default',
       ...(reportFile ? [gateReport(reportFile)] : []), ...(gateFailuresPath ? [gateReporter] : []),
     ] } : {}),

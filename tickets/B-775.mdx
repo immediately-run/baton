@@ -1,0 +1,53 @@
+---
+id: B-775
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-775 — Verify protected outcomes before crediting successful work
+description: Admission cannot guarantee which environment or model actually ran. A fallback discovered at completion must not count as a strict success.
+depends_on: [B-772, B-774]
+project: baton
+---
+
+**Depends on:** B-772, B-774.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Trusted merge design](../spec/proposals/security.md#sec-8). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+**Not needed:** B-46 — These tests exercise the evidence Baton credits in its own record. They require no new forge enforcement and refuse guarantees the deployment cannot establish.
+
+### Why
+
+Admission cannot guarantee which environment or model actually ran. A fallback discovered at completion must not count as a strict success.
+
+### What to build
+
+1. Apply the shared verifier before crediting protected results on end, advance, confirmation and outside evidence or reconciliation. Recheck at dependent use. Preserve observed external facts while withholding unsupported guarantees. Define a bounded wait or decision for missing proof and resume idempotently.
+2. Keep the new settings disabled. Test through internal fixtures. Fail closed on calls, delegation and unsupported result paths until their own enforcement is wired.
+3. Preserve existing trusted landing boundaries. Do not implement the proposed merge runner. Refuse to credit unsupported landing guarantees.
+
+### Trust
+
+Only authorized policy writers can change restrictions. Verify writer standing and subject again when evidence is consumed. Never let a self-report override stricter proof or grant a merge capability.
+
+### Invariants
+
+Under [R-BTN-46](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) Baton controls its own record. Preserve [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) floors and the distinction between declared and enforced guarantees. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-511` — verify protected outcomes before crediting successful work. Use disposable fixtures.
+
+- On both stores vary the policy between claim and completion, substitute a model after admission and inject a stale approval through sync. Verify no false success or duplicate transition when evidence arrives later.
+- Exercise an unsupported delegated result, a refused weakening, a legacy client and two arenas with different settings. An external merge is visible even if required evidence is absent.
+
+### Exit criteria
+
+- [ ] All result paths require admitted evidence in the strict fixture and preserve the original behavior with defaults.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

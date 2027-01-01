@@ -25,6 +25,7 @@ import { signatureConditions } from '../core/conditionTypes';
 import { checkPayload, DEFAULT_COURSE } from '../core/board';
 import { baseChain, checkSchemaSet, parseSchemaId, POST_STATES_MAX, refinementGaps, type Schema } from '../shared/schema.mjs';
 import { effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile } from '../defaults/repo-source';
+import { applyCourseFlow } from '../defaults/resolved-course';
 import { builtIn } from '../defaults/courses';
 import { instructionsOf, resolveSource, runnerLegs, schemasIn, writeStub } from '../defaults/cli';
 import { coursePath, isOverride, writeCourseTree } from '../defaults/course-tree';
@@ -757,6 +758,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
   const file = join(dir, 'course.json');
   if (!source && !existsSync(file)) throw new Error(`${file}: no such course file`);
   const { graph: proposed, settings: proposedDefaults } = splitCourseFile(JSON.parse(source?.graph ?? readFileSync(file, 'utf8')));
+  applyCourseFlow(proposed, entry?.flow);
   const proposedVersions = versionsOf(source?.entry ?? proposedDefaults, entry ?? {});
   // B-52 (R-BTN-134, R-BTN-108): the course's schemas, from `schemas/` of its course directory
   // through the same `courseSchemas` the sync's post spreads in — one reader, one path — and
@@ -775,6 +777,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     if (src?.files) writeCourseTree(schemaDir, src.files.filter((f) => f.path.startsWith('schemas/')), false);
     const otherCourse = src ? JSON.parse(src.graph) : existsSync(otherFile) ? JSON.parse(readFileSync(otherFile, 'utf8')) : null;
     const otherParts = otherCourse === null ? null : splitCourseFile(otherCourse);
+    if (otherParts) applyCourseFlow(otherParts.graph, other.flow);
     others.push({ id, file: otherParts?.graph ?? null, schemas: schemasIn(schemaDir, id).schemas ?? [],
       versions: versionsOf(src?.entry ?? otherParts?.settings ?? {}, other) });
   }
@@ -804,6 +807,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     const src = typeof baseEntry?.source === 'string' && scratch ? await resolveSource(course, baseEntry.source, scratch) : null;
     const raw = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
     const parts = raw === null ? null : splitCourseFile(raw);
+    if (parts) applyCourseFlow(parts.graph, baseEntry?.flow);
     base = parts?.graph ?? null;
     baseVersions = versionsOf(src?.entry ?? parts?.settings ?? {}, baseEntry ?? {});
   }

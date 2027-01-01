@@ -24,7 +24,8 @@ elsewhere that serves only it, is deleted when the code is removed.
     confirmed per R-BTN-155. `GET /v1/runner/mode?repository=` answers `{mode, cutover_at?}`,
     and the heartbeat carries the legacy mode map (§8.1). Baton runners neither call the mode
     or shadow-report routes nor require the mode map to claim and finish a leg (S-BTN-41).
-  - **Legacy import**, in the cutover's transaction. Each ticket git shows claimed with no
+  - **Legacy import**, in the cutover's transaction. Skip external tickets (R-BTN-12).
+    Each factory ticket git shows claimed with no
     Baton claim becomes an active claim of its own `legacy` runner (`kind: legacy`, `hostname:
     legacy`, `session_name` the claim note's session or `item-<id>`, credential `legacy`, an
     unusable secret hash) at the posted station, with that path as `start_path`. Legacy runners

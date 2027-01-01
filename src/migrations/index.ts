@@ -12,7 +12,9 @@ import runnerReceipts from './0213_runner_receipts.sql';
 import courseMetrics from './0218_course_metrics.sql';
 import recovery from './0221_recovery.sql';
 import pendingAnswerId from './0222_pending_answer_id.sql';
+import publicationOperations from './0223_publication_operations.sql';
 import stationWaits from './0224_station_waits.sql';
+import externalExecution from './0225_external_execution.sql';
 import { settleStationWaits, STATION_WAITS_MIGRATION } from '../core/stationWaits';
 import { PENDING_ANSWER_ID_MIGRATION } from '../core/questions';
 import courseFlow from './0217_course_flow.sql';
@@ -450,5 +452,7 @@ export const MIGRATIONS: Migration[] = [
   { id: DIBBER_VERSIONS_MIGRATION, sql: dibberVersions },
   { id: 221, sql: recovery },
   { id: PENDING_ANSWER_ID_MIGRATION, sql: pendingAnswerId },
+  { id: 223, sql: publicationOperations },
   { id: STATION_WAITS_MIGRATION, sql: stationWaits, backfill: (store, _random, now) => settleStationWaits(store, now(), true) },
+  { id: 225, sql: externalExecution },
 ];

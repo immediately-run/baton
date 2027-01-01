@@ -8,9 +8,10 @@ A **runner** is any process that can execute a leg; it registers by heartbeat an
 (§9). There are two kinds, on the same API: an **interactive runner**, an agent harness session,
 through its sidecar; and a **CLI runner**, `baton runner start`, which runs a ticket's legs as
 scripts. Where a rule has a runner call a leg script's `run`, `close` or `handoff`, check a move or
-open a leg's channel, it is the CLI runner, through its executor (R-BTN-107). The designs of this
-section that are not built are in [checks and executors](../proposals/checks-and-executors.md)
-and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
+open a leg's channel, it is the CLI runner, through its executor (R-BTN-107). For supervised
+CLI replacement see [the operator procedure](../../docs/runner-state.mdx#supervised-cli-upgrades).
+Remaining designs are in [checks and executors](../proposals/checks-and-executors.md)
+and [recovery across runner upgrades](../proposals/runner-upgrades.md).
 
 ### 8.1 Runners, heartbeats and the doorbell
 
@@ -127,6 +128,17 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     session is drained by the next sidecar on that host, using the ended session's state file.
   - **Credentials** are the machine key (R-BTN-13). No key, no sidecar, no claim. A CLI runner
     heartbeats under `--hostname`, else `BATON_HOSTNAME`, else its host's name.
+
+- **The cloud launcher** (S-BTN-475). `scripts/cloud-runner.sh` removes `GIT_CONFIG_COUNT` and
+  its indexed key and value variables before preflight and launch. It points `GIT_CONFIG_GLOBAL`
+  at a file it writes in its runner cache, copying only `user.name` and `user.email` from the
+  container's global Git configuration, with Git's normal global precedence and includes
+  resolved in the runner checkout. It leaves the host's `runner.json` alone if supplied.
+  It appends `--disable-warning=UNDICI-EHPA` to `NODE_OPTIONS` without changing proxy variables.
+  It defaults `BATON_RUN_TESTS_TIMEOUT_S` to 3600 if unset, subject to the gate's bounds (§5.8).
+  `--check` runs preflight under the same settings, prints the launch settings without secret
+  values (R-BTN-144), and leaves no launcher files behind. Temporary staging does not dirty
+  the runner's working tree, even if `TMPDIR` points into it.
 
 ### 8.2 Keys and grants
 

@@ -134,7 +134,8 @@ export class Stats {
       `WITH last AS (SELECT ticket_id, max(ended_at) AS ended_at, max(end_observation) AS end_observation,
                             max(status = 'active' OR (status = 'reaped' AND fence_pending = 1)) AS active, max(status = 'completed' AND confirmed_at IS NULL) AS unconfirmed
                      FROM claims WHERE substr(ticket_id, 1, length(?)) = ? GROUP BY ticket_id)
-       SELECT t.course_id, n.leg, count(*) AS tickets, min(max(n.ready_since, COALESCE(last.ended_at, 0))) AS oldest
+       SELECT t.course_id, n.leg, count(*) AS tickets,
+         min(CASE WHEN last.ended_at > n.ready_since THEN last.ended_at ELSE n.ready_since END) AS oldest
        FROM ticket_next_legs n JOIN tickets t ON t.id = n.ticket_id
          JOIN ticket_stations s ON s.ticket_id = t.id AND s.next_leg = n.leg
          LEFT JOIN last ON last.ticket_id = t.id
@@ -142,6 +143,7 @@ export class Stats {
        WHERE substr(t.id, 1, length(?)) = ? AND n.state = 'ready'
          AND COALESCE(last.active, 0) = 0 AND COALESCE(last.unconfirmed, 0) = 0
          AND (last.end_observation IS NULL OR last.end_observation < ?)
+         AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)
          AND NOT (COALESCE(o.hold, 0) = 1 OR COALESCE(o.retry_after, 0) > ?)
        GROUP BY t.course_id, n.leg`, prefix, prefix, prefix, prefix, head, now)) {
       leg(r.course_id, r.leg).ready_now = { tickets: r.tickets, oldest_s: r.oldest == null ? null : Math.round(Math.max(0, now - r.oldest) / 1000) };

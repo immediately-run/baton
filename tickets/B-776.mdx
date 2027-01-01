@@ -1,0 +1,53 @@
+---
+id: B-776
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-776 — Enable versioned execution requirements only on fully supported paths
+description: An arena must be able to test stricter rules before activating them and know which paths lack enforcement.
+depends_on: [B-775]
+project: baton
+---
+
+**Depends on:** B-775.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Trusted merge design](../spec/proposals/security.md#sec-8). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+**Not needed:** B-46 — Policy validation can reject unsupported protection using the existing authority checks. The disposable fixtures require no changes to forge credentials or runner isolation.
+
+### Why
+
+An arena must be able to test stricter rules before activating them and know which paths lack enforcement.
+
+### What to build
+
+1. Expose the versioned settings through course validation, policy read, dry run and authorized changes. Enforce floors and compatibility at activation and on subsequent course changes. Keep default profiles unchanged.
+2. Refuse binding requirements on calls or delegated results until both creation and consumption support them. Check at activation, admission and use, including later additions and pending calls. Refuse guarantees requiring unavailable trusted landing infrastructure. Keep the proposed merge runner separate.
+3. Document the limits of deployment enforcement and migration for older clients. Use fixture principals for all changes.
+
+### Trust
+
+Policy writes require the existing authority. No permission is implied by an observation or an arena preference.
+
+### Invariants
+
+Keep [R-BTN-46](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) and the floors in [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+### Tests
+
+Add `S-BTN-512` — enable versioned execution requirements only on fully supported paths. Use disposable fixtures.
+
+- Dry-run and activate on a supported graph. Reject a weakening, an unsupported landing requirement and a strict pending call on either publication path.
+- Introduce a call after activation. Refuse before effects and reject an unverified delegated result even if the child has reached a successful station.
+
+### Exit criteria
+
+- [ ] The same direct course can run with two policies. No unsupported nested or landing path can claim protection.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

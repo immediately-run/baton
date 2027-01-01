@@ -800,6 +800,23 @@ it('posts both outside-work and confirmation attestations in the same board', as
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toHaveLength(outside.length);
 });
 
+it('checks merge ownership once across tickets, only for candidate commit mentions', () => {
+  const tickets = ['B-1', 'B-2'].map(id => ({ id, repos: [], course: { prs: [] } } as unknown as SourceTicket));
+  // The PR belongs to another ticket. Its merge cannot count as outside work for either one.
+  const facts = [pr(1, { head: 'work/B-3' }), pr(2), pr(3)];
+  const ownPr = vi.fn((p: PrFact) => p.head === 'work/B-3');
+  const read = (commits: MentionCommit[]) => outsideAttestations({
+    tickets, facts, graph: graphOf(CREATE_PR_COURSE), patterns: ['work/{ticket}'],
+    repository: 'org/repo', record, commits, mentionSince: null,
+    ticketDir: 'tickets', filingCommit: () => null, ownPr,
+  });
+  expect(read([])).toEqual([]);
+  expect(ownPr).not.toHaveBeenCalled();
+  const commits = [1, 2].map(n => ({ sha: sha(n), message: 'B-1 and B-2', paths: ['src/change.ts'] }));
+  expect(read(commits).map(a => [a.ticket, a.ref])).toEqual([['B-1', sha(2)], ['B-2', sha(2)]]);
+  expect(ownPr.mock.calls.map(([p]) => p.number)).toEqual([1, 2]);
+});
+
 it('only posts first-parent commit mentions that survive each exclusion', () => {
   const commits = ['tickets/B-166.mdx', '.baton/baton.json', 'filed', 'claim', 'merged', 'many', 'substring', 'actual'].map((path, i) => ({
     sha: sha(i + 1), paths: [path], message: path === 'many' ? 'B-166 B-1 B-2 B-3' : path === 'substring' ? 'B-1660' : 'B-166',

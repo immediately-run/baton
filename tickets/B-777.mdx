@@ -1,0 +1,50 @@
+---
+id: B-777
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-777 — Enforce execution requirements through calls and delegated results
+description: A strict parent could otherwise consume an unverified result from a permissive child.
+depends_on: [B-776, B-759]
+project: baton
+---
+
+**Depends on:** B-776, B-759.
+
+**Spec:** [Execution requirements and evidence](../spec/proposals/checks-and-executors.md#sec-2-3), [Calls and settlement](../spec/proposals/conditions.md#sec-3), [Children created by a course call](../spec/proposals/baton-born-tickets.md#sec-4-5). Execution flexibility from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A strict parent could otherwise consume an unverified result from a permissive child.
+
+### What to build
+
+1. Connect the execution resolver to both publication paths before effects. Carry binding obligations and relevant contributor references across each level without transferring authority.
+2. Verify every delegated result at consumption against the bound and current requirements. Preserve independent child history and distinguish settlement from acceptance. Lift the unsupported-call refusal only for fully covered paths.
+
+### Trust
+
+Match authority, evidence and revision at each level. A sibling’s evidence or a child station alone cannot authorize a protected transition.
+
+### Invariants
+
+Keep [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) signatures and [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) parent boundaries. Test request and clock interleavings. For a new concurrency protocol start with a short-lived model and archive it per [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15).
+
+### Tests
+
+Add `S-BTN-513` — enforce execution requirements through calls and delegated results. Use disposable fixtures.
+
+- Test source and internal children, nested delegates, policy changes mid-call, revoked observations and an unverified child reaching a successful station.
+- Change the writer during a fix or supply sibling evidence. The strict parent cannot credit it. Supported complete evidence permits progress.
+
+### Exit criteria
+
+- [ ] Both creation and use enforce binding requirements for direct and nested work. Incomplete paths remain refused.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

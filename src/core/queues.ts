@@ -83,7 +83,8 @@ export class Queues {
    */
   touch(id: string) {
     const t = this.rows<{ repository_id: string; course_id: string; next_leg: string | null }>(
-      `SELECT t.repository_id, t.course_id, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0];
+      `SELECT t.repository_id, t.course_id, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?
+       AND NOT EXISTS (SELECT 1 FROM external_tickets e WHERE e.ticket_id = t.id)`, id)[0];
     const want = t?.next_leg != null && !this.c.held(id) ? { repository_id: t.repository_id, course_id: t.course_id, leg: t.next_leg } : null;
     const have = this.rows<{ repository_id: string; course_id: string; leg: string }>(
       'SELECT repository_id, course_id, leg FROM leg_queue_members WHERE ticket_id = ?', id)[0] ?? null;

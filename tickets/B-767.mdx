@@ -1,0 +1,50 @@
+---
+id: B-767
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-767 — Package the opt-in delivery course and prove recovery after installation
+description: A team needs to install the delivery graph with its own adapters without changing existing PR-only projects.
+depends_on: [B-766]
+project: baton
+---
+
+**Depends on:** B-766.
+
+**Spec:** [Production delivery](../spec/proposals/production-delivery.md#what-the-parent-waits-for), [Decisions before implementation](../spec/proposals/production-delivery.md#before-implementation). Production delivery from [PR #1136](https://github.com/immediately-run/baton/pull/1136).
+
+### Why
+
+A team needs to install the delivery graph with its own adapters without changing existing PR-only projects.
+
+### What to build
+
+1. Register the delivery kit for explicit installation. Include generated launchers, adapter compatibility checks and documentation for a disposable deployment. Preserve defaults, existing pins and automatic installations.
+2. Run the installed graph with a scripted forge and reference adapters. Show how to resume on another host, inspect the plan and resolve ambiguous deployment or rollback evidence.
+
+### Trust
+
+Only explicitly configured adapters supply authority. Refuse missing evidence capabilities before work starts.
+
+### Invariants
+
+Keep [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) course signatures and [R-BTN-25](../spec/BATON_SPEC/09-claims.md#sec-9-8) effect identities across installation and recovery.
+
+### Tests
+
+Add `S-BTN-503` — package the opt-in delivery course and prove recovery after installation. Use disposable fixtures.
+
+- Compare fresh default and explicit installs. Upgrade a pinned PR-only checkout and verify no graph changes.
+- Interrupt after merge, deployment acceptance and a rollback request. A second host reconciles each effect once. An unconfirmed rollback cannot close as reverted.
+
+### Exit criteria
+
+- [ ] A clean fixture can install, complete and recover an opt-in delivery. The default CLI path stays unchanged.
+- [ ] Run `npm run spec:impact -- <rule-id>` for affected rules. Amend the cited contracts where behavior changes and move only implemented proposal text. Land the scenario and automated tests with the implementation.
+- [ ] Pass `npm run typecheck`, `npm test`, `npm run check:spec` and `npm run check:wiki`.
+
+## Status
+
+_filed 2026-12-30._

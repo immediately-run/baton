@@ -15,6 +15,14 @@ export { ARRIVAL_TYPE };
 export const EVIDENCE_TYPE = 'std:evidence@1';
 export const isOutsideWork = (a: PostedAttestation) => a.type === ARRIVAL_TYPE || a.type === EVIDENCE_TYPE;
 
+/** Match the recorded arrival's own reference, even if a newer forge
+ * verdict did not qualify for an arrival (S-BTN-380). */
+export function arrivalRef(store: Store, ticket: string, leg: string, run: number) {
+  return store.exec<{ ref: string | null }>(`SELECT json_extract(detail_json, '$.ref') AS ref
+    FROM ticket_history WHERE ticket_id = ? AND kind = 'fact-arrival' AND leg = ? AND run = ?
+      AND json_extract(detail_json, '$.outside') = 1 ORDER BY id DESC LIMIT 1`, ticket, leg, run).toArray()[0]?.ref ?? undefined;
+}
+
 type EvidenceKind = 'mention' | 'merged-early' | 'fact';
 type Arrival = { ref: string; leg: string; reached: string; next_leg: string | null };
 type Position = { ticket_id: string; repository_id: string; course_id: string; station: string; path: string; next_leg: string | null; next_source: string; handoff_url: string | null };
@@ -212,6 +220,8 @@ export class OutsideWork {
   }
 
   queue(id: string) {
+    // R-BTN-203: facts still arrive; weighing evidence would start a runner.
+    if (this.rows('SELECT 1 FROM external_tickets WHERE ticket_id = ?', id).length) return;
     const pos = this.position(id);
     if (!pos) return;
     const g = this.c.graph(pos.repository_id, pos.course_id);

@@ -394,12 +394,17 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       restart: need(positional[1], 'the restart'), ...(flags.condition == null ? {} : { condition_id: numericId(flags.condition, '--condition') }),
     } };
   }
-  if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
+  if ((role === 'ticket' && ['hold', 'unhold', 'expedite', 'external', 'factory'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
-    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'hold' ? ['stop-holder', 'yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
+    const { flags, positional } = parseArgs(rest, ['json', ...(stop || cmd === 'external' ? ['yes'] : cmd === 'hold' ? ['stop-holder', 'yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
     const ticket = `${repository}:${local}`;
     const target = `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`;
+    if (cmd === 'external' || cmd === 'factory') return {
+      method: 'POST', path: `${target}/overrides`,
+      body: { execution: cmd, ...(cmd === 'external' ? { confirm: true } : {}) },
+      ...(cmd === 'external' ? { confirm: ask(`move ${ticket} outside the factory and stop its current holder?`, flags.yes) } : { reservationLookup: target }),
+    };
     if (stop) return {
       method: 'POST', path: '/v1/runners/{to_runner_id}/messages', body: { kind: 'release', payload: { ticket_id: ticket, reason: 'requested' }, confirm: true },
       stopLookup: target, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
@@ -1516,7 +1521,7 @@ export const HELP_TOPICS = {
   session: 'claim | status | release',
   request: 'TEXT --course COURSE',
   owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
-  ticket: 'history TICKET | show TICKET | hold | unhold | expedite | resolve',
+  ticket: 'history TICKET | show TICKET | external TICKET [--yes] | factory TICKET | hold | unhold | expedite | resolve',
   tickets: 'new | claim | set | done | check | next',
   leg: 'raise | replay | why | stop | status | output | done | suspend | release',
   course: 'show COURSE [LEG] | test ROOT COURSE',
@@ -1645,7 +1650,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   // Keyed help cannot know a key's role before reading it. Apply the release guard to any
   // explicit identity, rather than inspecting an owner or administrator secret first.
   const writeVerbs = {
-    ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'],
+    ticket: ['hold', 'unhold', 'expedite', 'external', 'factory'], leg: ['stop'], runner: ['status', 'wind-down'],
     repo: ['resync', 'resolve'], scope: ['resolve'],
   };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
@@ -1881,6 +1886,14 @@ Example: baton report soak docs --max-idle-share 10 --json
   // §12.2: a destructive action with no preflight read — retiring a repository — asks the same
   // way: --yes answers beforehand, a terminal decides, a pipe refuses.
   if (p.confirm && !(await confirmAsk(p.confirm.question, p.confirm.yes, args.includes('--json') ? process.stderr : process.stdout, process.stdin, p.confirm.terminalOnly))) return 1;
+  if (p.reservationLookup) {
+    const read = await send(url, { method: 'GET', path: p.reservationLookup }, keyFile);
+    if (read.status !== 200 || !read.json?.detail?.reservation_id) {
+      process.stdout.write(`${JSON.stringify(read.status === 200 ? { ok: false, code: 'conflict', message: 'no external reservation' } : read.json)}\n`);
+      return 1;
+    }
+    p.body.reservation_id = read.json.detail.reservation_id;
+  }
   if (p.stopLookup) {
     const read = await send(url, { method: 'GET', path: p.stopLookup }, keyFile);
     if (!(read.status >= 200 && read.status < 300)) {

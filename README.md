@@ -1,7 +1,7 @@
 # Baton
 
-**Coordination for software built by people, tools and AI agents together, with rules that hold
-no matter who does the work.**
+**Baton orchestrates a software factory.** It coordinates the people, tools and AI agents
+that implement, test, review and deliver the changes your team specifies in tickets.
 
 Your agents can open fifty pull requests tonight. You can review five. Most agent tooling answers
 by making one engineer faster: more agents per person, more output per person. But every change
@@ -16,6 +16,16 @@ record hold whether a person, a script or an agent does the work.
 
 Baton is open source (Apache-2.0). It runs on Cloudflare or as a local process, works with any git
 forge or a plain git server, and works with any agent you can start from a command line.
+
+One server can coordinate a laptop project and a production service in separate
+arenas. [From one machine to a factory](docs/context/product.mdx#from-one-machine-to-a-factory)
+explains how the same course can use different resources and which guarantees
+depend on the deployment.
+
+The default `create-pr` course takes a change through merge. For a production service,
+you may need to know which revision reached users, whether it stayed healthy and whether
+it solved their problem. [Where a course ends](docs/context/product.mdx#where-a-course-ends)
+explains how those questions shape Baton's development.
 
 ## Why Baton
 
@@ -163,6 +173,26 @@ They are described in [`docs/standard-courses.mdx`](docs/standard-courses.mdx).
    ```
 
    Runners, owners and administrators run a pinned release, never a checkout's code.
+
+### Track work outside the factory
+
+Use a Dibber build whose `--help` lists `--external` and a Baton server and coordinator
+that support external allocation. Older Dibber builds can silently ignore this flag.
+In a coordinated checkout, run:
+
+```sh
+dibber new --external --title "Repair the production configuration"
+```
+
+Commit the ticket normally. Baton reserves its ID before Dibber writes the file. The
+ticket appears under **External** after sync. Baton tracks dependencies and outside
+progress, but neither runners nor personal sessions can claim it. If filing fails,
+retry with `--external`; an abandoned reservation stays in Baton.
+
+For an existing ticket, an owner or administrator can run `baton ticket external docs:B-12`.
+If `handover_pending` is true, wait until `baton ticket show docs:B-12` reports it false
+before starting work. Once outside work has stopped, use `baton ticket factory docs:B-12`
+to return an unfinished ticket to normal scheduling. Holds and prerequisites still apply.
 
 ### Owner requests from Codex Cloud
 

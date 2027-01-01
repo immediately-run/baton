@@ -47,7 +47,7 @@ const ROWS: TicketRow[] = [
   row('REST', 'suspended', { detail: { station: 'station-b', waits_for: 'label-w' } }),
   row('DONE', 'closed', { title: null, position: null, detail: { at: NOW - HOUR, end: 'done' } }),
 ];
-const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, 'awaiting-sync': 0, suspended: 1, ready: 5, closed: 1, total: 19 };
+const COUNTS = { external: 0, unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, 'awaiting-sync': 0, suspended: 1, ready: 5, closed: 1, total: 19 };
 const LIST = '/v1/repositories/docs/tickets';
 const RUNNERS = '/v1/repositories/docs/runners';
 
@@ -169,7 +169,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(rowOf('READY').querySelector('.chip-unmet')).toBeNull();
     expect(bandOf('DEP').textContent).toBe('Waiting on docs:READY');
     expect(within(bandOf('DEP')).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/READY');
-    expect(bandOf('BACKOFF').textContent).toBe('Backing off — 2 of 3 failed attempts; offered again in 1 h');
+    expect(bandOf('BACKOFF').textContent).toBe('Backing off — 2 of 3 failed attempts; retry delay ends in 1 h');
     expect(bandOf('REST').textContent).toBe('Resting at station-b — waits for label-w');
     expect(bandOf('DONE').textContent).toBe('Closed as done 1 h ago');
     expect(rowOf('READY').querySelector('[data-label="Position"]')!.textContent).toBe('station-a → leg-a');
@@ -218,7 +218,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     renderApp('/repositories/docs/tickets');
     const tabs = within(await screen.findByRole('tablist', { name: 'Ticket states' }));
     await screen.findByRole('table', { name: 'Tickets' });
-    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All19', 'Ready5', 'Running2', 'Blocked10', 'Unconfirmed1', 'Closed today']);
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All19', 'Ready5', 'Running2', 'External0', 'Blocked10', 'Unconfirmed1', 'Closed today']);
     expect(tabs.getByRole('tab', { name: /^All/ }).getAttribute('aria-selected')).toBe('true');
 
     fireEvent.click(tabs.getByRole('tab', { name: /^Blocked/ }));
