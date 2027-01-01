@@ -426,12 +426,79 @@ and [recovery across runner upgrades](../proposals/runner-upgrades.md).
 - **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: built` A CLI runner starts
   every leg, and runs every call into repository code, through its **executor**: a module with a
   versioned interface whose code the runner's host chooses. Baton is agnostic about isolation: it
-  names no sandbox, VM, container or cgroup, defines no key an executor reads, keeps no ranking of
-  executors, and no rule reads how a leg was kept apart; that is the deployment's (§12.8). Every
+  names no sandbox, VM, container or cgroup, defines no key an executor reads, and keeps no ranking of
+  executors. The deployment keeps the work apart (§12.8); the execution requirements resolver below
+  checks the policy on evidence, not the environment itself. Every
   other rule of this spec is written against the interface. The runner keeps everything Baton
   knows of: the heartbeat, claim, lease and fence, its key, the check of every move (R-BTN-106)
   and the masking of what the executor streams (R-BTN-144). The parts of the executor design not
   built are in [the proposal page](../proposals/checks-and-executors.md).
+
+  <a id="execution-requirements"></a>
+
+  **Execution requirements and evidence (S-BTN-506).** The version 1 contract is implemented as
+  a pure resolver, not a live course field, policy setting, executor API, or gate. An absent
+  block imposes no new obligation. Existing matching, authorization and course contracts still
+  apply, including the default `create-pr` test gate and its review instructions (R-BTN-131).
+
+  Each resolver input is scoped to one target leg or one delegated result, after selection by
+  the caller from the applicable course and arena policy. A block has `version: 1`, optional
+  `requirements` (a map of the dimensions below), and optional ordered `preferences`. Each
+  dimension names its minimum `source`; `instrument` can restrict it to a nonempty `instruments`
+  list of writer ids. These lists restrict admission, never authorize a writer. Unknown versions
+  are `unsupported-version`; malformed blocks or unrecognized fields are `invalid-layer`.
+
+  | Dimension | Required property and comparisons | Minimum source choices | Enforcement |
+  |---|---|---|---|
+  | `context_freshness` | Starts from the revision and permitted inputs, without the private context of contributing writers, disallowed earlier reviews or other blind passes. A permitted synthesis pass can read its designated inputs. | Identified `declaration` or `instrument` | Executor/deployment controls context; Baton can bind acceptance to admitted evidence. |
+  | `model_family` | The families actually used for the result do not overlap those used by any contributing author or fix attempt, including delegated contributions. Opaque routing is unknown. | Identified `declaration` or `instrument` | Execution/provider observes model selection; Baton can bind acceptance to admitted evidence. |
+  | `isolation` | The run is isolated from writers and their mutable workspaces and the environment identifies the revision used. A process, checkout or session restart alone proves none of this. | `instrument` | Deployment enforces isolation and credential confinement under §12.8; Baton can bind acceptance to admitted evidence. |
+  | `credential_separation` | Acting credentials differ from those of the contributing runs or passes to be kept separate. Multiple runners on one credential count as one. Existing `no_chain_from` is its own rule (R-BTN-106). | `baton` from authenticated claim/run history | Baton binds the recorded acting credential, not access to other credentials on a host. |
+  | `administrative_control` | The result's execution environment and those of the compared contributors have separate controllers. Multiple credentials under one controller do not establish this. | `instrument` | Deployment separates control; Baton can bind acceptance to admitted evidence. |
+
+  Intersect the current course minimum, current arena restrictions and any binding obligations
+  already attached to this result. Omission does not override another layer. In a dimension,
+  instrument evidence satisfies a declaration minimum; the stricter minimum and the intersection
+  of explicit instrument lists win. An empty intersection is `incompatible-requirements`.
+  Preferences are advice (R-BTN-45), not part of a bound obligation: compare eligible options in
+  arena order then course order, dropping duplicates. A known match sorts before an unknown or
+  missed preference at each position. The names are `different_model_family`, `lower_cost`,
+  `more_quota`, and `reuse_checkout`; report misses as fallback, never as refusal.
+
+  | Check | Decision |
+  |---|---|
+  | No binding dimensions | The resolver adds no gate, even for an older path or missing declarations. |
+  | Binding dimension on a path without version 1 support | `unsupported-path`; no downgrade to advice or silent fallback. |
+  | Admission with no available path to acceptable proof for a binding dimension | `proof-unavailable`; a runner's capability name is not a proof path. A passing admission is not proof of the result. |
+  | Result with no complete comparison set | `unknown-comparisons`. An empty or omitted set is not proof; do not omit unknown contributors to make a set pass. |
+  | Result compared to the same run and pass in the same arena | `self-review`, even if a finding claims independence. Separate runs alone prove none of the five properties. |
+  | No acceptable finding for an exact comparison | `missing-proof`. |
+  | Acceptable findings disagree at the strongest available source tier | `conflicting-proof`. |
+  | Strongest acceptable findings show the property does not hold | `requirement-not-met`. |
+  | Every binding comparison has positive evidence | Acceptance identifies the source and writer used for each comparison. |
+
+  A finding is a typed verdict for one dimension and an exact pair of work subjects (arena,
+  ticket, course and version, leg, run, attempt, pass and revision), admitted under the consuming
+  arena's current policy version. Evaluate each subject pair; an instrument proves only the
+  property it observed. Admission, writer identity, validity and the complete comparison sets
+  come from trusted orchestration and history, not the reporter. Keep declarations attributed
+  to the reporting runner and distinguish them from independent instruments accepted by policy
+  (R-BTN-188); requested models, capabilities, and unauthenticated or expired evidence are not
+  findings. A declaration counts only for a dimension and minimum accepting it. No proof
+  here changes §12.8's assumptions or makes a shared runner/leg environment a security boundary.
+
+  Resolve anew at transitions. A retry or replacement of a run for the same result keeps its
+  bound minimum and contributing history, but does not inherit findings about another run.
+  An `advance` selects the next leg's own constraints, keeping obligations on any result it
+  consumes or still owes. Each level of a call binds the effective minimum to the applicable
+  delegated result, intersects it with the child's own minimum and restrictions, and rechecks
+  it at consumption under the current requirements. A settled child is not necessarily an
+  acceptable result. Policy or course changes add current restrictions to the already bound
+  minimum; removing a restriction does not erase the bound obligation. Old evidence can count
+  only if re-admitted for the exact subjects under the current policy; a lost, revoked or
+  missing proof source cannot pass by virtue of a previous decision. No transition or call
+  transfers a role, grant, credential, trust boundary or authority.
+
   - **Forge routing.** Every executor supplies its session's forge route using only the three
     R-BTN-369 variables for routing, not a trusted runner's push setting. An executor that keeps
     §12.8's duty supplies session-scoped values for each forge routed by the deployment, so the
