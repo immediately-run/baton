@@ -658,7 +658,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  let homeLanding: { branch: string; baseBranch: string; gate: Awaited<ReturnType<typeof requireGreenGate>> } | undefined;
+  let homeLanding: { number: number; branch: string; baseBranch: string; gate: Awaited<ReturnType<typeof requireGreenGate>> } | undefined;
   if (merge && (ctx.station === 'reviewed' || ctx.station === 'adjudicated')) {
     const selected = await mappedHomePr(prAsk, legRun).catch((error: unknown) => {
       if (ctx.hasDecisionLeg !== false && error instanceof MultipleHomePrs) return error;
@@ -685,7 +685,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
       }
       const gate = await requireGreenGate(ctx, selected.branch, selected.oid, selected.approvedHead);
-      homeLanding = { branch: selected.branch, baseBranch, gate };
+      homeLanding = { number: selected.number, branch: selected.branch, baseBranch, gate };
       text = `${text ?? ''}\n\nThe stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.\n`;
     }
     if (selected?.ready || (selected && await selected.ci() !== 'green')
@@ -1075,18 +1075,20 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // The forge read before the position (R-BTN-131): `pr` an open PR (B-81), `merged` every PR
       // of the ticket merged and none open — the merge agent's exit 0 is not a merge.
       if (verify === 'merged') {
+        let landed;
         if (homeLanding) {
           if (conclusion || lastLine(out) !== 'ready-to-land') throw new LegError('error.blocked', 'the merge agent did not clear the home PR for landing');
           const { branch, baseBranch, gate } = homeLanding;
           const current = await mappedHomePr(prAsk, legRun);
-          if (!current || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch
+          if (!current || current.number !== homeLanding.number || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch
             || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== 'green') {
             throw new LegError('error.transient', 'the reviewed home PR or its checks changed before landing');
           }
           fetchPrHead(ctx.workdir, branch, gate.head);
-          await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
+          const merge = await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
+          landed = { number: current.number, branch, head: gate.head, base: baseBranch, merge, signal: ctx.abortSignal };
         }
-        const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun, landed);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
         if (dependencyStart && !conclusion) {

@@ -9,6 +9,7 @@
 // what is pushed. What cannot be verified fails the leg naming what was looked for; the stub
 // reports, never retries (R-BTN-131). Pure over injected commands, so tests drive it with no
 // forge; the stub binds `gh` and `git`. Course code in the CLI, never core (§2b).
+import { setTimeout as wait } from 'node:timers/promises';
 import { LegError } from '../runner/legClient.mjs';
 import { isForgePath } from '../core/links';
 import { cliDefaultBranch, forgeClient, githubPrState, githubRepoReads, listCli } from './forges';
@@ -504,6 +505,29 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
   return mapped.length > 0;
 }
 
+interface HomeDelivery {
+  number: number; branch: string; head: string; base: string; merge: string; signal?: AbortSignal;
+}
+
+/** S-BTN-231: only the stub's own successful push warrants waiting for the
+ * corresponding forge update. Keep all writes outside the retry boundary. */
+async function readDelivery(read: () => Promise<MergedRead>, landed?: HomeDelivery,
+  pause: (ms: number, signal?: AbortSignal) => Promise<void> = (ms, signal) => wait(ms, undefined, { signal })) {
+  if (!landed) return read();
+  const same = (p: PrListItem) => p.number === landed.number && p.headRefName === landed.branch
+    && p.headRefOid === landed.head && p.baseRefName === landed.base && p.sameRepository === true;
+  for (const delay of [0, 2000, 5000, 10000, 20000]) {
+    landed.signal?.throwIfAborted();
+    if (delay) await pause(delay, landed.signal);
+    landed.signal?.throwIfAborted();
+    const result = await read();
+    if (result.open?.length === 1 && same(result.open[0])) continue;
+    if (result.open?.length || result.merged?.some((p) => same(p) && p.mergeSha === landed.merge)) return result;
+    throw new LegError('error.blocked', `the forge did not confirm the tested merge ${landed.merge} for #${landed.number}`);
+  }
+  throw new LegError('error.blocked', `the forge still reports PR #${landed.number} open after pushing ${landed.merge}`);
+}
+
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies
  * it on the forge before it reports a position): every PR of the ticket — on a branch the
  * course's patterns map to it, in the checkout's repository and each one its `repos:` names — is
@@ -513,7 +537,8 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
  * or a repository the forge does not answer for fails the leg, naming it; a PR closed unmerged
  * counts as none, as the station function reads it. Returns the merged PRs, `#n` or
  * `owner/name#n`. */
-export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<string[]> {
+export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec, landed?: HomeDelivery,
+  pause?: (ms: number, signal?: AbortSignal) => Promise<void>): Promise<string[]> {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run, ask.checkout);
@@ -524,18 +549,21 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
     try {
       const target = targetOf(ask, repo ?? undefined) ?? routedPrTarget(ask, run, repo);
       const eligible = (prs: PrListItem[]) => prs.filter((pr) => owns(ask, slug, repo, pr));
-      if (target || ask.forge_home) {
+      const read = async (): Promise<MergedRead> => {
+        if (!(target || ask.forge_home)) {
+          const cli = (args: string[]) => run('gh', args, ask.checkout);
+          const list = (state: string) => eligible(listCli(cli, repo ?? undefined, state));
+          const remote = repo ? gitRepoUrl('github', hostOf(run('git', ['remote', 'get-url', 'origin'], ask.checkout)) ?? publicHost('github'), repo) : 'origin';
+          return { repo, open: list('open'), merged: list('merged'), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? undefined) };
+        }
         const client = target ? forgeClient(target, { run, checkout: ask.checkout }) : null;
         const prs = eligible(client ? await client.listPrs() : []);
-        found.push({ repo, open: prs.filter((p) => p.state === 'open'), merged: prs.filter((p) => p.state === 'merged'),
-          error: null, defaultBranch: client?.defaultBranch, remote: repo && target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : 'origin' });
-      } else {
-        const cli = (args: string[]) => run('gh', args, ask.checkout);
-        const list = (state: string) => eligible(listCli(cli, repo ?? undefined, state));
-        const remote = repo ? gitRepoUrl('github', hostOf(run('git', ['remote', 'get-url', 'origin'], ask.checkout)) ?? publicHost('github'), repo) : 'origin';
-        found.push({ repo, open: list('open'), merged: list('merged'), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? undefined) });
-      }
+        return { repo, open: prs.filter((p) => p.state === 'open'), merged: prs.filter((p) => p.state === 'merged'),
+          error: null, defaultBranch: client?.defaultBranch, remote: repo && target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : 'origin' };
+      };
+      found.push(await readDelivery(read, repo == null ? landed : undefined, pause));
     } catch (e) {
+      landed?.signal?.throwIfAborted();
       if (e instanceof LegError) throw e;
       found.push({ repo, open: null, merged: null, error: verificationCause(e) });
     }

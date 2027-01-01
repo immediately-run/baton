@@ -972,6 +972,40 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
   const ask = (over: Partial<Parameters<typeof verifyPrsMerged>[0]> = {}) => ({ checkout, ticket: { id: 'baton:B-259', home: 'baton' }, ...over });
   const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, head: { ref: headRefName, sha: 'a'.repeat(40), repo: { id: 1 } },
     base: { ref: 'main', repo: { id: 1 } }, merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: 'b'.repeat(40) });
+  const landed = { number: 357, head: 'a'.repeat(40), merge: 'b'.repeat(40), branch: 'claude/B-259-export', base: 'main' };
+
+  it('S-BTN-231: rereads an unchanged open home PR after a push and verifies the exact delivery and siblings', async () => {
+    const home = { open: [pr(357)], merged: [] as ReturnType<typeof pr>[] };
+    const delays: number[] = [];
+    const refresh = async (ms: number) => {
+      delays.push(ms);
+      home.open = [];
+      home.merged = [pr(357)];
+    };
+    await expect(verifyPrsMerged(ask(), forge({ '': home }), landed, refresh)).resolves.toEqual(['#357']);
+    expect(delays).toEqual([2000]);
+    home.open = [pr(357)];
+    await expect(verifyPrsMerged(ask({ repositories: ['immediately-run/site'] }), forge({
+      '': home, 'immediately-run/site': { open: [pr(4)], merged: [] },
+    }), landed, refresh)).rejects.toThrow('immediately-run/site#4');
+    expect(delays).toEqual([2000, 2000]);
+    for (const merged of [[], [pr(358)], [{ ...pr(357), merge_commit_sha: 'd'.repeat(40) }]]) {
+      await expect(verifyPrsMerged(ask(), forge({ '': { open: [], merged } }), landed, refresh)).rejects.toThrow('did not confirm');
+    }
+  });
+
+  it('bounds post-write reads, respects cancellation and never retries a changed head', async () => {
+    const delays: number[] = [];
+    const pause = async (ms: number) => { delays.push(ms); };
+    const stale = forge({ '': { open: [pr(357)], merged: [] } });
+    await expect(verifyPrsMerged(ask(), stale, { ...landed, head: 'f'.repeat(40) }, pause)).rejects.toThrow('still open');
+    expect(delays).toEqual([]);
+    await expect(verifyPrsMerged(ask(), stale, landed, pause)).rejects.toThrow('still reports PR #357 open');
+    expect(delays).toEqual([2000, 5000, 10000, 20000]);
+    const abort = new AbortController();
+    await expect(verifyPrsMerged(ask(), stale, { ...landed, signal: abort.signal },
+      async () => abort.abort(new Error('released')))).rejects.toThrow('released');
+  });
 
   it('every matching PR merged and none open passes, naming the merged PRs', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [pr(400, 'claude/B-2590-other')], merged: [pr(357), pr(12, 'claude/B-25-x')] } }))).resolves.toEqual(['#357']);

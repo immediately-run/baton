@@ -63,6 +63,7 @@ export async function landTestedCandidate(checkout: string, branch: string, gate
     if (e instanceof LegError || signal?.aborted) throw e;
     throw new LegError('error.transient', `the tested candidate push was not confirmed; verify delivery and retest if the base moved: ${String(e)}`);
   }
+  return candidate;
 }
 
 export async function prepareFix(checkout: string, branch: string, defaultBranch: string | null | undefined, oid?: string, signal?: AbortSignal) {
