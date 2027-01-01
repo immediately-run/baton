@@ -239,6 +239,10 @@ export function rewindHeldPositionsMigration(store: Store): void {
 /** Restore the row shape and migration stamp from before Dibber compatibility. */
 export function rewindDibberVersionsMigration(store: Store): void {
   store.transaction(() => {
+    store.exec('DROP TABLE external_tickets');
+    store.exec('DROP VIEW ready_ticket_source');
+    store.exec(MIGRATIONS.find(m => m.id === 178)!.sql.match(/CREATE VIEW ready_ticket_source AS[^;]+/)![0]);
+    store.exec('DELETE FROM _baton_migrations WHERE id = 225');
     store.exec('ALTER TABLE instance_settings DROP COLUMN recommended_dibber');
     store.exec('ALTER TABLE board_head DROP COLUMN source_dibber');
     store.exec('DELETE FROM _baton_migrations WHERE id = ?', DIBBER_VERSIONS_MIGRATION);

@@ -605,6 +605,8 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
 
   it('a conflicting open PR abandons merge once and waits for the owner', async () => {
     const reason = 'PR #364 conflicts with main; merge refused';
+    // B-734: the shipped merge leg retains Baton's finding alongside the agent's reason.
+    const finding = 'the merge agent exited 0, but A-1 has a PR still open — not merged: #364 (claude/A-1-conflict); the leg reports merged only when every PR of the ticket is';
     const { home, sha } = writeHome({ merge: `
       import { run as merge } from ${JSON.stringify(join(ROOT, '.baton/courses/standard-create-pr/legs/merge.mjs'))};
       export async function run(ctx) {
@@ -627,7 +629,7 @@ esac
     try {
       expect(await r.runOnce()).toMatchObject({ ticket: 'docs:A-1', end_reason: 'released:cannot-finish:blocked' });
       expect(await rows("SELECT station, failed_attempt, end_detail FROM claims WHERE ticket_id = 'docs:A-1'"))
-        .toEqual([{ station: 'reviewed', failed_attempt: 1, end_detail: reason }]);
+        .toEqual([{ station: 'reviewed', failed_attempt: 1, end_detail: `${finding} | ${reason}` }]);
       expect(await rows("SELECT type, json_extract(detail_json, '$.reason') AS reason FROM conditions WHERE ticket_id = 'docs:A-1' AND type = 'baton.retries'"))
         .toEqual([{ type: 'baton.retries', reason: 'non-retryable:blocked' }]);
       await setClock(T0 + 8 * 3_600_000);

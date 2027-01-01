@@ -42,6 +42,7 @@ const siblingRepo = 'acme/sibling';
 const refused = 'released:cannot-finish:blocked';
 let dir: string, home: string, mirror: string, remote: string, syncKey: string, time: number;
 let admin: Awaited<ReturnType<typeof makeKey>>;
+let owner: Awaited<ReturnType<typeof makeKey>>;
 let forge: Awaited<ReturnType<typeof createPrForge>> | undefined;
 let sibling: typeof forge;
 let board: { attestations?: unknown[]; closed?: unknown[] };
@@ -119,7 +120,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', syncKey]);
   const publicKey = execFileSync('ssh-keygen', ['-y', '-f', syncKey], { encoding: 'utf8' }).trim();
   admin = await makeKey('ssh-ed25519', 'admin');
-  const owner = await makeKey('ssh-ed25519', 'owner');
+  owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   const repo = await keyCall(admin, '/v1/admin/repositories', {
     id: 'home', github: forgeAtHome ? CODE_REPO : 'acme/home',
@@ -320,10 +321,13 @@ async function openForReview() {
   await sync();
   expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   await sync();
-  expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
-  // The fake home forge must expose the pushed marker to the sync that offers review.
-  if (homeHasForge) readPrHead();
-  await sync();
+  // S-BTN-230: a non-draft sibling alone goes straight to review on green CI.
+  if (homeHasForge) {
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    readPrHead();
+    await sync();
+  }
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
 
@@ -634,6 +638,26 @@ describe('shipped create-pr against a fake forge', () => {
     const oid = gitText(remote, 'rev-parse', `refs/heads/${ref}`);
     expect(log.join('\n')).toContain(`Preserved ${ref} at ${oid} on origin`);
     expect((await end()).end_detail).toContain(`Preserved on origin: ${oid}`);
+  });
+
+  it('S-BTN-230: a non-draft sibling moves the stored first offer from waiting review to fix and back', async () => {
+    gitText(home, 'push', 'origin', `:refs/heads/${branch}`);
+    forge!.checks[0].conclusion = null;
+    await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    expect(await rows('SELECT waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'review'))
+      .toEqual([{ waiting_on: 'ci' }]);
+    forge!.checks[0].conclusion = 'failure';
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
+    forge!.checks[0].conclusion = 'success';
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    expect(await rows('SELECT state FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'review'))
+      .toEqual([{ state: 'ready' }]);
   });
 
   it('S-BTN-377 keeps a sibling-only draft until its current CI passes, then queues review', async () => {
@@ -1322,6 +1346,16 @@ describe('S-BTN-382: the host-flaky test gate', () => {
   });
 });
 
+async function rollJournal() {
+  const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
+  const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
+    nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
+  await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
+  const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
+  expect(recent).toHaveLength(2000);
+  expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
+}
+
 describe('merge preflight against a fake home forge', () => {
   beforeEach(() => setup(true, 3));
 
@@ -1439,6 +1473,129 @@ describe('merge preflight against a fake home forge', () => {
     await confirmEvidence(head);
     expect(await station()).toEqual({ station: 'fixed', next_leg: 'decide' });
   });
+
+  async function failedFinalGate(handReview = false) {
+    const configPath = '.baton/baton.json';
+    const config = JSON.parse(readFileSync(join(home, configPath), 'utf8'));
+    config.courses[0].test_rerun = { after_no_push: true };
+    config.courses[0].flow = { legs: { 'run-tests': { max_concurrency: 1, pressure_returns: ['pr-open', 'reviewed'] } },
+      stations: { 'pr-open': { high_watermark: 2, low_watermark: 1 } } };
+    pushFiles('main', { [configPath]: JSON.stringify(config) });
+    gitText(home, 'pull', '-q', '--ff-only');
+    await review('approve', openHomeForReview);
+    if (handReview) {
+      forge!.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(`refs/heads/${branch}`)}&direction=desc`] = [];
+      expect((await keyCall(owner, '/v1/owner/home/settings', { runner_pushers: ['fixture-runner'] }, 'PUT')).status).toBe(200);
+      delete config.courses[0].facts;
+    }
+    pushFiles('main', { 'package.json': '{"scripts":{"test":"test \\"$TEST_FULL_PASS\\" = yes"}}',
+      [configPath]: JSON.stringify(config), 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
+    await sync();
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+  }
+
+  it('S-BTN-380: refuse an unchanged retest when the claim history lacks gate evidence', async () => {
+    await failedFinalGate();
+    const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', outcome: 'finished' }] }];
+    await expect(stub('fix', 'reviewed', true, undefined, 'main', { previous_attempts })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix leg pushed nothing'),
+    });
+    expect(forge!.merge.attempts).toBe(0);
+  }, 60_000);
+
+  it.each(['base', 'head'])('S-BTN-380: refuse an unchanged retest after a change to %s', async (change) => {
+    await failedFinalGate();
+    // A different commit with identical contents cannot vouch for the recorded test.
+    if (change === 'base') pushFiles('main', {});
+    if (change === 'head') forge!.pr.head.sha = pushFiles(branch, {});
+    const fix = await run('fix');
+    expect(fix.log.join('\n')).toContain('the fix leg pushed nothing');
+    expect(fix.outcome).toMatchObject({ end_reason: refused });
+    expect(forge!.merge.attempts).toBe(0);
+  }, 60_000);
+
+  it.each(['before sync', 'after sync', 'after reapproval'])('S-BTN-380: a push %s after the no-push fix needs review', async (when) => {
+    await failedFinalGate(when !== 'before sync');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+    readPrHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+    const changed = pushFiles(branch, { 'new.txt': 'unreviewed\n' });
+    readPrHead();
+    vi.stubEnv('TEST_FULL_PASS', 'yes');
+    if (when !== 'before sync') {
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+      expect(gitText(remote, 'rev-parse', branch)).toBe(changed);
+    }
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'review' });
+    expect(forge!.merge.attempts).toBe(0);
+    if (when !== 'before sync') {
+      const f = forge!;
+      const reviewer = { login: 'fixture-reviewer', id: 92 };
+      const ref = `refs/heads/${branch}`;
+      f.routes[`/repos/${CODE_REPO}/collaborators/${reviewer.login}/permission`] = { permission: 'write', user: reviewer };
+      f.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(ref)}&direction=desc`] = [{
+        ref, after: changed, activity_type: 'push', actor: f.pr.user, timestamp: new Date(time - 1000).toISOString(),
+      }];
+      f.reviews.push({ user: reviewer, author_association: 'MEMBER', state: 'APPROVED', commit_id: changed,
+        submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-2` });
+      await sync();
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+      if (when === 'after reapproval') {
+        const again = pushFiles(branch, { 'new.txt': 'another change\n' });
+        readPrHead();
+        const runner = { login: 'fixture-runner', id: 93 };
+        f.routes[`/repos/${CODE_REPO}/collaborators/${runner.login}/permission`] = { permission: 'write', user: runner };
+        f.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(ref)}&direction=desc`] = [{
+          ref, after: again, activity_type: 'push', actor: f.pr.user, timestamp: new Date(time).toISOString(),
+        }];
+        f.reviews.push({ user: runner, author_association: 'MEMBER', state: 'APPROVED', commit_id: again,
+          submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-3` });
+        await testHead();
+        expect(f.pr.head.sha).toBe(again);
+        await sync();
+        expect(await station()).toEqual({ station: 'reviewed', next_leg: 'review' });
+        return;
+      }
+      await testHead();
+      expect(f.pr.head.sha).not.toBe(changed);
+      await confirmEvidence(f.pr.head.sha);
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+      const landed = await run('merge');
+      expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
+    }
+  }, 60_000);
+
+  it.each(['green', 'red'])('S-BTN-380: one unchanged pre-merge retest finishes %s', async (result) => {
+    await failedFinalGate();
+    const fix = await run('fix');
+    expect(fix.outcome, fix.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect((await end()).end_detail).toContain('Full pre-merge retest requested once');
+    readPrHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+    if (result === 'green') vi.stubEnv('TEST_FULL_PASS', 'yes');
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: result === 'green' ? 'merge' : 'fix' });
+    if (result === 'red') {
+      const again = await run('fix');
+      expect(again.log.join('\n')).toContain('the fix leg pushed nothing');
+      expect(again.outcome).toMatchObject({ end_reason: refused });
+    } else {
+      await rollJournal();
+      await sync();
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+      const landed = await run('merge');
+      expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
+    }
+    expect(forge!.comments).toHaveLength(1);
+    expect(forge!.merge.attempts).toBe(0);
+  }, 60_000);
 
   it('S-BTN-439: red pre-merge gate routes to fix and then review', async () => {
     await review('approve', openHomeForReview);
@@ -1596,28 +1753,18 @@ describe.each(['home graph', 'source-built graph'] as const)('S-BTN-385 (%s): a 
     pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
   }
 
-  async function rollJournal() {
-    const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
-    const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
-      nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
-    await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
-    const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
-    expect(recent).toHaveLength(2000);
-    expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
-  }
-
   function defaultChecks(sha: string, ...conclusions: (string | null)[]) {
     forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
   }
 
-  function breakMain(checks: (string | null)[] = ['failure']) {
+  function breakMain(checks: (string | null)[] = ['failure'], failureName = 'broken') {
     const base = pushFiles('main', {
       'package.json': '{"scripts":{"test":"node test.cjs"}}',
       'broken': 'default\n',
       'test.cjs': `const fs = require('node:fs');
 const filter = JSON.parse(process.env.BATON_GATE_FILES || '[]');
 if (filter.length && JSON.stringify(filter) !== '["test.cjs"]') throw Error('wrong file filter');
-const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name, fingerprint: 'a'.repeat(64) }));
+const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name: name === 'broken' ? ${JSON.stringify(failureName)} : name, fingerprint: 'a'.repeat(64) }));
 if (failures.length) {
   fs.writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(failures));
   console.log(failures.map((f) => f.name).join(', '));
@@ -1627,6 +1774,19 @@ if (failures.length) {
     defaultChecks(base, ...checks);
     return base;
   }
+
+  it.each(['citation; '.repeat(27), 'invalid <tag>'])('settles a shared red even when the name cannot fit in end detail: %s', async (name) => {
+    await setupDefaultCi();
+    await review('approve');
+    const base = breakMain(['failure'], name);
+    const result = await run('run-tests');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect(await end()).toMatchObject({ end_detail: `Waiting on default CI at ${base}: see the red test marker` });
+    const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(marker).toContain(`Reproduced at default ${base}: test.cjs: ${name.trim()}`);
+    expect(marker).toContain('Baton-Default-Red: yes');
+    expect(forge!.merge.attempts).toBe(0);
+  });
 
   // B-427: merge runs no preflight; the gate before merge is `run-tests` at `reviewed`.
   it.each(['run-tests', 'pre-merge run-tests'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
@@ -2137,6 +2297,7 @@ exec "$TEST_REAL_GIT" "$@"
     const commands = readFileSync(pushes, 'utf8').trim().split('\n');
     expect(commands).toHaveLength(attempts);
     expect(commands[0].split(' ')).toContain(`--force-with-lease=refs/heads/main:${main}`);
+    expect(commands[0].split(' ').at(-2)).toBe(remote);
     expect(new Set(commands).size).toBe(1);
     expect(forge!.merge.attempts).toBe(0);
     if (end === 'done') {
@@ -2178,6 +2339,19 @@ exec "$TEST_REAL_GIT" "$@"
     expect(forge!.pr.state).toBe('open');
     expect(forge!.pr.head.sha).toBe(head);
     expect(gitText(remote, 'rev-parse', 'main')).toBe(advanced);
+  });
+
+  it('S-BTN-439: refuses an agent change to origin even with identical branches', async () => {
+    await approveAndGate();
+    const other = join(dir, 'other.git');
+    gitText(home, 'clone', '--bare', remote, other);
+    const main = gitText(remote, 'rev-parse', 'main');
+    vi.stubEnv('TEST_REPLACE_ORIGIN', other);
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(log.join('\n')).toContain('home fetch or push target changed');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+    expect(gitText(other, 'rev-parse', 'main')).toBe(main);
   });
 
   it('S-BTN-439: leaves a green candidate open if the merge agent does not clear it', async () => {

@@ -1,0 +1,12 @@
+---
+title: "PR #1159: host limits and merge verification, round 4"
+description: "Check for Git URL rewrites that apply only to the literal destination."
+---
+
+Independent [Sol review](https://github.com/immediately-run/baton/pull/1159#issuecomment-8277095061)
+of `6d265fc76aef1df3b84a32d1b091d2185f5073d1`. **Verdict: changes requested.**
+
+Git ignores `pushInsteadOf` for a named remote with an explicit push URL.
+Passing that URL directly can activate the rewrite. Refuse a resolved URL
+that still matches a rewrite or a remote name. Test the combination of an
+explicit push URL and a matching push rewrite in a temporary Git repository.

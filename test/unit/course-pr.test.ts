@@ -3,13 +3,13 @@
 // done, two PRs, a closed unmerged PR, a red check, a head with no checks, a comment-only
 // review with and without a verdict line, one identity authoring and reviewing — and the
 // three-fix limit. Pure and host-neutral.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
 import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { legNeedsOf } from '../../src/core/graph';
-import { dependencyGitState, deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket as PostedTicket } from '../../src/defaults/tickets-markdown';
 
 const T0 = 1_000_000;
@@ -400,6 +400,36 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     });
   });
 
+  it.each(['reviewed-by-hand', 'reconcile'])('S-BTN-380: preserves %s approval across a no-push retest', (leg) => {
+    const path = [{ leg: 'implement', reached: 'pr-open' }, { leg, reached: 'reviewed' }];
+    const commits = [...head];
+    const legs: RecordedLeg[] = [];
+    const placeOutside = () => stationsPr({
+      tickets: [ticket('A')], closed: new Set(), graph,
+      facts: [pr({ number: 1, commits, reviews: [{ author: 'r', state: 'APPROVED', submittedAt: T0 - 100 }] })],
+      baton: { legs, outside: { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+        positions: { A: { station: 'reviewed', changed_at: T0, path } }, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } },
+    }).stations.A;
+    const gate = (n: number, tests: 'red' | 'green') => {
+      commits.push(marker(n, T0 + n, n - 1, tests));
+      legs.unshift({ ...recorded(n), reached: 'reviewed' });
+      path.push({ leg: 'run-tests', reached: 'reviewed' });
+    };
+    gate(2, 'red');
+    expect(placeOutside().next_leg).toBe('fix');
+    path.push({ leg: 'fix', reached: 'reviewed' });
+    legs.unshift({ ticket: 'A', leg: 'fix', claim_nonce: 'f', from: 'reviewed', reached: 'reviewed', evidence: sha(2) });
+    expect(placeOutside().next_leg).toBe('run-tests');
+    gate(3, 'green');
+    expect(placeOutside().next).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
+    commits.push(work(4, T0 + 4, 3));
+    expect(placeOutside().next_leg).toBe('review');
+    gate(5, 'green');
+    expect(placeOutside().next_leg).toBe('review');
+    legs.splice(1, 1);
+    expect(placeOutside().next_leg).toBe('review');
+  });
+
   it('S-BTN-439: a recorded decide accept requires a pre-merge gate', () => {
     const accepted = [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }, { leg: 'decide', reached: 'adjudicated' }];
     const placeAccepted = (commits: BranchCommit[], legs: RecordedLeg[], path = accepted) => stationsPr({
@@ -510,6 +540,22 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     const both = mixed(green, [recorded(2)], ['success']);
     expect(both.next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(both.decisions).toBeUndefined();
+  });
+
+  it('S-BTN-230: retire a stale first gate when only a non-draft sibling PR remains', () => {
+    const path = [{ leg: 'implement', reached: 'pr-open' }, { leg: 'reconcile', reached: 'pr-open' }];
+    const placeSibling = (checks: (string | null)[], draft = false) => stationsPr({
+      tickets: [ticket('A', { repos: ['o/code'] })], closed: new Set(), graph, repository: 'o/home',
+      facts: [pr({ number: 7, repository: 'o/code', checks, draft, url: 'https://github.com/o/code/pull/7' })],
+      baton: { outside: { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+        positions: { A: { station: 'pr-open', changed_at: T0, path, next_leg: 'run-tests' } },
+        verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } },
+    }).stations.A;
+    const stale = { leg: 'run-tests', state: 'waiting', waiting_on: 'exhausted' };
+    expect(placeSibling(['success']).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }, stale]);
+    expect(placeSibling([null]).next).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }, stale]);
+    expect(placeSibling(['failure']).next).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }, stale]);
+    expect(placeSibling(['success'], true).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   });
 
   it('S-BTN-230: after decide, multiple home PRs wait for pending sibling CI before the next review (B-427)', () => {
@@ -906,26 +952,118 @@ describe('the implement stub\'s PR verification (B-81)', () => {
 // the ticket merged, none open. On 2026-11-23 B-259's merge agent refused PR #357 over red CI and
 // exited 0, and the leg reported `merged` with the PR open.
 describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
   const checkout = '/checkout';
   /** A scripted forge: per repository (`''` the checkout's own), what `gh pr list --state open`
    *  and `--state merged` answer; a repository absent fails to read. */
   const forge = (answers: Record<string, { open: unknown[]; merged: unknown[] }>): PrExec => (cmd, args) => {
     if (cmd === 'git') {
-      if (args.join(' ') === 'remote get-url origin') return 'https://github.com/immediately-run/baton.git';
+      if (args[0] === 'remote') return 'https://github.com/immediately-run/baton.git';
       if (args[0] === 'check-ref-format' || args[0] === 'fetch' || args[0] === 'merge-base') return '';
       if (args[0] === 'rev-parse') return 'c'.repeat(40);
       throw new Error(`git ${args.join(' ')}: not scripted`);
     }
-    const path = /^repos\/(.+)\/pulls\?/.exec(args[1])?.[1];
+    const endpoint = args.at(-1)!;
+    const path = /^repos\/(.+)\/pulls\?/.exec(endpoint)?.[1];
     if (!path) return JSON.stringify({ default_branch: 'main' });
-    const repo = path === '{owner}/{repo}' ? '' : path;
+    const repo = path === '{owner}/{repo}' || path === 'immediately-run/baton' ? '' : path;
     const a = answers[repo];
     if (a === undefined) throw new Error(`gh: cannot read ${repo || 'home'}`);
-    return JSON.stringify(args[1].includes('state=open') ? a.open : a.merged);
+    if (args.includes('--hostname')) return JSON.stringify([...a.open.map((p) => ({ ...(p as object), state: 'open', merged_at: null })), ...a.merged]);
+    return JSON.stringify(endpoint.includes('state=open') ? a.open : a.merged);
   };
   const ask = (over: Partial<Parameters<typeof verifyPrsMerged>[0]> = {}) => ({ checkout, ticket: { id: 'baton:B-259', home: 'baton' }, ...over });
   const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, head: { ref: headRefName, sha: 'a'.repeat(40), repo: { id: 1 } },
     base: { ref: 'main', repo: { id: 1 } }, merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: 'b'.repeat(40) });
+  const landed = { number: 357, head: 'a'.repeat(40), merge: 'b'.repeat(40), branch: 'claude/B-259-export', base: 'main',
+    origin: 'https://github.com/immediately-run/baton.git',
+    target: { forge: 'github' as const, path: 'immediately-run/baton', webBase: 'https://github.com/immediately-run/baton' } };
+
+  it('uses the selected legacy GitLab target and stops on cancellation during a successful read', async () => {
+    vi.stubEnv('GITLAB_TOKEN', 'fixture');
+    const abort = new AbortController();
+    const item = { iid: 357, source_branch: landed.branch, target_branch: 'main', sha: landed.head,
+      source_project_id: 17, target_project_id: 17 };
+    let cancel = false;
+    const reads: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      expect(url).toMatch(/^https:\/\/gitlab\.com\/api\/v4\/projects\/immediately-run%2Fbaton/);
+      reads.push(url);
+      if (!url.includes('/merge_requests')) return Response.json({ default_branch: 'main' });
+      if (url.includes('state=opened')) return Response.json([{ ...item, state: 'opened' }]);
+      if (cancel) {
+        abort.abort(new Error('released during read'));
+        expect(init.signal?.aborted).toBe(true);
+      }
+      return Response.json([{ ...item, state: 'merged', merge_commit_sha: landed.merge }]);
+    });
+    const run: PrExec = (cmd, args, dir) => {
+      expect(cmd).toBe('git');
+      return args[0] === 'remote' ? 'https://gitlab.com/immediately-run/baton.git' : forge({})(cmd, args, dir);
+    };
+    const selected = await mappedHomePr(ask(), run);
+    const delivery = { ...landed, target: selected!.target, origin: 'https://gitlab.com/immediately-run/baton.git', signal: abort.signal };
+    await expect(verifyPrsMerged(ask(), run, delivery)).resolves.toEqual(['#357']);
+    cancel = true;
+    reads.length = 0;
+    await expect(verifyPrsMerged(ask(), run, delivery)).rejects.toThrow('released during read');
+    expect(reads).toHaveLength(1);
+  });
+
+  it('refuses a moved origin and observes a release during the final ancestry read', async () => {
+    vi.stubEnv('GH_TOKEN', '').stubEnv('GITHUB_TOKEN', '');
+    const abort = new AbortController();
+    const run = forge({ '': { open: [], merged: [pr(357)] } });
+    const reads = {
+      gh: async (args: string[]) => run('gh', args, checkout),
+      git: async (args: string[]) => {
+        if (args[0] === 'fetch') expect(args.at(-2)).toBe(landed.origin);
+        if (args[0] === 'merge-base') {
+          await Promise.resolve();
+          abort.abort(new Error('released during ancestry'));
+        }
+        return run('git', args, checkout);
+      },
+    };
+    await expect(verifyPrsMerged(ask(), run, { ...landed, reads, origin: 'different' })).rejects.toThrow('fetch target changed');
+    await expect(verifyPrsMerged(ask(), run, { ...landed, reads, origin: landed.origin + ' ' })).rejects.toThrow('fetch target changed');
+    await expect(verifyPrsMerged(ask(), run, { ...landed, reads, signal: abort.signal })).rejects.toThrow('released during ancestry');
+  });
+
+  it('S-BTN-231: rereads an unchanged open home PR after a push and verifies the exact delivery and siblings', async () => {
+    vi.stubEnv('GH_TOKEN', '').stubEnv('GITHUB_TOKEN', '');
+    const home = { open: [pr(357)], merged: [] as ReturnType<typeof pr>[] };
+    const delays: number[] = [];
+    const refresh = async (ms: number) => {
+      delays.push(ms);
+      home.open = [];
+      home.merged = [pr(357)];
+    };
+    await expect(verifyPrsMerged(ask(), forge({ '': home }), landed, refresh)).resolves.toEqual(['#357']);
+    expect(delays).toEqual([2000]);
+    home.open = [pr(357)];
+    await expect(verifyPrsMerged(ask({ repositories: ['immediately-run/site'] }), forge({
+      '': home, 'immediately-run/site': { open: [pr(4)], merged: [] },
+    }), landed, refresh)).rejects.toThrow('immediately-run/site#4');
+    expect(delays).toEqual([2000, 2000]);
+    for (const merged of [[], [pr(358)], [{ ...pr(357), merge_commit_sha: 'd'.repeat(40) }]]) {
+      await expect(verifyPrsMerged(ask(), forge({ '': { open: [], merged } }), landed, refresh)).rejects.toThrow('did not confirm');
+    }
+  });
+
+  it('bounds post-write reads, respects cancellation and never retries a changed head', async () => {
+    vi.stubEnv('GH_TOKEN', '').stubEnv('GITHUB_TOKEN', '');
+    const delays: number[] = [];
+    const pause = async (ms: number) => { delays.push(ms); };
+    const stale = forge({ '': { open: [pr(357)], merged: [] } });
+    await expect(verifyPrsMerged(ask(), stale, { ...landed, head: 'f'.repeat(40) }, pause)).rejects.toThrow('still open');
+    expect(delays).toEqual([]);
+    await expect(verifyPrsMerged(ask(), stale, landed, pause)).rejects.toThrow('still reports PR #357 open');
+    expect(delays).toEqual([2000, 5000, 10000, 20000]);
+    const abort = new AbortController();
+    await expect(verifyPrsMerged(ask(), stale, { ...landed, signal: abort.signal },
+      async () => abort.abort(new Error('released')))).rejects.toThrow('released');
+  });
 
   it('every matching PR merged and none open passes, naming the merged PRs', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [pr(400, 'claude/B-2590-other')], merged: [pr(357), pr(12, 'claude/B-25-x')] } }))).resolves.toEqual(['#357']);

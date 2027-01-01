@@ -25,6 +25,7 @@ function classify(h: Hold, row: Row, forge: ForgeReading | null, changed: boolea
   if (forge?.review === 'changes') return 'changes';
   if (forge?.checks === 'running') return 'waiting';
   if (row.reheld) return 'recurred';
+  if (forge?.candidate) return forge.candidate === 'changed' ? 'revision' : 'inspect';
   if (changed) return 'revision';
   if (/runner environment|out of memory|enospc|trusted director|clean tmp|docker daemon|no space left/i.test(row.report ?? '')) return 'environment';
   if (h.decision && forge?.checks === 'green' && forge.merge === 'clean' && forge.review === 'approve') return 'verify';

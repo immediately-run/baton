@@ -129,7 +129,7 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       course: row.course, tags: row.tags, order: row.order, requires_unmet: row.requires_unmet,
       // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
-      state: row.state, closed: row.closed, reasons: row.reasons, detail: row.detail,
+      state: row.state, execution: row.execution, closed: row.closed, reasons: row.reasons, detail: row.detail,
       // R-BTN-370: a dependency target's inherited urgency, beside its own.
       ...(row.inherited ? { inherited: row.inherited } : {}),
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),

@@ -43,6 +43,10 @@ withdrawal — the **writer**. The default is the
 markdown source, the store a git folder (R-BTN-74). A writer that Baton drives, and one that
 shows a station's status or adds a note, is [proposed, not built](../../spec/proposals/tickets-and-sources.md).
 
+**External execution.** Baton tracks the ticket and its progress while people or tools work
+outside the factory. Baton stores this exclusion from allocation or takeover until
+an owner or administrator returns the ticket through the API (R-BTN-12).
+
 **Launcher.** A process outside Baton that starts runner sessions for the work Baton lists as
 waiting, handing each a ticket it may prefer; Baton reserves nothing for it (R-BTN-201).
 
@@ -434,6 +438,8 @@ to refresh both excerpts.
 | Claim | `claim, claim_id` |
 | Holder | `holder` |
 | Session claim | `session.claim` |
+| Hold | `hold, held, hold_reason, ticket.hold, ticket.unhold` |
+| Backoff | `backoff, backing-off, retry_after` |
 | Expedite | `expedite, expedited` |
 | Status | `runner.status-request, status_request, status request` |
 | Wind down | `runner.wind-down, wind-down` |

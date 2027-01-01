@@ -152,8 +152,9 @@ export function gitBuffer(root, args, options = {}) {
 }
 
 /** Clone/fetch in a runner slot must not block the heartbeat. */
-export async function gitAsync(root, args, timeoutMs) {
-  const opts = limits({ timeoutMs });
+export async function gitAsync(root, args, timeoutMs, signal) {
+  signal?.throwIfAborted();
+  const opts = { ...limits({ timeoutMs }), signal };
   const start = performance.now();
   const run = (args, cwd = opts.cwd, env = opts.env, capture = true) => new Promise((resolve) => {
     if (!capture) {
@@ -170,8 +171,10 @@ export async function gitAsync(root, args, timeoutMs) {
   try {
     opts.timeout -= Math.ceil(performance.now() - start);
     if (opts.timeout <= 0) throw new Error('git timed out before dispatch');
-    const { error, stdout, stderr } = await run(argv(root, args));
-    if (error) throw new Error(`git ${args[0]}: ${String(stderr || error.message).trim().slice(0, 300)}`);
+    signal?.throwIfAborted();
+    const { error, stdout, stderr, status } = await run(argv(root, args));
+    signal?.throwIfAborted();
+    if (error) throw Object.assign(new Error(`git ${args[0]}: ${String(stderr || error.message).trim().slice(0, 300)}`), { status });
     return stdout;
   } finally {
     cleanup();

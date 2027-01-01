@@ -1,0 +1,15 @@
+---
+title: "B-736 review round 1"
+description: "Show the effect of holds inline and explain the retry settings."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1146#pullrequestreview-6578797335)
+of `27b668aa6d7360efb383080054131a18d55a986f`. **Verdict: changes requested.**
+
+- [Blocking: hold consequence hidden](https://github.com/immediately-run/baton/pull/1146#discussion_r5112795017).
+  Fixed in Current status for primary and secondary holds. The ticket-page fixture checks
+  that the explanation is outside the closed definition.
+- [Blocking: retry policy unexplained](https://github.com/immediately-run/baton/pull/1146#discussion_r5112795026).
+  Fixed in the shared definitions. The packed lookup checks that delay, factor, cap,
+  failure limit and the one timed exhaustion retry are explained without suggesting
+  manual holds expire. No scheduling or command behavior changed.

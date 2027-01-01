@@ -142,6 +142,32 @@ describe('S-BTN-465 ticket status and timeline', () => {
     expect(status.textContent).toContain('Unplaced');
   });
 
+  it.each([
+    ['primary', { state: 'held', detail: { reason: 'manual hold' }, claim: null }, 'Baton will not offer this ticket while it is held.'],
+    ['secondary', { reasons: ['held'] }, 'Baton will not offer this ticket while it is held. The hold itself does not stop the current assignment.'],
+  ] satisfies [string, Partial<TicketShow>, string][])('S-BTN-97: explains a %s hold before opening the definition', async (_placement, ticket, copy) => {
+    serve(show(ticket));
+    renderApp('/repositories/docs/tickets/T-1');
+    const status = within(await screen.findByRole('region', { name: 'Current status' }));
+    expect(status.getByText('What does “Hold” mean?').closest('details')?.open).toBe(false);
+    expect(status.getByText(copy).closest('details')).toBeNull();
+  });
+
+  it.each([
+    ['Hold', { reasons: ['held'] }, /leaves an existing assignment in place/],
+    ['Backoff', { state: 'backing-off', claim: null, detail: { attempt: 2, max_runs: 3, until: NOW + HOUR } }, /a runner might not start it right away/],
+  ] satisfies [string, Partial<TicketShow>, RegExp][])('S-BTN-97: explains %s in the ticket status', async (term, ticket, meaning) => {
+    const { calls } = serve(show(ticket));
+    renderApp('/repositories/docs/tickets/T-1');
+    const status = within(await screen.findByRole('region', { name: 'Current status' }));
+    const summary = status.getByText(`What does “${term}” mean?`);
+    fireEvent.click(summary);
+    expect(summary.closest('details')?.open).toBe(true);
+    expect(status.getByText(meaning)).toBeDefined();
+    expect(status.getByText(`baton vocabulary show ${term}`)).toBeDefined();
+    expect(calls.every(call => call.method === 'GET')).toBe(true);
+  });
+
   it('keeps the Queue health link for a stored capability block after the blocks read loads', async () => {
     serve(show({ state: 'blocked', position: { station: 'draft', next_leg: 'leg-a' }, claim: null, detail: { kind: 'capability', ref: 'cap-x' } }), 'administrator', {
       [`${BASE}/blocks`]: { blocked: true, blocks: ['cap-x', 'cap-y'].map(ref => ({ kind: 'capability', ref, leg: 'leg-b', since: NOW })), other: [] },
@@ -327,6 +353,15 @@ describe('S-BTN-465 ticket status and timeline', () => {
 
 describe('the ticket page’s controls (B-222)', () => {
   const VIEW = ACTIONS.filter((a) => a.ui?.view.includes('repository/tickets/{ticket}')).map((a) => a.id);
+
+  it('offers return only for the displayed reservation after handover', () => {
+    const ticket = { allowed: [], claim: null, state: 'external', detail: { reservation_id: 'a'.repeat(32) } };
+    expect(ticketRowIds(VIEW, ticket)).toContain('ticket.factory');
+    expect(ticketRowIds(VIEW, ticket)).not.toContain('ticket.external');
+    expect(ticketRowIds(VIEW, { ...ticket, detail: { ...ticket.detail, handover_pending: true } })).not.toContain('ticket.factory');
+    expect(ticketRowIds(VIEW, { ...ticket, detail: {} })).not.toContain('ticket.factory');
+    expect(ticketRowIds(VIEW, { ...ticket, state: 'ready' })).toContain('ticket.external');
+  });
 
   it('the registry places hold, unhold, expedite, Stop, force-reap, the fence clear, confirm, release and the acknowledgement here', () => {
     for (const id of ['ticket.hold', 'ticket.unhold', 'ticket.expedite', 'leg.stop', 'claim.force-reap', 'claim.fence-clear', 'claim.confirm', 'claim.release', 'scope.resolve']) expect(VIEW).toContain(id);

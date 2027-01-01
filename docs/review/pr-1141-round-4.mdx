@@ -1,0 +1,12 @@
+---
+title: "PR #1141: a push after renewed hand approval, round 4"
+description: "Check the new verdict against its own head at sync, test and merge."
+---
+
+[Sol review](https://github.com/immediately-run/baton/pull/1141#issuecomment-8248856770)
+of `28a36f99fc2e1650ad3a0b317f5a83f46717d144`. **Verdict: changes requested.**
+
+A hand approval after the no-push fix now needs a matching reviewed commit.
+Sync and the runner compare it with the current head through verified
+gate markers. The fake forge pushes a third head after the new approval
+and checks that the gate leaves it untouched and sends it back to review.

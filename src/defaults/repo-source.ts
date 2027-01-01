@@ -43,13 +43,17 @@ export interface CourseSettings {
   branch_pattern?: string;
   previous_branch_pattern?: string;
   protocol_files?: string[];
-  test_rerun?: { timeout: string };
+  test_rerun?: { timeout?: string; after_no_push?: boolean };
   facts?: string[];
 }
 
 export interface CourseEntry extends CourseSettings {
   id: string;
   source?: string;
+  flow?: {
+    stations?: Record<string, { high_watermark: number; low_watermark?: number }>;
+    legs?: Record<string, { max_concurrency?: number; max_per_host?: number; pressure_returns?: string[] }>;
+  };
 }
 
 export function rejectRetiredCourseFields(value: object, at: string): void {

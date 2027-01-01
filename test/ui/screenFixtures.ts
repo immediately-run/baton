@@ -18,6 +18,9 @@ export const PAGES = {
   'repository/conditions': '/repositories/docs/conditions',
   'repository/conditions/{condition}': '/repositories/docs/conditions/4',
   'repository/attestations': '/repositories/docs/attestations',
+  'repository/access': '/repositories/docs/access',
+  'repository/policy': '/repositories/docs/policy',
+  'repository/rules': '/repositories/docs/rules',
   'repository/sync': '/repositories/docs/sync',
   'tenant/instances': '/instances',
 } as const;
@@ -142,6 +145,25 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
         domain: text, at: now - MIN, lapses_at: null, revoked_at: null }],
       writable_types: [], writable_why: text, types: ['std:decision@1'], not_built: { store: 'B-146', session_write: 'B-76' },
     },
+    // Access and Rules (one grants read) and Policy with its log: a hostile writer's text in every
+    // name, label, value and key, an unset limit and a floor no guarantee table knows (B-732).
+    '/v1/owner/docs/grants': {
+      repository: 'docs',
+      owners: [{ repository_id: 'docs', fingerprint: text, added_by: text, added_at: now - HOUR, kind: text, human_only: false }],
+      grants: [{ credential_id: text, hostname: text, label: text, capabilities: [text], max_claims: null, granted_by: text, granted_at: now - HOUR, other_repositories: [text] }],
+      sync_keys: [{ fingerprint: text, role: text, added_by: text, added_at: now - HOUR }],
+      settings: { repository_id: 'docs', retry: text, remind_after_s: text, scope_policy: text, pushers: null, [text]: text, code_repos: [{ path: text, forge: text, host: text, web_base: url }] },
+      bars: [{ id: 1, course: text, tag: text, legs: [text], applies: text, starts_at: now - HOUR, ends_at: null, release_holders: false, reason: text, set_by: text }],
+      dependency_consents: [{ repository: text, granted_by: text, granted_at: now - HOUR }],
+      not_built: {}, server_time: now,
+    },
+    '/v1/repositories/docs/policy': {
+      repository: 'docs', version: 1, hash: text, at: now - HOUR,
+      policy: { note: text, link: url, approvers: { policy: [text] }, merge: { checks: text } },
+      guarantees: { [text]: false, 'human-gates': true }, floors: [text],
+      legacy_floors: [{ name: text, guarantees: [text], remove_by: 'owner', broken_guarantees: [text] }],
+    },
+    '/v1/owner/docs/policy/log': { versions: [{ version: 1, hash: text, previous_hash: text, changed_by: text, approver: text, preset: text, at: now - HOUR, changed: [text] }] },
     '/v1/repositories/docs/sync': {
       repository: 'docs',
       head: { sha: 'cabec94c0123456789abcdef0123456789abcdef', parent_sha: null, received_at: now - 2 * MIN, ticket_count: 2, observation: 7, source: { kind: text, versions: null } },

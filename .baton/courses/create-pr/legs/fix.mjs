@@ -1,4 +1,4 @@
-// baton-protocol: ?ctx:agent_activity@1 ?ctx:can_interact@1 ?ctx:course_sha@1 ?ctx:has_decide@1 ?ctx:inputs@1 ?ctx:passes@1 ?ctx:reads_only@1 ?ctx:review_head@1 ?ctx:review_store@1 ?ctx:run_id@1 ?ctx:signed_control@1 ?ctx:source_course_settings@1 ctx:checkout@1 ctx:claim.nonce@1 ctx:claim.offered_leg@1 ctx:claim.station@1 ctx:instructions@1 ctx:leg@1 ctx:run@1 ctx:signal@1 ctx:snapshot@1 ctx:sourced_course@1 ctx:ticket@1 result:conclusion@1 result:detail@1 result:end@1 result:next@1 result:outputs@1 result:reached@1 result:release@1 result:suspend@1 std:decision@1 std:git.commit@1 std:review-question@1
+// baton-protocol: ?ctx:agent_activity@1 ?ctx:can_interact@1 ?ctx:claim.offered_leg@1 ?ctx:course_sha@1 ?ctx:has_decide@1 ?ctx:inputs@1 ?ctx:passes@1 ?ctx:reads_only@1 ?ctx:review_head@1 ?ctx:review_store@1 ?ctx:run_id@1 ?ctx:signed_control@1 ?ctx:source_course_settings@1 ctx:checkout@1 ctx:claim.nonce@1 ctx:claim.station@1 ctx:instructions@1 ctx:leg@1 ctx:run@1 ctx:signal@1 ctx:snapshot@1 ctx:sourced_course@1 ctx:ticket@1 result:conclusion@1 result:detail@1 result:end@1 result:finished_self_loop@1 result:next@1 result:outputs@1 result:reached@1 result:release@1 result:suspend@1 std:decision@1 std:git.commit@1 std:review-question@1
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -2182,7 +2182,17 @@ var DECISION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 // src/defaults/stub-runtime.ts
 import { createHash as createHash4 } from "node:crypto";
-import { execFileSync as execFileSync4, spawn as spawn3 } from "node:child_process";
+import { execFile as execFile3, execFileSync as execFileSync4, spawn as spawn3 } from "node:child_process";
+
+// src/client/git-env.mjs
+var GIT_NONINTERACTIVE_ENV = {
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "",
+  SSH_ASKPASS: "",
+  GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
+};
+
+// src/defaults/stub-runtime.ts
 import { existsSync as existsSync3, lstatSync as lstatSync4, mkdtempSync as mkdtempSync5, readFileSync as readFileSync6, realpathSync as canonicalPath, rmSync as rmSync6, symlinkSync as symlinkSync2, writeFileSync as writeFileSync5 } from "node:fs";
 import { hostname, tmpdir as tmpdir4 } from "node:os";
 import { basename as basename2, join as join11 } from "node:path";
@@ -2789,6 +2799,11 @@ function maskLegOutput(text, secrets) {
   return maskLiteralsAndBearers(maskKeys(text), secrets);
 }
 var maskLiteralsAndBearers = (text, secrets) => maskBearerTokens(maskLiterals(text, secrets));
+function boundedDetail(message, max = FAILURE_DETAIL_MAX) {
+  const text = message.replace(/[\u0000-\u001f\u007f-\u009f<>{}]+/g, " ").replace(/\s+/g, " ").trim();
+  if (text === "") return null;
+  return text.length <= max ? text : `${text.slice(0, max - 1)}\u2026`;
+}
 var FAILURE_DETAIL_MAX = END_DETAIL_MAX;
 function tailLength(line, literal2, fail) {
   let k = 0;
@@ -2948,16 +2963,6 @@ import { accessSync, constants as constants2, mkdtempSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join as join3, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
-
-// src/client/git-env.mjs
-var GIT_NONINTERACTIVE_ENV = {
-  GIT_TERMINAL_PROMPT: "0",
-  GIT_ASKPASS: "",
-  SSH_ASKPASS: "",
-  GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
-};
-
-// src/defaults/git.mjs
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root, args) => root == null ? args : ["-C", root, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
@@ -3076,6 +3081,38 @@ var gitText = (root, ...args) => git(root, args).trim();
 function gitBuffer(root, args, options2 = {}) {
   const { input } = options2;
   return gitSync(root, args, options2, { stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"], input });
+}
+async function gitAsync(root, args, timeoutMs, signal) {
+  signal?.throwIfAborted();
+  const opts = { ...limits({ timeoutMs }), signal };
+  const start = performance.now();
+  const run2 = (args2, cwd = opts.cwd, env = opts.env, capture = true) => new Promise((resolve4) => {
+    if (!capture) {
+      const child2 = spawn("git", args2, { ...opts, cwd, env, stdio: "ignore" });
+      child2.once("error", () => resolve4({ status: null }));
+      child2.once("close", (status2) => resolve4({ status: status2 }));
+      return;
+    }
+    const child = execFile(
+      "git",
+      args2,
+      { ...opts, cwd, env, encoding: "utf8" },
+      (error, stdout, stderr) => resolve4({ error, status: error == null ? 0 : error.code, stdout, stderr })
+    );
+    child.stdin?.end();
+  });
+  const cleanup = needsPortableSsh(opts.env) ? await portableSsh(root, args, opts, run2) : noCleanup;
+  try {
+    opts.timeout -= Math.ceil(performance.now() - start);
+    if (opts.timeout <= 0) throw new Error("git timed out before dispatch");
+    signal?.throwIfAborted();
+    const { error, stdout, stderr, status: status2 } = await run2(argv(root, args));
+    signal?.throwIfAborted();
+    if (error) throw Object.assign(new Error(`git ${args[0]}: ${String(stderr || error.message).trim().slice(0, 300)}`), { status: status2 });
+    return stdout;
+  } finally {
+    cleanup();
+  }
 }
 
 // src/shared/versions.mjs
@@ -3238,7 +3275,7 @@ function requireAnswer(out, ask, leg, opts = {}) {
   const last = lastLine(out);
   const opened2 = answerOn(last, ask.values) === null && ask.values.includes(last.split(/\s+/)[0] ?? "");
   if (opened2) throw new Error(`the ${leg} agent's last line names no PR URL after its ${ask.name}`);
-  throw new Error(`the ${leg} agent printed no ${ask.name} (${values}) as its last line${last === "" ? " \u2014 its output was empty" : ` \u2014 its last line was ${JSON.stringify(last)}`}`);
+  throw new Error(`the ${leg} agent printed no ${ask.name} (${values}) as its last line${last === "" ? " \u2014 its output was empty" : ""}`);
 }
 
 // src/shared/contractPointerShapes.mjs
@@ -3417,6 +3454,13 @@ var stampedProtocolEntry = (id) => {
   return !optional3 || entry2?.kind === "ctx" ? entry2 : void 0;
 };
 var protocolCapability = ({ kind, name, version }) => `runner:${kind}:${name.replace(/[_.]/g, "-")}.${version}`;
+var messagesByStem = /* @__PURE__ */ new Map();
+for (const entry2 of Object.values(PROTOCOL)) {
+  const stem = protocolCapability({ ...entry2, version: 1 }).slice(0, -2);
+  const entries = messagesByStem.get(stem) ?? [];
+  entries.push(entry2);
+  messagesByStem.set(stem, entries);
+}
 var protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== "baseline").map(protocolCapability);
 
 // src/shared/schema.mjs
@@ -3931,7 +3975,7 @@ var reconcile = optional(["fetched_course", "graph"]);
 var rows = {
   "create-pr/implement": ["?ctx:can_interact@1", "std:ticket-dependency@1", "result:needs@1"],
   "create-pr/review": ["?ctx:replay@1", "?ctx:has_decide@1", "?ctx:fetched_course@1", "?ctx:graph@1", "std:review-question@1"],
-  "create-pr/fix": ["?ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1", "std:review-question@1", ...decision],
+  "create-pr/fix": ["?ctx:can_interact@1", "?ctx:claim.offered_leg@1", "result:finished_self_loop@1", "std:git.commit@1", "std:review-question@1", ...decision],
   "create-pr/merge": ["result:finished_self_loop@1", ...decision, "std:owner-question@1"],
   "create-pr/run-tests": ["result:finished_self_loop@1", "ctx:signal@1", ...optional(["deadline_at", "runner_host"]), "std:host-flaky@1", ...decision, "std:owner-question@1", "std:head-question@1"]
 };
@@ -4092,7 +4136,7 @@ function standardCtx(leg, ctx2) {
       return protocolCtx(leg, "claim.nonce", ctx2);
     },
     get offeredLeg() {
-      return protocolCtx(leg, "claim.offered_leg", ctx2);
+      return protocolCtx(leg, "claim.offered_leg", ctx2, "fallback");
     },
     get legName() {
       return protocolCtx(leg, "leg", ctx2);
@@ -4423,10 +4467,12 @@ function graphOf(json) {
       inputs: l.inputs,
       outputs: l.outputs,
       maxConcurrency: l.max_concurrency ?? null,
+      ...l.max_per_host != null ? { maxPerHost: l.max_per_host } : {},
       ...l.suspend_output ? { suspendOutput: l.suspend_output } : {},
       ...l.arrives ? { arrives: l.arrives } : {},
       ...l.reconciles ? { reconciles: l.reconciles.to } : {},
       ...l.reported_outcomes ? { reportedOutcomes: l.reported_outcomes } : {},
+      ...l.pressure_returns ? { pressureReturns: l.pressure_returns } : {},
       noChainFrom: [...new Set(l.no_chain_from ?? [])],
       isolation: l.isolation ?? null,
       requires: legCapabilities(l.requires, f.capability_roles),
@@ -4605,6 +4651,8 @@ var LEG_KEYS = /* @__PURE__ */ new Set([
   "max_duration",
   "max_queue",
   "max_concurrency",
+  "max_per_host",
+  "pressure_returns",
   "version",
   "inputs",
   "outputs",
@@ -4824,6 +4872,13 @@ function validateCourse(json, arena) {
     } else {
       to = typeof l.to === "string" ? stationList([l.to], `${at}.to`, true) : stationList(l.to, `${at}.to`, false);
     }
+    if ("pressure_returns" in l) {
+      const path = `${at}.pressure_returns`;
+      if ("arrives" in l || "reconciles" in l || "kind" in l) add("shape", path, "only an ordinary runner leg can declare pressure returns");
+      for (const station of stationList(l.pressure_returns, path, false, "expected a nonempty list of self-loop stations")) {
+        if (!from.includes(station) || !to.includes(station)) add("shape", path, `"${station}" must be both a source and an outcome`);
+      }
+    }
     if ("reported_outcomes" in l) {
       const path = `${at}.reported_outcomes`;
       if ("arrives" in l || "reconciles" in l || "kind" in l) add("shape", path, "only an ordinary runner leg can declare reported outcomes");
@@ -4860,6 +4915,9 @@ function validateCourse(json, arena) {
     if ("max_queue" in l && !(isInt(l.max_queue) && l.max_queue >= 1 && l.max_queue <= 1e4)) add("bound", `${at}.max_queue`, "max_queue is an integer from 1 to 10000");
     if ("max_concurrency" in l && (!isInt(l.max_concurrency) || l.max_concurrency < 1 || l.max_concurrency > 1e4 || l.kind === "person" || "arrives" in l)) {
       add("bound", `${at}.max_concurrency`, "expected 1 to 10000 on a leg run under a claim");
+    }
+    if ("max_per_host" in l && (!isInt(l.max_per_host) || l.max_per_host < 1 || !isInt(l.max_concurrency) || l.max_per_host > l.max_concurrency)) {
+      add("bound", `${at}.max_per_host`, "expected a positive integer no greater than the required max_concurrency");
     }
     if ("version" in l && !(isInt(l.version) && l.version >= 0)) add("bound", `${at}.version`, "a contract version is an integer of at least 0");
     if ("replay_safe" in l && typeof l.replay_safe !== "boolean") add("bound", `${at}.replay_safe`, "replay_safe is true or false");
@@ -5368,6 +5426,8 @@ var DETAIL_SCHEMAS = {
   other: { ...COMMON }
 };
 var GIT_SHA = /^[0-9a-f]{40}$/;
+var PUBLICATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+var checkPublicationId = matches(PUBLICATION_ID, "operation_id");
 function isSourceBranch(ref) {
   return typeof ref === "string" && ref.length > 0 && ref !== "HEAD" && !/[^A-Za-z0-9._/-]/.test(ref) && !/^[0-9a-f]{40}$/i.test(ref) && !ref.startsWith("-") && !ref.endsWith(".") && !ref.includes("..") && ref.split("/").every((part) => part && !part.startsWith(".") && !part.endsWith(".lock"));
 }
@@ -6112,6 +6172,7 @@ function forgeClient(repo, opts = {}, reader) {
   const { api, cli, cliApi, connection, given, host, origin } = forgeTransport(repo, opts, reader?.spend);
   const path = repo.path;
   const pulls2 = adapter.prs(path);
+  const readCli = cli && opts.readCli ? async (endpoint) => JSON.parse(await opts.readCli(["api", "--hostname", host, endpoint.slice(1)])) : null;
   const all2 = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
   const openHead = (p) => {
     const base = repo.forge === "gitlab" ? field2(p, "target_branch") : field2(p, "base", "ref");
@@ -6225,7 +6286,7 @@ function forgeClient(repo, opts = {}, reader) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
       const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
       const endpoint = `${pulls2}${query ? `?${query}${filter}` : ""}`;
-      const prs = cliApi ? githubCliList(cliApi, endpoint) : await all2(endpoint);
+      const prs = readCli ? await githubCliListAsync(readCli, endpoint) : cliApi ? githubCliList(cliApi, endpoint) : await all2(endpoint);
       return prs.map((p) => ({
         ...adapter.head(p),
         state: adapter.restFacts?.state(p) ?? githubPrState(p),
@@ -6262,8 +6323,8 @@ function forgeClient(repo, opts = {}, reader) {
       return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
-      if (cli) return cliDefaultBranch(cli, path, host);
-      const branch = field2(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), "default_branch");
+      if (cli && !readCli) return cliDefaultBranch(cli, path, host);
+      const branch = field2(await (readCli ? readCli(`/repos/${path}`) : api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`)), "default_branch");
       if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
       return branch;
     },
@@ -6341,15 +6402,27 @@ function githubCliRequest(run2, endpoint, host, payload) {
   if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
-function githubCliList(request2, endpoint, stopAfter) {
+function* githubPages(endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
-    const got = request2(`${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
+    const got = yield `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`;
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
     if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
+}
+function githubCliList(request2, endpoint, stopAfter) {
+  const pages = githubPages(endpoint, stopAfter);
+  let page = pages.next();
+  while (!page.done) page = pages.next(request2(page.value));
+  return page.value;
+}
+async function githubCliListAsync(request2, endpoint) {
+  const pages = githubPages(endpoint);
+  let page = pages.next();
+  while (!page.done) page = pages.next(await request2(page.value));
+  return page.value;
 }
 var githubPrState = (p) => field2(p, "merged_at") ? "merged" : prState(field2(p, "state"));
 function listCli(run2, repository2 = "{owner}/{repo}", state = "open", host) {
@@ -6985,6 +7058,9 @@ async function closeTicket(ctx2, result2, run2 = exec) {
 import { writeFileSync as writeFileSync3 } from "node:fs";
 import { join as join6 } from "node:path";
 
+// src/defaults/pr-verify.ts
+import { setTimeout as wait2 } from "node:timers/promises";
+
 // src/defaults/outside-work.ts
 var repoName = (name) => name.toLowerCase().replace(/\.git$/, "");
 function mappedMerges(facts, repos, home) {
@@ -7300,15 +7376,32 @@ async function mappedHomePr(ask, run2) {
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
   return {
+    target,
+    number: pr.number,
     branch: pr.headRefName,
     oid: pr.headRefOid,
     base: pr.baseRefName,
     defaultBranch: forge.defaultBranch,
+    approvedHead: async (ref) => {
+      const conversation = await forge.reviewConversation?.(pr.number, []);
+      const recorded = conversation?.verdicts.find((v) => v.url === ref);
+      return recorded && verdictOf(recorded) === "approve" ? recorded.headSha : void 0;
+    },
     headChecks: forge.headChecks,
     comment: (body) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
     ...pr.draft ? { ready: () => forge.ready(pr) } : {}
   };
+}
+async function homeFixUnchanged(ask, run2, baseline) {
+  try {
+    const pr = await mappedHomePr(ask, run2);
+    return pr?.number === baseline.number && (pr.oid === baseline.oid || pr.oid === baseline.start);
+  } catch (e) {
+    if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${ask.ticket.id}: cannot confirm unchanged home PR: ${verificationCause(e)}
+`);
+    return false;
+  }
 }
 async function mappedSiblingPrs(ask, run2, verifyIdentity = false) {
   const home = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -7334,6 +7427,20 @@ async function mappedSiblingPrs(ask, run2, verifyIdentity = false) {
     }
     const target = fromRemote(remote, true);
     return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
+}
+async function readSiblingHeads(ask, run2) {
+  try {
+    const heads = /* @__PURE__ */ new Map();
+    for (const { repo, pr } of await mappedSiblingPrs(ask, run2, true)) {
+      if (!/^[0-9a-f]{40}$/.test(pr.headRefOid)) throw new Error(`${repo} PR #${pr.number} has no readable head`);
+      heads.set(`${repo}#${pr.number}`, pr.headRefOid);
+    }
+    return heads;
+  } catch (e) {
+    if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${ask.ticket.id}: cannot compare sibling PR heads: ${verificationCause(e)}
+`);
+    return void 0;
   }
 }
 async function redSiblingPushCheck(ask, run2) {
@@ -7369,7 +7476,41 @@ async function readyDrafts(ask, run2, homeGate) {
   }
   return mapped.length > 0;
 }
-async function verifyPrsMerged(ask, run2) {
+async function readDelivery(read, landed, pause = (ms, signal) => wait2(ms, void 0, { signal })) {
+  if (!landed) return read();
+  const same = (p) => p.number === landed.number && p.headRefName === landed.branch && p.headRefOid === landed.head && p.baseRefName === landed.base && p.sameRepository === true;
+  for (const delay of [0, 2e3, 5e3, 1e4, 2e4]) {
+    landed.signal?.throwIfAborted();
+    if (delay) await pause(delay, landed.signal);
+    landed.signal?.throwIfAborted();
+    const result2 = await read();
+    landed.signal?.throwIfAborted();
+    if (result2.open?.length === 1 && same(result2.open[0])) continue;
+    if (result2.open?.length || result2.merged?.some((p) => same(p) && p.mergeSha === landed.merge)) return result2;
+    throw new LegError("error.blocked", `the forge did not confirm the tested merge ${landed.merge} for #${landed.number}`);
+  }
+  throw new LegError("error.blocked", `the forge still reports PR #${landed.number} open after pushing ${landed.merge}`);
+}
+async function verifyPrsMerged(ask, run2, landed, pause) {
+  const signal = landed?.signal;
+  signal?.throwIfAborted();
+  if (landed) ask = { ...ask, forge_home: landed.target };
+  const git3 = async (args, what, ancestry = false) => {
+    signal?.throwIfAborted();
+    try {
+      const result2 = landed?.reads ? await landed.reads.git(args) : run2("git", args, ask.checkout);
+      signal?.throwIfAborted();
+      return args[0] === "remote" ? result2.replace(/\n$/, "") : result2.trim();
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (ancestry && e?.status === 1) return null;
+      throw unread(what, e);
+    }
+  };
+  const fetchImpl = (url, init) => {
+    signal?.throwIfAborted();
+    return fetch(url, { ...init, signal: signal && init?.signal ? AbortSignal.any([signal, init.signal]) : signal ?? init?.signal });
+  };
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -7377,31 +7518,36 @@ async function verifyPrsMerged(ask, run2) {
   const label = (repo) => repo ?? slug ?? "the checkout\u2019s repository";
   const found = [];
   for (const repo of [null, ...siblings]) {
+    signal?.throwIfAborted();
     try {
       const target = targetOf(ask, repo ?? void 0) ?? routedPrTarget(ask, run2, repo);
       const eligible = (prs) => prs.filter((pr) => owns(ask, slug, repo, pr));
-      if (target || ask.forge_home) {
-        const client = target ? forgeClient(target, { run: run2, checkout: ask.checkout }) : null;
+      const client = target ? forgeClient(target, { run: run2, readCli: landed?.reads?.gh, checkout: ask.checkout, fetchImpl }) : null;
+      const read = async () => {
+        if (!(target || ask.forge_home)) {
+          const cli = (args) => run2("gh", args, ask.checkout);
+          const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
+          const remote = repo ? gitRepoUrl("github", hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? publicHost("github"), repo) : "origin";
+          return { repo, open: list("open"), merged: list("merged"), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) };
+        }
         const prs = eligible(client ? await client.listPrs() : []);
-        found.push({
+        return {
           repo,
           open: prs.filter((p) => p.state === "open"),
           merged: prs.filter((p) => p.state === "merged"),
           error: null,
           defaultBranch: client?.defaultBranch,
           remote: repo && target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : "origin"
-        });
-      } else {
-        const cli = (args) => run2("gh", args, ask.checkout);
-        const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
-        const remote = repo ? gitRepoUrl("github", hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? publicHost("github"), repo) : "origin";
-        found.push({ repo, open: list("open"), merged: list("merged"), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
-      }
+        };
+      };
+      found.push(await readDelivery(read, repo == null ? landed : void 0, pause));
     } catch (e) {
+      signal?.throwIfAborted();
       if (e instanceof LegError) throw e;
       found.push({ repo, open: null, merged: null, error: verificationCause(e) });
     }
   }
+  signal?.throwIfAborted();
   const name = (f, p) => `${f.repo ? f.repo : ""}#${String(p.number)} (${String(p.headRefName)})`;
   const failedReads = found.filter((f) => f.error != null);
   if (failedReads.length > 0) {
@@ -7409,7 +7555,7 @@ async function verifyPrsMerged(ask, run2) {
   }
   const open = found.flatMap((f) => (f.open ?? []).map((p) => name(f, p)));
   if (open.length > 0) {
-    throw new LegError("error.blocked", `the merge agent exited 0, but ${id}\u2019s PR ${open.join(", ")} is still open \u2014 not merged; the leg reports merged only when every PR of the ticket is`);
+    throw new LegError("error.blocked", `the merge agent exited 0, but ${id} has ${open.length === 1 ? "a PR" : "PRs"} still open \u2014 not merged: ${open.join(", ")}; the leg reports merged only when every PR of the ticket is`);
   }
   const claimed = found.filter((f) => f.merged?.length);
   if (claimed.length === 0) {
@@ -7420,6 +7566,7 @@ async function verifyPrsMerged(ask, run2) {
     try {
       defaultBranch2 = await f.defaultBranch();
     } catch (e) {
+      signal?.throwIfAborted();
       throw unread(`could not read the default branch in ${label(f.repo)} to verify the merge`, e);
     }
     return f.merged.map((p) => ({
@@ -7433,6 +7580,7 @@ async function verifyPrsMerged(ask, run2) {
     }));
   }))).flat();
   const { merged, complete } = mappedMerges(facts, ask.repositories ?? [], slug);
+  signal?.throwIfAborted();
   if (!complete || merged.length !== facts.length) {
     throw new LegError("error.blocked", `the forge did not verify every mapped PR of ${id} merged into its repository's default branch`);
   }
@@ -7441,15 +7589,20 @@ async function verifyPrsMerged(ask, run2) {
     const ref = `refs/heads/${pr.defaultBranch}`;
     const key = `${pr.remote}\0${ref}`;
     if (!checked.has(key)) {
-      readGit(run2, ask.checkout, ["check-ref-format", ref], `could not validate the default branch ref for ${pr.label}`);
-      readGit(run2, ask.checkout, ["fetch", "-q", "--no-tags", "--", pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
-      checked.set(key, readGit(run2, ask.checkout, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], `could not read FETCH_HEAD for ${pr.label}`).trim());
+      await git3(["check-ref-format", ref], `could not validate the default branch ref for ${pr.label}`);
+      if (landed && pr.remote === "origin" && await git3(["remote", "get-url", "--all", "origin"], "could not check home origin") !== landed.origin) {
+        throw new LegError("error.blocked", "the home fetch target changed after landing");
+      }
+      const remote = landed && pr.remote === "origin" ? landed.origin : pr.remote;
+      await git3(["fetch", "-q", "--no-tags", "--", remote, ref], `could not fetch the default branch for ${pr.label}`);
+      checked.set(key, await git3(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], `could not read FETCH_HEAD for ${pr.label}`));
     }
     const tip = checked.get(key);
-    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? "") || !ancestor(pr.mergeSha, tip, run2, ask.checkout)) {
+    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? "") || await git3(["merge-base", "--is-ancestor", pr.mergeSha, tip], "could not check git ancestry", true) == null) {
       throw new LegError("error.blocked", `the merge commit of ${pr.label} is not on ${pr.repository ?? "the checkout repository"}'s default branch ${pr.defaultBranch}`);
     }
   }
+  signal?.throwIfAborted();
   return merged.map((p) => p.label);
 }
 var DELIVERED_LINE = /^delivered\s+([0-9a-f]{7,40}(?:,[0-9a-f]{7,40})*)(?:\s+(.*))?$/;
@@ -7658,7 +7811,7 @@ function commentLine(leg, result2) {
 }
 var MARKER_LEGS = /* @__PURE__ */ new Set(["converse", "address"]);
 async function prClose(ctx2, result2, run2 = exec) {
-  if (ctx2.leg === "fix" && result2.reached === "fixed" && result2.fixHead !== void 0) {
+  if (ctx2.leg === "fix" && (result2.reached === "fixed" || result2.reached === "reviewed") && result2.fixHead !== void 0) {
     if (typeof result2.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result2.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
     return result2.fixHead;
   }
@@ -7702,6 +7855,7 @@ async function prClose(ctx2, result2, run2 = exec) {
 }
 async function testsClose(ctx2, result2, run2 = exec) {
   if (result2?.reached === "merged" && result2.next === null && result2.tests === void 0) return null;
+  if (result2?.tests === "review-required" && result2.reached === "reviewed" && result2.next === "review") return null;
   if (result2?.tests === "waived") return null;
   if (result2?.tests === "ci") {
     const next = result2.reached === "reviewed" || result2.reached === "adjudicated" ? "merge" : "review";
@@ -7969,9 +8123,9 @@ function mergeDefault(checkout, base) {
     throw e;
   }
 }
-function fetchPrHead(checkout, branch, oid2) {
+function fetchPrHead(checkout, branch, oid2, remote = "origin") {
   checkoutGit(checkout, "check-ref-format", `refs/heads/${branch}`);
-  checkoutGit(checkout, "fetch", "-q", "--no-tags", "origin", `refs/heads/${branch}`);
+  checkoutGit(checkout, "fetch", "-q", "--no-tags", "--", remote, `refs/heads/${branch}`);
   const head = checkoutGit(checkout, "rev-parse", "FETCH_HEAD");
   if (oid2 && head !== oid2) throw new LegError("error.blocked", `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
   return head;
@@ -7986,18 +8140,40 @@ function testedCandidateTree(checkout, { base, tested, tree }) {
   if (candidate !== tree) throw new LegError("error.transient", "the reconstructed merge tree differs from the green gate; retest before merging");
   return candidate;
 }
-async function landTestedCandidate(checkout, branch, gate, signal) {
+function landingOrigin(checkout, expected) {
+  const resolved = (...flags) => execRaw("git", ["remote", "get-url", ...flags, "--all", "origin"], checkout).replace(/\n$/, "");
+  const url = resolved();
+  if (!url || /[\r\n]/.test(url) || expected != null && url !== expected || resolved("--push") !== url) {
+    throw new LegError("error.blocked", "the home fetch or push target changed or is ambiguous");
+  }
+  if (/^https?:\/\/(?:[^/]*@|.*[?#])/i.test(url)) throw new LegError("error.blocked", "use a credential-free home URL for tested landing");
+  let rules = "";
+  try {
+    rules = git(checkout, ["config", "--null", "--get-regexp", "^url\\..*\\.(pushinsteadof|insteadof)$"], { env: { GIT_CONFIG: void 0 } });
+  } catch (e) {
+    if (e.status !== 1) throw e;
+  }
+  if (rules.split("\0").some((entry2) => entry2 && url.startsWith(entry2.slice(entry2.indexOf("\n") + 1))) || checkoutGit(checkout, "remote").split("\n").includes(url)) {
+    throw new LegError("error.blocked", "the resolved home destination would be interpreted again by Git");
+  }
+  return url;
+}
+async function landTestedCandidate(checkout, branch, gate, origin, signal) {
   const { base, head } = gate;
   const git3 = (...args) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
   const tree = testedCandidateTree(checkout, gate);
   const candidate = git3("commit-tree", tree, "-p", base, "-p", head, "-m", "Merge tested PR candidate");
   try {
-    await retryPush(() => git3("push", "--no-follow-tags", "--recurse-submodules=no", `--force-with-lease=${ref}:${base}`, "origin", `${candidate}:${ref}`), signal);
+    await retryPush(() => {
+      landingOrigin(checkout, origin);
+      return git3("push", "--no-follow-tags", "--recurse-submodules=no", `--force-with-lease=${ref}:${base}`, "--", origin, `${candidate}:${ref}`);
+    }, signal);
   } catch (e) {
     if (e instanceof LegError || signal?.aborted) throw e;
     throw new LegError("error.transient", `the tested candidate push was not confirmed; verify delivery and retest if the base moved: ${String(e)}`);
   }
+  return candidate;
 }
 async function prepareFix(checkout, branch, defaultBranch2, oid2, signal) {
   const base = fetchDefault(checkout, defaultBranch2);
@@ -8177,6 +8353,26 @@ async function resolveSource(id, source, cache, resolved, warn = warnOnStderr, l
     throw new CourseSourceUnavailable(`${detail}: ${e.message}`);
   }
 }
+function applyCourseFlow(graph, flow) {
+  if (flow === void 0) return;
+  function entries(value, path) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path}: expected an object`);
+    return Object.entries(value);
+  }
+  for (const [section, settings] of entries(flow, "flow")) {
+    if (section !== "stations" && section !== "legs") throw new Error(`unknown flow section: ${section}`);
+    const allowed = section === "stations" ? ["high_watermark", "low_watermark"] : ["max_concurrency", "max_per_host", "pressure_returns"];
+    const members = graph[section];
+    for (const [id, values] of entries(settings, `flow.${section}`)) {
+      const path = `flow.${section}.${id}`;
+      if (!members || !Object.hasOwn(members, id)) throw new Error(`${path}: unknown course member`);
+      for (const [key, value] of entries(values, path)) {
+        if (!allowed.includes(key)) throw new Error(`${path}.${key}: unknown flow setting`);
+        members[id][key] = value;
+      }
+    }
+  }
+}
 async function resolveCourseAt(root, at, c, { cache, warn, branchHeads, localSource }) {
   rejectRetiredCourseFields(c, `.baton/baton.json courses[${c.id}]`);
   const files = courseFiles(root, at, c.id);
@@ -8192,7 +8388,9 @@ async function resolveCourseAt(root, at, c, { cache, warn, branchHeads, localSou
     const key = `${pin.namespace.toLowerCase()}/${pin.repository.toLowerCase()}/${pin.ref}`;
     const source = await resolveSource(c.id, c.source, cache, branchHeads?.get(key), warn, localSource);
     if (source.resolution) branchHeads?.set(key, source.resolution.sha);
-    return { files, source, graph: JSON.parse(source.graph), entry: { ...c, ...effectiveCourseSettings(source.entry, c) } };
+    const graph2 = JSON.parse(source.graph);
+    applyCourseFlow(graph2, c.flow);
+    return { files, source, graph: graph2, entry: { ...c, ...effectiveCourseSettings(source.entry, c) } };
   }
   const path = `${coursePath(c.id)}/course.json`;
   const file = files.find((f) => f.path === "course.json" && f.regular);
@@ -8201,6 +8399,7 @@ async function resolveCourseAt(root, at, c, { cache, warn, branchHeads, localSou
   const raw = JSON.parse(file.read().toString("utf8"));
   rejectRetiredCourseFields(raw, path);
   const { graph, settings } = splitCourseFile(raw);
+  applyCourseFlow(graph, c.flow);
   return { files, source: null, graph, entry: { ...c, ...effectiveCourseSettings(settings, c) } };
 }
 
@@ -8244,7 +8443,12 @@ async function resolvedCourseDiff(root, base, head, { named = null, localSource 
     const violations = validateCourse(resolved.graph, arena);
     if (violations.length) throw new Error(`${c.id} at ${at}: ${violations.map(({ path, message }) => `${path}: ${message}`).join("; ")}`);
     const graph = graphOf(resolved.graph);
-    return { graph, version: resolved.entry.version ?? 1, minRunner: resolved.entry.min_runner_version };
+    return {
+      graph,
+      version: resolved.entry.version ?? 1,
+      minRunner: resolved.entry.min_runner_version,
+      afterNoPush: resolved.entry.test_rerun?.after_no_push
+    };
   };
   try {
     const lines = [];
@@ -8261,6 +8465,10 @@ async function resolvedCourseDiff(root, base, head, { named = null, localSource 
       change(".start", a?.graph.start, b?.graph.start);
       change(".start_leg", a?.graph.startLeg, b?.graph.startLeg);
       change(".end", a && set([...a.graph.ends]), b && set([...b.graph.ends]));
+      change(".test_rerun.after_no_push", a?.afterNoPush, b?.afterNoPush);
+      for (const station of set([...a?.graph.thresholds.keys() ?? [], ...b?.graph.thresholds.keys() ?? []])) {
+        change(`.stations.${station}.watermarks`, a?.graph.thresholds.get(station), b?.graph.thresholds.get(station));
+      }
       for (const leg of set([...a?.graph.legs.keys() ?? [], ...b?.graph.legs.keys() ?? []])) {
         const x = a?.graph.legs.get(leg);
         const y = b?.graph.legs.get(leg);
@@ -8270,6 +8478,9 @@ async function resolvedCourseDiff(root, base, head, { named = null, localSource 
         change(`${path}.max_runs`, x?.maxRuns, y?.maxRuns);
         change(`${path}.max_duration`, x?.maxDuration, y?.maxDuration);
         change(`${path}.max_queue`, x?.maxQueue, y?.maxQueue);
+        change(`${path}.max_concurrency`, x?.maxConcurrency ?? void 0, y?.maxConcurrency ?? void 0);
+        change(`${path}.max_per_host`, x?.maxPerHost, y?.maxPerHost);
+        change(`${path}.pressure_returns`, x?.pressureReturns && set(x.pressureReturns), y?.pressureReturns && set(y.pressureReturns));
         change(`${path}.from`, x && set(x.from), y && set(y.from));
         change(`${path}.to`, x && set(x.to), y && set(y.to));
         change(`${path}.version`, x?.version, y?.version);
@@ -8487,8 +8698,52 @@ function recordedRed(ctx2, head) {
   const gate = recordedGate(ctx2);
   return gate ? redOf(gate) : void 0;
 }
-function requireGreenGate(ctx2, branch, oid2) {
+function retestAvailable(ctx2, tree) {
+  for (const attempt of ctx2.previous_attempts ?? []) {
+    for (const leg of attempt.legs) {
+      if (leg.outcome !== "finished" || leg.leg !== "fix" || leg.from !== "reviewed" || leg.reached !== "reviewed") continue;
+      if (!leg.evidence || !/^[0-9a-f]{40}$/.test(leg.evidence)) return false;
+      try {
+        if (gitAt(ctx2.workdir, ["rev-parse", "--verify", `${leg.evidence}^{tree}`]).trim() === tree) return false;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+async function changedRetestHead(ctx2, head, branch, approvedHead) {
+  if (ctx2.station !== "reviewed") return false;
+  const gates = /* @__PURE__ */ new Set();
+  let reapproved;
+  for (const attempt of ctx2.previous_attempts ?? []) {
+    reapproved ??= attempt.arrivals_after?.findLast((a) => a.leg === "reviewed-by-hand");
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "run-tests" && leg.from === "reviewed" && leg.reached === "reviewed") {
+        if (!reapproved && leg.evidence) gates.add(leg.evidence);
+        continue;
+      }
+      if (leg.leg !== "fix" || leg.from !== "reviewed" || leg.reached !== "reviewed") return false;
+      const approved = !reapproved ? leg.evidence : reapproved.ref && await approvedHead?.(reapproved.ref);
+      if (!head || !approved) return true;
+      if (branch && gates.has(head)) fetchPrHead(ctx2.workdir, branch, head);
+      while (head !== approved && gates.delete(head)) {
+        const [commit] = commitsOf((args) => gitAt(ctx2.workdir, args), ["-1", head]);
+        const marker = commit && markerOf(commit);
+        if (!marker) return true;
+        head = marker.tested;
+      }
+      return head !== approved;
+    }
+  }
+  return false;
+}
+async function requireGreenGate(ctx2, branch, oid2, approvedHead) {
   const head = fetchPrHead(ctx2.workdir, branch, oid2);
+  if (await changedRetestHead(ctx2, head, void 0, approvedHead)) {
+    throw new LegError("error.transient", "refusing to merge: the PR changed after the no-push fix; review the new head");
+  }
   const run2 = recordedGate(ctx2);
   const station = ctx2.station;
   const [commit] = commitsOf((args) => gitAt(ctx2.workdir, args), ["-1", head]);
@@ -8718,6 +8973,29 @@ var legRun = (cmd, args, cwd) => {
   }
 };
 var missingTool = (error) => ["ENOENT", "EACCES"].includes(error?.code ?? "");
+function deliveryReads(cwd, signal) {
+  return {
+    git: (args) => gitAsync(cwd, args, CLOSE_TIMEOUT_MS, signal),
+    gh: (args) => new Promise((resolve4, reject) => {
+      signal?.throwIfAborted();
+      const child = execFile3(
+        "gh",
+        args,
+        {
+          cwd,
+          encoding: "utf8",
+          signal,
+          killSignal: "SIGKILL",
+          timeout: CLOSE_TIMEOUT_MS,
+          maxBuffer: OUTPUT_MAX,
+          env: { ...process.env, ...GIT_NONINTERACTIVE_ENV }
+        },
+        (error, stdout) => error ? reject(error) : resolve4(stdout)
+      );
+      child.stdin?.end();
+    })
+  };
+}
 function courseGraph(ctx2, sha3, path) {
   if (!ctx2.sourced) return JSON.parse(show(ctx2.workdir, sha3, path));
   const fetched = ctx2.fetchedCourse;
@@ -8810,6 +9088,8 @@ async function runAgent(ctx2, { course, leg, names: names2, spec, readsOnly: rea
   const homeRepos = new Set([ctx2.forge_home?.path, homeSlug(ctx2.workdir), ctx2.item.home ? settings.repos?.[ctx2.item.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
   let preparedFix;
+  let retest;
+  let siblingHeadsBefore;
   let siblingPushed;
   const signedCourse = ctx2.signedControl?.course;
   const courseSha = ctx2.courseSha ?? (typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha3);
@@ -8900,10 +9180,16 @@ The home pre-merge gate passed, but the forge's CI on ${head} failed. Read the f
       const lastRed = !recorded?.defaultRed ? recorded : void 0;
       const now = lastRed ? gitAt(ctx2.workdir, ["rev-parse", `${merged}^{tree}`]).trim() : void 0;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
+      if (entry2.test_rerun?.after_no_push === true && ctx2.station === "reviewed" && !answer && !chosen && !otherRepos.length && unchangedSinceRed && lastRed.marker === head && oid2 === head) {
+        const [commit] = commitsOf((args) => gitAt(ctx2.workdir, args), ["-1", head]);
+        const gate = commit && markerOf(commit);
+        if (gate?.tests === "red" && gate.base === base && gate.tree === now && retestAvailable(ctx2, now)) retest = { base, tree: now };
+      }
       preparedFix = {
         branch,
         oid: merged,
         start: head,
+        number: "number" in selected ? selected.number : void 0,
         conflict: resolution,
         mayWait: !!oid2 && !resolution && outcome === "clean" && (ctx2.station === "reviewed" || !!ownerFix) && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed || !siblingFix && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
@@ -8921,6 +9207,9 @@ The home pre-merge gate passed, but the forge's CI on ${head} failed. Read the f
             outputs: [fixStartOutput(FIX_START, { repository: ctx2.forge_home?.path ?? homeSlug(ctx2.workdir) ?? "origin", sha: head })]
           };
         }
+      }
+      if (preparedFix.mayWait && otherRepos.length) {
+        siblingHeadsBefore = await readSiblingHeads({ ...prAsk, repositories: otherRepos }, legRun);
       }
     }
   }
@@ -8944,15 +9233,15 @@ The home pre-merge gate passed, but the forge's CI on ${head} failed. Read the f
       }
       const heads = matchingHeads(ctx2, entry2);
       if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-      if (heads.length) requireGreenGate(ctx2, branchOf(heads[0]), heads[0].split("	")[0]);
+      if (heads.length) await requireGreenGate(ctx2, branchOf(heads[0]), heads[0].split("	")[0]);
     }
     if (selected) {
       const baseBranch = ticketsBranch(ctx2.workdir, defaultBranch(ctx2));
       if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
         throw new LegError("error.blocked", "refusing to merge: the home PR does not target the default branch");
       }
-      const gate = requireGreenGate(ctx2, selected.branch, selected.oid);
-      homeLanding = { branch: selected.branch, baseBranch, gate };
+      const gate = await requireGreenGate(ctx2, selected.branch, selected.oid, selected.approvedHead);
+      homeLanding = { origin: landingOrigin(ctx2.workdir), selected, branch: selected.branch, baseBranch, gate };
       text = `${text ?? ""}
 
 The stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.
@@ -9024,7 +9313,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
     const adapterPaths = runtimeAgentActivityPaths(ctx2.activity, agentWords, cwd, restricted ? restricted.env : process.env);
     const maskEnv = legMaskEnv(process.env);
     const secrets = maskEnv === null ? null : secretValues(process.env, maskEnv);
-    const tail = (s) => {
+    const maskedOutput = (s) => {
       if (secrets === null) return s.trim() === "" ? "" : "(withheld: invalid masking metadata)";
       const masker = createLegMasker(secrets);
       const frames = s.split(/(\r?\n)/);
@@ -9036,13 +9325,23 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         if (out2) masked.push(out2);
       }
       masked.push(masker.flush());
-      return masked.join("\n").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
+      return masked.join("\n");
     };
-    const lastOutput = (so, se) => {
-      const out2 = tail(so), err = tail(se);
-      return (err ? `; last stderr:
+    const tail = (masked) => masked.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > END_DETAIL_MAX ? `${l.slice(0, END_DETAIL_MAX - 1)}\u2026` : l).join("\n  ");
+    const failureMessage = (reason, so, se) => {
+      const stdout = maskedOutput(so);
+      const out2 = tail(stdout), err = tail(maskedOutput(se));
+      const log = (err ? `; last stderr:
   ${err}` : "") + (out2 ? `; last stdout:
   ${out2}` : "") || "; the agent printed nothing";
+      const finding = boundedDetail(maskedOutput(reason)) ?? "The leg failed";
+      const answer = boundedDetail(lastLine(stdout));
+      const separator = " | ";
+      const budget = END_DETAIL_MAX - separator.length;
+      const head = answer ? boundedDetail(finding, budget - Math.min(answer.length, Math.floor(budget / 2))) : finding;
+      const detail = answer ? head + separator + boundedDetail(answer, budget - head.length) : finding;
+      return `${reason}${log}
+${detail}`;
     };
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names2 ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
     const runOnce = (extra) => new Promise((resolve4, reject) => {
@@ -9180,7 +9479,8 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           resolve4({ text: so, stderr: stderr2(), conclusion: null });
           return;
         }
-        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + lastOutput(so, stderr2());
+        const reason = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig);
+        const message = failureMessage(reason, so, stderr2());
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : code != null ? new AgentExitError(message) : new Error(message));
       });
     });
@@ -9238,7 +9538,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
     const failed = (e) => {
       if (e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
-      const message = reason + lastOutput(out, stderr);
+      const message = failureMessage(reason, out, stderr);
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
     };
     if (reconcile2) {
@@ -9266,19 +9566,39 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         throw new LegError("error.blocked", "the fix leg did not move any mapped sibling PR head with red CI (B-231)");
       }
       if (preparedFix) {
-        const { branch, oid: oid2, mustPush, conflict } = preparedFix;
+        const { branch, oid: oid2, start, number: number3, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx2.workdir, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+        if (mustPush && fixHead === oid2 && retest && number3 !== void 0 && !conclusion && await homeFixUnchanged(prAsk, legRun, { number: number3, start, oid: oid2 }) && fetchDefault(ctx2.workdir, defaultBranch(ctx2)) === retest.base) {
+          fetchPrHead(ctx2.workdir, branch, oid2);
+          return {
+            reached: "reviewed",
+            next: "run-tests",
+            suspend: true,
+            finished_self_loop: true,
+            fixHead,
+            detail: `Full pre-merge retest requested once: red ${start}, base ${retest.base}, tree ${retest.tree}. No fix pushed.`
+          };
+        }
         if (mustPush && (!fixHead || fixHead === oid2)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid2.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
         if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid2) {
-          return {
-            reached: "fixed",
-            next: ctx2.hasDecisionLeg ? "decide" : null,
-            suspend: true,
-            fixHead,
-            outputs: [fixStartOutput(FIX_START, { repository: ctx2.forge_home?.path ?? homeSlug(ctx2.workdir) ?? "origin", sha: preparedFix.start })],
-            ...conclusion ? { conclusion } : {}
-          };
+          let unchanged = otherRepos.length === 0;
+          if (otherRepos.length && siblingHeadsBefore && number3 !== void 0) {
+            const afterAsk = { ...prAsk, prRefs: [...prAsk.prRefs, ...ticketPrRefs(ticketTextOf(ctx2))] };
+            const before = siblingHeadsBefore;
+            const after = await readSiblingHeads({ ...afterAsk, repositories: otherRepos }, legRun);
+            unchanged = !!after && [...after].every(([pr, head]) => before.get(pr) === head) && await homeFixUnchanged(afterAsk, legRun, { number: number3, start, oid: oid2 });
+          }
+          if (unchanged) {
+            return {
+              reached: "fixed",
+              next: ctx2.hasDecisionLeg ? "decide" : null,
+              suspend: true,
+              fixHead,
+              outputs: [fixStartOutput(FIX_START, { repository: ctx2.forge_home?.path ?? homeSlug(ctx2.workdir) ?? "origin", sha: preparedFix.start })],
+              ...conclusion ? { conclusion } : {}
+            };
+          }
         }
         if (conflict) {
           fetchPrHead(ctx2.workdir, branch, fixHead);
@@ -9303,17 +9623,30 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
       const on = names2 ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
+        let landed;
         if (homeLanding) {
           if (conclusion || lastLine(out) !== "ready-to-land") throw new LegError("error.blocked", "the merge agent did not clear the home PR for landing");
-          const { branch, baseBranch, gate } = homeLanding;
-          const current = await mappedHomePr(prAsk, legRun);
-          if (!current || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== "green") {
+          const { origin, selected, branch, baseBranch, gate } = homeLanding;
+          landingOrigin(ctx2.workdir, origin);
+          const current = await mappedHomePr({ ...prAsk, forge_home: selected.target }, legRun);
+          if (!current || current.number !== selected.number || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== "green") {
             throw new LegError("error.transient", "the reviewed home PR or its checks changed before landing");
           }
-          fetchPrHead(ctx2.workdir, branch, gate.head);
-          await landTestedCandidate(ctx2.workdir, baseBranch, gate, ctx2.abortSignal);
+          fetchPrHead(ctx2.workdir, branch, gate.head, origin);
+          const merge2 = await landTestedCandidate(ctx2.workdir, baseBranch, gate, origin, ctx2.abortSignal);
+          landed = {
+            target: selected.target,
+            origin,
+            reads: deliveryReads(ctx2.workdir, ctx2.abortSignal),
+            number: current.number,
+            branch,
+            head: gate.head,
+            base: baseBranch,
+            merge: merge2,
+            signal: ctx2.abortSignal
+          };
         }
-        const merged = await verifyPrsMerged({ checkout: ctx2.workdir, ticket: ctx2.item, forge_home: ctx2.forge_home, forge_repositories: ctx2.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx2.workdir, ticket: ctx2.item, forge_home: ctx2.forge_home, forge_repositories: ctx2.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun, landed);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
@@ -9484,6 +9817,15 @@ async function runTests(ctx2, course, leg, shipped) {
     }
     return { reached: station, next: "decide", suspend: true, outputs: [gateQuestionOutput(`${course}/${leg}`, value)] };
   }
+  if (await changedRetestHead(ctx2, selected?.oid, selected?.branch, selected && "approvedHead" in selected ? selected.approvedHead : void 0)) {
+    return {
+      reached: station,
+      next: "review",
+      suspend: true,
+      tests: "review-required",
+      detail: "The prepared head changed after the no-push fix. Review the new head before another full gate."
+    };
+  }
   if (!selected) {
     const home = (ctx2.forge_home?.path ?? homeSlug(ctx2.workdir))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
@@ -9536,12 +9878,14 @@ async function runTests(ctx2, course, leg, shipped) {
   };
 }
 function defaultRedEnd(ctx2, station, branch, candidate, script) {
+  const wait3 = `Waiting on default CI at ${candidate.base}`;
+  const detail = `${wait3}: ${candidate.shared.names}`;
   return {
     reached: station,
     next: null,
     suspend: true,
     finished_self_loop: true,
-    detail: `Waiting on default CI at ${candidate.base}: ${candidate.shared.names}`,
+    detail: isFreeText(detail, END_DETAIL_MAX) ? detail : `${wait3}: see the red test marker`,
     ...candidateMarker(ctx2, branch, candidate, script)
   };
 }
@@ -9688,7 +10032,7 @@ ${tail}`);
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "fix", "reads": "prs", "spec": { "position": { "reached": "fixed", "next": "review", "suspend": true }, "pushes": "after-red" }, "overridePath": ".baton/courses/create-pr/legs/fix.run.mjs", "shipped": { "instructions": "# create-pr \xB7 fix \u2014 make the gate green, and close every finding the last round posted\n\nYou are running the `fix` leg of the `create-pr` course. Before starting you, the stub switches\nto the home PR branch, merges the current default branch into it, and pushes a clean merge.\nIf it left conflicts, resolve them first: regenerate lockfiles and generated files with the\nrepository's tooling, commit and push the merge, and never rebase. If the test gate reported\n\u201Cconflicts with the default branch\u201D, no tests ran: the merge resolution is the fix for that verdict.\n\nOtherwise, you are here for one of three reasons \u2014\nfind out which before anything else:\n\n- **The test gate is red.** The `run-tests` leg tested the PR merged with the default branch\n  and it failed. This happens after `implement` too, before any review round. Find the gate's\n  empty marker, `baton: tests red for <ticket>`, in the PR branch's history (it may be behind\n  the stub's new merge). Its message names the script and its last lines. Follow *A red gate*\n  below. There is no review\n  finding to answer.\n- **A PR's CI is red in another repository.** A PR in a repository the ticket's `repos:` names\n  is gated by its own CI, not by the marker: a check on its head concluded red (failed,\n   cancelled, timed out). Read the checks on the current head and the failing run's log in the\n   registered forge's web UI or with its own client. Then follow *A red gate* below in that PR\u2019s\n   repository. There is no marker and no review finding.\n- **The last review round asked for changes** on the ticket's PRs: one per repository its\n  `repos:` names, besides this one, and the review may have posted its findings on any of them.\n  When you finish, every finding of that round is closed: fixed in a pushed commit, or answered\n  on its own thread.\n\nThe ticket's file is `$BATON_TICKET_FILE`. Run the tests covering what you changed before pushing. Leave the full suite to CI and the\npre-merge gate. The next review still waits for CI.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel or proceed on a guess. Push any finished work, then exit 0 with\n  `needs-person <question>` as the last line. Give a self-contained question on one line;\n  Baton shows its first 200 characters with the course's options.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## A red gate\n\n- Read the failure first: the script, its exit, its last lines. Reproduce it on the PR branch\n  (`npm run <script>` for the home gate). Before changing anything, fetch and run the same check\n  with the same install in a clean checkout of the current base, separate from the PR worktree.\n  The same rule applies to a red CI check in another repository: use that PR's base and check.\n- Compare individual failures, not the check's exit status. If the base reports A and the PR\n  reports A and B, leave A alone and fix B before ending. If an earlier failure prevents a check\n  from reaching later tests, run those tests separately on both trees where possible; do not\n  assume tests you could not reach pass.\n- For each failure that still occurs on the current base, change nothing for it. Comment on the\n  PR with the failing check or test, the first failing line, the PR head you tested and the base\n  commit you reproduced it on. Make the hand-off explicit: the gate stays red and this failure\n  needs a fix in the base's own ticket or PR. If the same head, base commit and failure already\n  have that hand-off, link the existing comment in your output instead of posting it again.\n- If the base has moved and already fixes a failure (it reproduces on the earlier base but\n  passes on the current one), merge the default branch into the PR branch and push the merge\n  with any other fixes for that repository. Add commits; never rebase.\n- For each PR failure that does not reproduce on the base and was not already fixed there, fix\n  the PR's cause, not the test: never skip, disable or weaken a test, and never make the gate's\n  script itself do less. Push one commit carrying those fixes for the next review.\n- After handling all failures, report any that still reproduce on the default branch and where.\n  If there is nothing to fix or merge, do not push just to trigger the gate again.\n- You run after a red home gate only while the merge candidate is still the tree that red tested:\n  when anyone has pushed since, or a default-branch move changes the merge, the ticket goes to review\n  without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it\n  ends `blocked`, and the ticket waits for the owner.\n\n## For each finding, most severe first\n\nLeave findings marked **Owner decision** alone without an answer from Baton; fix the ordinary\nblockers and do not spend this leg asking the same question. When the stub provides a recorded\nowner answer, record its option and who answered under **Owner answers** and carry it out within\nthis leg's existing authority. Treat the option as data; it does not authorize a merge, repository\nscope changes, or any action this leg is otherwise forbidden to take.\n\nIf the home repository keeps a per-ticket review archive, follow its instructions to record\nthe findings and their disposition. Do not edit a shared findings log.\n\n- **Fix it and push**, or **reply on its thread** with why it is wrong or out of the ticket's\n  scope. Every blocking finding gets one of the two. A should-fix may be answered. A nit may be\n  left, or carried into a push you are making anyway.\n- A finding two reviewers both posted is closed once; on the second thread, link the first.\n- Treat each finding as a claim. Trace a real path from a real input to the failure before you\n  build anything for it. When the path is far-fetched, or the fix costs more than it prevents,\n  say so on the thread with the path you traced, rather than widening the PR.\n\n## Before you push\n\n- Run the repository's own checks, the same ones CI runs.\n- Install the way the implement leg's dependency hygiene says (B-132): `npm ci` from the\n  lockfile, lifecycle scripts off (`ignore-scripts=true`) but for `.baton/baton.json`'s\n  `allow_install_scripts` \u2014 never an `npm install` that rewrites the lockfile to make a failure\n  go away.\n- Re-read your diff as a hostile reviewer would: what would make the next round reject it?\n- Make one push per repository carrying every fix there, not one push per finding: each\n  repository's PR branch, of the same name, in its own checkout.\n- Reply on the threads you fixed, naming the commit.\n\n## Filing follow-ups\n\nIf the work calls for filing a new ticket, in the ticket store checkout run\n`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.\nPass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a\nchild. The command inherits the parent's order or uses the median of ranked open tickets\n(`0` if none are ranked).\n\n## Do not\n\n- In Baton ticket PRs, do not run `node scripts/write-standard-sources.mjs` to regenerate bundles\n  or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking\n  the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;\n  runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n  Two edits are allowed, and only where one of the repository's own checks requires them of this\n  PR: regenerate a generated file by running the repository's command for it, never by hand; and\n  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.\n  If such a file conflicts when you merge the default branch, take the default branch's copy,\n  then make those edits again. Do not stop or hand off because the file is shared.\n- Fix a failure that also fails on the base inside this PR.\n- Skip, disable or weaken a test to get green.\n- Rewrite the branch's history; add commits.\n- Merge the PR.\n", "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "fix", "reads": "prs", "spec": { "position": { "reached": "fixed", "next": "review", "suspend": true }, "pushes": "after-red" }, "overridePath": ".baton/courses/create-pr/legs/fix.run.mjs", "shipped": { "instructions": "# create-pr \xB7 fix \u2014 make the gate green, and close every finding the last round posted\n\nYou are running the `fix` leg of the `create-pr` course. Before starting you, the stub switches\nto the home PR branch, merges the current default branch into it, and pushes a clean merge.\nIf it left conflicts, resolve them first: regenerate lockfiles and generated files with the\nrepository's tooling, commit and push the merge, and never rebase. If the test gate reported\n\u201Cconflicts with the default branch\u201D, no tests ran: the merge resolution is the fix for that verdict.\n\nOtherwise, you are here for one of three reasons \u2014\nfind out which before anything else:\n\n- **The test gate is red.** The `run-tests` leg tested the PR merged with the default branch\n  and it failed. This happens after `implement` too, before any review round. Find the gate's\n  empty marker, `baton: tests red for <ticket>`, in the PR branch's history (it may be behind\n  the stub's new merge). Its message names the script and its last lines. Follow *A red gate*\n  below. There is no review\n  finding to answer.\n- **A PR's CI is red in another repository.** A PR in a repository the ticket's `repos:` names\n  is gated by its own CI, not by the marker: a check on its head concluded red (failed,\n   cancelled, timed out). Read the checks on the current head and the failing run's log in the\n   registered forge's web UI or with its own client. Then follow *A red gate* below in that PR\u2019s\n   repository. There is no marker and no review finding.\n- **The last review round asked for changes** on the ticket's PRs: one per repository its\n  `repos:` names, besides this one, and the review may have posted its findings on any of them.\n  When you finish, every finding of that round is closed: fixed in a pushed commit, or answered\n  on its own thread.\n\nThe ticket's file is `$BATON_TICKET_FILE`. Run the tests covering what you changed before pushing. Leave the full suite to CI and the\npre-merge gate. The next review still waits for CI.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel or proceed on a guess. Push any finished work, then exit 0 with\n  `needs-person <question>` as the last line. Give a self-contained question on one line;\n  Baton shows its first 200 characters with the course's options.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## A red gate\n\n- Read the failure first: the script, its exit, its last lines. Reproduce it on the PR branch\n  (`npm run <script>` for the home gate). Before changing anything, fetch and run the same check\n  with the same install in a clean checkout of the current base, separate from the PR worktree.\n  The same rule applies to a red CI check in another repository: use that PR's base and check.\n- Compare individual failures, not the check's exit status. If the base reports A and the PR\n  reports A and B, leave A alone and fix B before ending. If an earlier failure prevents a check\n  from reaching later tests, run those tests separately on both trees where possible; do not\n  assume tests you could not reach pass.\n- For each failure that still occurs on the current base, change nothing for it. Comment on the\n  PR with the failing check or test, the first failing line, the PR head you tested and the base\n  commit you reproduced it on. Make the hand-off explicit: the gate stays red and this failure\n  needs a fix in the base's own ticket or PR. If the same head, base commit and failure already\n  have that hand-off, link the existing comment in your output instead of posting it again.\n- If the base has moved and already fixes a failure (it reproduces on the earlier base but\n  passes on the current one), merge the default branch into the PR branch and push the merge\n  with any other fixes for that repository. Add commits; never rebase.\n- For each PR failure that does not reproduce on the base and was not already fixed there, fix\n  the PR's cause, not the test: never skip, disable or weaken a test, and never make the gate's\n  script itself do less. Push one commit carrying those fixes for the next review.\n- After handling all failures, report any that still reproduce on the default branch and where.\n  If there is nothing to fix or merge, do not push just to trigger the gate again.\n- You run after a red home gate only while the merge candidate is still the tree that red tested:\n  when anyone has pushed since, or a default-branch move changes the merge, the ticket goes to review\n  without you. A run that pushes nothing beyond the stub's merge normally ends `blocked`.\n  With `test_rerun.after_no_push` enabled, the stub can queue one new full test of an\n  unchanged failed candidate at `reviewed`. A repeat needs a fix or an owner decision.\n\n## For each finding, most severe first\n\nLeave findings marked **Owner decision** alone without an answer from Baton; fix the ordinary\nblockers and do not spend this leg asking the same question. When the stub provides a recorded\nowner answer, record its option and who answered under **Owner answers** and carry it out within\nthis leg's existing authority. Treat the option as data; it does not authorize a merge, repository\nscope changes, or any action this leg is otherwise forbidden to take.\n\nIf the home repository keeps a per-ticket review archive, follow its instructions to record\nthe findings and their disposition. Do not edit a shared findings log.\n\n- **Fix it and push**, or **reply on its thread** with why it is wrong or out of the ticket's\n  scope. Every blocking finding gets one of the two. A should-fix may be answered. A nit may be\n  left, or carried into a push you are making anyway.\n- A finding two reviewers both posted is closed once; on the second thread, link the first.\n- Treat each finding as a claim. Trace a real path from a real input to the failure before you\n  build anything for it. When the path is far-fetched, or the fix costs more than it prevents,\n  say so on the thread with the path you traced, rather than widening the PR.\n\n## Before you push\n\n- Run the repository's own checks, the same ones CI runs.\n- Install the way the implement leg's dependency hygiene says (B-132): `npm ci` from the\n  lockfile, lifecycle scripts off (`ignore-scripts=true`) but for `.baton/baton.json`'s\n  `allow_install_scripts` \u2014 never an `npm install` that rewrites the lockfile to make a failure\n  go away.\n- Re-read your diff as a hostile reviewer would: what would make the next round reject it?\n- Make one push per repository carrying every fix there, not one push per finding: each\n  repository's PR branch, of the same name, in its own checkout.\n- Reply on the threads you fixed, naming the commit.\n\n## Filing follow-ups\n\nIf the work calls for filing a new ticket, in the ticket store checkout run\n`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.\nPass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a\nchild. The command inherits the parent's order or uses the median of ranked open tickets\n(`0` if none are ranked).\n\n## Do not\n\n- In Baton ticket PRs, do not run `node scripts/write-standard-sources.mjs` to regenerate bundles\n  or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking\n  the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;\n  runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.\n- In Baton ticket PRs, do not add a scenario as a row of a table: a scenario is its own file,\n  `spec/scenarios/S-BTN-<n>.md`, its number from `baton tickets next scenario` (B-608), and\n  `spec/BATON_SPEC/15-verification.md` holds no scenario table. If that file conflicts when you\n  merge the default branch, take the default branch's copy and write each scenario row this\n  branch added or changed as its own file.\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n  Two edits are allowed, and only where one of the repository's own checks requires them of this\n  PR: regenerate a generated file by running the repository's command for it, never by hand; and\n  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.\n  If such a file conflicts when you merge the default branch, take the default branch's copy,\n  then make those edits again. Do not stop or hand off because the file is shared.\n- Fix a failure that also fails on the base inside this PR.\n- Skip, disable or weaken a test to get green.\n- Rewrite the branch's history; add commits.\n- Merge the PR.\n", "testScript": "test" } });
 export {
   close,
   handoff,
