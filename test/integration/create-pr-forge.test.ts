@@ -2284,6 +2284,7 @@ exec "$TEST_REAL_GIT" "$@"
     const commands = readFileSync(pushes, 'utf8').trim().split('\n');
     expect(commands).toHaveLength(attempts);
     expect(commands[0].split(' ')).toContain(`--force-with-lease=refs/heads/main:${main}`);
+    expect(commands[0].split(' ').at(-2)).toBe(remote);
     expect(new Set(commands).size).toBe(1);
     expect(forge!.merge.attempts).toBe(0);
     if (end === 'done') {
@@ -2325,6 +2326,19 @@ exec "$TEST_REAL_GIT" "$@"
     expect(forge!.pr.state).toBe('open');
     expect(forge!.pr.head.sha).toBe(head);
     expect(gitText(remote, 'rev-parse', 'main')).toBe(advanced);
+  });
+
+  it('S-BTN-439: refuses an agent change to origin even with identical branches', async () => {
+    await approveAndGate();
+    const other = join(dir, 'other.git');
+    gitText(home, 'clone', '--bare', remote, other);
+    const main = gitText(remote, 'rev-parse', 'main');
+    vi.stubEnv('TEST_REPLACE_ORIGIN', other);
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(log.join('\n')).toContain('home fetch or push target changed');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+    expect(gitText(other, 'rev-parse', 'main')).toBe(main);
   });
 
   it('S-BTN-439: leaves a green candidate open if the merge agent does not clear it', async () => {

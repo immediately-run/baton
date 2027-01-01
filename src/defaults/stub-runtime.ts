@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import type { ReviewQuestion } from '../core/validate';
 import type { DecisionValue } from '../core/questions';
 // Standard leg execution and verification (R-BTN-131, S-BTN-104, S-BTN-105).
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync as canonicalPath, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -14,7 +15,7 @@ import { newestWrite, treeCpuMs } from '../runner/log';
 import { boundedDetail, createLegMasker, legMaskEnv, secretValues } from '../runner/mask';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
-import { gitBuffer } from './git.mjs';
+import { gitAsync, gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
@@ -22,13 +23,13 @@ import { DEFAULT_BRANCH_PATTERN, branchMatches, isReviewRound, matchPatterns } f
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, homeFixUnchanged, liveSiblingCi, mappedHomePr, MultipleHomePrs, readSiblingHeads, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
-import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
+import { bareTicketId, boundWords, closeTicket, CLOSE_TIMEOUT_MS, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
 import type { HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { ignoredChecks } from './ignored-checks';
 import { remoteSlug } from './remote-slug';
-import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFix, testedCandidateTree } from './pr-merge-candidate';
+import { fetchDefault, fetchPrHead, landingOrigin, landTestedCandidate, mergeDefault, prepareFix, testedCandidateTree } from './pr-merge-candidate';
 import { changesBaton, courseDiffBlock, resolvedCourseDiff } from './course-diff';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
@@ -407,6 +408,20 @@ const legRun: PrExec = (cmd, args, cwd) => {
 
 const missingTool = (error: unknown) => ['ENOENT', 'EACCES'].includes((error as NodeJS.ErrnoException | null)?.code ?? '');
 
+/** The runner delivers release on stdin. Keep the event loop free while verifying delivery. */
+function deliveryReads(cwd: string, signal?: AbortSignal) {
+  return {
+    git: (args: string[]) => gitAsync(cwd, args, CLOSE_TIMEOUT_MS, signal),
+    gh: (args: string[]) => new Promise<string>((resolve, reject) => {
+      signal?.throwIfAborted();
+      const child = execFile('gh', args, { cwd, encoding: 'utf8', signal, killSignal: 'SIGKILL',
+        timeout: CLOSE_TIMEOUT_MS, maxBuffer: OUTPUT_MAX, env: { ...process.env, ...GIT_NONINTERACTIVE_ENV } },
+      (error, stdout) => error ? reject(error) : resolve(stdout));
+      child.stdin?.end();
+    }),
+  };
+}
+
 /** Load only the override's snapshot bytes; the standard close always stays in force. */
 // Fetched stubs run from the verified tree. Built-in sources have no such tree;
 // the runner passes their graph directly. Neither depends on a home course file.
@@ -658,7 +673,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  let homeLanding: { branch: string; baseBranch: string; gate: Awaited<ReturnType<typeof requireGreenGate>> } | undefined;
+  let homeLanding: { origin: string; selected: NonNullable<Awaited<ReturnType<typeof mappedHomePr>>>; branch: string; baseBranch: string; gate: Awaited<ReturnType<typeof requireGreenGate>> } | undefined;
   if (merge && (ctx.station === 'reviewed' || ctx.station === 'adjudicated')) {
     const selected = await mappedHomePr(prAsk, legRun).catch((error: unknown) => {
       if (ctx.hasDecisionLeg !== false && error instanceof MultipleHomePrs) return error;
@@ -685,7 +700,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
       }
       const gate = await requireGreenGate(ctx, selected.branch, selected.oid, selected.approvedHead);
-      homeLanding = { branch: selected.branch, baseBranch, gate };
+      homeLanding = { origin: landingOrigin(ctx.workdir), selected, branch: selected.branch, baseBranch, gate };
       text = `${text ?? ''}\n\nThe stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.\n`;
     }
     if (selected?.ready || (selected && await selected.ci() !== 'green')
@@ -1075,18 +1090,22 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // The forge read before the position (R-BTN-131): `pr` an open PR (B-81), `merged` every PR
       // of the ticket merged and none open — the merge agent's exit 0 is not a merge.
       if (verify === 'merged') {
+        let landed;
         if (homeLanding) {
           if (conclusion || lastLine(out) !== 'ready-to-land') throw new LegError('error.blocked', 'the merge agent did not clear the home PR for landing');
-          const { branch, baseBranch, gate } = homeLanding;
-          const current = await mappedHomePr(prAsk, legRun);
-          if (!current || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch
+          const { origin, selected, branch, baseBranch, gate } = homeLanding;
+          landingOrigin(ctx.workdir, origin);
+          const current = await mappedHomePr({ ...prAsk, forge_home: selected.target }, legRun);
+          if (!current || current.number !== selected.number || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch
             || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== 'green') {
             throw new LegError('error.transient', 'the reviewed home PR or its checks changed before landing');
           }
-          fetchPrHead(ctx.workdir, branch, gate.head);
-          await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
+          fetchPrHead(ctx.workdir, branch, gate.head, origin);
+          const merge = await landTestedCandidate(ctx.workdir, baseBranch, gate, origin, ctx.abortSignal);
+          landed = { target: selected.target, origin, reads: deliveryReads(ctx.workdir, ctx.abortSignal),
+            number: current.number, branch, head: gate.head, base: baseBranch, merge, signal: ctx.abortSignal };
         }
-        const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun, landed);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
         if (dependencyStart && !conclusion) {

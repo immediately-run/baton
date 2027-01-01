@@ -332,6 +332,13 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(calls(seen)).not.toContain('POST /v1/sync/board');
     expect(await sync(['pressure-returns'])).toBe(0);
     expect(calls(seen)).toContain('POST /v1/sync/board');
+    settings.courses[0].flow = { legs: { fix: { max_concurrency: 2, max_per_host: 1 } } };
+    writeFileSync(config, JSON.stringify(settings));
+    commitAll(dir);
+    seen.length = 0;
+    await expect(sync()).rejects.toThrow('deploy a Baton server advertising host-leg-limit');
+    expect(calls(seen)).not.toContain('POST /v1/sync/board');
+    expect(await sync(['host-leg-limit'])).toBe(0);
   });
 
   it('S-BTN-476: the sync course loader warns on a tied to_end without refusing the course', async () => {
