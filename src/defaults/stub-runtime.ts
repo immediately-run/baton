@@ -1086,7 +1086,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           }
           fetchPrHead(ctx.workdir, branch, gate.head);
           const merge = await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
-          landed = { number: current.number, branch, head: gate.head, base: baseBranch, merge, signal: ctx.abortSignal };
+          landed = { target: current.target, number: current.number, branch, head: gate.head, base: baseBranch, merge, signal: ctx.abortSignal };
         }
         const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun, landed);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
