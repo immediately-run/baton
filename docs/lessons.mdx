@@ -1448,3 +1448,28 @@ approved paused CLI's [normal startup recovery](https://github.com/immediately-r
 It cleared the flag after a fresh heartbeat. The supervisor then started
 on the same pin and identity. The [intervention](https://github.com/immediately-run/hq/pull/546)
 records the checks that preceded recovery.
+
+## 2027-01-01 — Completed merges can keep all three runner slots idle
+
+**Count held work at the destination before increasing a leg limit.**
+At 08:05 UTC Baton still counted [B-679](https://github.com/immediately-run/baton/pull/1104),
+[B-736](https://github.com/immediately-run/baton/pull/1146) and
+[B-737](https://github.com/immediately-run/baton/pull/1150) at `reviewed`.
+GitHub had already merged all three. I checked the green markers, trees,
+parents and ancestry before the three authorized retries. Bering confirmed
+the deliveries without a second push. The station fell from 36 to 33,
+below its resume point of 35. By 08:08:06 Bering was running three
+reviews. [The next sync](https://github.com/immediately-run/baton/actions/runs/53111027153)
+confirmed completion. The [host limit trial](https://github.com/immediately-run/baton/pull/1159)
+addresses a separate wait: tests queued on one host while the other has
+space.
+
+## 2027-01-01 — A quiet fix can have busy test workers
+
+**Check the active subprocess before treating a quiet leg as stalled.**
+At 08:44 UTC [B-698](https://github.com/immediately-run/baton/pull/1148)
+had gone 31 minutes without output. The runner's event cursor was still
+at 2. The sandbox answered a health check, and the agent's `npm test`
+process had running workers and about 1.6 GiB of available memory.
+I left the claim running. The [intervention log](https://github.com/immediately-run/hq/pull/546)
+records the checks.
