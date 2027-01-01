@@ -236,8 +236,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       const endpoint = adapter.restFacts?.identity(path) ?? `/repos/${path}`;
       const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
       const owner = adapter.restFacts ? adapter.restFacts.ownerId(raw) : field(raw, 'owner', 'id');
-      if (String(field(raw, 'id')) !== entry.repo_id || String(owner) !== entry.owner_id) {
-        throw new Error(`${path}: forge ids differ from code_repos (R-BTN-138)`);
+      if (String(field(raw, 'id')) !== entry.repo_id || (entry.owner_id !== undefined && String(owner) !== entry.owner_id)) {
+        throw new Error(`${path}: forge ids differ from registration (R-BTN-138)`);
       }
     },
     async headChecks(oid) {

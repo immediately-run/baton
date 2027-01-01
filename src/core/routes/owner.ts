@@ -1,6 +1,6 @@
 import { refreshDependencyNotices } from '../dependencyNotices';
-import { WorkAttestations, coverageRepositories, mayWriteWork } from '../attestations';
-import { COVERAGE_TYPE, sameRepositories } from '../../shared/coverage';
+import { WorkAttestations, coverageRegistration, mayWriteWork } from '../attestations';
+import { COVERAGE_TYPE } from '../../shared/coverage';
 import { validate } from '../../shared/schema.mjs';
 import { hasGrant } from '../grants';
 import type { BatonCore } from '../baton';
@@ -310,8 +310,12 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
         throw new BatonError('forbidden', 'coverage requires a policy-named service key');
       }
       const value = checkCoverage(a, core.now());
-      if (!sameRepositories(coverageRepositories(core.store, repo, a.subject.ticket), value.repositories)) {
-        throw new BatonError('invalid-params', 'coverage repositories must match the ticket scope');
+      const registration = coverageRegistration(core.store, repo, a.subject.ticket);
+      if (!registration || value.registration_revision !== registration.revision || value.covered.some((i) => i >= registration.repositories.length)) {
+        throw new BatonError('invalid-params', 'coverage must match the current repository registration');
+      }
+      if ((value.covered.length !== registration.repositories.length) !== (value.result === 'unknown')) {
+        throw new BatonError('invalid-params', 'only partial coverage is unknown');
       }
       const newer = core.store.exec(`SELECT 1 FROM attestations WHERE repository_id = ? AND ticket_id = ? AND type = ? AND writer_key = ?
         AND superseded_by IS NULL AND json_extract(value_json, '$.observed_at') > ?`, repo, a.subject.ticket, a.type, fp, value.observed_at).toArray();

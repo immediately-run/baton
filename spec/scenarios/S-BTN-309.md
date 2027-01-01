@@ -9,9 +9,14 @@ A `fix` eligible to ask the owner compares the home head against its post-prepar
 A course reader refreshes mapped coverage after a merge reference was recorded and no new board
 sync ran. A newly opened same-repository sibling on a later page changes the comparison; a fork
 with the same branch name does not count unless explicitly mapped. A fresh reading of the same
-facts matches. A changed mapping, unread page, disagreement between admitted readers, expiry or
-loss of writer admission leaves no current coverage. The preview read neither posts evidence nor
-moves the ticket, and only bounded summaries, never PR lists, are posted and returned (B-692).
+facts matches. A nondefault historical merge changes the digest without undoing a complete set
+of default-branch merges. Remapping a registered path to another forge identity invalidates the
+old observation even when preview still sends the old revision. A replaced pinned home or an
+unread page leaves completeness unknown, but an open PR in a fully read sibling remains known
+open. Disagreement between admitted readers, expiry or loss of writer admission leaves no current
+coverage. The preview read neither posts evidence nor moves the ticket, coverage cannot be a leg
+requirement, and only bounded summaries, never PR lists, are posted and returned even for the full
+home-plus-64 scope (B-692).
 An externally reserved id is visible as a ticket from its first sync but absent from offers and queues. Named claims, session claims and advances fail. Evidence waits without a reconcile run. A fact can still close the ticket and unblock a dependent. Source edits in either direction and lifting a hold cannot change execution. Confirmed takeover requests release and waits for the holder and any fence. An authorized return takes effect without a sync, subject to all ordinary gates. Replaying a return cannot clear a later reservation.
 Takeover before a pending wake removes only that ticket from the message and dispatch.
 An exhausted leg first observed during external execution prompts for a restart on return.

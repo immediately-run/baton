@@ -652,14 +652,18 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Coverage observations.** `std:coverage@1` is a work record for the ticket alone, accepted
     only from a signing service key the arena explicitly names for this type and which passes
     the service-writer role check. No preset admits a writer by default. Its bounded value
-    contains the mapping revision, scoped and covered repository sets, result, digest and
-    observation time (R-BTN-131). Baton checks scope against the ticket's current repository
-    reach, records the authenticated key as the source, and requires expiry no more than five
+    contains the mapping revision, registration revision, covered indices in the sorted
+    repository reach, result, known-open flag, digest and observation time (R-BTN-131). The
+    registration revision binds the ordered reach to the registered forges, origins and pinned
+    identities. Baton checks it independently of the preview against the current registration,
+    records the authenticated key as the source, and requires expiry no more than five
     minutes from observation. It does not replace a later observation from that key with an
     older one. A preview uses the existing attestation read with `type=std:coverage@1`,
     `live=1`, `subject` and `mapping_revision`. It never posts evidence or supplies a digest.
-    On each read Baton rechecks scope, source admission and expiry; missing, stale, partial,
-    contradictory or mismatched coverage is unknown (`coverage: null`). Historical records are
+    On each read Baton rechecks registration, source admission and expiry. Missing, stale,
+    contradictory or mismatched coverage returns `coverage: null`, as does partial coverage
+    unless it establishes known open work. That partial report names the covered repositories
+    and reports `known_open: true` with `result: unknown`. Historical records are
     not current coverage. Comparing two accepted live observations checks scope, mapping and
     coverage before comparing the result and digest. A fresh reading of the same facts matches;
     a changed result or digest does not. A match covers only those accepted observations, not

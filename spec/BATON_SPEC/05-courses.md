@@ -1001,11 +1001,13 @@ It is not among the shipped courses.
     own `select.mjs` (R-BTN-205), choosing over the inline outputs its legs return and the
     facts the sync attests; the others use the default selector.
   - **Mapped PR coverage.** The course reader reads the home and every mapped repository on
-    its registered forge, including each default branch and all pages of PRs. It maps explicit
-    PR references and same-repository branch matches; a fork needs an explicit reference.
+    its registered forge, verifying pinned identities, including the home's when pinned, and
+    reading each default branch and all pages of PRs. It maps explicit PR references in the
+    target forge's PR form and same-repository branch matches; a fork needs an explicit reference.
     Missing repositories, pages or explicit PRs do not count as empty lists. With full coverage,
     a mapped open PR is `open`; a complete set of default-branch merges under R-BTN-203 is
-    `merged`; the remaining fully read sets are `incomplete`. This report is not proof of
+    `merged`; the remaining fully read sets are `incomplete`. With partial coverage, a mapped
+    open PR in a fully read repository is still known open. This report is not proof of
     operation delivery. Its digest summarizes the default branches and mapped PR facts, not
     the time or identity of the reader. A mapping revision binds the ticket, repository reach and
     coordinates, branch patterns and explicit references. The course sends only the bounded

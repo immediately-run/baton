@@ -577,7 +577,9 @@ it('S-BTN-309 reads live mapped coverage independently of the recorded merge', a
   const history = () => rows('SELECT * FROM ticket_history WHERE ticket_id = ?', ticket);
   const beforeHistory = await history();
   const ask = { ticket: { id: ticket }, repositories: [siblingRepo, CODE_REPO],
-    forge_home: { path: CODE_REPO, forge: 'github' as const, webBase: `https://github.com/${CODE_REPO}` } };
+    forge_home: { path: CODE_REPO, forge: 'github' as const, webBase: `https://github.com/${CODE_REPO}` },
+    forge_repositories: [{ path: siblingRepo, forge: 'github' as const, host: 'github.com', web_base: `https://github.com/${siblingRepo}`,
+      repo_id: '7001', owner_id: '31' }] };
   const scope = mappedCoverageScope(ask);
   const get = async (mapping = scope) => {
     const r = await keyCall(owner, `${path}?type=${COVERAGE_TYPE}&live=1&subject=T-1&mapping_revision=${mapping.mapping_revision}`, undefined, 'GET');
@@ -593,7 +595,8 @@ it('S-BTN-309 reads live mapped coverage independently of the recorded merge', a
   expect(await keyCall(owner, path, original)).toMatchObject({ status: 403 });
   expect(await keyCall(service, path, { ...original, value: { ...original.value, prs: [PR_URL] } })).toMatchObject({ status: 400 });
   const baseline = await get();
-  expect(baseline).toEqual({ ...original.value, ticket, lapses_at: original.lapses_at, source: service.fingerprint, result: 'merged' });
+  expect(baseline).toEqual({ ...original.value, ticket, lapses_at: original.lapses_at, source: service.fingerprint,
+    result: 'merged', repositories: scope.repositories, covered: scope.repositories });
   expect(await stored()).toEqual([{ value_json: JSON.stringify(original.value) }]);
 
   const list = `/repos/${siblingRepo}/pulls?state=all`;
@@ -608,6 +611,9 @@ it('S-BTN-309 reads live mapped coverage independently of the recorded merge', a
   expect(compareCoverage(scope, baseline, await get(), time)).toBe('same');
   const remap = { ...ask, prRefs: [`https://github.com/${siblingRepo}/pull/8`] };
   expect(await get(mappedCoverageScope(remap))).toBeNull();
+  const wrongShape = { ...ask, prRefs: [`https://github.com/${siblingRepo}/-/merge_requests/8`] };
+  expect((await readMappedCoverage(wrongShape, { env: { GH_TOKEN: 'fixture' } }, time, 'wrong-shape')).value)
+    .toMatchObject({ result: 'unknown', known_open: false });
   await tickReading();
   f.routes[secondPage] = [fork, { ...fork, number: 9, head: f.pr.head }];
   await record(); // No board sync after the recorded merge.
@@ -618,15 +624,19 @@ it('S-BTN-309 reads live mapped coverage independently of the recorded merge', a
 
   delete f.routes[secondPage];
   await tickReading();
-  expect((await record()).value).toMatchObject({ covered: [CODE_REPO], result: 'unknown' });
+  expect((await record()).value).toMatchObject({ covered: [scope.repositories.indexOf(CODE_REPO)], result: 'unknown', known_open: false });
   expect(await get()).toBeNull();
   f.routes[secondPage] = [fork];
   await tickReading();
   await record();
-  await record(other, remap); // The explicit fork is mapped under a different revision.
+  expect((await record(other, remap)).value).toMatchObject({ result: 'open', known_open: true }); // The explicit fork has its own revision.
   expect(await get()).toBeNull();
   expect(await policy(2, [service.fingerprint])).toMatchObject({ status: 200 });
   expect(await get()).toMatchObject({ result: 'merged' });
+  await tickReading();
+  f.routes[secondPage] = [fork, { ...f.pr, number: 10, base: { ...f.pr.base, ref: 'release' } }];
+  expect((await record()).value).toMatchObject({ result: 'merged' });
+  expect(compareCoverage(scope, baseline, await get(), time)).toBe('changed'); // The nondefault merge is still a fact.
   const count = (await stored()).length;
   const live = (await get())!;
   await setClock(live.lapses_at);

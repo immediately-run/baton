@@ -1,9 +1,9 @@
 // S-BTN-309: the course reads the forge; only bounded coverage goes back to Baton.
 import { createHash } from 'node:crypto';
-import { COVERAGE_MAX_MS, COVERAGE_MAX_REPOS, COVERAGE_TYPE, type CoverageScope, type CoverageValue } from '../shared/coverage';
+import { coverageCoordinate, COVERAGE_MAX_MS, COVERAGE_MAX_REPOS, COVERAGE_TYPE, type CoverageScope, type CoverageValue } from '../shared/coverage';
 import { matchPatterns, prRefs, ticketOwns, type PrFact } from './course-pr';
 import { forgeClient } from './forges';
-import { targetOf, type RegisteredTargets } from './forges/targets';
+import { targetOf, targetPr, type RegisteredTargets } from './forges/targets';
 import type { ForgeClient, ForgeOptions, OpenPrRef } from './forges/types';
 
 const repoName = (name: string) => name.toLowerCase().replace(/\.git$/, '');
@@ -55,13 +55,19 @@ function coverageMapping(ask: CoverageAsk) {
   if (!ask.ticket.id.includes(':') || repositories.length > COVERAGE_MAX_REPOS) throw new Error('unbounded coverage scope');
   const targets = repositories.map((path) => {
     const target = targetOf(ask, path);
-    const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === path);
-    return { path, target, entry };
+    const entry = path === home ? undefined : ask.forge_repositories?.find((r) => r.path.toLowerCase() === path);
+    const identity: Parameters<ForgeClient['verifyRepository']>[0] | undefined =
+      path === home && ask.forge_home.forge_repo_id ? { repo_id: ask.forge_home.forge_repo_id } : entry;
+    return { path, target, identity };
   });
-  const mapping_revision = digestOf([ask.ticket.id, home, ask.scope ? [...ask.scope].sort() : null,
+  const registration_revision = digestOf(targets.map(({ path, target, identity }) => {
+    const coordinates = path === home ? ask.forge_home : target;
+    return coverageCoordinate(path, coordinates?.forge ?? '', coordinates?.webBase ?? null, identity?.repo_id, identity?.owner_id);
+  }));
+  const mapping_revision = digestOf([ask.ticket.id, home, registration_revision, ask.scope ? [...ask.scope].sort() : null,
     [...new Set(matchPatterns(ask.branchPatterns))].sort(), [...new Set((ask.prRefs ?? []).map((r) => r.trim()))].sort(),
-    targets.map(({ path, target, entry }) => [path, target?.forge, target?.webBase, entry?.repo_id ?? target?.forge_repo_id, entry?.owner_id])]);
-  const scope: CoverageScope = { ticket: ask.ticket.id, repositories, mapping_revision };
+  ]);
+  const scope: CoverageScope = { ticket: ask.ticket.id, repositories, mapping_revision, registration_revision };
   return { home, targets, scope };
 }
 
@@ -70,20 +76,26 @@ export const mappedCoverageScope = (ask: CoverageAsk): CoverageScope => coverage
 /** Use the admitted reader's own forge configuration, never a viewer's PR list or digest. */
 export async function readMappedCoverage(ask: CoverageAsk, opts: ForgeOptions, observedAt: number, nonce: string) {
   const { home, targets, scope } = coverageMapping(ask);
-  const { repositories, mapping_revision } = scope;
+  const { repositories, mapping_revision, registration_revision } = scope;
   const explicit = (ask.prRefs ?? []).map((text) => {
-    const ref = prRefs([text], home)[0];
-    const target = targets.find((r) => r.path === ref?.repository?.toLowerCase())?.target;
-    if (!target || (!/^#?\d+$/.test(text.trim()) && new URL(text.trim()).origin !== new URL(target.webBase).origin)) return null;
-    return ref;
+    if (/^#?\d+$/.test(text.trim())) return prRefs([text], home)[0];
+    let url = text.trim().replace(/[?#].*$/, '');
+    // Keep old links to PR tabs, but only on the target forge's PR URL shape.
+    for (let i = 0; i < 8 && url.startsWith('http'); i++) {
+      const pr = targetPr(ask, url);
+      if (pr && repositories.includes(pr.repo.path.toLowerCase())) return { repository: pr.repo.path, number: String(pr.number) };
+      url = url.slice(0, url.lastIndexOf('/'));
+    }
+    return null;
   });
-  const reads = await Promise.all(targets.map(async ({ path, target, entry }) => {
+  const reads = await Promise.all(targets.map(async ({ path, target, identity }) => {
     if (!target || explicit.includes(null) || (ask.scope && !ask.scope.includes(path))) return null;
     try {
       const client = forgeClient(target, opts);
-      if (entry) await client.verifyRepository(entry);
-      const reading = await readMappedRepository(client, mappedPrs(ask, home, path),
-        explicit.flatMap((ref) => ref?.repository?.toLowerCase() === path ? [ref.number] : []));
+      if (identity) await client.verifyRepository(identity);
+      const refs = explicit.flatMap((ref) => ref?.repository?.toLowerCase() === path ? [ref.number] : []);
+      const owns = mappedPrs({ ...ask, prRefs: [] }, home, path);
+      const reading = await readMappedRepository(client, (pr) => refs.includes(String(pr.number)) || owns(pr), refs);
       const facts = reading.prs.map((pr) => {
         if (!pr.state || !pr.baseRefName || !sha(pr.headRefOid) || (pr.state === 'merged' && !sha(pr.mergeSha))) throw new Error('unread mapped PR');
         return { repository: path, number: pr.number, state: pr.state, base: pr.baseRefName, defaultBranch: reading.defaultBranch,
@@ -92,11 +104,11 @@ export async function readMappedCoverage(ask: CoverageAsk, opts: ForgeOptions, o
       return { path, defaultBranch: reading.defaultBranch, facts };
     } catch { return null; }
   }));
-  const covered = reads.flatMap((r) => r ? [r.path] : []);
+  const covered = reads.flatMap((r, i) => r ? [i] : []);
   const facts = reads.flatMap((r) => r?.facts ?? []);
-  const { complete, merged } = mappedMerges(facts, ask.repositories ?? [], home);
-  const result = covered.length !== repositories.length ? 'unknown' : facts.some((f) => f.state === 'open') ? 'open'
-    : complete && merged.length === facts.filter((f) => f.state === 'merged').length ? 'merged' : 'incomplete';
-  const value: CoverageValue = { mapping_revision, repositories, covered, result, digest: digestOf(reads), observed_at: observedAt };
+  const { complete } = mappedMerges(facts, ask.repositories ?? [], home);
+  const known_open = facts.some((f) => f.state === 'open');
+  const result = covered.length !== repositories.length ? 'unknown' : known_open ? 'open' : complete ? 'merged' : 'incomplete';
+  const value: CoverageValue = { mapping_revision, registration_revision, covered, known_open, result, digest: digestOf(reads), observed_at: observedAt };
   return { type: COVERAGE_TYPE, subject: { ticket: scope.ticket }, nonce, lapses_at: observedAt + COVERAGE_MAX_MS, value };
 }
