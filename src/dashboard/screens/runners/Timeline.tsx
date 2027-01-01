@@ -16,6 +16,10 @@ import { localOf, type WindowActivity, type WindowClaim } from './types';
 
 export const ENDS = ['running', 'released', 'silent', 'reaped', 'done', 'suspended'] as const;
 const GLYPH: Record<string, string> = { running: '●', released: '○', silent: '◆', reaped: '✕', done: '✓', suspended: '‖' };
+const HANDOFF = { glyph: '↪', word: 'Handed off' };
+const ATTENTION = { glyph: '!', word: 'Needs attention now' };
+const SUSPENDED = 'Suspended';
+const UNKNOWN_SUSPENSION = 'No final leg completion at the recorded station is available.';
 const endClass = (end: unknown): string => (typeof end === 'string' && (ENDS as readonly string[]).includes(end) ? end : 'other');
 const failed = (a: WindowActivity) => a.outcome === 'failed';
 
@@ -29,14 +33,27 @@ const GAP = 4;
 
 type Picked = { claim: WindowClaim; activity: WindowActivity | null };
 
-function barLabel(c: WindowClaim, end: string, width: number): string {
-  const glyph = GLYPH[end] ?? '·';
+function presentation(c: WindowClaim) {
+  const end = endClass(c.end);
+  const suspended = end === 'suspended';
+  const handoff = suspended && typeof c.handoff_station === 'string' && c.handoff_station !== '';
+  const word = handoff ? `${HANDOFF.word} at ${c.handoff_station}` : suspended ? SUSPENDED : textOf(c.end);
+  const glyph = handoff ? HANDOFF.glyph : GLYPH[end] ?? '·';
+  const now = suspended ? c.attention_now : null;
+  const reason = now?.kind === 'decision' ? 'owner decision' : now?.kind === 'person' ? 'person decision'
+    : now?.kind === 'hold' ? 'ticket on hold' : now?.kind === 'condition' ? 'open condition' : null;
+  const attention = reason ? `${ATTENTION.word}: ${reason}${now?.reason ? ` (${textOf(now.reason)})` : ''}` : null;
+  return { end, glyph, word, attention, label: attention ? `${word} · ${attention}` : word,
+    explanation: suspended && !handoff ? UNKNOWN_SUSPENSION : null };
+}
+
+function barLabel(c: WindowClaim, p: ReturnType<typeof presentation>, width: number): string {
+  const glyph = p.attention ? `${p.glyph}${ATTENTION.glyph}` : p.glyph;
   const ticket = `${glyph} ${localOf(textOf(c.ticket_id))}`;
-  const status = textOf(c.end);
-  const labels = [`${ticket} ${status}`, ticket];
-  if (c.leg != null) labels.unshift(`${ticket} ${textOf(c.leg)} · ${status}`, `${ticket} ${textOf(c.leg)}`);
+  const labels = [`${ticket} ${p.label}`, `${ticket} ${p.word}`, ticket];
+  if (c.leg != null) labels.unshift(`${ticket} ${textOf(c.leg)} · ${p.label}`);
   for (const label of labels) if (width >= label.length * 6.4 + 6) return label;
-  return width >= 10 ? glyph : '';
+  return width >= 16 ? glyph : width >= 10 ? (p.attention ? ATTENTION.glyph : p.glyph) : '';
 }
 
 const tickLabel = (at: number, step: number): string => {
@@ -45,7 +62,7 @@ const tickLabel = (at: number, step: number): string => {
 };
 
 export function claimName(c: WindowClaim): string {
-  return `claim on ${textOf(c.ticket_id)}${c.leg != null ? `, leg ${textOf(c.leg)}` : ''}: ${textOf(c.end)}, from ${utc(c.started_at)}${c.ended_at != null ? ` to ${utc(c.ended_at)}` : ', still running'}`;
+  return `claim on ${textOf(c.ticket_id)}${c.leg != null ? `, leg ${textOf(c.leg)}` : ''}: ${presentation(c).label}, from ${utc(c.started_at)}${c.ended_at != null ? ` to ${utc(c.ended_at)}` : ', still running'}`;
 }
 export function activityName(a: WindowActivity, c: WindowClaim): string {
   return `activity ${textOf(a.kind)}${a.label != null ? ` ${textOf(a.label)}` : ''} on ${textOf(c.ticket_id)}: ${a.outcome != null ? textOf(a.outcome) : 'open'}, from ${utc(a.started_at)}`;
@@ -53,6 +70,7 @@ export function activityName(a: WindowActivity, c: WindowClaim): string {
 
 function Panel({ repository, picked, notBuilt }: { repository: string; picked: Picked; notBuilt?: Record<string, string> }) {
   const { claim, activity } = picked;
+  const p = presentation(claim);
   const to = pathOrNull('repository/tickets/{ticket}', { repository, ticket: localOf(textOf(claim.ticket_id)) });
   const ticket = to ? <Link to={to}><Text mono value={claim.ticket_id} /></Link> : <Text mono value={claim.ticket_id} />;
   const rows: [string, ReactNode][] = activity
@@ -68,11 +86,13 @@ function Panel({ repository, picked, notBuilt }: { repository: string; picked: P
     : [
       ['ticket', ticket],
       ['leg', claim.leg != null ? <Text mono value={claim.leg} /> : <span className="mut">none started</span>],
-      ['end', <><Text value={claim.end} />{claim.end_reason != null ? <> (<Text mono value={claim.end_reason} />)</> : null}</>],
+      ['end', <><span aria-hidden="true">{p.glyph} </span>{p.word}{p.explanation ? <>. {p.explanation}</> : null}</>],
+      ['recorded end', <><Text mono value={claim.end} />{claim.end_reason != null ? <> (<Text mono value={claim.end_reason} />)</> : null}</>],
       ['started', <UtcTime at={claim.started_at} />],
       ['ended', claim.ended_at != null ? <UtcTime at={claim.ended_at} /> : <span className="mut">still running</span>],
       ['detail', claim.detail != null ? <Text value={claim.detail} /> : <span className="mut">none</span>],
     ];
+  if (!activity && p.attention) rows.splice(3, 0, ['current ticket', <><span aria-hidden="true">{ATTENTION.glyph} </span>{p.attention}</>]);
   rows.push(
     ['session', claim.session_url != null ? <ExtLink href={claim.session_url} kind="session" showHost /> : <span className="mut">no session link passed</span>],
     ['log', claim.log_dir != null ? <Text mono value={claim.log_dir} /> : <span className="mut">no log directory recorded</span>],
@@ -124,18 +144,20 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
               ))}
               <text className="tl-now" x={W - PAD} y={12} textAnchor="end">now</text>
               {layout.bars.map((b) => {
-                const end = endClass(b.claim.end);
+                const p = presentation(b.claim);
                 const top = lanes[b.lane].y + INSET;
                 const name = claimName(b.claim);
-                const label = barLabel(b.claim, end, b.width);
+                const label = barLabel(b.claim, p, b.width);
                 return (
                   <g key={b.claim.claim_id}>
-                    <g className={`tl-bar tl-end-${end}`} role="button" tabIndex={0} aria-label={name}
+                    <g className={`tl-bar tl-end-${p.end}`} role="button" tabIndex={0} aria-label={name}
                       aria-pressed={shown?.claim.claim_id === b.claim.claim_id && !shown.activity}
                       onClick={() => setPicked({ claim: b.claim, activity: null })} onKeyDown={onKey({ claim: b.claim, activity: null })}>
                       <title>{name}</title>
                       <rect x={PAD + b.x} y={top} width={b.width} height={BAR} rx={4} />
                       {label && <text x={PAD + b.x + b.width / 2} y={top + 14} textAnchor="middle">{label}</text>}
+                      {!label && p.end === 'suspended' && <text aria-hidden="true" x={PAD + b.x + b.width / 2} y={top + 14}
+                        textAnchor="middle" textLength={b.width} lengthAdjust="spacingAndGlyphs">{p.attention ? ATTENTION.glyph : p.glyph}</text>}
                     </g>
                     {b.segments.map((s) => {
                       const y = top + BAR + 3 + s.depth * (SEG + 3);
@@ -158,7 +180,9 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
             </svg>
           </div>
           <ul className="tl-legend" aria-label="Legend">
-            {ENDS.map((e) => <li key={e} className={`tl-key tl-end-${e}`}><span aria-hidden="true">{GLYPH[e]}</span> claim, {e}</li>)}
+            {ENDS.map((e) => <li key={e} className={`tl-key tl-end-${e}`}><span aria-hidden="true">{GLYPH[e]}</span> claim, {e === 'suspended' ? SUSPENDED : e}</li>)}
+            <li className="tl-key tl-end-suspended"><span aria-hidden="true">{HANDOFF.glyph}</span> {HANDOFF.word}</li>
+            <li className="tl-key"><span aria-hidden="true">{ATTENTION.glyph}</span> {ATTENTION.word}</li>
             <li className="tl-key tl-key-seg">▮ activity</li>
             <li className="tl-key tl-key-failed">✕ activity, failed</li>
           </ul>
@@ -178,9 +202,11 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
                 const to = r.activity ? r.activity.ended_at : r.claim.ended_at;
                 return to != null ? span(to - from) : <span className="mut">open</span>;
               } },
-              { head: 'End / outcome', cell: (r) => (r.activity
-                ? (r.activity.outcome != null ? <span className={failed(r.activity) ? 'tone-bad' : undefined}>{failed(r.activity) ? '✕ ' : ''}<Text value={r.activity.outcome} /></span> : <span className="mut">open</span>)
-                : <><span aria-hidden="true">{GLYPH[endClass(r.claim.end)] ?? '·'} </span><Text value={r.claim.end} /></>) },
+              { head: 'End / outcome', cell: (r) => {
+                if (r.activity) return r.activity.outcome != null ? <span className={failed(r.activity) ? 'tone-bad' : undefined}>{failed(r.activity) ? '✕ ' : ''}<Text value={r.activity.outcome} /></span> : <span className="mut">open</span>;
+                const p = presentation(r.claim);
+                return <><span aria-hidden="true">{p.glyph} </span>{p.word}{p.attention && <> · <span aria-hidden="true">{ATTENTION.glyph} </span>{p.attention}</>}</>;
+              } },
               { head: 'Detail', cell: (r) => <button type="button" className="btn btn-quiet" onClick={() => setPicked(r)}>Show</button> },
             ]}
           />

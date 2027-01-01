@@ -26,6 +26,11 @@ import { sha256HexSync } from './policy';
 
 export const PENDING_ANSWER_ID_MIGRATION = 222;
 
+/** The current unanswered person leg, with `t` the ticket and `s` its position. */
+export const QUEUED_PERSON_JOINS = `JOIN course_legs l ON l.repository_id = t.repository_id AND l.course_id = t.course_id AND l.leg = s.next_leg AND l.person = 1
+  LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id AND q.leg = s.next_leg`;
+export const QUEUED_PERSON_SQL = 'q.answered_at IS NULL';
+
 /** The one attestation type this reads (R-BTN-116, R-BTN-191); the rest arrive with B-146/B-120
  *  and are recorded unapplied. */
 export const DECISION_TYPE = DECISION_TYPE_NAME;
@@ -666,9 +671,8 @@ export class Questions {
               CASE WHEN q.leg = s.next_leg THEN q.source END AS source,
               CASE WHEN q.leg = s.next_leg THEN q.run_id END AS run_id
        FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
-       JOIN course_legs l ON l.repository_id = t.repository_id AND l.course_id = t.course_id AND l.leg = s.next_leg AND l.person = 1
-       LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
-       WHERE s.next_leg IS NOT NULL AND (q.ticket_id IS NULL OR q.answered_at IS NULL OR q.leg != s.next_leg)
+       ${QUEUED_PERSON_JOINS}
+       WHERE s.next_leg IS NOT NULL AND ${QUEUED_PERSON_SQL}
        ${repository === undefined ? '' : 'AND t.repository_id = ?'}
        ORDER BY t.repository_id, s.ticket_id`, ...(repository === undefined ? [] : [repository]));
     const endRuns = waiting.filter((w) => w.source === 'needs-person' && w.run_id != null).map((w) => w.run_id);

@@ -31,6 +31,7 @@ const resolveAction = ACTIONS.find((a) => a.id === 'ticket.resolve')!;
 const answerAction = ACTIONS.find((a) => a.id === 'ticket.answer-decision')!;
 
 const SEVERITY_ORDER = `CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END`;
+export const OPEN_CONDITION_SQL = "outcome = 'open'";
 const severityRank = (s: unknown): number => (s === 'critical' ? 0 : s === 'high' ? 1 : 2);
 
 interface ConditionRow {
@@ -214,7 +215,7 @@ export const CONDITION_READS: ReadRoute[] = [
       const waits = cx.core.waits.view();
       const diagnose = cx.core.conditions.diagnosis();
       const conditions = withWaiting(waits, cx.sql<ConditionRow>(
-        `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)
+        `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND ${OPEN_CONDITION_SQL} ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)
         .map((r) => ({ ...conditionOf(cx, r, call.showInteractionLinks, call.principal, diagnose), unblocks: waiting.get(r.ticket_id ?? '') ?? [] })));
       return {
         repository,

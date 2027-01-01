@@ -14,7 +14,7 @@
 //      segment that is no runner id; a key granted elsewhere is refused before either.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { sessionCall, setClock, seedClaim } from '../helpers';
+import { keyCall, placed, sessionCall, setClock, seedClaim, seedClaimLeg, seedPosition, seedTicketOverride, withCore } from '../helpers';
 import { claimAndStart, fleet, grantedRunner, heartbeat, signed, type Fleet, type Granted, type Json } from '../lib/runnerFleet';
 
 // Drive time explicitly; do not let a real workerd alarm race a simulated clock jump.
@@ -31,6 +31,15 @@ async function show(path: string) {
   return { status: res.status, json: (await res.json()) as Json };
 }
 
+const endedClaim = (ticket_id: string, claimed_at: number, runner_id = a.id, end_reason = 'suspended:pr-open') => seedClaim({
+  ticket_id, runner_id, claimed_at, ended_at: claimed_at + 100, status: 'completed', station: 'pr-open',
+  end_reason, request_id: `timeline:${ticket_id}:${claimed_at}`, nonce: 'abc123', snapshot_sha: '', ended_at_sha: '', confirmed_at: claimed_at + 200,
+});
+
+const finishedRun = (claim: number, from = 'filed') => withCore((core) => core.sql(`INSERT INTO claim_legs
+  (claim_id, seq, leg, from_station, to_station, started_at, finished_at, started_observation)
+  SELECT id, 1, 'implement', ?, 'pr-open', claimed_at, claimed_at + 1, 0 FROM claims WHERE id = ?`, from, claim));
+
 beforeEach(async () => {
   f = await fleet(T0);
   a = await grantedRunner('runner-a', 'host-a', [{ repository: 'docs', owner: f.docsOwner }], { profile: PROFILE });
@@ -38,6 +47,81 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-287 one runner with its window (B-196)', () => {
+  it('distinguishes final completions, a self-loop, an abandoned final run and missing evidence', async () => {
+    const first = await claimAndStart(a, 'docs:T-1', 'implement');
+    const end = await signed(a.key, `/v1/runner/claims/${first.claim_id}/end`, {
+      end_reason: 'suspended:pr-open', reached: 'pr-open', ended_at_sha: 'a'.repeat(40), detail: 'runner report', next: 'review',
+    }, a.secret);
+    expect([end.status, end.json.message]).toEqual([200, undefined]);
+    const loop = await endedClaim('docs:T-2', T0 - 900);
+    await finishedRun(loop, 'pr-open');
+    const abandoned = await endedClaim('docs:T-3', T0 - 800);
+    await finishedRun(abandoned);
+    await seedClaimLeg({ claim_id: abandoned, seq: 2, leg: 'review', from_station: 'pr-open', started_at: T0 - 750, started_observation: 0 });
+    expect((await show(String(a.id))).json.window.claims.find((c: Json) => c.claim_id === abandoned))
+      .toMatchObject({ end: 'suspended', handoff_station: null, leg: 'review' });
+    await withCore((core) => core.sql('UPDATE claim_legs SET abandoned_at = ? WHERE claim_id = ? AND seq = 2', T0 - 700, abandoned));
+    const missing = await endedClaim('docs:T-4', T0 - 700);
+
+    const { status, json } = await show(String(a.id));
+    expect(status).toBe(200);
+    const byId = new Map<number, Json>(json.window.claims.map((c: Json) => [c.claim_id, c]));
+    expect(byId.get(first.claim_id)).toMatchObject({ end: 'suspended', end_reason: 'suspended:pr-open', handoff_station: 'pr-open', started_at: T0, ended_at: T0, detail: 'runner report' });
+    expect(byId.get(loop)).toMatchObject({ end: 'suspended', handoff_station: 'pr-open', attention_now: null });
+    expect(byId.get(abandoned)).toMatchObject({ end: 'suspended', handoff_station: null, leg: 'review' });
+    expect(byId.get(missing)).toMatchObject({ end: 'suspended', handoff_station: null, runs: [] });
+  });
+
+  it('projects only current, arena-local attention in one bounded read', async () => {
+    const path: [string, string][] = [['implement', 'pr-open']];
+    const decision = { id: 'check-review', asks: 'owner', options: [{ id: 'continue' }] };
+    for (const id of ['T-1', 'T-2', 'T-3']) await seedPosition(`docs:${id}`, placed('pr-open', path, [['review', 'waiting', 'ci']]));
+    f.git.place('T-2', placed('pr-open', path, [['review', 'waiting', 'ci']], { decisions: [decision] }));
+    expect((await f.git.post()).status).toBe(200);
+    const routine = await endedClaim('docs:T-1', T0 - 900);
+    const needsPerson = await endedClaim('docs:T-2', T0 - 800);
+    const superseded = await endedClaim('docs:T-3', T0 - 700);
+    for (const id of [routine, needsPerson, superseded]) await finishedRun(id);
+    // Foreign records must not leak, even if a condition row names a ticket in this arena.
+    await withCore((core) => core.sql(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, severity, restarts_json, raised_at, outcome)
+      VALUES ('ops', 'docs:T-1', 'foreign', 'suspend', 'high', '[]', ?, 'open')`, T0));
+
+    const read = async () => {
+      const { status, json } = await show(`${a.id}?until=${new Date(T0).toISOString()}`);
+      expect(status).toBe(200);
+      return new Map<number, Json>(json.window.claims.map((c: Json) => [c.claim_id, c]));
+    };
+    const before = await read();
+    expect(before.get(routine)).toMatchObject({ handoff_station: 'pr-open', attention_now: null });
+    expect(before.get(needsPerson)).toMatchObject({ handoff_station: 'pr-open', attention_now: { kind: 'decision' } });
+    await seedTicketOverride({ ticket_id: 'docs:T-3', hold: 1, hold_reason: 'parked', set_at: T0, set_by: 'owner' });
+    expect((await read()).get(superseded)).toMatchObject({ attention_now: { kind: 'hold', reason: 'parked' } });
+
+    await setClock(T0 + H);
+    const successor = await grantedRunner('runner-next', 'host-next', [{ repository: 'docs', owner: f.docsOwner }]);
+    await endedClaim('docs:T-3', T0 + H, successor.id);
+    expect(await keyCall(f.docsOwner, '/v1/owner/docs/tickets/T-2/resolve', { decision: decision.id, answer: 'continue' })).toMatchObject({ status: 200 });
+    const after = await read();
+    expect(after.size).toBe(3);
+    expect(after.get(needsPerson)).toMatchObject({ handoff_station: 'pr-open', attention_now: null });
+    expect(after.get(superseded)).toMatchObject({ handoff_station: 'pr-open', attention_now: null });
+
+    const statements = async () => {
+      let n = 0;
+      let restore = () => {};
+      await withCore(({ store }) => {
+        const exec = store.exec;
+        store.exec = ((sql: string, ...args: unknown[]) => { ++n; return exec.call(store, sql, ...args); }) as typeof exec;
+        restore = () => { store.exec = exec; };
+      });
+      try { await read(); return n; } finally { restore(); }
+    };
+    const small = await statements();
+    for (let i = 1; i <= 20; i++) await endedClaim('docs:T-3', T0 - 9000 - i);
+    expect((await read()).size).toBe(23);
+    expect(await statements()).toBe(small);
+  });
+
   it('the row with its profile, the earlier attempts and the window’s claims with nested activities', async () => {
     // A first claim on T-1 that runs the leg and is released; an older one on T-3, long ended.
     const first = await claimAndStart(a, 'docs:T-1', 'implement');

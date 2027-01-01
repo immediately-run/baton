@@ -91,6 +91,8 @@ export interface WindowClaim {
   ended_at: number | null;
   end: ClaimEnd | string;
   end_reason: string | null;
+  handoff_station?: string | null;
+  attention_now?: { kind: 'decision' | 'person' | 'hold' | 'condition'; reason: string | null } | null;
   detail: string | null;
   session_url: string | null;
   log_dir: string | null;
