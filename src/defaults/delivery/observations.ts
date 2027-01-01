@@ -1,6 +1,6 @@
 import { canonicalJson } from '../../core/policy';
 import { GIT_POINTER, HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, POINTER_DIGEST, POINTER_MAX_LENGTH, S3_POINTER } from '../../shared/contractPointerShapes.mjs';
-import { validate, VALUE_MAX_BYTES } from '../../shared/schema.mjs';
+import { validate } from '../../shared/schema.mjs';
 import { observationKinds, type DeliveryPlan, type EvidencePolicy, type EvidenceRead, type ExposureObservation,
   type Observation, type ObservationKind, type Rollout } from './contract';
 import { changeKey, deliveryDigest, pinDeliveryPlan, revisionKey, unique, type PinnedDeliveryPlan } from './plan';
@@ -22,8 +22,26 @@ export type ObservationReads = Partial<Record<ObservationKind, readonly Evidence
 
 const sameRollout = (a: Rollout, b: Rollout): boolean => canonicalJson(a) === canonicalJson(b);
 const invalid = (reason: string): never => { throw new Error(`delivery evidence: ${reason}`); };
+// Bodies are out-of-line; a compact release can list 32 revisions with 160-character repository names.
+const RELEASE_MAX_BYTES = 8 * 1024;
+const OBSERVATION_MAX_BYTES = 4 * 1024;
 function parseJson(text: string): unknown {
-  try { return JSON.parse(text); } catch { return invalid('invalid JSON'); }
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return invalid('invalid JSON'); }
+  // Syntax is already checked. Scan quoted strings whole so braces and colons inside them
+  // aren't structure. Compare decoded keys within each object, including objects in arrays.
+  const objects: Set<string>[] = [];
+  for (const [token, quoted, colon] of text.matchAll(/("(?:[^"\\]|\\[\s\S])*")(\s*:)?|[{}]/g)) {
+    if (token === '{') objects.push(new Set());
+    else if (token === '}') objects.pop();
+    else if (colon) {
+      const keys = objects[objects.length - 1];
+      const key: string = JSON.parse(quoted);
+      if (keys.has(key)) invalid('duplicate JSON member');
+      keys.add(key);
+    }
+  }
+  return value;
 }
 function decodeBody(body: Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body); } catch { return invalid('invalid UTF-8'); }
@@ -36,7 +54,7 @@ function readObservation(read: EvidenceRead, kind: ObservationKind, plan: Delive
       || plan.inputs[kind].maxAgeMs > admitted.maxAgeMs) invalid('source or writer not admitted');
   if (uri.length > POINTER_MAX_LENGTH || !POINTER_DIGEST.test(digest) ||
       !(GIT_POINTER.test(uri) || S3_POINTER.test(uri) || (uri.length <= HTTPS_POINTER_MAX_LENGTH && HTTPS_POINTER.test(uri)))) invalid('invalid pointer');
-  if (body.byteLength > VALUE_MAX_BYTES) invalid('observation body exceeds limit');
+  if (body.byteLength > (kind === 'release' ? RELEASE_MAX_BYTES : OBSERVATION_MAX_BYTES)) invalid('observation body exceeds limit');
   const text = decodeBody(body);
   if (deliveryDigest(text) !== digest) invalid('integrity mismatch');
   const raw = parseJson(text);
@@ -108,8 +126,15 @@ function checkConflicts(records: AcceptedObservation[]): void {
   }
   for (const { observation: item } of records) {
     if (item.kind !== 'functional' && item.kind !== 'health') continue;
-    if (!exposure.get(item.cohort)?.some((sample) => sample.servedRequests > 0 && sample.window.from <= item.window.from
-        && sample.window.to >= item.window.to)) invalid('sample lacks matching exposure coverage');
+    // Exposure streams are already sorted and checked for overlaps and terminal state.
+    let coveredUntil = item.window.from;
+    for (const sample of exposure.get(item.cohort) ?? []) {
+      if (sample.window.to <= coveredUntil) continue;
+      if (sample.window.from > coveredUntil || sample.servedRequests === 0) break;
+      coveredUntil = sample.window.to;
+      if (coveredUntil >= item.window.to) break;
+    }
+    if (coveredUntil < item.window.to) invalid('sample lacks matching exposure coverage');
   }
 }
 

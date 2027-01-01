@@ -61,6 +61,48 @@ describe('S-BTN-497 production delivery evidence', () => {
     expect(() => validateDeliveryObservations({ ...reads, health: [...reads.health, evidenceRead({ ...o.health, id: 'health-2' })] }, context)).toThrow('overlapping');
   });
 
+  it('refuses duplicate JSON members in integrity-checked bytes, including escaped nested keys', () => {
+    const { observations: { release }, context } = deliveryFixture();
+    const text = JSON.stringify(release);
+    for (const ambiguous of [
+      text.replace('"revisions":', '"revisions":[],"revisions":'),
+      text.replace('"repository":', String.raw`"reposit\u006fry":"other/repo","repository":`),
+    ]) {
+      expect(JSON.parse(ambiguous)).toEqual(release);
+      expect(() => validateDeliveryObservations({ release: [evidenceRead(release, ambiguous)] }, context)).toThrow('duplicate JSON member');
+    }
+  });
+
+  it('reads one complete release manifest at the plan and schema membership limits', () => {
+    const { plan, policy, observations: o, context } = deliveryFixture();
+    const repository = `${'a'.repeat(80)}/${'b'.repeat(79)}`;
+    const revisions = Array.from({ length: 32 }, (_, i) => ({ repository, revision: i.toString(16).padStart(40, '0') }));
+    const requiredChanges = revisions.slice(16).map((_, i) => ({ repository, id: `change-${i}` }));
+    const pin = pinDeliveryPlan({ ...plan, requiredChanges, requiredRevisions: revisions.slice(0, 16) }, policy);
+    const forge = requiredChanges.map(({ id }, i) => evidenceRead({ ...o.forge, planDigest: pin.digest,
+      id: `forge-${i}`, requirement: id, change: revisions[16 + i] }));
+    const release = { ...o.release, planDigest: pin.digest, revisions, id: 'i'.repeat(80),
+      artifact: { ...o.release.artifact, name: 'a'.repeat(80) } };
+    const manifest = evidenceRead(release);
+    expect(manifest.body.byteLength).toBeGreaterThan(4096);
+    const accepted = validateDeliveryObservations({ forge, release: [manifest] }, { ...context, pin });
+    expect(accepted).toHaveLength(17);
+    expect(accepted.at(-1)?.observation).toEqual(release);
+    expect(() => validateDeliveryObservations({ release: [evidenceRead(release, JSON.stringify(release).padEnd(8193))] }, { ...context, pin }))
+      .toThrow('exceeds limit');
+  });
+
+  it('accepts continuous served exposure across adjacent intervals but not across gaps or zero traffic', () => {
+    const { observations: o, context, reads } = deliveryFixture();
+    const first = evidenceRead({ ...o.exposure, window: { from: 1120, to: 1230 } });
+    const second = { ...o.exposure, id: 'exposure-2', window: { from: 1230, to: 1340 } };
+    expect(validateDeliveryObservations({ ...reads, exposure: [evidenceRead(second), first] }, context)).toHaveLength(6);
+    for (const sample of [
+      { ...second, window: { ...second.window, from: 1231 } }, { ...second, servedRequests: 0 },
+      { ...second, cohort: 'south' },
+    ]) expect(() => validateDeliveryObservations({ ...reads, exposure: [first, evidenceRead(sample)] }, context)).toThrow('coverage');
+  });
+
   it('represents partial and superseded exposure without borrowing a replacement rollout or another cohort', () => {
     const { observations: o, context, reads, rollout } = deliveryFixture();
     const replacement = { ...rollout, generation: 2, artifact: { ...rollout.artifact, digest: `sha256:${'b'.repeat(64)}` } };
@@ -89,5 +131,12 @@ describe('S-BTN-497 production delivery evidence', () => {
     expect(Object.isFrozen(pin)).toBe(true);
     const next = pinDeliveryPlan({ ...plan, attempt: 'attempt-2', startedAt: 1300 }, policy);
     expect(() => validateDeliveryObservations(reads, { ...context, pin: next })).toThrow('another attempt');
+  });
+
+  it('refuses sparse plan sets rather than pinning an attempt it cannot reopen', () => {
+    const { plan, policy, context } = deliveryFixture();
+    expect(() => pinDeliveryPlan({ ...plan, requiredRevisions: new Array(1) }, policy)).toThrow('/requiredRevisions/0: sparse array');
+    const pin = pinDeliveryPlan({ ...plan, requiredRevisions: [] }, policy);
+    expect(validateDeliveryObservations({}, { ...context, pin })).toEqual([]);
   });
 });

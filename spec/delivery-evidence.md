@@ -33,8 +33,9 @@ choosing a policy version or admitting a threshold is the trusted host's job, no
 
 Persist canonical bytes and their SHA-256 digest before acting. Canonicalization sorts object
 keys and the audience, revision, change, health-check and choice sets; duplicate set members are
-refused. A retry or takeover compares against the original retained digest. A material edit is
-not a retry: the deployment must authorize a new attempt with a distinct ID before it is pinned.
+refused, and plan arrays must be dense. A retry or takeover compares against the original retained
+digest. A material edit is not a retry: the deployment must authorize a new attempt with a distinct
+ID before it is pinned.
 The new pin needs fresh observations; an old observation cannot be relabeled using ticket text.
 
 ## Observation envelopes
@@ -44,8 +45,12 @@ the writer independently of the payload, and returns a bounded pointer and exact
 Plan source IDs are aliases, not URLs or credentials. No ticket may supply an alternate reader,
 writer or endpoint. The validator checks R-BTN-82 pointer shapes and requires a SHA-256 digest
 over the exact body in every case. The adapter enforces actual repository, host or bucket reach
-before fetching, including redirects. Bodies are limited to 4 KB and a validation batch to 64
-observations per kind. Raw logs, credentials and customer records stay in their source systems
+before fetching, including redirects. Release bodies are limited to 8,192 bytes so a single
+compact manifest can name all 32 revisions (up to 16 resolved changes and 16 pinned revisions).
+Other bodies are limited to 4,096 bytes and a validation batch to 64 observations per kind.
+JSON with duplicate member names is refused at any depth, including escape-equivalent names.
+These are bounds for out-of-line evidence, not changes to the inline output envelope.
+Raw logs, credentials and customer records stay in their source systems
 (R-BTN-33). The validator performs no network access and creates no attestation or permission.
 
 Each kind has a `delivery:<kind>@1` schema with version, kind, observation ID, plan digest and
@@ -66,8 +71,9 @@ observations, including terminal state; an empty response is not evidence that n
 
 Duplicate observations deduplicate only when kind, ID, writer and pointer agree; conflicting
 reuse of an ID is refused. Within a cohort, intervals of an exposure stream or of one check's
-stream cannot overlap. Functional and health samples must be contained in a nonzero served
-exposure interval for the exact subject. Missing cohorts and partial exposure are representable;
+stream cannot overlap. Functional and health samples must be continuously covered by one or
+more adjacent exposure intervals with positive served counts for the exact subject. A gap or a
+zero-served interval breaks coverage. Missing cohorts and partial exposure are representable;
 neither a partial batch nor a well-formed failing sample is delivery success. A replacement's
 traffic can never extend the old generation's window. Evaluation of sufficiency, remediation,
 and routing at the deadline are course steps, not schema validation.

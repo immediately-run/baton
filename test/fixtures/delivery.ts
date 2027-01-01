@@ -1,8 +1,7 @@
 import { observationKinds, type DeliveryPlan, type EvidencePolicy, type EvidenceRead, type Observation, type ObservationKind } from '../../src/defaults/delivery/contract';
 import { deliveryDigest, pinDeliveryPlan } from '../../src/defaults/delivery/plan';
 
-export function evidenceRead(observation: Observation): EvidenceRead {
-  const text = JSON.stringify(observation);
+export function evidenceRead(observation: Observation, text = JSON.stringify(observation)): EvidenceRead {
   return {
     source: `${observation.kind}-source`, writer: `${observation.kind}-writer`,
     pointer: { uri: `https://evidence.example.test/${observation.kind}/${observation.id}`, digest: deliveryDigest(text) },

@@ -23,6 +23,13 @@ export function pinDeliveryPlan(raw: unknown, policy: EvidencePolicy, retainedDi
   const faults = validate(raw, 'delivery:plan@1', deliverySchema);
   if (faults.length) throw new Error(`invalid delivery plan at ${faults[0].path || '/'}`);
   const plan = raw as DeliveryPlan;
+  // The shared schema walker visits present array entries only; a pin must have JSON arrays.
+  for (const [path, items] of Object.entries({ audience: plan.audience, requiredChanges: plan.requiredChanges,
+    requiredRevisions: plan.requiredRevisions, health: plan.health, 'exception/choices': plan.exception.choices })) {
+    for (let i = 0; i < items.length; i++) {
+      if (!Object.hasOwn(items, i)) throw new Error(`invalid delivery plan at /${path}/${i}: sparse array`);
+    }
+  }
   if (plan.deadline - plan.startedAt < plan.windowMs) throw new Error('delivery window does not fit before deadline');
   if (!unique(plan.audience) || !unique(plan.requiredChanges.map(changeKey)) || !unique(plan.requiredRevisions.map(revisionKey)) || !unique(plan.health.map((check) => check.id))
       || !unique(plan.exception.choices)) throw new Error('delivery plan has duplicate set members');
