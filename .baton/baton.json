@@ -27,7 +27,7 @@
           "reviewed": { "high_watermark": 38, "low_watermark": 35 }
         },
         "legs": {
-          "run-tests": { "max_concurrency": 1, "pressure_returns": ["pr-open", "reviewed"] },
+          "run-tests": { "max_concurrency": 2, "max_per_host": 1, "pressure_returns": ["pr-open", "reviewed"] },
           "fix": { "pressure_returns": ["reviewed"] },
           "merge": { "pressure_returns": ["reviewed"] }
         }
