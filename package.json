@@ -6,6 +6,7 @@
     "content": [
       "tickets",
       "docs",
+      "docs/roadmap",
       "spec"
     ]
   },

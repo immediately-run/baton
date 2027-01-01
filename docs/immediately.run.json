@@ -1,4 +1,7 @@
 {
   "opensWith": { "task": "open-wiki", "version": "1.0" },
-  "kind": "wiki"
+  "kind": "wiki",
+  "components": {
+    "BatonRoadmap": "./roadmap/BatonRoadmap.tsx"
+  }
 }
