@@ -51,9 +51,8 @@ git config -f "$HOME/runner.gitconfig" user.name codex-cloud-runner
 git config -f "$HOME/runner.gitconfig" user.email codex-cloud-runner@localhost
 cat > "$HOME/start-baton.sh" <<'EOF'
 cd "$HOME/baton-runner"
-exec env -u GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL="$HOME/runner.gitconfig" \
-  NODE_USE_ENV_PROXY=1 NODE_OPTIONS="${NODE_OPTIONS:-} --disable-warning=UNDICI-EHPA" \
-  BATON_HOSTNAME=codex-cloud-runner BATON_RUN_TESTS_TIMEOUT_S=3600 \
+exec env GIT_CONFIG_GLOBAL="$HOME/runner.gitconfig" NODE_USE_ENV_PROXY=1 \
+  BATON_HOSTNAME=codex-cloud-runner \
   CLAUDE_CODE_SESSION_ID="codex-$(date +%s)" \
   bash scripts/cloud-runner.sh --home "$PWD" --exit-when-idle-s 60 \
   --until "$(date -u -d '+4 minutes' +%Y-%m-%dT%H:%M:%SZ)" "$@"
@@ -73,10 +72,13 @@ bash "$HOME/start-baton.sh" --check
   leg already running finishes. It takes the first `run-tests` ticket in line; you cannot choose one.
 - **`CLAUDE_CODE_SESSION_ID`** is the name the script requires for the session, in Codex too. Baton
   shows its value as the runner's session.
-- **The clean git and Node settings** keep the container's own settings out of the tests. In a
-  Claude cloud container those settings failed 98 tests on code that was fine. B-737 moves them
-  into the script.
-- **`BATON_RUN_TESTS_TIMEOUT_S=3600`** gives the suite 60 minutes instead of 30.
+- **The launcher cleans up Git and Node before preflight and launch.** It drops injected Git URL
+  rewrites and writes a global Git config with only the supplied name and email. It retains
+  `NODE_OPTIONS` and suppresses Node's experimental proxy warning without disabling the proxy.
+- **The test gate gets 60 minutes by default.** The launcher keeps an existing
+  `BATON_RUN_TESTS_TIMEOUT_S`; the gate honors it only within the raise-only limits in
+  [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8). `--check` reports these settings
+  and leaves no launcher files behind.
 
 ## After the run
 
