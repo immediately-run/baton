@@ -1,0 +1,13 @@
+---
+title: "B-748: runner timeline handoffs, round 1"
+description: "Review findings and fixes for the runner timeline's historical handoffs and current attention."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1156#pullrequestreview-6583324065) of
+`4b5641b6a9ce35280762723d41e2f9b07bcef2a1`. **Verdict: changes requested.**
+
+- [SQL dialect gate](https://github.com/immediately-run/baton/pull/1156#discussion_r5116542484): use a literal batched query so the inventory can inspect the joins and predicates without following imports.
+- [Informational notices](https://github.com/immediately-run/baton/pull/1156#discussion_r5116542490): skip notices with no action path; test both an older unsupported notice and an actionable person-need notification.
+- [Fixture boundary](https://github.com/immediately-run/baton/pull/1156#discussion_r5116542491): seed the run and condition records through named fixtures.
+- [Later hold](https://github.com/immediately-run/baton/pull/1156#discussion_r5116542496): place a new hold after the cross-runner successor; check that it flags only the latest suspension, not the historical handoff.
+- [Short bars](https://github.com/immediately-run/baton/pull/1156#discussion_r5116542498): keep the historical glyph and show a separate attention marker, including when completion evidence is missing.

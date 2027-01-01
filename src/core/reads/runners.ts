@@ -22,9 +22,7 @@ import { CLAIM_LEASE_END_SQL } from '../claims';
 import { transcriptUrl, type SessionLinkView } from '../links';
 import { graphOf, type Graph } from '../graph';
 import { keysNotice } from '../views';
-import { isAdministrator, OPEN_CONDITION_SQL } from './conditions';
-import { OPEN_POSTED_DECISION_SQL } from '../blocks';
-import { QUEUED_PERSON_JOINS, QUEUED_PERSON_SQL } from '../questions';
+import { isAdministrator } from './conditions';
 import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
@@ -283,12 +281,21 @@ function runnerId(call: ReadCall): number {
  *  or by window; even a successor that did not start a leg supersedes this suspension. */
 function currentAttention(sql: ReadCtx['sql'], repository: string, suspended: number[]): Map<number, ClaimAttention> {
   if (!suspended.length) return new Map();
+  // Match openDecisions and queuedQuestions. Keep the joins and predicates visible to the SQL inventory.
+  // Like the Inbox, distinguish notices from conditions with a wait, interaction or resolution path.
   const rows = sql<{ id: number; decision: number; person: number; hold: number | null; hold_reason: string | null; condition: string | null }>(
     `SELECT c.id, o.hold, o.hold_reason,
-       EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = t.id AND ${OPEN_POSTED_DECISION_SQL}) AS decision,
-       EXISTS (SELECT 1 FROM ticket_stations s ${QUEUED_PERSON_JOINS}
-         WHERE s.ticket_id = t.id AND ${QUEUED_PERSON_SQL}) AS person,
-       (SELECT type FROM conditions WHERE ticket_id = t.id AND repository_id = t.repository_id AND ${OPEN_CONDITION_SQL}
+       EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = t.id AND d.source = 'sync') AS decision,
+       EXISTS (SELECT 1 FROM ticket_stations s
+         JOIN course_legs l ON l.repository_id = t.repository_id AND l.course_id = t.course_id AND l.leg = s.next_leg AND l.person = 1
+         LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id AND q.leg = s.next_leg
+         WHERE s.ticket_id = t.id AND q.answered_at IS NULL) AS person,
+       (SELECT type FROM conditions
+         WHERE ticket_id = t.id AND repository_id = t.repository_id AND outcome = 'open'
+           AND (disposition = 'suspend' OR type = 'interact' OR type LIKE 'interact.%'
+             OR type IN ('baton.person-need', 'baton.dependency-unconsented', 'baton.unconfirmed', 'baton.missing-next')
+             OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(restarts_json) THEN restarts_json ELSE '{}' END) r
+               WHERE r.key IS NOT NULL))
          ORDER BY raised_at DESC, id DESC LIMIT 1) AS condition
      FROM json_each(?) j JOIN claims c ON c.id = j.value
      JOIN tickets t ON t.id = c.ticket_id AND t.repository_id = ?

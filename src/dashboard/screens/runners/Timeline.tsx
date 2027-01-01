@@ -53,7 +53,7 @@ function barLabel(c: WindowClaim, p: ReturnType<typeof presentation>, width: num
   const labels = [`${ticket} ${p.label}`, `${ticket} ${p.word}`, ticket];
   if (c.leg != null) labels.unshift(`${ticket} ${textOf(c.leg)} · ${p.label}`);
   for (const label of labels) if (width >= label.length * 6.4 + 6) return label;
-  return width >= 16 ? glyph : width >= 10 ? (p.attention ? ATTENTION.glyph : p.glyph) : '';
+  return width >= (p.attention ? 16 : 10) ? glyph : '';
 }
 
 const tickLabel = (at: number, step: number): string => {
@@ -146,6 +146,7 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
               {layout.bars.map((b) => {
                 const p = presentation(b.claim);
                 const top = lanes[b.lane].y + INSET;
+                const center = PAD + b.x + b.width / 2;
                 const name = claimName(b.claim);
                 const label = barLabel(b.claim, p, b.width);
                 return (
@@ -155,9 +156,11 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
                       onClick={() => setPicked({ claim: b.claim, activity: null })} onKeyDown={onKey({ claim: b.claim, activity: null })}>
                       <title>{name}</title>
                       <rect x={PAD + b.x} y={top} width={b.width} height={BAR} rx={4} />
-                      {label && <text x={PAD + b.x + b.width / 2} y={top + 14} textAnchor="middle">{label}</text>}
-                      {!label && p.end === 'suspended' && <text aria-hidden="true" x={PAD + b.x + b.width / 2} y={top + 14}
-                        textAnchor="middle" textLength={b.width} lengthAdjust="spacingAndGlyphs">{p.attention ? ATTENTION.glyph : p.glyph}</text>}
+                      {label && <text x={center} y={top + 14} textAnchor="middle">{label}</text>}
+                      {!label && p.end === 'suspended' && <text aria-hidden="true" x={center} y={top + (p.attention ? 9 : 14)}
+                        textAnchor="middle" textLength={Math.min(b.width, 7)} lengthAdjust="spacingAndGlyphs">{p.glyph}</text>}
+                      {!label && p.attention && <text aria-hidden="true" x={center} y={top + 18}
+                        textAnchor="middle" textLength={Math.min(b.width, 7)} lengthAdjust="spacingAndGlyphs">{ATTENTION.glyph}</text>}
                     </g>
                     {b.segments.map((s) => {
                       const y = top + BAR + 3 + s.depth * (SEG + 3);

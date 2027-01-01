@@ -495,7 +495,7 @@ export function seedActivity(fields: ActivitySeed): Promise<void> {
 
 type ClaimLegSeed = {
   claim_id: number; seq: number; run_id?: string; leg: string; from_station: string; started_at: number;
-  started_observation: number; finished_at?: number | null; session_url?: string | null; bars?: string; to_station?: string;
+  started_observation: number; finished_at?: number | null; abandoned_at?: number; session_url?: string | null; bars?: string; to_station?: string;
   evidence?: string; leg_log_dir?: string;
 };
 export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
@@ -577,8 +577,8 @@ export function seedClaim(runnerOrFields: number | ClaimSeed, ticket?: string, a
 }
 
 type ConditionSeed = {
-  repository_id: string; ticket_id: string; claim_id: number; run_id: string; leg: string; type: string;
-  disposition: string; severity: string; restarts_json: string; raised_at: number; outcome: string;
+  repository_id: string; ticket_id: string; claim_id?: number; run_id?: string; leg?: string; type: string;
+  disposition: string; severity?: string; restarts_json?: string; raised_at: number; outcome: string;
 };
 export function seedCondition(fields: ConditionSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'conditions', fields));

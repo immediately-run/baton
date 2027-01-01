@@ -107,9 +107,6 @@ export interface OpenDecision {
   options: (ReturnType<typeof decisionOptionActions>[number] & { answerable: boolean })[];
 }
 
-/** The posted decisions listed under Needs you (alias `d`). */
-export const OPEN_POSTED_DECISION_SQL = "d.source = 'sync'";
-
 /** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton.stalled`. */
 export const STALLED_AFTER_MS = 72 * 3_600_000;
 /** The waits Baton stores itself, which raise no `baton.stalled`: each is under Needs you
@@ -491,7 +488,7 @@ export class Blocks {
       `SELECT d.ticket_id, t.title, d.decision_id, NULLIF(d.leg, '') AS leg, d.asks, d.question, d.url, d.options_json,
               (SELECT MIN(b.since) FROM ticket_blocks b WHERE b.ticket_id = d.ticket_id AND b.kind = 'decision' AND b.ref = d.decision_id) AS since
        FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id
-       WHERE t.repository_id = ? AND ${OPEN_POSTED_DECISION_SQL} AND (? IS NULL OR d.ticket_id = ?)
+       WHERE t.repository_id = ? AND d.source = 'sync' AND (? IS NULL OR d.ticket_id = ?)
        ORDER BY since IS NULL, since, d.ticket_id, d.decision_id`, repository, ticket ?? null, ticket ?? null)
       .map(({ options_json, ...d }) => {
         const options = options_json ? (JSON.parse(options_json) as PostedDecisionOption[]) : [];

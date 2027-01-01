@@ -305,7 +305,8 @@ describe('one runner’s page (B-211 item 2)', () => {
       handoff_station: 'fixed', attention_now: { kind: 'hold', reason: HOSTILE } };
     const legacy = { ...WINDOW.claims[0], end: 'suspended', end_reason: 'suspended:fixed', activities: [] };
     const wide = { ...legacy, claim_id: 4, ticket_id: 'docs:T-4', started_at: NOW - 23 * H, ended_at: NOW - 13 * H, handoff_station: 'fixed' };
-    let response = { ...SHOWN, window: { ...WINDOW, claims: [wide, legacy, short] } };
+    const shortUnknown = { ...short, claim_id: 5, ticket_id: 'docs:T-5', handoff_station: null };
+    let response = { ...SHOWN, window: { ...WINDOW, claims: [wide, legacy, short, shortUnknown] } };
     mockFetch({ '/v1/repositories/docs/runners/3': () => ({ body: response }) });
     goTo('/repositories/docs/runners/3');
     const { store } = renderWithShell(<RunnerScreen {...props('repository/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
@@ -314,7 +315,9 @@ describe('one runner’s page (B-211 item 2)', () => {
     expect(legend.textContent).toContain('! Needs attention now');
     expect(screen.getByRole('button', { name: /docs:T-4.*Handed off at fixed/ }).querySelector('text')?.textContent).toContain('↪ T-4');
     const bar = screen.getByRole('button', { name: /docs:T-1.*Handed off at fixed · Needs attention now: ticket on hold/ });
-    expect(bar.querySelector('text')?.textContent).toBe('!');
+    const glyphs = (element: HTMLElement) => Array.from(element.querySelectorAll('text'), (text) => text.textContent);
+    expect(glyphs(bar)).toEqual(['↪', '!']);
+    expect(glyphs(screen.getByRole('button', { name: /docs:T-5.*Suspended · Needs attention now: ticket on hold/ }))).toEqual(['‖', '!']);
     const table = screen.getByRole('table', { name: 'The window’s claims and activities' });
     const row = () => within(table).getByRole('rowheader', { name: /docs:T-1/ }).closest('tr')!;
     expect(row().textContent).toContain(`↪ Handed off at fixed · ! Needs attention now: ticket on hold (${HOSTILE})`);
@@ -326,11 +329,12 @@ describe('one runner’s page (B-211 item 2)', () => {
     expect(within(panel).getByRole('link', { name: 'docs:T-1' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-1');
     expect(document.querySelector('img[src="x"]')).toBeNull();
 
-    response = { ...response, window: { ...WINDOW, claims: [wide, legacy, { ...short, attention_now: null }] } };
+    response = { ...response, window: { ...WINDOW, claims: [wide, legacy, { ...short, attention_now: null }, shortUnknown] } };
     await act(() => store.refresh());
     expect(document.activeElement).toBe(bar);
     expect(bar.getAttribute('aria-pressed')).toBe('true');
     expect(bar.getAttribute('aria-label')).toContain('Handed off at fixed');
+    expect(glyphs(bar)).toEqual(['↪']);
     for (const text of [bar.getAttribute('aria-label'), panel.textContent, row().textContent]) expect(text).not.toContain('Needs attention now');
     fireEvent.keyDown(screen.getByRole('button', { name: /docs:T-9.*Suspended/ }), { key: ' ' });
     expect(panel.textContent).toContain('Suspended. No final leg completion at the recorded station is available.');
