@@ -55,6 +55,15 @@ export function landingOrigin(checkout: string, expected?: string) {
     throw new LegError('error.blocked', 'the home fetch or push target changed or is ambiguous');
   }
   if (/^https?:\/\/(?:[^/]*@|.*[?#])/i.test(url)) throw new LegError('error.blocked', 'use a credential-free home URL for tested landing');
+  // An explicit remote.pushurl suppresses pushInsteadOf for the named
+  // remote. Passing its resolved URL literally would enable rewriting again.
+  let rules = '';
+  try { rules = execRaw('git', ['config', '--null', '--get-regexp', '^url\\..*\\.(pushinsteadof|insteadof)$'], checkout); }
+  catch (e) { if ((e as { status?: number }).status !== 1) throw e; } // No matching settings.
+  if (rules.split('\0').some((entry) => entry && url.startsWith(entry.slice(entry.indexOf('\n') + 1)))
+      || checkoutGit(checkout, 'remote').split('\n').includes(url)) {
+    throw new LegError('error.blocked', 'the resolved home destination would be interpreted again by Git');
+  }
   return url;
 }
 
