@@ -85,6 +85,17 @@ it('reports a real cycle through an accepted board and refuses the write without
   expect(await state()).toEqual(before);
 });
 
+it.each([false, true])('distinguishes whole-ticket waits from custom leg predicates (scoped=%s)', async (scoped) => {
+  const wait = scoped ? { depends_at: [{ ticket: 'docs:OLD-A', done: true, leg: 'implement' }] } : wholeWait('docs:OLD-A');
+  expect(await b.add('B-1', { repos: batonRepos, ...wait }).post()).toMatchObject({ status: 200 });
+  const plan = { arenas: [proposed('docs', a.head, [{ id: 'OLD-A', depends_on: ['baton:B-1'] }])] };
+  expect(await keyCall(owner, preflight, plan)).toMatchObject({ status: 200, json: {
+    status: scoped ? 'clear' : 'blocked', graph_complete: true, references: [],
+    cycle: scoped ? null : ['baton:B-1', 'docs:OLD-A', 'baton:B-1'],
+  } });
+  if (scoped) expect(await a.add('OLD-A', startWait('baton:B-1')).post()).toMatchObject({ status: 200 });
+});
+
 it.each([false, true])('does not clear acyclic edits that cannot post in either order (reverse=%s)', async (reverse) => {
   expect(await a.add('A-1').add('A-2').post()).toMatchObject({ status: 200 });
   expect(await b.add('B-1', { repos: batonRepos }).add('B-2', { repos: batonRepos, ...startWait('docs:A-2') }).post()).toMatchObject({ status: 200 });

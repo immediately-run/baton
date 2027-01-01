@@ -1,7 +1,7 @@
 // B-704 / S-BTN-241: advisory Markdown filing checks over an authorized proposal and the
 // accepted boards. No observation is reserved and no result is an input to a board post.
 import { dependencyLoops } from './board';
-import { BOARDS_MAX, dependencyRepository, lacksDependencyConsent, prerequisitePosition, qualifyDependency, type Sql } from './dependencies';
+import { BOARDS_MAX, dependencyRepository, lacksDependencyConsent, prerequisitePosition, qualifyDependency, wholeTicketDoneWaits, type Sql } from './dependencies';
 import { qualify, repositoryOf, type DependencyProposal } from './validate';
 import type { PostedDependency } from './ticketRequirement';
 
@@ -80,7 +80,7 @@ export function dependencyPreflight(sql: Sql, proposal: DependencyProposal, canR
       'SELECT depends_on, depends_at FROM tickets WHERE id = ?', ticket)[0];
     const prior = row ? [...new Set([
       ...(JSON.parse(row.depends_on) as string[]),
-      ...(JSON.parse(row.depends_at) as PostedDependency[]).filter((d) => 'done' in d).map((d) => d.ticket),
+      ...wholeTicketDoneWaits(JSON.parse(row.depends_at) as PostedDependency[]),
     ].map((d) => qualifyDependency(source, d)))] : [];
     const edges = [...prior, ...(updates.get(ticket) ?? [])];
     if ((edgeCount += edges.length) > MAX_EDGES) { complete = false; break; }
