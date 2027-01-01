@@ -36,6 +36,12 @@ Run the script with `--check`. It checks Baton's answer to the credential, GitHu
 dry-run push and the checkout, and prints what it would start. A failure exits non-zero and names
 itself. Report the line and stop; do not work around it.
 
+The script uses the same clean settings for preflight and launch: no injected Git URL rewrites,
+a global Git configuration with only the container's name and email, and the Node proxy warning
+disabled without disabling the proxy or dropping existing `NODE_OPTIONS`. `--check` reports these
+settings without leaving files behind. The script sets the test gate's host bound to 3600 seconds
+when `BATON_RUN_TESTS_TIMEOUT_S` is unset; the gate still applies its raise-only limits (BATON_SPEC §5.8).
+
 The defaults are one leg, `run-tests`, which starts no agent and needs no model; an idle limit of
 300 seconds; and an end time four hours ahead. Change them only when the user asks, with
 `--legs a,b`, `--exit-when-idle-s <seconds>` and `--until <instant with a time zone>`. Any leg
