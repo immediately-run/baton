@@ -2,6 +2,7 @@
 import { BatonError } from './http';
 import { sha256HexSync } from './policy';
 import type { Clock, Store } from './ports';
+import { publicationResource, publicationTargetParts, requirePublicationClear } from './publicationGuard';
 import { bad, checkPublicationActor, checkPublicationBinding, checkPublicationCandidate, checkPublicationId, checkPublicationScope } from './validate';
 
 export const PUBLICATION_OPERATIONS_MIGRATION = 223;
@@ -27,12 +28,8 @@ function identity(key: Key) {
 }
 const KEY = 'arena = ? AND lineage = ? AND operation_id = ?';
 
-function target(c: Omit<Candidate, 'digest'>) {
-  return [c.forge, c.host, c.repository, c.ref];
-}
-
 export function publicationDigest(c: Omit<Candidate, 'digest'>): string {
-  return sha256HexSync(JSON.stringify([...target(c), c.base, c.head, c.commit, c.tree]));
+  return sha256HexSync(JSON.stringify([...publicationTargetParts(c), c.base, c.head, c.commit, c.tree]));
 }
 
 function view(key: Key, row: Row): Operation {
@@ -54,7 +51,7 @@ export class PublicationOperations {
     const b = checkPublicationBinding(binding);
     const affected = [...new Set([key.lineage, ...b.affected])].sort();
     const request_json = JSON.stringify({ ...b, affected, candidate: c, actor } satisfies Request);
-    const resource = JSON.stringify(target(c));
+    const resource = publicationResource(c);
 
     return this.store.transaction(() => {
       const now = this.now();
@@ -68,7 +65,7 @@ export class PublicationOperations {
       const row = { resource, request_json, state: 'prepared', revision: 1, prepared_at: now, changed_at: now } as const;
       this.require('prepare', actor, view(key, row), now);
       if (now >= b.expires_at) throw new BatonError('conflict', 'publication turn expired');
-      this.requireUnoccupied(resource, affected);
+      requirePublicationClear(this.store, { targets: [c], lineages: affected });
       this.store.exec(`INSERT INTO publication_operations
         (arena, lineage, operation_id, resource, request_json, state, revision, prepared_at, changed_at)
         VALUES (?, ?, ?, ?, ?, 'prepared', 1, ?, ?)`, ...identity(key), resource, request_json, now, now);
@@ -86,14 +83,14 @@ export class PublicationOperations {
   }
 
   dispatch(caller: Caller, id: unknown): { granted: boolean; operation: Operation } {
-    return this.access(caller, id, (operation, row, actor, now) => {
-      if (row.state !== 'prepared' || now >= operation.request.expires_at) {
+    return this.access(caller, id, (operation, _row, actor, now) => {
+      if (operation.state !== 'prepared' || now >= operation.request.expires_at) {
         this.require('read', actor, operation, now);
-        return { granted: false, operation: row.state === 'prepared' ? this.transition(operation, 'cancelled', now) : operation };
+        return { granted: false, operation: operation.state === 'prepared' ? this.transition(operation, 'cancelled', now) : operation };
       }
       if (actor !== operation.request.actor) throw new BatonError('forbidden', 'publication actor changed');
       this.require('dispatch', actor, operation, now);
-      this.requireUnoccupied(row.resource, operation.request.affected);
+      requirePublicationClear(this.store, { targets: [operation.request.candidate], lineages: operation.request.affected });
       return { granted: true, operation: this.transition(operation, 'outstanding', now) };
     }, { outermost: true });
   }
@@ -128,16 +125,6 @@ export class PublicationOperations {
   private require(action: Action, actor: string, operation: Operation, now: number) {
     if (this.authority?.(this.store, action, { actor, operation, now }) !== true)
       throw new BatonError('forbidden', 'publication operation not authorized');
-  }
-
-  private requireUnoccupied(resource: string, affected: string[]) {
-    if (this.store.exec(`SELECT 1 FROM publication_operations WHERE resource = ? AND state = 'outstanding'
-      UNION ALL
-      SELECT 1 FROM publication_lineages l JOIN publication_operations p USING (arena, lineage, operation_id)
-      WHERE l.affected IN (SELECT value FROM json_each(?)) AND p.state = 'outstanding' LIMIT 1`,
-    resource, JSON.stringify(affected)).toArray().length) {
-      throw new BatonError('conflict', 'an overlapping publication is outstanding');
-    }
   }
 
   private transition(operation: Operation, state: 'outstanding' | 'cancelled', now: number): Operation {

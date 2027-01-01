@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { HOST, config, restartForTenantAlarm, withCore } from '#host';
 import { PublicationOperations, publicationDigest } from '../../src/core/publicationOperations';
+import { publicationBlocker, requirePublicationClear } from '../../src/core/publicationGuard';
 import type { Store } from '../../src/core/ports';
 import { matchesPublicationAuthority, revokePublicationAuthority, seedPublicationAuthority, setPublicationAuthority } from '../lib/publicationAuthorityFixture';
 
@@ -18,6 +19,41 @@ const binding = { turn: { kind: 'run', claim: 15, run: 'r_fixture' }, reservatio
 function seed(store: Store) {
   seedPublicationAuthority(store, publisher.actor, binding);
 }
+
+// S-BTN-507. The other caller's binding is supplied by the fixture, not inferred from a ticket ID.
+it('S-BTN-507 guards every target and affected lineage after expiry without identifying the conflicting receipt', async () => {
+  await withCore(({ store }) => {
+    seed(store);
+    const api = operations(store);
+    const first = candidate();
+    const other = candidate('refs/heads/other');
+    api.prepare(publisher, 'sample', first, binding);
+    api.prepare(publisher, 'unused', other, binding);
+    api.cancel(reader, 'unused');
+    const disjoint = { targets: [other], lineages: ['other-work'] };
+    expect(store.transaction(() => publicationBlocker(store, disjoint))).toBeNull();
+    expect(api.dispatch(publisher, 'sample').granted).toBe(true);
+    revokePublicationAuthority(store, binding.reservation);
+    expect(operations(store, () => binding.expires_at).cancel(reader, 'sample').state).toBe('outstanding');
+
+    store.transaction(() => {
+      expect(publicationBlocker(store, disjoint)).toBeNull();
+      expect(publicationBlocker(store, { ...disjoint, targets: [other, first] })).toBe('publication-outstanding');
+      expect(publicationBlocker(store, { ...disjoint, lineages: ['child-1'] })).toBe('publication-outstanding');
+      expect(publicationBlocker(store, { targets: [], lineages: [publisher.lineage] })).toBe('publication-outstanding');
+      expect(publicationBlocker(store, null)).toBe('publication-scope-unknown');
+      expect(() => requirePublicationClear(store, null)).toThrow('publication scope is unknown');
+      expect(() => requirePublicationClear(store, { ...disjoint, targets: [first] })).toThrow('an overlapping publication is outstanding');
+      expect(() => publicationBlocker(store, { ...disjoint, targets: [{ ...first, ref: 'main' }] })).toThrow('must be a full Git ref');
+    });
+  });
+});
+
+it('S-BTN-507 does not interpret an unavailable publication index as a clear scope', () => {
+  const unavailable = { exec: () => { throw new Error('publication index unavailable'); } };
+  expect(() => requirePublicationClear(unavailable, { targets: [candidate()], lineages: ['another-ticket'] }))
+    .toThrow('publication index unavailable');
+});
 
 function operations(store: Store, clock = () => now) {
   return new PublicationOperations(store, clock, (tx, action, { actor, operation, now }) => {

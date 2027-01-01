@@ -758,6 +758,11 @@ export const GIT_SHA = /^[0-9a-f]{40}$/;
 const PUBLICATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 export const checkPublicationId = matches(PUBLICATION_ID, 'operation_id');
 
+export function checkPublicationLineages(value: unknown, limit = 64) {
+  if (!Array.isArray(value) || value.length > limit) return bad('affected', `must list at most ${limit} lineage IDs`);
+  return [...new Set(Array.from(value, matches(PUBLICATION_ID, 'affected')))].sort();
+}
+
 function publicationObject(value: unknown, field: string, keys: string[]) {
   if (!isObj(value) || Object.keys(value).some(k => !keys.includes(k))) return bad(field, 'unknown or invalid fields');
   return value;
@@ -787,26 +792,31 @@ export function checkPublicationBinding(value: unknown) {
   } as const : t.kind === 'manual' && !Object.hasOwn(t, 'claim') && !Object.hasOwn(t, 'run') ? {
     kind: t.kind, id: matches(PUBLICATION_ID, 'turn.id')(t.id),
   } as const : bad('turn', 'must identify a claim and run or a manual turn');
-  if (!Array.isArray(b.affected) || b.affected.length > 64) return bad('affected', 'must list at most 64 lineage IDs');
   return {
     turn, reservation: matches(PUBLICATION_ID, 'reservation')(b.reservation),
     generation: publicationInteger(b.generation, 'generation'), expires_at: publicationInteger(b.expires_at, 'expires_at'),
     policy_revision: publicationInteger(b.policy_revision, 'policy_revision'),
     evidence_revision: publicationInteger(b.evidence_revision, 'evidence_revision'),
-    affected: [...new Set(Array.from(b.affected, matches(PUBLICATION_ID, 'affected')))].sort(),
+    affected: checkPublicationLineages(b.affected),
   };
 }
 
 /** A course resolves aliases to a stable forge repository ID before handing over a target. */
+export function checkPublicationTarget(c: Record<string, unknown>, field: string) {
+  const ref = matches(GIT_BRANCH, `${field}.ref`)(c.ref);
+  if (!/^refs\/[^/]+\/.+/.test(ref) || ref.split('/').some(s => !s || s.startsWith('.') || s.endsWith('.lock')))
+    return bad(`${field}.ref`, 'must be a full Git ref');
+  return {
+    forge: matches(REPOSITORY_ID, `${field}.forge`)(c.forge),
+    host: typeof c.host === 'string' && c.host.length <= 259 ? matches(FORGE_HOST, `${field}.host`)(c.host) : bad(`${field}.host`, 'invalid forge host'),
+    repository: checkForgeRepositoryId(c.repository, `${field}.repository`), ref,
+  };
+}
+
 export function checkPublicationCandidate(value: unknown) {
   const c = publicationObject(value, 'candidate', ['forge', 'host', 'repository', 'ref', 'base', 'head', 'commit', 'tree', 'digest']);
-  const ref = matches(GIT_BRANCH, 'candidate.ref')(c.ref);
-  if (!/^refs\/[^/]+\/.+/.test(ref) || ref.split('/').some(s => !s || s.startsWith('.') || s.endsWith('.lock')))
-    return bad('candidate.ref', 'must be a full Git ref');
   return {
-    forge: matches(REPOSITORY_ID, 'candidate.forge')(c.forge),
-    host: typeof c.host === 'string' && c.host.length <= 259 ? matches(FORGE_HOST, 'candidate.host')(c.host) : bad('candidate.host', 'invalid forge host'),
-    repository: checkForgeRepositoryId(c.repository, 'candidate.repository'), ref,
+    ...checkPublicationTarget(c, 'candidate'),
     base: matches(GIT_SHA, 'candidate.base')(c.base), head: matches(GIT_SHA, 'candidate.head')(c.head),
     commit: matches(GIT_SHA, 'candidate.commit')(c.commit), tree: matches(GIT_SHA, 'candidate.tree')(c.tree),
     digest: matches(SHA256_HEX, 'candidate.digest')(c.digest),

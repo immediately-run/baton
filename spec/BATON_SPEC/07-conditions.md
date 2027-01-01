@@ -607,7 +607,11 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   reusable permission. Repeating an identical preparation returns state only; changed inputs
   under the same key are refused. Terminal keys remain for deduplication.
 
-  Admission guards and resolution are not connected. No public API or sender uses the store.
+  The internal guard checks the complete set of canonical targets and affected lineages supplied
+  by an admitted binding, in the same store transaction as the guarded write. Unknown scope is
+  refused; failure to read the index is not evidence that the scope is clear. Its blocker contains
+  no identifiers from the conflicting receipt (S-BTN-507). Scheduler admission, retry release and
+  resolution are not connected. No public API or sender uses the store.
 
 - **R-BTN-171 (the outbox).** `status: specified B-65 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
   The arena policy's `outbox` section is checked and stored (R-BTN-188). The design is in
