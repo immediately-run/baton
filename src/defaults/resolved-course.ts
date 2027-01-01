@@ -86,7 +86,7 @@ export function applyCourseFlow(graph: Record<string, unknown>, flow: unknown) {
   }
   for (const [section, settings] of entries(flow, 'flow')) {
     if (section !== 'stations' && section !== 'legs') throw new Error(`unknown flow section: ${section}`);
-    const allowed = section === 'stations' ? ['high_watermark', 'low_watermark'] : ['max_concurrency', 'pressure_returns'];
+    const allowed = section === 'stations' ? ['high_watermark', 'low_watermark'] : ['max_concurrency', 'max_per_host', 'pressure_returns'];
     const members = graph[section] as Record<string, Record<string, unknown>>;
     for (const [id, values] of entries(settings, `flow.${section}`)) {
       const path = `flow.${section}.${id}`;

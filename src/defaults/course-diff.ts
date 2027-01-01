@@ -90,6 +90,7 @@ export async function resolvedCourseDiff(root: string, base: string, head: strin
         change(`${path}.max_duration`, x?.maxDuration, y?.maxDuration);
         change(`${path}.max_queue`, x?.maxQueue, y?.maxQueue);
         change(`${path}.max_concurrency`, x?.maxConcurrency ?? undefined, y?.maxConcurrency ?? undefined);
+        change(`${path}.max_per_host`, x?.maxPerHost, y?.maxPerHost);
         change(`${path}.pressure_returns`, x?.pressureReturns && set(x.pressureReturns), y?.pressureReturns && set(y.pressureReturns));
         change(`${path}.from`, x && set(x.from), y && set(y.from));
         change(`${path}.to`, x && set(x.to), y && set(y.to));

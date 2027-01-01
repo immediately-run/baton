@@ -58,6 +58,7 @@ export interface CourseLeg {
   leg: string;
   slots_held?: number;
   max_concurrency?: number | null;
+  max_per_host?: number | null;
   from: string[];
   to: string[];
   queue: { depth: number; max_queue: number | null; over: boolean; intake: string | null; recovery?: QueueRecovery };

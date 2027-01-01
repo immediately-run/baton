@@ -530,7 +530,7 @@ describe('the course page (B-223)', () => {
     const c = course({ entries: [{ leg: LEGS[0], pending: 4, paused: [STATIONS[1]] }],
       deadlocks: [{ tickets: ['docs:T-7'], stations: [STATIONS[1]], recovery: null }] });
     Object.assign(c.stations[1], { occupancy: 4, high_watermark: 5, low_watermark: 2, paused: true });
-    Object.assign(c.legs[0], { slots_held: 1, max_concurrency: 2 });
+    Object.assign(c.legs[0], { slots_held: 1, max_concurrency: 2, max_per_host: 1 });
     mockFetch({ [base]: c });
     goTo('/repositories/docs/courses/course-a');
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
@@ -542,7 +542,7 @@ describe('the course page (B-223)', () => {
     const warning = await screen.findByText(/owner action needed/);
     expect(within(warning).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/T-7');
     expect(screen.getByText(/4 pending · paused by/).textContent).toContain(`paused by ${STATIONS[1]}`);
-    expect(screen.getByText(/1\/2 slots held/)).toBeDefined();
+    expect(screen.getByText(/1\/2 slots held · limit 1 per host/)).toBeDefined();
     fireEvent.click(document.querySelectorAll('.cg-node')[1]);
     expect(screen.getByText(/4 admitted · pause at/).textContent).toContain('resume at 2');
   });
