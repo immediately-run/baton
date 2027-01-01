@@ -58,6 +58,36 @@ export const styles = `
   display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap;
 }
 .baton-roadmap .br-meta { color: var(--soft); font-size: 12px; padding: 11px 2px 22px }
+.baton-roadmap .br-forecast {
+  background: var(--tint); padding: 19px clamp(14px, 3.5cqi, 30px); border-radius: 14px;
+  margin-bottom: 22px; font-size: 14px;
+}
+.baton-roadmap .br-forecast .br-kicker { color: var(--accent) }
+.baton-roadmap .br-headline { font-size: clamp(20px, 3.5cqi, 25px); font-weight: 720; line-height: 1.2; margin: 6px 0 }
+.baton-roadmap .br-chart { position: relative; margin: 40px 65px 16px 42px; font-size: 12px; font-variant-numeric: tabular-nums }
+.baton-roadmap .br-marker {
+  position: absolute; top: -23px; bottom: -3px; white-space: nowrap; transform: translateX(-50%);
+  font-weight: 650; z-index: 1;
+}
+.baton-roadmap .br-marker::after {
+  content: ''; position: absolute; left: 50%; top: 21px; bottom: 0; border-left: 2px dashed #d9743b;
+}
+.baton-roadmap .br-bar { display: grid; align-items: center; grid-template-columns: 42px 1fr 65px; margin: 7px -65px 7px -42px }
+.baton-roadmap .br-bar strong { text-align: right }
+.baton-roadmap .br-bar div, .baton-roadmap .br-bar i { height: 9px; border-radius: 6px; background: var(--paper); display: block }
+.baton-roadmap .br-bar i { background: var(--accent); opacity: .48 }
+.baton-roadmap .br-bar[data-base=true] i { opacity: 1 }
+.baton-roadmap .br-forecast details { border: 0; padding: 0; margin: 0; background: none }
+.baton-roadmap .br-forecast summary { cursor: pointer; color: var(--accent); font-weight: 650 }
+.baton-roadmap .br-forecast details > div { margin-top: 8px }
+.baton-roadmap .br-days, .baton-roadmap .br-group span {
+  color: var(--accent); font: 650 12px/1.5 ui-monospace, monospace; white-space: nowrap;
+  text-transform: none; letter-spacing: normal;
+}
+.baton-roadmap .br-group span { order: 1 }
+.baton-roadmap .br-basis { padding-left: 14px; border-left: 3px solid #ed9b66; font-size: 14px }
+.baton-roadmap .br-basis div { margin-top: 4px }
+.baton-roadmap .br-basis div:last-child { color: var(--soft); font-size: 13px }
 .baton-roadmap .br-switch { display: flex; gap: 2px; border-radius: 10px; padding: 4px; background: var(--tint) }
 .baton-roadmap .br-switch button { font-size: 13px; font-weight: 650; padding: 9px 12px }
 .baton-roadmap .br-switch span { font-size: 11px; opacity: .84; font-variant-numeric: tabular-nums }
@@ -117,6 +147,8 @@ export const styles = `
   .baton-roadmap .br-switch, .baton-roadmap .br-search { width: 100% }
   .baton-roadmap .br-switch button { flex: 1 1 auto; justify-content: center; font-size: 12px; padding: 11px 3px; gap: 4px }
   .baton-roadmap .br-toggle { font-size: 16px; gap: 11px }
+  .baton-roadmap .br-days { font-size: 11px }
+  .baton-roadmap .br-group { gap: 7px }
   .baton-roadmap .br-panel { padding: 0 0 12px 47px; font-size: 14px }
   .baton-roadmap .br-exit { padding: 12px }
 }
@@ -132,6 +164,6 @@ export const styles = `
     --ink: #eaf3f3; --soft: #b6c8c9; --paper: #10232a;
     --rule: #375257; --accent: #8be4c9; --tint: #19383b;
   }
-  .baton-roadmap :is(.br-meta,.br-tools,.br-hint,section) { margin-inline: 14px }
+  .baton-roadmap :is(.br-meta,.br-tools,.br-hint,section,.br-forecast) { margin-inline: 14px }
 }
 `;

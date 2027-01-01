@@ -1,6 +1,6 @@
 ---
 title: Baton roadmap
-description: A proposed order for Baton's designs, from fewer manual rescues to verified production delivery.
+description: A forecast for Baton after stabilization, with the work behind each estimate and a scorecard for comparing predicted and actual output.
 nav: Roadmap
 order: 0
 tags: [roadmap]
@@ -8,12 +8,116 @@ tags: [roadmap]
 
 <BatonRoadmap />
 
+## Can we predict a week of work?
+
+**The first test is a repair proposal within four weeks.** Start the clock when the
+[72-hour stabilization rehearsal](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/docs/plans/factory-stabilization.mdx)
+passes and the owner releases the factory for the roadmap. Record that UTC instant as day 0.
+The base forecast puts the first approval-ready draft by **day 23** and allows two more
+days for approval and verification. Record both times so a wait for the owner cannot hide
+when the draft was ready.
+Use one factory stall and one failed production journey as the initial cases. Label replays;
+keep the field result open until a real incident provides evidence.
+
+**The target leaves three days to spare at the base rate.** With five days reserved for
+trials, the factory has 23 days to finish 20 changes. That takes 6.1 changes per week
+during implementation. At five per week the same work takes 33 days. If a necessary
+monitor is missing, record the extra work and keep the original deadline visible.
+
+### What the history supports
+
+These are four complete seven-day windows on Baton's
+[pinned main history](https://github.com/immediately-run/baton/commits/145d7662feed84fc53432b312c7d7e04aacb0b9a/).
+The last column is the closest repeatable count we have here for reviewed ticket work.
+
+| December 2026 · UTC | All merges | Code | Matched |
+|---|---:|---:|---:|
+| 4–10 | 167 | 62 | 39 |
+| 11–17 | 155 | 66 | 52 |
+| 18–24 | 60 | 28 | 13 |
+| 25–31 | 90 | 40 | 19 |
+
+To reproduce the count, take `git log --first-parent --merges --format="%ct %H" 145d7662f`.
+Group by UTC committer time, including midnight on 4 December and excluding midnight on
+1 January. For each merge, compare its tree with its first parent using
+`git diff --name-only SHA^1 SHA`. **Code** touches `src/` or `cli/`. **Matched** also
+changes both `tickets/B-N.mdx` and a `docs/review/B-N-round-` file for the same number N.
+Count each matching merge once, even if it mentions several tickets.
+
+This misses reviews recorded only on a PR and can count repeat work. It mixes concurrent
+projects, human help and autonomous work. It says nothing about HQ throughput or whether a
+change reached production. Even a simple prediction of “same as last week” missed by
+13, 39 and 6 matched merges, **19.3 per week on average**. Three comparisons give us a
+benchmark for that proxy alone. We have no measured accuracy yet for the estimates above.
+
+### How the estimates work
+
+1. **Size the smallest useful part.** Count one independently reviewable change per named
+   implementation ticket, or per deliverable listed in the estimate when no ticket exists.
+   Include ordinary tests, review and fixes in that unit. Treat an inventory or a knowledge
+   change as equivalent to a code change for now. Check that assumption separately.
+2. **Allocate capacity.** The median of 13, 19, 39 and 52 is 29 matched merges per week.
+   Budget a quarter for one proposal: assume half remains available after routine work and
+   maintenance, and half of that can advance a sequence with dependencies. Both halves are
+   planning assumptions. Applying the same share to the minimum, median and maximum and
+   rounding to whole changes gives **3, 7 and 13 per week**. The slow and fast cases vary
+   the rate only. Four observations cannot establish a confidence interval.
+3. **Add elapsed time.** Multiply changes by seven, divide by the weekly rate and add
+   non-overlapping trial days for observation, approvals or recovery drills. Round up once
+   per reported interval. For the pilot, `20 × 7 ÷ 7 + 5 = 25` calendar days. At three
+   changes per week it takes 52 days. Add raw work and trial days before rounding a phase.
+   Assume weekends run, prerequisites are ready and only one proposal is active.
+4. **Check against related work.** Evidence and local MCP together take 11 calendar days
+   at base. The [investigation plan](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/docs/plans/mcp-investigation.mdx)
+   allows 5–10 engineering days for the first decision. That is a useful scope check;
+   elapsed time also includes waits. The pilot assumes approved local reads. The full
+   remote service, personal OAuth and field study span a separate 9–17 engineer-week plan.
+
+### Weekly scorecard · forecast v1
+
+**Start (UTC):** pending stabilization. A dash means unobserved. Record zero when a full
+week passes without a completion. Leave future weeks blank. Keep this table in Git so a
+revised forecast can be scored alongside the original.
+
+| Week | Planned changes | Actual | Planned exit |
+|---|---:|---:|---|
+| 1 | 6 | — | Evidence · day 7 |
+| 2 | 6 | — | MCP · day 13 |
+| 3 | 6 | — | Detection · day 18 |
+| 4 | 2 | — | Repair · day 25 |
+
+At base, one change finishes on each build day. Days 7, 13, 18, 24 and 25 are trials.
+Days 26–28 are outside the pilot forecast. Count only the original pilot work in this
+table. If the pilot runs long, append weeks with zero planned and keep counting actuals.
+
+- **At the start of each step**, pin the forecast revision, UTC start, scope and exit test.
+  List the planned changes and their ticket or evidence references. Count each change at
+  its own acceptance check; record the trial for the whole step separately. Keep an original unit
+  open until its last part is verified. Count a retry or reopened item only once.
+- **Every seven days**, record completed units and separately report confirmed deliveries,
+  unassisted deliveries, new scope, unfinished work, blocked hours and human minutes for
+  Baton and HQ. Include quiet weeks. Note any change in runner capacity or model.
+- **At exit**, append a line here with the step, start and verified finish in UTC, actual
+  changes, trial days, evidence link and main cause of error. Keep waits in elapsed time.
+  Report stopped, skipped and still-open steps separately with their age and reason.
+- **After four weeks**, report the sample size, average signed error (actual minus planned)
+  and mean absolute error in changes per week. For example, four changes against six is
+  −2 signed and 2 absolute. Compare against repeating the previous week's actual on the
+  same weeks from week 2. Score completed steps separately in days and report how many
+  fell inside their fast-to-slow range. Show overdue open steps beside that fraction.
+
+If work sizes were right but output fell short, compare observed changes per build week
+with seven. If the rate held, look for extra changes or longer trials. Update the next
+forecast with the measured difference, date it and preserve v1. A better forecast should
+reduce absolute error without hiding slower delivery or extra supervision.
+
 ## How to choose the next proposal
 
-Start with [operational evidence](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/spec/proposals/operational-evidence.md).
-Take one proposal at a time. For a broad proposal, finish the part named here and leave the
-rest for a fresh decision. Check existing tickets, PRs and prerequisites before starting.
-Record the result, including a decision to stop, before taking the next proposal.
+Start with autonomous contributions to the existing Second Brain. Take one proposal at a
+time. Finish the part named here and leave the rest for a fresh decision. Check existing
+tickets, PRs and prerequisites before starting. Prove reliable production delivery in
+Baton and HQ first, then test adoption by another team. Keep improving efficiency as
+tools, processes and models change. Estimate work on hold only when its scope is chosen.
 
 **Measure human minutes per verified change.** Compare similar work over the same follow-up
 window. Count investigation, reviews, retries, corrections and later rework. Track elapsed
@@ -25,9 +129,8 @@ first. Otherwise prefer the largest recurring drain on attention, then the short
 step to verified delivery. A prerequisite can move ahead of its consumer. Pause the current
 proposal explicitly before switching.
 
-Keep the [72-hour stabilization rehearsal](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/docs/plans/factory-stabilization.mdx)
-on its existing checks and limits. Use its results to revise the order. The roadmap grants
-no repair slot, rollout or change to CI.
+Preserve the stabilization checks and limits. The roadmap grants no repair slot, rollout
+or change to CI.
 
 ## What counts as a win?
 
