@@ -210,6 +210,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const readiness = repo.forge === 'github' ? githubDraftReadiness(path, async (query, id) => cli
     ? githubReadyCli(cli, host, 'graphql', [`query=${query}`, ...(id ? [`id=${id}`] : [])])
     : graphql.response(graphqlPath, { query, ...(id ? { variables: { id } } : {}) })) : undefined;
+  const readCli = cli && opts.readCli ? async (endpoint: string) =>
+    JSON.parse(await opts.readCli!(['api', '--hostname', host, endpoint.slice(1)])) : null;
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
   const openHead = (p: unknown): OpenPrRef => {
     const base = repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref');
@@ -313,7 +315,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');
       const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
       const endpoint = `${pulls}${query ? `?${query}${filter}` : ''}`;
-      const prs = cliApi ? githubCliList(cliApi, endpoint) : await all(endpoint);
+      const prs = readCli ? await githubCliListAsync(readCli, endpoint) : cliApi ? githubCliList(cliApi, endpoint) : await all(endpoint);
       return prs.map((p) => ({ ...adapter.head(p),
         state: adapter.restFacts?.state(p) ?? githubPrState(p),
         ...mergeRefs(repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref'),
@@ -351,8 +353,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
-      if (cli) return cliDefaultBranch(cli, path, host);
-      const branch = field(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), 'default_branch');
+      if (cli && !readCli) return cliDefaultBranch(cli, path, host);
+      const branch = field(await (readCli ? readCli(`/repos/${path}`) : api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`)), 'default_branch');
       if (typeof branch !== 'string' || !branch) throw new Error('forge answered no default branch');
       return branch;
     },
@@ -465,15 +467,29 @@ export function githubCliRequest(run: (args: string[]) => string, endpoint: stri
   return JSON.parse(run(args));
 }
 
-function githubCliList(request: (endpoint: string) => unknown, endpoint: string, stopAfter?: (page: unknown[]) => boolean): unknown[] {
+function* githubPages(endpoint: string, stopAfter?: (page: unknown[]) => boolean): Generator<string, unknown[], unknown> {
   const out: unknown[] = [];
   for (let page = 1; page <= 50; page++) {
-    const got = request(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
+    const got = yield `${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}`;
     if (!Array.isArray(got) || got.length > 100) throw new Error('GitHub answered a malformed PR page');
     out.push(...got);
     if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error('GitHub exceeded the bounded PR list; refusing a partial reading');
+}
+
+function githubCliList(request: (endpoint: string) => unknown, endpoint: string, stopAfter?: (page: unknown[]) => boolean): unknown[] {
+  const pages = githubPages(endpoint, stopAfter);
+  let page = pages.next();
+  while (!page.done) page = pages.next(request(page.value));
+  return page.value;
+}
+
+async function githubCliListAsync(request: (endpoint: string) => Promise<unknown>, endpoint: string) {
+  const pages = githubPages(endpoint);
+  let page = pages.next();
+  while (!page.done) page = pages.next(await request(page.value));
+  return page.value;
 }
 
 export const githubPrState = (p: unknown) => field(p, 'merged_at') ? 'merged' as const : prState(field(p, 'state'));

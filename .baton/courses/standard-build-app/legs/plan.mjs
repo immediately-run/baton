@@ -2182,7 +2182,17 @@ var DECISION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 // src/defaults/stub-runtime.ts
 import { createHash as createHash4 } from "node:crypto";
-import { execFileSync as execFileSync4, spawn as spawn3 } from "node:child_process";
+import { execFile as execFile3, execFileSync as execFileSync4, spawn as spawn3 } from "node:child_process";
+
+// src/client/git-env.mjs
+var GIT_NONINTERACTIVE_ENV = {
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "",
+  SSH_ASKPASS: "",
+  GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
+};
+
+// src/defaults/stub-runtime.ts
 import { existsSync as existsSync3, lstatSync as lstatSync4, mkdtempSync as mkdtempSync5, readFileSync as readFileSync6, realpathSync as canonicalPath, rmSync as rmSync6, symlinkSync as symlinkSync2, writeFileSync as writeFileSync5 } from "node:fs";
 import { hostname, tmpdir as tmpdir4 } from "node:os";
 import { basename as basename2, join as join11 } from "node:path";
@@ -2953,16 +2963,6 @@ import { accessSync, constants as constants2, mkdtempSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join as join3, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
-
-// src/client/git-env.mjs
-var GIT_NONINTERACTIVE_ENV = {
-  GIT_TERMINAL_PROMPT: "0",
-  GIT_ASKPASS: "",
-  SSH_ASKPASS: "",
-  GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
-};
-
-// src/defaults/git.mjs
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root, args) => root == null ? args : ["-C", root, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
@@ -3081,6 +3081,38 @@ var gitText = (root, ...args) => git(root, args).trim();
 function gitBuffer(root, args, options2 = {}) {
   const { input } = options2;
   return gitSync(root, args, options2, { stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"], input });
+}
+async function gitAsync(root, args, timeoutMs, signal) {
+  signal?.throwIfAborted();
+  const opts = { ...limits({ timeoutMs }), signal };
+  const start = performance.now();
+  const run2 = (args2, cwd = opts.cwd, env = opts.env, capture = true) => new Promise((resolve4) => {
+    if (!capture) {
+      const child2 = spawn("git", args2, { ...opts, cwd, env, stdio: "ignore" });
+      child2.once("error", () => resolve4({ status: null }));
+      child2.once("close", (status2) => resolve4({ status: status2 }));
+      return;
+    }
+    const child = execFile(
+      "git",
+      args2,
+      { ...opts, cwd, env, encoding: "utf8" },
+      (error, stdout, stderr) => resolve4({ error, status: error == null ? 0 : error.code, stdout, stderr })
+    );
+    child.stdin?.end();
+  });
+  const cleanup = needsPortableSsh(opts.env) ? await portableSsh(root, args, opts, run2) : noCleanup;
+  try {
+    opts.timeout -= Math.ceil(performance.now() - start);
+    if (opts.timeout <= 0) throw new Error("git timed out before dispatch");
+    signal?.throwIfAborted();
+    const { error, stdout, stderr, status: status2 } = await run2(argv(root, args));
+    signal?.throwIfAborted();
+    if (error) throw Object.assign(new Error(`git ${args[0]}: ${String(stderr || error.message).trim().slice(0, 300)}`), { status: status2 });
+    return stdout;
+  } finally {
+    cleanup();
+  }
 }
 
 // src/shared/versions.mjs
@@ -4435,6 +4467,7 @@ function graphOf(json) {
       inputs: l.inputs,
       outputs: l.outputs,
       maxConcurrency: l.max_concurrency ?? null,
+      ...l.max_per_host != null ? { maxPerHost: l.max_per_host } : {},
       ...l.suspend_output ? { suspendOutput: l.suspend_output } : {},
       ...l.arrives ? { arrives: l.arrives } : {},
       ...l.reconciles ? { reconciles: l.reconciles.to } : {},
@@ -4618,6 +4651,7 @@ var LEG_KEYS = /* @__PURE__ */ new Set([
   "max_duration",
   "max_queue",
   "max_concurrency",
+  "max_per_host",
   "pressure_returns",
   "version",
   "inputs",
@@ -4881,6 +4915,9 @@ function validateCourse(json, arena) {
     if ("max_queue" in l && !(isInt(l.max_queue) && l.max_queue >= 1 && l.max_queue <= 1e4)) add("bound", `${at}.max_queue`, "max_queue is an integer from 1 to 10000");
     if ("max_concurrency" in l && (!isInt(l.max_concurrency) || l.max_concurrency < 1 || l.max_concurrency > 1e4 || l.kind === "person" || "arrives" in l)) {
       add("bound", `${at}.max_concurrency`, "expected 1 to 10000 on a leg run under a claim");
+    }
+    if ("max_per_host" in l && (!isInt(l.max_per_host) || l.max_per_host < 1 || !isInt(l.max_concurrency) || l.max_per_host > l.max_concurrency)) {
+      add("bound", `${at}.max_per_host`, "expected a positive integer no greater than the required max_concurrency");
     }
     if ("version" in l && !(isInt(l.version) && l.version >= 0)) add("bound", `${at}.version`, "a contract version is an integer of at least 0");
     if ("replay_safe" in l && typeof l.replay_safe !== "boolean") add("bound", `${at}.replay_safe`, "replay_safe is true or false");
@@ -6135,6 +6172,7 @@ function forgeClient(repo, opts = {}, reader) {
   const { api, cli, cliApi, connection, given, host, origin } = forgeTransport(repo, opts, reader?.spend);
   const path = repo.path;
   const pulls2 = adapter.prs(path);
+  const readCli = cli && opts.readCli ? async (endpoint) => JSON.parse(await opts.readCli(["api", "--hostname", host, endpoint.slice(1)])) : null;
   const all2 = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
   const openHead = (p) => {
     const base = repo.forge === "gitlab" ? field2(p, "target_branch") : field2(p, "base", "ref");
@@ -6248,7 +6286,7 @@ function forgeClient(repo, opts = {}, reader) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
       const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
       const endpoint = `${pulls2}${query ? `?${query}${filter}` : ""}`;
-      const prs = cliApi ? githubCliList(cliApi, endpoint) : await all2(endpoint);
+      const prs = readCli ? await githubCliListAsync(readCli, endpoint) : cliApi ? githubCliList(cliApi, endpoint) : await all2(endpoint);
       return prs.map((p) => ({
         ...adapter.head(p),
         state: adapter.restFacts?.state(p) ?? githubPrState(p),
@@ -6285,8 +6323,8 @@ function forgeClient(repo, opts = {}, reader) {
       return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
-      if (cli) return cliDefaultBranch(cli, path, host);
-      const branch = field2(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), "default_branch");
+      if (cli && !readCli) return cliDefaultBranch(cli, path, host);
+      const branch = field2(await (readCli ? readCli(`/repos/${path}`) : api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`)), "default_branch");
       if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
       return branch;
     },
@@ -6364,15 +6402,27 @@ function githubCliRequest(run2, endpoint, host, payload) {
   if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
-function githubCliList(request2, endpoint, stopAfter) {
+function* githubPages(endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
-    const got = request2(`${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
+    const got = yield `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`;
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
     if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
+}
+function githubCliList(request2, endpoint, stopAfter) {
+  const pages = githubPages(endpoint, stopAfter);
+  let page = pages.next();
+  while (!page.done) page = pages.next(request2(page.value));
+  return page.value;
+}
+async function githubCliListAsync(request2, endpoint) {
+  const pages = githubPages(endpoint);
+  let page = pages.next();
+  while (!page.done) page = pages.next(await request2(page.value));
+  return page.value;
 }
 var githubPrState = (p) => field2(p, "merged_at") ? "merged" : prState(field2(p, "state"));
 function listCli(run2, repository2 = "{owner}/{repo}", state = "open", host) {
@@ -7008,6 +7058,9 @@ async function closeTicket(ctx2, result2, run2 = exec) {
 import { writeFileSync as writeFileSync3 } from "node:fs";
 import { join as join6 } from "node:path";
 
+// src/defaults/pr-verify.ts
+import { setTimeout as wait2 } from "node:timers/promises";
+
 // src/defaults/outside-work.ts
 var repoName = (name) => name.toLowerCase().replace(/\.git$/, "");
 function mappedMerges(facts, repos, home) {
@@ -7323,6 +7376,7 @@ async function mappedHomePr(ask, run2) {
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
   return {
+    target,
     number: pr.number,
     branch: pr.headRefName,
     oid: pr.headRefOid,
@@ -7422,7 +7476,41 @@ async function readyDrafts(ask, run2, homeGate) {
   }
   return mapped.length > 0;
 }
-async function verifyPrsMerged(ask, run2) {
+async function readDelivery(read, landed, pause = (ms, signal) => wait2(ms, void 0, { signal })) {
+  if (!landed) return read();
+  const same = (p) => p.number === landed.number && p.headRefName === landed.branch && p.headRefOid === landed.head && p.baseRefName === landed.base && p.sameRepository === true;
+  for (const delay of [0, 2e3, 5e3, 1e4, 2e4]) {
+    landed.signal?.throwIfAborted();
+    if (delay) await pause(delay, landed.signal);
+    landed.signal?.throwIfAborted();
+    const result2 = await read();
+    landed.signal?.throwIfAborted();
+    if (result2.open?.length === 1 && same(result2.open[0])) continue;
+    if (result2.open?.length || result2.merged?.some((p) => same(p) && p.mergeSha === landed.merge)) return result2;
+    throw new LegError("error.blocked", `the forge did not confirm the tested merge ${landed.merge} for #${landed.number}`);
+  }
+  throw new LegError("error.blocked", `the forge still reports PR #${landed.number} open after pushing ${landed.merge}`);
+}
+async function verifyPrsMerged(ask, run2, landed, pause) {
+  const signal = landed?.signal;
+  signal?.throwIfAborted();
+  if (landed) ask = { ...ask, forge_home: landed.target };
+  const git3 = async (args, what, ancestry = false) => {
+    signal?.throwIfAborted();
+    try {
+      const result2 = landed?.reads ? await landed.reads.git(args) : run2("git", args, ask.checkout);
+      signal?.throwIfAborted();
+      return args[0] === "remote" ? result2.replace(/\n$/, "") : result2.trim();
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (ancestry && e?.status === 1) return null;
+      throw unread(what, e);
+    }
+  };
+  const fetchImpl = (url, init) => {
+    signal?.throwIfAborted();
+    return fetch(url, { ...init, signal: signal && init?.signal ? AbortSignal.any([signal, init.signal]) : signal ?? init?.signal });
+  };
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -7430,31 +7518,36 @@ async function verifyPrsMerged(ask, run2) {
   const label = (repo) => repo ?? slug ?? "the checkout\u2019s repository";
   const found = [];
   for (const repo of [null, ...siblings]) {
+    signal?.throwIfAborted();
     try {
       const target = targetOf(ask, repo ?? void 0) ?? routedPrTarget(ask, run2, repo);
       const eligible = (prs) => prs.filter((pr) => owns(ask, slug, repo, pr));
-      if (target || ask.forge_home) {
-        const client = target ? forgeClient(target, { run: run2, checkout: ask.checkout }) : null;
+      const client = target ? forgeClient(target, { run: run2, readCli: landed?.reads?.gh, checkout: ask.checkout, fetchImpl }) : null;
+      const read = async () => {
+        if (!(target || ask.forge_home)) {
+          const cli = (args) => run2("gh", args, ask.checkout);
+          const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
+          const remote = repo ? gitRepoUrl("github", hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? publicHost("github"), repo) : "origin";
+          return { repo, open: list("open"), merged: list("merged"), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) };
+        }
         const prs = eligible(client ? await client.listPrs() : []);
-        found.push({
+        return {
           repo,
           open: prs.filter((p) => p.state === "open"),
           merged: prs.filter((p) => p.state === "merged"),
           error: null,
           defaultBranch: client?.defaultBranch,
           remote: repo && target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : "origin"
-        });
-      } else {
-        const cli = (args) => run2("gh", args, ask.checkout);
-        const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
-        const remote = repo ? gitRepoUrl("github", hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? publicHost("github"), repo) : "origin";
-        found.push({ repo, open: list("open"), merged: list("merged"), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
-      }
+        };
+      };
+      found.push(await readDelivery(read, repo == null ? landed : void 0, pause));
     } catch (e) {
+      signal?.throwIfAborted();
       if (e instanceof LegError) throw e;
       found.push({ repo, open: null, merged: null, error: verificationCause(e) });
     }
   }
+  signal?.throwIfAborted();
   const name = (f, p) => `${f.repo ? f.repo : ""}#${String(p.number)} (${String(p.headRefName)})`;
   const failedReads = found.filter((f) => f.error != null);
   if (failedReads.length > 0) {
@@ -7473,6 +7566,7 @@ async function verifyPrsMerged(ask, run2) {
     try {
       defaultBranch2 = await f.defaultBranch();
     } catch (e) {
+      signal?.throwIfAborted();
       throw unread(`could not read the default branch in ${label(f.repo)} to verify the merge`, e);
     }
     return f.merged.map((p) => ({
@@ -7486,6 +7580,7 @@ async function verifyPrsMerged(ask, run2) {
     }));
   }))).flat();
   const { merged, complete } = mappedMerges(facts, ask.repositories ?? [], slug);
+  signal?.throwIfAborted();
   if (!complete || merged.length !== facts.length) {
     throw new LegError("error.blocked", `the forge did not verify every mapped PR of ${id} merged into its repository's default branch`);
   }
@@ -7494,15 +7589,20 @@ async function verifyPrsMerged(ask, run2) {
     const ref = `refs/heads/${pr.defaultBranch}`;
     const key = `${pr.remote}\0${ref}`;
     if (!checked.has(key)) {
-      readGit(run2, ask.checkout, ["check-ref-format", ref], `could not validate the default branch ref for ${pr.label}`);
-      readGit(run2, ask.checkout, ["fetch", "-q", "--no-tags", "--", pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
-      checked.set(key, readGit(run2, ask.checkout, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], `could not read FETCH_HEAD for ${pr.label}`).trim());
+      await git3(["check-ref-format", ref], `could not validate the default branch ref for ${pr.label}`);
+      if (landed && pr.remote === "origin" && await git3(["remote", "get-url", "--all", "origin"], "could not check home origin") !== landed.origin) {
+        throw new LegError("error.blocked", "the home fetch target changed after landing");
+      }
+      const remote = landed && pr.remote === "origin" ? landed.origin : pr.remote;
+      await git3(["fetch", "-q", "--no-tags", "--", remote, ref], `could not fetch the default branch for ${pr.label}`);
+      checked.set(key, await git3(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], `could not read FETCH_HEAD for ${pr.label}`));
     }
     const tip = checked.get(key);
-    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? "") || !ancestor(pr.mergeSha, tip, run2, ask.checkout)) {
+    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? "") || await git3(["merge-base", "--is-ancestor", pr.mergeSha, tip], "could not check git ancestry", true) == null) {
       throw new LegError("error.blocked", `the merge commit of ${pr.label} is not on ${pr.repository ?? "the checkout repository"}'s default branch ${pr.defaultBranch}`);
     }
   }
+  signal?.throwIfAborted();
   return merged.map((p) => p.label);
 }
 var DELIVERED_LINE = /^delivered\s+([0-9a-f]{7,40}(?:,[0-9a-f]{7,40})*)(?:\s+(.*))?$/;
@@ -8023,9 +8123,9 @@ function mergeDefault(checkout, base) {
     throw e;
   }
 }
-function fetchPrHead(checkout, branch, oid2) {
+function fetchPrHead(checkout, branch, oid2, remote = "origin") {
   checkoutGit(checkout, "check-ref-format", `refs/heads/${branch}`);
-  checkoutGit(checkout, "fetch", "-q", "--no-tags", "origin", `refs/heads/${branch}`);
+  checkoutGit(checkout, "fetch", "-q", "--no-tags", "--", remote, `refs/heads/${branch}`);
   const head = checkoutGit(checkout, "rev-parse", "FETCH_HEAD");
   if (oid2 && head !== oid2) throw new LegError("error.blocked", `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
   return head;
@@ -8040,18 +8140,40 @@ function testedCandidateTree(checkout, { base, tested, tree }) {
   if (candidate !== tree) throw new LegError("error.transient", "the reconstructed merge tree differs from the green gate; retest before merging");
   return candidate;
 }
-async function landTestedCandidate(checkout, branch, gate, signal) {
+function landingOrigin(checkout, expected) {
+  const resolved = (...flags) => execRaw("git", ["remote", "get-url", ...flags, "--all", "origin"], checkout).replace(/\n$/, "");
+  const url = resolved();
+  if (!url || /[\r\n]/.test(url) || expected != null && url !== expected || resolved("--push") !== url) {
+    throw new LegError("error.blocked", "the home fetch or push target changed or is ambiguous");
+  }
+  if (/^https?:\/\/(?:[^/]*@|.*[?#])/i.test(url)) throw new LegError("error.blocked", "use a credential-free home URL for tested landing");
+  let rules = "";
+  try {
+    rules = git(checkout, ["config", "--null", "--get-regexp", "^url\\..*\\.(pushinsteadof|insteadof)$"], { env: { GIT_CONFIG: void 0 } });
+  } catch (e) {
+    if (e.status !== 1) throw e;
+  }
+  if (rules.split("\0").some((entry2) => entry2 && url.startsWith(entry2.slice(entry2.indexOf("\n") + 1))) || checkoutGit(checkout, "remote").split("\n").includes(url)) {
+    throw new LegError("error.blocked", "the resolved home destination would be interpreted again by Git");
+  }
+  return url;
+}
+async function landTestedCandidate(checkout, branch, gate, origin, signal) {
   const { base, head } = gate;
   const git3 = (...args) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
   const tree = testedCandidateTree(checkout, gate);
   const candidate = git3("commit-tree", tree, "-p", base, "-p", head, "-m", "Merge tested PR candidate");
   try {
-    await retryPush(() => git3("push", "--no-follow-tags", "--recurse-submodules=no", `--force-with-lease=${ref}:${base}`, "origin", `${candidate}:${ref}`), signal);
+    await retryPush(() => {
+      landingOrigin(checkout, origin);
+      return git3("push", "--no-follow-tags", "--recurse-submodules=no", `--force-with-lease=${ref}:${base}`, "--", origin, `${candidate}:${ref}`);
+    }, signal);
   } catch (e) {
     if (e instanceof LegError || signal?.aborted) throw e;
     throw new LegError("error.transient", `the tested candidate push was not confirmed; verify delivery and retest if the base moved: ${String(e)}`);
   }
+  return candidate;
 }
 async function prepareFix(checkout, branch, defaultBranch2, oid2, signal) {
   const base = fetchDefault(checkout, defaultBranch2);
@@ -8239,7 +8361,7 @@ function applyCourseFlow(graph, flow) {
   }
   for (const [section, settings] of entries(flow, "flow")) {
     if (section !== "stations" && section !== "legs") throw new Error(`unknown flow section: ${section}`);
-    const allowed = section === "stations" ? ["high_watermark", "low_watermark"] : ["max_concurrency", "pressure_returns"];
+    const allowed = section === "stations" ? ["high_watermark", "low_watermark"] : ["max_concurrency", "max_per_host", "pressure_returns"];
     const members = graph[section];
     for (const [id, values] of entries(settings, `flow.${section}`)) {
       const path = `flow.${section}.${id}`;
@@ -8357,6 +8479,7 @@ async function resolvedCourseDiff(root, base, head, { named = null, localSource 
         change(`${path}.max_duration`, x?.maxDuration, y?.maxDuration);
         change(`${path}.max_queue`, x?.maxQueue, y?.maxQueue);
         change(`${path}.max_concurrency`, x?.maxConcurrency ?? void 0, y?.maxConcurrency ?? void 0);
+        change(`${path}.max_per_host`, x?.maxPerHost, y?.maxPerHost);
         change(`${path}.pressure_returns`, x?.pressureReturns && set(x.pressureReturns), y?.pressureReturns && set(y.pressureReturns));
         change(`${path}.from`, x && set(x.from), y && set(y.from));
         change(`${path}.to`, x && set(x.to), y && set(y.to));
@@ -8850,6 +8973,29 @@ var legRun = (cmd, args, cwd) => {
   }
 };
 var missingTool = (error) => ["ENOENT", "EACCES"].includes(error?.code ?? "");
+function deliveryReads(cwd, signal) {
+  return {
+    git: (args) => gitAsync(cwd, args, CLOSE_TIMEOUT_MS, signal),
+    gh: (args) => new Promise((resolve4, reject) => {
+      signal?.throwIfAborted();
+      const child = execFile3(
+        "gh",
+        args,
+        {
+          cwd,
+          encoding: "utf8",
+          signal,
+          killSignal: "SIGKILL",
+          timeout: CLOSE_TIMEOUT_MS,
+          maxBuffer: OUTPUT_MAX,
+          env: { ...process.env, ...GIT_NONINTERACTIVE_ENV }
+        },
+        (error, stdout) => error ? reject(error) : resolve4(stdout)
+      );
+      child.stdin?.end();
+    })
+  };
+}
 function courseGraph(ctx2, sha3, path) {
   if (!ctx2.sourced) return JSON.parse(show(ctx2.workdir, sha3, path));
   const fetched = ctx2.fetchedCourse;
@@ -9095,7 +9241,7 @@ The home pre-merge gate passed, but the forge's CI on ${head} failed. Read the f
         throw new LegError("error.blocked", "refusing to merge: the home PR does not target the default branch");
       }
       const gate = await requireGreenGate(ctx2, selected.branch, selected.oid, selected.approvedHead);
-      homeLanding = { branch: selected.branch, baseBranch, gate };
+      homeLanding = { origin: landingOrigin(ctx2.workdir), selected, branch: selected.branch, baseBranch, gate };
       text = `${text ?? ""}
 
 The stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.
@@ -9477,17 +9623,30 @@ ${detail}`;
       const on = names2 ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
+        let landed;
         if (homeLanding) {
           if (conclusion || lastLine(out) !== "ready-to-land") throw new LegError("error.blocked", "the merge agent did not clear the home PR for landing");
-          const { branch, baseBranch, gate } = homeLanding;
-          const current = await mappedHomePr(prAsk, legRun);
-          if (!current || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== "green") {
+          const { origin, selected, branch, baseBranch, gate } = homeLanding;
+          landingOrigin(ctx2.workdir, origin);
+          const current = await mappedHomePr({ ...prAsk, forge_home: selected.target }, legRun);
+          if (!current || current.number !== selected.number || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== "green") {
             throw new LegError("error.transient", "the reviewed home PR or its checks changed before landing");
           }
-          fetchPrHead(ctx2.workdir, branch, gate.head);
-          await landTestedCandidate(ctx2.workdir, baseBranch, gate, ctx2.abortSignal);
+          fetchPrHead(ctx2.workdir, branch, gate.head, origin);
+          const merge2 = await landTestedCandidate(ctx2.workdir, baseBranch, gate, origin, ctx2.abortSignal);
+          landed = {
+            target: selected.target,
+            origin,
+            reads: deliveryReads(ctx2.workdir, ctx2.abortSignal),
+            number: current.number,
+            branch,
+            head: gate.head,
+            base: baseBranch,
+            merge: merge2,
+            signal: ctx2.abortSignal
+          };
         }
-        const merged = await verifyPrsMerged({ checkout: ctx2.workdir, ticket: ctx2.item, forge_home: ctx2.forge_home, forge_repositories: ctx2.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx2.workdir, ticket: ctx2.item, forge_home: ctx2.forge_home, forge_repositories: ctx2.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun, landed);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
@@ -9719,12 +9878,14 @@ async function runTests(ctx2, course, leg, shipped) {
   };
 }
 function defaultRedEnd(ctx2, station, branch, candidate, script) {
+  const wait3 = `Waiting on default CI at ${candidate.base}`;
+  const detail = `${wait3}: ${candidate.shared.names}`;
   return {
     reached: station,
     next: null,
     suspend: true,
     finished_self_loop: true,
-    detail: `Waiting on default CI at ${candidate.base}: ${candidate.shared.names}`,
+    detail: isFreeText(detail, END_DETAIL_MAX) ? detail : `${wait3}: see the red test marker`,
     ...candidateMarker(ctx2, branch, candidate, script)
   };
 }

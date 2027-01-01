@@ -254,6 +254,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     return {
       leg, from: names(def.from), to: names(def.to),
       slots_held: slots?.get(leg)?.length ?? 0, max_concurrency: graph?.legs.get(leg)?.maxConcurrency ?? null,
+      ...(graph?.legs.get(leg)?.maxPerHost != null ? { max_per_host: graph.legs.get(leg)!.maxPerHost } : {}),
       // R-BTN-79: the depth is advice; `over` is this leg past its bound, `intake` the course's.
       queue: { depth, max_queue: maxQueue, over, intake, recovery },
       state: {
