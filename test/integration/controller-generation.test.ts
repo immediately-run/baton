@@ -101,7 +101,7 @@ it.each(mutations.flatMap((kind) => [1, 2].map((generation) => ({ kind, generati
     let message: number | undefined;
     if (kind === 'messages') {
       message = await withCore((core) => core.runners.sendMessage('fixture', {
-        kind: 'release', to_runner_id: f.runner_id, payload: { ticket_id: 'docs:ONE', reason: 'requested' },
+        kind: 'release', confirm: true, to_runner_id: f.runner_id, payload: { ticket_id: 'docs:ONE', reason: 'requested' },
       }).id);
     }
     if (kind === 'readings') {
