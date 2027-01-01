@@ -131,6 +131,27 @@ describe('S-BTN-287 one runner with its window (B-196)', () => {
     expect(await statements()).toBe(small);
   });
 
+  it('flags a selection-attention handoff until a leg is queued', async () => {
+    const { claim_id } = await claimAndStart(a, 'docs:T-1', 'implement');
+    const claimPath = `/v1/runner/claims/${claim_id}`;
+    expect(await signed(a.key, `${claimPath}/advance`, { reached: 'pr-open' }, a.secret)).toMatchObject({ status: 200 });
+    expect(await signed(a.key, `${claimPath}/end`, {
+      end_reason: 'suspended:pr-open', verdict: { attention: 'Selector explanation' },
+    }, a.secret)).toMatchObject({ status: 200 });
+
+    const read = async () => {
+      const { status, json } = await show(String(a.id));
+      expect(status).toBe(200);
+      return json.window.claims.find((c: Json) => c.claim_id === claim_id);
+    };
+    const historicalEnd = { end: 'suspended', end_reason: 'suspended:pr-open', handoff_station: 'pr-open' };
+    expect(await read()).toMatchObject({ ...historicalEnd, attention_now: { kind: 'condition', reason: 'baton.selection-attention' } });
+
+    f.git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    expect(await f.git.post()).toMatchObject({ status: 200 });
+    expect(await read()).toMatchObject({ ...historicalEnd, attention_now: null });
+  });
+
   it('the row with its profile, the earlier attempts and the window’s claims with nested activities', async () => {
     // A first claim on T-1 that runs the leg and is released; an older one on T-3, long ended.
     const first = await claimAndStart(a, 'docs:T-1', 'implement');

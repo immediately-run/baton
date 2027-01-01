@@ -293,7 +293,7 @@ function currentAttention(sql: ReadCtx['sql'], repository: string, suspended: nu
        (SELECT type FROM conditions
          WHERE ticket_id = t.id AND repository_id = t.repository_id AND outcome = 'open'
            AND (disposition = 'suspend' OR type = 'interact' OR type LIKE 'interact.%'
-             OR type IN ('baton.person-need', 'baton.dependency-unconsented', 'baton.unconfirmed', 'baton.missing-next')
+             OR type IN ('baton.person-need', 'baton.dependency-unconsented', 'baton.unconfirmed', 'baton.missing-next', 'baton.selection-attention')
              OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(restarts_json) THEN restarts_json ELSE '{}' END) r
                WHERE r.key IS NOT NULL))
          ORDER BY raised_at DESC, id DESC LIMIT 1) AS condition

@@ -318,8 +318,9 @@ self-loop, §9.4); otherwise it is null. `attention_now` is null or `{kind, reas
 ticket's latest claim if that claim ended suspended. Successors count across runners, including
 claims outside the display window. The read checks current ticket-local waits in the arena:
 an open posted decision (`decision`), an unanswered person leg (`person`), a ticket hold
-(`hold`), or an actionable open Needs you condition (`condition`), in that order. Informational
-notices alone do not count as attention. `reason` is the recorded
+(`hold`), or an actionable open Needs you condition (`condition`), in that order. This includes
+the structured `baton.selection-attention` condition (R-BTN-83), even without stored restarts;
+informational notices alone do not count. `reason` is the recorded
 hold reason or condition type where applicable, otherwise null. These fields do not change the
 recorded end or the ticket; current attention goes away when resolved or superseded.
 

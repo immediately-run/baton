@@ -1,0 +1,9 @@
+---
+title: "B-748: runner timeline handoffs, round 2"
+description: "Review finding and fix for selection attention on the runner timeline."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1156#pullrequestreview-6584439595) of
+`9dd761b5e4e9e39515217ab581eb88a02b0ecd1a`. **Verdict: changes requested.**
+
+- [Selection attention](https://github.com/immediately-run/baton/pull/1156#discussion_r5117473583): include the open `baton.selection-attention` condition even when it offers no stored restarts. S-BTN-287 drives a suspension with an attention verdict and verifies the timeline uses the condition type, then clears the flag when a leg is queued without changing the historical end.
