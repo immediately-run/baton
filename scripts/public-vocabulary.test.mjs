@@ -61,6 +61,10 @@ const inputs = {
 const exactInputs = {
   course: ['course show COURSE', 'course show COURSE LEG'],
   expedite: ['ticket expedite TICKET', 'ticket expedite TICKET --clear'],
+  hold: ['ticket hold TICKET', 'ticket hold TICKET --stop-holder', 'ticket hold TICKET --stop-holder --yes',
+    'ticket unhold TICKET', 'owner settings REPO --exhausted-retry-s DURATION'],
+  backoff: ['owner settings REPO --retry-first-s FIRST --retry-factor FACTOR --retry-cap-s CAP --max-failed N',
+    'owner settings REPO --retry default'],
   station: ['leg done --reached STATION --next LEG', 'leg suspend --reached STATION --next LEG'],
   leg: ['course show COURSE LEG', 'repo init --override LEG', 'repo init --instructions LEG',
     'leg done --reached STATION', 'leg done --reached STATION --next LEG',
@@ -109,7 +113,7 @@ const actions = {
   'repo resolve': 'owner.resolve-all', 'leg why': 'leg.why', 'leg stop': 'leg.stop',
   'admin claim confirm': 'claim.confirm', 'admin claim release': 'claim.release',
   'admin claim reap': 'claim.force-reap', 'admin claim fence-clear': 'claim.fence-clear',
-  'ticket hold': 'ticket.hold', 'ticket expedite': 'ticket.expedite', 'ticket resolve': 'ticket.resolve',
+  'ticket hold': 'ticket.hold', 'ticket unhold': 'ticket.unhold', 'ticket expedite': 'ticket.expedite', 'ticket resolve': 'ticket.resolve',
   'ticket show': 'ticket.show', 'ticket history': 'ticket.history', 'runner status': 'runner.status-request',
   'runner wind-down': 'runner.wind-down', board: 'repo.board', 'repo resync': 'repo.resync',
   'admin repo accept-post': 'repo.accept-post', 'admin repo cutover': 'repo.cutover',
@@ -130,6 +134,7 @@ const values = {
   REPO: 'docs', TICKET: 'docs:T-1', ID: '7', N: '2', NAME: 'test', RESTART: 'park',
   COURSE: 'create-pr', LEG: 'review', LEGS: 'review,fix', STATION: 'filed', TAG: 'family:x',
   PREFIX: 'family:', SECONDS: '900', SHA: 'a'.repeat(40), JSON: '{}', TYPE: 'ask.owner', LIST: 'agent-venue',
+  FIRST: '60', FACTOR: '5', CAP: '300', DURATION: '2h',
 };
 const example = usage => usage.split(' ').map(word => values[word] ?? word);
 const cli = (...args) => spawnSync(process.execPath, ['cli/baton.mjs', ...args], {
@@ -263,6 +268,18 @@ async function checkParser(usage) {
   } else {
     const parsed = plan(argv[0], argv.slice(1), () => 'fixture', () => '{}');
     if (command === 'ticket expedite') expect(parsed.body, usage).toEqual({ expedite: !argv.includes('--clear') });
+    if (command === 'ticket hold' || command === 'ticket unhold') {
+      const stopHolder = argv.includes('--stop-holder');
+      expect(parsed.body, usage).toEqual({ hold: command === 'ticket hold', ...(stopHolder ? { stop_holder: true, confirm: true } : {}) });
+      expect(parsed.confirm, usage).toEqual(stopHolder ? {
+        question: 'hold docs:T-1 and stop its current holder?', yes: argv.includes('--yes'),
+      } : undefined);
+    }
+    if (command === 'owner settings') {
+      if (argv.includes('--retry-first-s')) expect(parsed.body, usage).toEqual({ retry: { backoff: { first_s: 60, factor: 5, cap_s: 300 }, max_failed: 2 } });
+      if (argv.includes('--retry')) expect(parsed.body, usage).toEqual({ retry: null });
+      if (argv.includes('--exhausted-retry-s')) expect(parsed.body, usage).toEqual({ exhausted_retry_s: 7200 });
+    }
     if (Object.hasOwn(routes, command)) expect(parsed.path, usage).toBe(routes[command]);
     else {
       expect(Object.hasOwn(actions, command), usage).toBe(true);
@@ -336,10 +353,16 @@ describe('S-BTN-97 public vocabulary and shipped CLI', () => {
     ['leg', 'leg suspend --reached STATION'],
     ['leg', 'repo init --override LEG'],
     ['leg', 'repo init --instructions LEG'],
+    ...['hold', 'backoff'].flatMap(core => exactInputs[core].map(usage => [core, usage])),
   ])('requires the complete %s example: %s', (core, omitted) => {
     const rows = vocabulary.map(row => row.core.includes(core)
       ? { ...row, syntax: row.syntax.filter(usage => usage !== omitted) } : row);
     expect(() => checkInputs(rows, HELP_TOPICS)).toThrow(`missing ${core}: ${omitted}`);
+  });
+
+  it.each(['hold', 'backoff'])('requires the %s term in the inventory', core => {
+    const rows = vocabulary.filter(row => !row.core.includes(core));
+    expect(() => checkInputs(rows, HELP_TOPICS)).toThrow(`missing ${core}:`);
   });
 
   it('rejects extra operands in a listed course example', async () => {
