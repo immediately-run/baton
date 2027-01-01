@@ -73,7 +73,7 @@ interface LegChild {
 const sessionJoinOf = (handle: Handle) => checkJoinTarget(handle.join);
 
 /** The outcome a wrapper call printed on its last stdout line (R-BTN-133). */
-type WrapperOutcome = { ok: boolean; result?: unknown; error?: string; errorType?: unknown; aborted?: string | null };
+type WrapperOutcome = { ok: boolean; result?: unknown; error?: string; errorType?: unknown; follow_up?: unknown; aborted?: string | null };
 function wrapperOutcome(stdout: string): WrapperOutcome | null {
   const last = stdout.trimEnd().split('\n').at(-1) ?? '';
   try {
@@ -146,7 +146,8 @@ interface LegProgress {
   ranCtx: Record<string, unknown> | null;
 }
 
-type LegOutcome = { kind: 'contract-input'; detail: string | null } | { kind: 'ok'; result: unknown } | { kind: 'crashed'; error: string; errorType?: unknown } | { kind: 'missing' } | { kind: 'lease-lost' } | { kind: 'past-deadline' } | { kind: 'session-failure'; end: SessionEnd } | { kind: 'host-placement' } | { kind: 'host-check'; check: HostCheck };
+type LegCrash = { kind: 'crashed'; error: string; errorType?: unknown; follow_up?: unknown };
+type LegOutcome = { kind: 'contract-input'; detail: string | null } | { kind: 'ok'; result: unknown } | LegCrash | { kind: 'missing' } | { kind: 'lease-lost' } | { kind: 'past-deadline' } | { kind: 'session-failure'; end: SessionEnd } | { kind: 'host-placement' } | { kind: 'host-check'; check: HostCheck };
 
 type SessionEnd = { end_reason: string; detail?: string };
 
@@ -1360,10 +1361,17 @@ export class ClaimRun {
     return { outcome, pre: usePre ? pre : null, ctx, script, run };
   }
 
+  private followUpReport(value: unknown): { follow_up?: string } {
+    const url = followUpComment(value);
+    return url && maskLegOutput(url, this.legSecrets) === url ? { follow_up: url } : {};
+  }
+
   private async settleLeg(claimId: number, ticket: string, prepared: PreparedClaim, state: LegProgress, execution: LegExecution): Promise<ClaimOutcome | null> {
     const { course } = prepared;
     const { at, legName } = state;
     const { outcome, pre, ctx, script } = execution;
+    const followUp = this.followUpReport(outcome.kind === 'crashed' ? outcome.follow_up
+      : outcome.kind === 'ok' ? (outcome.result as { follow_up?: unknown } | null)?.follow_up : undefined);
     // B-134: the leg's end — its window's pushes are audited at the finish or the advance
     // below whatever the outcome was (a crashed or aborted leg can have pushed; a lost
     // lease still audits at its no-hand-off end; a `missing` leg never ran), and the read
@@ -1414,7 +1422,7 @@ export class ClaimRun {
       }
       const reason = abort.reason ?? `suspended:${at}`;
       // A released end points at no evidence (§6.5); the marker close wrote is in git.
-      return await this.finish(claimId, { end_reason: reason, reached, ...(next != null ? { next } : {}), ...(abort.error ? { error: abort.error } : {}), ...(legName === 'review' && closed && /#(?:issuecomment|pullrequestreview)-\d+$/.test(closed) ? { verdict_ref: closed } : {}) }, await this.callHandoff(script, ctx));
+      return await this.finish(claimId, { end_reason: reason, reached, ...followUp, ...(next != null ? { next } : {}), ...(abort.error ? { error: abort.error } : {}), ...(legName === 'review' && closed && /#(?:issuecomment|pullrequestreview)-\d+$/.test(closed) ? { verdict_ref: closed } : {}) }, await this.callHandoff(script, ctx));
     }
     if (outcome.kind === 'contract-input') {
       return await this.finish(claimId, { end_reason: 'released:cannot-finish:contract-input', reached: at, next: legName, ...(outcome.detail ? { detail: outcome.detail } : {}) }, null);
@@ -1449,8 +1457,8 @@ export class ClaimRun {
       const message = routesToPerson && isFreeText(outcome.error) ? outcome.error : detail;
       await this.reportLegError(outcome.errorType, message, course, legName, ctx);
       const release = this.abortSignal();
-      if (release) return await this.finish(claimId, { end_reason: release.reason ?? `suspended:${at}`, reached: at, next: legName, ...(release.error ? { error: release.error, detail: release.error.message.slice(0, END_DETAIL_MAX) } : {}) }, await this.callHandoff(script, ctx));
-      return await this.finish(claimId, { end_reason: 'released:cannot-finish:transient', reached: at, next: legName, error: { type: 'error.transient', message: detail ?? 'The leg failed.' }, ...(detail != null ? { detail } : {}) }, await this.callHandoff(script, ctx));
+      if (release) return await this.finish(claimId, { end_reason: release.reason ?? `suspended:${at}`, reached: at, next: legName, ...followUp, ...(release.error ? { error: release.error, detail: release.error.message.slice(0, END_DETAIL_MAX) } : {}) }, await this.callHandoff(script, ctx));
+      return await this.finish(claimId, { end_reason: 'released:cannot-finish:transient', reached: at, next: legName, ...followUp, error: { type: 'error.transient', message: detail ?? 'The leg failed.' }, ...(detail != null ? { detail } : {}) }, await this.callHandoff(script, ctx));
     }
     const result = outcome.result;
     state.session = typeof (result as { session?: unknown } | null)?.session === 'string'
@@ -1483,8 +1491,6 @@ export class ClaimRun {
         ...(release?.error ? { error: release.error, detail: release.error.message } : {}) }, await this.callHandoff(script, ctx));
     }
     if (verdict.kind !== 'release' && this.executor.api === 2) this.host.legSucceeded?.(this.lifecycleKey(ticket, legName));
-    const proposal = followUpComment((result as { follow_up?: unknown }).follow_up);
-    const followUp = proposal && maskLegOutput(proposal, this.legSecrets) === proposal ? { follow_up: proposal } : {};
     if (verdict.kind === 'done') {
       // A done end carries no hand-off (R-BTN-44 writes one for suspensions and releases);
       // the closing marker and the resume record are its record.
@@ -1509,7 +1515,7 @@ export class ClaimRun {
           ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}) }, await this.callHandoff(script, ctx));
       }
       // An older/refusing Baton did not record the arrival; do not report it again as an end.
-      return await this.finish(claimId, { ...arrival.settle, ...(!String(arrival.settle.end_reason).startsWith('released:')
+      return await this.finish(claimId, { ...arrival.settle, ...followUp, ...(!String(arrival.settle.end_reason).startsWith('released:')
         ? { end_reason: `suspended:${at}`, reached: at, next: legName, outputs: undefined, ended_at_sha: undefined } : {}) }, await this.callHandoff(script, ctx));
     }
     if (verdict.kind === 'suspend' || verdict.kind === 'release') {
@@ -1583,7 +1589,7 @@ export class ClaimRun {
     this.o.log(`baton: ${ticket}'s ${legName} finished: reached ${verdict.reached}, next ${'settle' in answer ? 'the end' : verdict.leg} (run ${run} of ${course.graph.legs.get(legName)?.maxRuns ?? 1})${howEnded}`);
     if ('settle' in answer) {
       if (answer.deadline) return await suspendHere();
-      const end = answer.settle.end_reason === `suspended:${verdict.reached}` ? { ...answer.settle, ...loopEnd } : answer.settle;
+      const end = answer.settle.end_reason === `suspended:${verdict.reached}` ? { ...answer.settle, ...loopEnd, ...followUp } : answer.settle;
       return await this.finish(claimId, end, await this.callHandoff(script, ctx) ?? handoffUrl);
     }
     state.starts++;
@@ -2039,7 +2045,7 @@ export class ClaimRun {
     }
     // A crashed leg's error is its own text (the thrown message the wrapper printed), masked
     // here — where the set lives — so the log it reaches carries no literal of the leg's env.
-    return out.ok ? { kind: 'ok', result: out.result } : { kind: 'crashed', error: maskLegOutput(out.error ?? 'the leg script failed', this.legSecrets), errorType: out.errorType };
+    return out.ok ? { kind: 'ok', result: out.result } : { kind: 'crashed', error: maskLegOutput(out.error ?? 'the leg script failed', this.legSecrets), errorType: out.errorType, follow_up: out.follow_up };
   }
 
   private handleData(handle: Handle): Record<string, unknown> | null {
@@ -2071,7 +2077,7 @@ export class ClaimRun {
    *  the session's posted or final result is the leg's, checked as any result is. A lost lease
    *  or claim stops it, no hand-off; a release stops it after the grace, as a leg that will not
    *  take its release is stopped. */
-  private async reattachedLeg(course: CourseLoad, leg: string, handle: Handle, ctx: Record<string, unknown>): Promise<{ kind: 'ok'; result: unknown } | { kind: 'crashed'; error: string; errorType?: unknown } | { kind: 'lease-lost' }> {
+  private async reattachedLeg(course: CourseLoad, leg: string, handle: Handle, ctx: Record<string, unknown>): Promise<{ kind: 'ok'; result: unknown } | LegCrash | { kind: 'lease-lost' }> {
     let channel: LegChannel | null = null;
     try {
       channel = await LegChannel.serve(channelPath(this.o.stateFile, handle.session_id, this.state.installed));
@@ -2123,7 +2129,7 @@ export class ClaimRun {
     if (result == null) return { kind: 'crashed', error: 'the reattached leg ended with no result' };
     // The session's result is the wrapper's outcome or the leg's own result (R-BTN-107).
     const out = typeof result === 'object' && typeof (result as { ok?: unknown }).ok === 'boolean' ? result as WrapperOutcome : null;
-    if (out) return out.ok ? { kind: 'ok', result: out.result } : { kind: 'crashed', error: maskLegOutput(out.error ?? 'the leg script failed', this.legSecrets), errorType: out.errorType };
+    if (out) return out.ok ? { kind: 'ok', result: out.result } : { kind: 'crashed', error: maskLegOutput(out.error ?? 'the leg script failed', this.legSecrets), errorType: out.errorType, follow_up: out.follow_up };
     return { kind: 'ok', result };
   }
 

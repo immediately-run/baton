@@ -21,7 +21,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const reviews: unknown[] = [];
   const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
   const merge = { refusal: null as string | null, attempts: 0, beforeWrite: undefined as (() => void) | undefined, land: undefined as (() => string) | undefined,
-    delivered: undefined as (() => string | undefined) | undefined };
+    delivered: undefined as (() => string | undefined) | undefined, failReadAfterDelivery: false };
   const calls: string[] = [];
   const prs = [pr];
   const routes: Record<string, unknown> = {
@@ -75,7 +75,9 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
           pr.merge_commit_sha = delivered;
         }
         const url = new URL(`https://api.github.com${path}`);
-        if (url.pathname === `${api}/pulls` && url.searchParams.get('state') === 'open') {
+        if (merge.failReadAfterDelivery && pr.merged_at && url.pathname === `${api}/pulls`) {
+          answer = Response.json({ message: 'fixture forge read failed after delivery' }, { status: 503 });
+        } else if (url.pathname === `${api}/pulls` && url.searchParams.get('state') === 'open') {
           answer = Response.json(prs.filter((p) => p.state === 'open' && (!url.searchParams.has('head') || url.searchParams.get('head') === `acme:${p.head.ref}`)));
         } else answer = await read(url.href, { method: req.method, body });
       } else {

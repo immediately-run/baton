@@ -225,9 +225,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       (§9.4). It names the runner, its client build and the unsupported entry, and links the
       refused outputs' archive when reported (R-BTN-20). It does not impose a hold or backoff;
       the retry policy owns both (R-BTN-23).
-    - **`baton.follow-up-proposed`** is a `notify` on the ticket, raised when a finished leg
-      reports `follow_up` on its end or finishing advance. It is an HTTPS PR comment URL under
-      a repository with reach (§12.3); its `detail` contains only that URL. An invalid pointer
+    - **`baton.follow-up-proposed`** is a `notify` on the ticket, raised when a leg reports
+      `follow_up` on its end (including a failed verification) or finishing advance. It is an
+      HTTPS PR comment URL whose PR passes the repository's link and reach checks (R-BTN-92,
+      R-BTN-140); its `detail` contains only that URL. An invalid pointer
       is ignored, not a reason to refuse the leg's arrival. An open proposal neither holds the
       ticket nor changes the merge conditions. It stays in Needs you after completion until a
       person resolves it through the ordinary route with `filed` or `decline`; neither restart

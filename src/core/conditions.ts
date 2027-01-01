@@ -21,6 +21,8 @@ import type { Store } from './ports';
 import { BATON_WAITS, CAPABILITY_MISSING, STALLED_AFTER_MS } from './blocks';
 import { protocolBlockMessages } from './protocolDiagnostics';
 import { DEPENDENCY_UNCONSENTED } from './dependencies';
+import { ticketRepositories } from './codeRepos';
+import { isPullRequestUrl } from './links';
 
 /** R-BTN-160: a claim holds at most 20 open conditions. */
 export const OPEN_CONDITIONS_MAX = 20;
@@ -451,11 +453,14 @@ export class Conditions {
     notifyCore(this.c.store, this.c.now(), { repo, type, ref, detail }, options);
   }
 
-  /** S-BTN-481: keep a proposal until a person answers it, independently of the ticket's position. */
+  /** S-BTN-508: keep a proposal until a person answers it, independently of the ticket's position. */
   followUpProposed(ticket: string, claim: number, run: { run_id: string | null; leg: string } | null, url: string): void {
-    if (!this.c.linkBases(ticket).some(base => url.startsWith(`${base}/`))) return;
-    if (this.rows('SELECT 1 FROM conditions WHERE ticket_id = ? AND type = ? AND url = ?', ticket, FOLLOW_UP_PROPOSED, url).length) return;
     const repo = repositoryOf(ticket);
+    const pr = url.split('#', 1)[0];
+    const rowRepos = this.rows<{ repos: string }>('SELECT repos FROM tickets WHERE id = ?', ticket)[0];
+    const reachable = ticketRepositories(this.c.store, repo, JSON.parse(rowRepos?.repos ?? '[]'), { enforceReach: true });
+    if (!reachable.some(({ forge, webBase }) => isPullRequestUrl(forge, pr, webBase))) return;
+    if (this.rows('SELECT 1 FROM conditions WHERE ticket_id = ? AND type = ? AND url = ?', ticket, FOLLOW_UP_PROPOSED, url).length) return;
     const at = this.c.now();
     const restarts = { filed: 'Filed the follow-up', decline: 'Decline the follow-up' };
     const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, claim_id, run_id, leg, type, disposition, raised_at, url, detail_json, restarts_json)

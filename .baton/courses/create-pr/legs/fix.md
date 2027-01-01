@@ -128,13 +128,15 @@ the findings and their disposition. Do not edit a shared findings log.
   repository's PR branch, of the same name, in its own checkout.
 - Reply on the threads you fixed, naming the commit.
 
-## Filing follow-ups
+## Proposing follow-ups
 
-If the work calls for filing a new ticket, in the ticket store checkout run
-`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.
-Pass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a
-child. The command inherits the parent's order or uses the median of ranked open tickets
-(`0` if none are ranked).
+If open should-fix findings remain on the ticket's PRs (no reply closed them and no commit fixed
+them), write **one** proposed follow-up as a comment on a ticket PR. Write it as the ticket would
+read: name this ticket, give each finding's link and one-line mechanism, and leave `depends_on`
+empty. Do not propose nits. If there are no open should-fix findings, propose nothing. Do not file
+a ticket or allocate an id. Print `follow-up proposed: <comment URL>` immediately before the
+answer line, or last if there is no answer line. If you cannot post, report why without inventing
+a URL or changing the leg's outcome.
 
 ## Do not
 

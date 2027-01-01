@@ -1,0 +1,15 @@
+---
+title: "B-646 review, round 1"
+description: "Disposition of the first review of follow-up proposals."
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/1153#pullrequestreview-6583161558)
+of `e0058bd38ce1b547137f97e5c8db0f64c7a38b3a`. **Verdict: changes requested.**
+
+- [Scenario collision](https://github.com/immediately-run/baton/pull/1153#discussion_r5116406671): renumbered this PR's scenario and tests to S-BTN-508; kept main's S-BTN-481.
+- [Failed forge read](https://github.com/immediately-run/baton/pull/1153#discussion_r5116406674): carry the proposal on the failed end without claiming the merge verified; test the failed read after landing.
+- [PR reach](https://github.com/immediately-run/baton/pull/1153#discussion_r5116406678): validate the PR portion against the ticket's reachable forge bases, accepting equivalent host case and rejecting repositories outside reach.
+- [Refused advance](https://github.com/immediately-run/baton/pull/1153#discussion_r5116406680): carry the proposal on the settling suspension; extend the existing regression test.
+- [Active overrides](https://github.com/immediately-run/baton/pull/1153#discussion_r5116406682): update the arena's `fix` and `implement` instruction overrides without regenerating the standard bundles.
+- [Owner decision](https://github.com/immediately-run/baton/pull/1153#discussion_r5116406686): left open; the dedicated filing courses' contracts are unchanged.
+- [Finding fixture](https://github.com/immediately-run/baton/pull/1153#discussion_r5116406690): the scripted agent now reads the fake forge's inline findings, including the absent, resolved and nit cases.

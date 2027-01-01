@@ -76,10 +76,15 @@ if (leg === 'implement') {
   if (process.env.TEST_MERGE_NOT_RUN) { console.error('the merge agent ran'); process.exit(3); }
   if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('The stub owns the home write')) {
     const lines = [];
-    if (process.env.TEST_SHOULD_FIX) {
-      const { html_url } = JSON.parse(execFileSync('gh', ['api', `repos/${process.env.TEST_FORGE_REPO}/issues/7/comments`, '-X', 'POST', '-f',
-        `body=Follow-up to T-1: preserve the pending item\n\ndepends_on: []\n\n${process.env.TEST_SHOULD_FIX}: A retry clears the pending item before the save finishes.`], { encoding: 'utf8' }));
-      lines.push(`follow-up proposed: ${html_url}`);
+    if (process.env.TEST_READ_FINDINGS) {
+      const findings = JSON.parse(execFileSync('gh', ['api', `repos/${process.env.TEST_FORGE_REPO}/pulls/7/comments`], { encoding: 'utf8' }));
+      const closed = new Set(findings.filter(c => c.in_reply_to_id && c.body.startsWith('Resolved:')).map(c => c.in_reply_to_id));
+      const open = findings.filter(c => !c.in_reply_to_id && c.body.startsWith('Should-fix: ') && !closed.has(c.id));
+      if (open.length) {
+        const { html_url } = JSON.parse(execFileSync('gh', ['api', `repos/${process.env.TEST_FORGE_REPO}/issues/7/comments`, '-X', 'POST', '-f',
+          `body=Follow-up to T-1: preserve the pending item\n\ndepends_on: []\n\n${open.map(c => `${c.html_url}: ${c.body.slice('Should-fix: '.length)}`).join('\n')}`], { encoding: 'utf8' }));
+        lines.push(`follow-up proposed: ${html_url}`);
+      }
     }
     lines.push(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
     const output = lines.join('\n');

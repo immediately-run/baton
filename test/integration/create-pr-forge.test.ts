@@ -2129,17 +2129,30 @@ describe('merge retries and verification against a fake forge', () => {
     await confirmEvidence(forge!.pr.head.sha);
   }
 
-  it.each([true, false])('S-BTN-481: lands with or without a follow-up proposal (should-fix: %s)', async (shouldFix) => {
+  it.each(['open', 'absent', 'resolved', 'read-failed'])('S-BTN-508: lands with or without a follow-up proposal (%s)', async (mode) => {
     await approveAndGate();
-    const finding = `${PR_URL}#discussion_r42`;
+    const shouldFix = mode === 'open' || mode === 'read-failed';
+    const finding = { id: 42, html_url: `${PR_URL}#discussion_r42`, body: 'Should-fix: A retry clears the pending item before the save finishes.' };
+    forge!.routes[`/repos/${CODE_REPO}/pulls/7/comments`] = [
+      { id: 41, body: 'Nit: Rename the pending item.' },
+      ...(mode === 'absent' ? [] : [finding]),
+      ...(mode === 'resolved' ? [{ id: 43, in_reply_to_id: finding.id, body: 'Resolved: The retry now waits.' }] : []),
+    ];
+    forge!.merge.failReadAfterDelivery = mode === 'read-failed';
     const stdout = join(dir, 'merge.stdout');
-    if (shouldFix) vi.stubEnv('TEST_SHOULD_FIX', finding);
+    vi.stubEnv('TEST_READ_FINDINGS', '1');
     vi.stubEnv('TEST_MERGE_STDOUT', stdout);
     const before = forge!.comments.length;
     const files = gitText(remote, 'ls-tree', '-r', '--name-only', 'main', 'tickets');
     const { outcome, log } = await run('merge');
-    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    if (mode === 'read-failed') {
+      expect(outcome?.end_reason).not.toBe('done');
+      expect(log.join('\n')).toContain('cannot verify T-1’s PRs merged');
+    } else {
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    }
     expect(forge!.pr.state).toBe('closed');
+    forge!.merge.failReadAfterDelivery = false;
     await sync();
     const type = 'baton.follow-up-proposed';
     const notices = async () => {
@@ -2151,7 +2164,8 @@ describe('merge retries and verification against a fake forge', () => {
     expect(proposals).toHaveLength(shouldFix ? 1 : 0);
     if (shouldFix) {
       const [{ body, html_url: url }] = proposals;
-      expect(body).toContain(`depends_on: []\n\n${finding}: A retry clears the pending item`);
+      expect(body).toContain(`depends_on: []\n\n${finding.html_url}: A retry clears the pending item`);
+      expect(body).not.toContain('Rename the pending item');
       expect(readFileSync(stdout, 'utf8')).toBe(`follow-up proposed: ${url}\nready-to-land`);
       const open = await notices();
       expect(open).toEqual([expect.objectContaining({ ticket_id: ticket, disposition: 'notify', url, detail: { url } })]);

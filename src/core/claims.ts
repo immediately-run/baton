@@ -2636,6 +2636,12 @@ export class Claims {
       throw new BatonError('invalid-params', `spawned: a child is never the parent's own ticket (R-BTN-86)`);
     }
     if (c.status !== 'active') {
+      // Sync can observe a landing while the stub's verification read is still in flight.
+      // Keep the advisory pointer, not a completion, when that verification failed.
+      if (c.end_reason === 'released:stale-board' && e.status === 'released' && e.follow_up && this.gitEnded(c.ticket_id, c.id)) {
+        this.c.conditions.followUpProposed(c.ticket_id, c.id, null, e.follow_up);
+        return { ok: true };
+      }
       if (c.end_reason != null && normalizeEndReason(c.end_reason) === e.end_reason) return { ok: true };
       // R-BTN-8 pushes git first, so a sync can see the ticket closed and release the claim
       // stale-board (R-BTN-35) before the runner's own end arrives: that completion is the
@@ -2767,7 +2773,7 @@ export class Claims {
         && this.rows(`SELECT 1 FROM runners w, json_each(w.withdrawn_json) WHERE w.id = ? AND value->>'capability' = ?`, runnerId, e.prerequisite.ref).length > 0 });
     if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
-    if (e.follow_up && e.status === 'completed' && finished && endingRun) this.c.conditions.followUpProposed(c.ticket_id, c.id, endingRun, e.follow_up);
+    if (e.follow_up && endingRun) this.c.conditions.followUpProposed(c.ticket_id, c.id, endingRun, e.follow_up);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
 

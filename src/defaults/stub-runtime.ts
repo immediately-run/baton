@@ -1133,7 +1133,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         ...(reviewedHeads.length ? { reviewedHeads } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
-      throw await preserve(failed(e));
+      const failure = await preserve(failed(e));
+      // A posted proposal outlives failed verification. Carry it on the failure, without
+      // manufacturing an arrival or treating the forge read as optional.
+      if (followUp && failure instanceof Error) Object.assign(failure, followUpReport);
+      throw failure;
     }
   } finally {
     workspace?.cleanup();

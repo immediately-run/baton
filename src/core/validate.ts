@@ -889,7 +889,7 @@ export function checkClaim(body: unknown): { request_id: string; ticket_id: stri
 export const isHttpsPointer = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= HTTPS_POINTER_MAX_LENGTH && HTTPS_POINTER.test(v);
 
-/** S-BTN-481: a proposal pointer is advisory; malformed pointers cannot refuse an arrival. */
+/** S-BTN-508: a proposal pointer is advisory; malformed pointers cannot refuse an arrival. */
 export function followUpComment(value: unknown): string | null {
   if (!isHttpsPointer(value)) return null;
   const [pr, anchor, extra] = value.split('#');
