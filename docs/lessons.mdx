@@ -1474,3 +1474,38 @@ at 2. The sandbox answered a health check, and the agent's `npm test`
 process had running workers and about 1.6 GiB of available memory.
 I left the claim running. The [intervention log](https://github.com/immediately-run/hq/pull/546)
 records the checks.
+
+## 2027-01-01 — HQ store validation missed an overlong person need
+
+**Run the pinned Baton ticket reader before landing an outside need.**
+The [splitter prerequisite](https://github.com/immediately-run/hq/pull/552)
+passed HQ validation and CI. The [sync](https://github.com/immediately-run/hq/actions/runs/53137582474)
+rejected its 150-character text. The reader counts the plain text after
+`person:` and accepts at most 128 characters. I reproduced the rejection,
+shortened the text to 113 characters and checked the full store with the
+same reader. After [the corrected sync](https://github.com/immediately-run/hq/actions/runs/53138082678)
+I verified the unmet need on the live board before lifting the temporary
+hold. R3-1417 stayed blocked on the package, version and public import path.
+
+## 2027-01-01 — The full local gate checks citations that CI can miss
+
+**Run the local static checks on the combined tree after a documentation
+change.** The [deployment](https://github.com/immediately-run/baton/actions/runs/53133309459)
+for [#1160](https://github.com/immediately-run/baton/pull/1160) succeeded.
+On the same base `link-spec-refs.mjs --check` found five citations to
+link. [B-761](https://github.com/immediately-run/baton/pull/1157) reported
+the same failure on its candidate. I ran the repository linker and
+verified that the [five-link correction](https://github.com/immediately-run/baton/pull/1163)
+passed `check:static` both alone and with the pending lessons.
+
+## 2027-01-01 — A rejected claim end can occupy a test slot after the sandbox exits
+
+**Check the saved end and the live claim together.** [B-738](https://github.com/immediately-run/baton/pull/1147)
+recorded a shared failure on the default branch. The marker was valid.
+Its 335-character summary exceeded the 200-character claim detail limit.
+Bering had no local test process, but still held the only test slot.
+With owner approval I backed up the pending result and used the live
+controller handoff to settle the requested release of claim 5588.
+Baton recorded `released:owner-stop`, and Bering started B-770.
+[#1165](https://github.com/immediately-run/baton/pull/1165) keeps short
+valid summaries and points to the marker when the names cannot fit.
