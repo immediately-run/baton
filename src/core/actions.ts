@@ -184,6 +184,13 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
+    id: 'publication.recovery', summary: 'Redacted readback status for registered publications in an owned repository.',
+    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/publication-recovery' },
+    callers: [{ principal: 'owner', scope: 'repository' }], input: { type: 'object', properties: {
+      cursor: { type: 'string', description: 'The next_cursor a page gave.' },
+    } },
+  },
+  {
     id: 'condition.list', summary: 'The repository’s raised conditions, open ones first.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/conditions' },
     callers: REPOSITORY_READERS,

@@ -21,6 +21,7 @@ import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 import { forgeSecrets } from '../forgeSecrets';
 import { RunnerCredentialCutover } from '../runnerCredentialCutover';
 import { checkConfirm, API_KEY_FINGERPRINT } from '../validate';
+import { recordServiceArrival } from '../publicationArrival';
 
 type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'conditions' | 'requestSync' | 'ownerState' | 'config' | 'sql'>;
 
@@ -322,10 +323,9 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     if (!core.store.exec('SELECT 1 FROM tickets WHERE repository_id = ? AND id = ?', repo, a.subject.ticket).toArray().length) {
       throw new BatonError('not-found', 'no live ticket for the subject');
     }
-    if (arrival) core.outsideWork.checkServiceContinuation(a.subject.ticket, arrival.leg);
-    const recorded = records.add(repo, a, writer);
-    if (arrival) core.outsideWork.serviceArrival(a.subject.ticket, arrival, recorded.id);
     lapse = a.lapses_at ?? null;
+    if (arrival) return recordServiceArrival(core, repo, a, fp, arrival);
+    const recorded = records.add(repo, a, writer);
     core.blocks.write([a.subject.ticket], ['attestation']);
     return recorded;
   });

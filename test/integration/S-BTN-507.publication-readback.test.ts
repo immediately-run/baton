@@ -1,0 +1,197 @@
+import { beforeEach, expect, it } from 'vitest';
+import { restartForTenantAlarm, tick } from '#host';
+import type { BatonCore } from '../../src/core/baton';
+import { ARRIVAL_TYPE } from '../../src/core/attestations';
+import { acceptPublicationArrival } from '../../src/core/publicationArrival';
+import { PUBLICATION_RECOVERY_NOTICE } from '../../src/core/publicationNotices';
+import { PublicationOperations, publicationDigest, type PublicationOperation } from '../../src/core/publicationOperations';
+import { COOPERATIVE } from '../../src/core/policy';
+import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
+import { checkPublication, readPublication, type PublicationReadback } from '../../src/defaults/publication-readback';
+import { course, cutover, Git, keyCall, rows, setAdminKeys, setClock, SSH_KEYS, withCore } from '../helpers';
+import { makeKey, type TestKey } from '../lib/sshKeys';
+
+const NOW = 1_800_000_000_000;
+const DEADLINE = NOW + 60_000;
+const publisher = { actor: 'runner:publisher', arena: 'docs-incarnation', lineage: 'ticket-lineage' };
+const reader = SSH_KEYS['vm-ed'];
+const otherReader = SSH_KEYS['vm-p256'];
+const sha = (digit: string) => digit.repeat(40);
+const c = { forge: 'github', host: 'github.com', repository: '450', ref: 'refs/heads/main',
+  base: sha('a'), head: sha('b'), commit: sha('c'), tree: sha('d') };
+const candidate = { ...c, digest: publicationDigest(c) };
+const binding = { turn: { kind: 'manual', id: 'window-1' }, reservation: 'seat', generation: 1,
+  expires_at: DEADLINE + 3_000_000, policy_revision: 2, evidence_revision: 1, affected: [] };
+const fact = { ticket: 'W', leg: 'merged-by-hand', reached: 'merged', ref: 'https://github.com/org/repo/pull/42' };
+const recoveryPath = '/v1/repositories/docs/publication-recovery';
+let owner: TestKey;
+
+function api(core: BatonCore, coverage = true) {
+  return new PublicationOperations(core.store, () => core.now(), (_store, action, { actor, operation }) => {
+    if (operation.arena !== publisher.arena || operation.lineage !== publisher.lineage) return false;
+    if (action === 'observe') return [reader, otherReader].some(key => key.fingerprint === actor &&
+      core.policies.current('docs')?.policy.attestations?.[ARRIVAL_TYPE]?.includes(`service:${actor}`));
+    if (action === 'resolve') return actor === owner.fingerprint;
+    return actor === publisher.actor;
+  }, {
+    coverage: () => coverage ? { repository: 'docs', responder: owner.fingerprint, deadline: DEADLINE } : null,
+    arrive: (op, writer) => acceptPublicationArrival(core, op, writer, fact),
+  });
+}
+
+type Receipts = Awaited<ReturnType<PublicationReadback['receipts']>>;
+function forge() {
+  let tip = c.base;
+  let contains = false;
+  let parents: string[] = [c.base, c.head];
+  let available = true;
+  const receipts: Receipts[number][] = [];
+  const source: PublicationReadback = {
+    async history(target, commit) {
+      expect(target).toEqual({ forge: c.forge, host: c.host, repository: c.repository, ref: c.ref });
+      expect(commit).toBe(c.commit);
+      if (!available) throw new Error('unavailable forge response');
+      return { tip, contains, commit: contains ? { sha: c.commit, tree: c.tree, parents } : undefined };
+    },
+    async receipts() { return receipts; },
+  };
+  const identity = (id: string, n: string) => ({ arena: publisher.arena, lineage: publisher.lineage,
+    operation_id: id, digest: candidate.digest, generation: binding.generation, reference: n.repeat(64) });
+  return {
+    source,
+    push(id: string) {
+      if (receipts.some(r => r.operation_id === id && (r.outcome === 'rejected' ||
+        (r.outcome === 'cancelled-before-send' && r.publisher === publisher.actor)))) return false;
+      receipts.push({ ...identity(id, '1'), outcome: 'accepted' });
+      tip = c.commit;
+      contains = true;
+      throw new Error('accepted, reply lost');
+    },
+    advance() { tip = sha('e'); },
+    wrongParents() { parents = [c.head, c.base]; },
+    unavailable() { available = false; },
+    reject(id: string) { receipts.push({ ...identity(id, '2'), outcome: 'rejected', fenced: true }); },
+    cancel(id: string, actor: string) { receipts.push({ ...identity(id, '3'), outcome: 'cancelled-before-send', fenced: true, publisher: actor }); },
+  };
+}
+
+beforeEach(async () => {
+  await setClock(NOW);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  owner = await makeKey('ssh-ed25519', 'owner');
+  await setAdminKeys(admin);
+  expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
+  const writers = [reader, otherReader].map(key => `service:${key.fingerprint}`);
+  expect(await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1,
+    policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, [ARRIVAL_TYPE]: writers } },
+  }, 'PUT')).toMatchObject({ status: 200 });
+  const git = new Git();
+  git.registry = [course(1, 1, { course: CREATE_PR_COURSE })];
+  expect(await git.add('W').post()).toMatchObject({ status: 200 });
+  await cutover();
+});
+
+async function dispatch(id = 'first') {
+  return withCore(async core => {
+    const ops = api(core);
+    ops.prepare(publisher, id, candidate, binding);
+    await core.armPublicationDeadline(DEADLINE);
+    const result = ops.dispatch(publisher, id);
+    expect(result.granted).toBe(true);
+    return result.operation;
+  });
+}
+
+const resolve = (op: PublicationOperation, evidence: unknown, writer = reader.fingerprint, actor = owner.fingerprint) =>
+  withCore(core => api(core).resolve({ ...publisher, actor }, writer, op.operation_id, op.revision, evidence));
+
+it('settles a lost reply after the tip advances and offers one ordinary arrival across readers, replays and restart', async () => {
+  const scripted = forge();
+  const first = await dispatch();
+  expect(() => scripted.push(first.operation_id)).toThrow('reply lost');
+  scripted.advance();
+  const due = await withCore(core => api(core).replyLost(publisher, first.operation_id));
+  expect(due.next_check).toBe(NOW);
+  expect(await keyCall(owner, '/v1/owner/docs/overrides/W', { hold: true })).toMatchObject({ status: 200 });
+  const [a, b] = await Promise.all([1, 2].map(() => readPublication(first, scripted.source, () => NOW)));
+  const results = await Promise.all([
+    checkPublication(due, scripted.source, () => NOW, (_revision, reading) => resolve(due, reading)),
+    resolve(first, b, otherReader.fingerprint),
+  ]);
+  expect(a).toEqual(b);
+  expect(results.map(r => [r.state, r.revision])).toEqual([['delivered', 3], ['delivered', 3]]);
+  expect(await rows("SELECT station FROM ticket_stations WHERE ticket_id = 'docs:W'")).toEqual([{ station: 'filed' }]);
+  expect(await keyCall(owner, '/v1/owner/docs/overrides/W', { hold: false })).toMatchObject({ status: 200 });
+  await withCore(core => core.store.transaction(() => core.outsideWork.pending('docs')));
+  // The next operation is still outstanding; its persisted deadline must re-arm on restart.
+  await dispatch('second');
+  const restarted = await restartForTenantAlarm(DEADLINE, store => {
+    const restored = new PublicationOperations(store, () => DEADLINE, (_store, action) => action === 'resolve' || action === 'observe');
+    expect(restored.resolve({ ...publisher, actor: owner.fingerprint }, otherReader.fingerprint, 'first', first.revision, b).revision).toBe(3);
+    const settlement = store.exec("SELECT disposition, revision FROM publication_operations WHERE operation_id = 'first'").one();
+    const arrivals = store.exec("SELECT COUNT(*) AS n FROM ticket_history WHERE kind = 'fact-arrival'").one();
+    const observations = store.exec('SELECT COUNT(*) AS n FROM publication_observations').one();
+    const notices = store.exec('SELECT COUNT(*) AS n FROM conditions WHERE type = ? AND outcome = ?', PUBLICATION_RECOVERY_NOTICE, 'open').one();
+    return { settlement, arrivals, observations, notices };
+  });
+  const expected = { settlement: { disposition: 'delivered', revision: 3 }, arrivals: { n: 1 }, observations: { n: 1 } };
+  expect(restarted.before).toEqual({ ...expected, notices: { n: 0 } });
+  expect(restarted.after).toEqual({ ...expected, notices: { n: 1 } });
+});
+
+it('backs off unavailable history and in-flight sends, escalates without releasing, and redacts the owner view', async () => {
+  const scripted = forge();
+  scripted.unavailable();
+  let op = await dispatch();
+  await expect(resolve(op, await readPublication(op, scripted.source, () => NOW), 'unadmitted')).rejects.toThrow('not authorized');
+  await expect(resolve(op, await readPublication(op, scripted.source, () => NOW), reader.fingerprint, publisher.actor)).rejects.toThrow('not authorized');
+  expect((await resolve(op, await readPublication(op, scripted.source, () => NOW))).revision).toBe(2);
+  let at = NOW;
+  for (let checks = 1; checks <= 12; checks++) {
+    at = op.next_check!;
+    await setClock(at);
+    const reading = await readPublication(op, scripted.source, () => at);
+    const updated = await resolve(op, reading);
+    expect(updated).toMatchObject({ state: 'outstanding', checks, next_check: checks === 12 ? null : at + Math.min(5_000 * 2 ** (checks - 1), 300_000) });
+    await expect(resolve(op, reading)).rejects.toThrow('revision changed');
+    op = updated;
+    await tick();
+  }
+  expect(await rows('SELECT outcome FROM conditions WHERE type = ?', PUBLICATION_RECOVERY_NOTICE)).toEqual([{ outcome: 'open' }]);
+  await withCore(core => expect(() => api(core).prepare(publisher, 'second', candidate, binding)).toThrow('overlapping'));
+  const view = await keyCall(owner, recoveryPath, undefined, 'GET');
+  expect(view).toMatchObject({ status: 200, json: { operations: [{ state: 'outstanding', escalated: true, next_check: null,
+    age_ms: at - NOW, last_observation: { at, result: 'history-unavailable' } }] } });
+  expect(JSON.stringify(view.json)).not.toMatch(/ticket-lineage|refs\/heads|publisher|configuration|candidate|unavailable forge response/);
+  expect((await keyCall(reader, recoveryPath, undefined, 'GET')).status).toBe(403);
+});
+
+it.each(['wrong-parents', 'conflicting-receipts'])('freezes on %s and refuses another attempt on that target', async (problem) => {
+  const scripted = forge();
+  const op = await dispatch();
+  expect(() => scripted.push(op.operation_id)).toThrow('reply lost');
+  if (problem === 'wrong-parents') scripted.wrongParents(); else scripted.reject(op.operation_id);
+  expect(await resolve(op, await readPublication(op, scripted.source, () => NOW))).toMatchObject({ state: 'frozen', escalated: 1 });
+  await withCore(core => expect(() => api(core).prepare(publisher, 'second', candidate, binding)).toThrow('overlapping'));
+  expect(await rows('SELECT outcome FROM conditions WHERE type = ?', PUBLICATION_RECOVERY_NOTICE)).toEqual([{ outcome: 'open' }]);
+});
+
+it.each(['rejection', 'sole-publisher cancellation'])('accepts fenced %s and never reuses dispatch permission', async (kind) => {
+  const scripted = forge();
+  await withCore(core => {
+    api(core).prepare(publisher, 'first', candidate, binding);
+    expect(() => api(core, false).dispatch(publisher, 'first')).toThrow('coverage');
+  });
+  const op = await dispatch();
+  expect(await readPublication(op, scripted.source, () => NOW)).toMatchObject({ result: 'in-flight' });
+  scripted.cancel('first', 'runner:stranger');
+  expect(await readPublication(op, scripted.source, () => NOW)).toMatchObject({ result: 'in-flight' });
+  if (kind === 'rejection') scripted.reject('first'); else scripted.cancel('first', publisher.actor);
+  const observation = await readPublication(op, scripted.source, () => NOW);
+  await expect(resolve(op, { ...observation, operation_id: 'other' })).rejects.toThrow('different scope');
+  await expect(resolve(op, { ...observation, observed_at: NOW - 1 })).rejects.toThrow('not fresh');
+  expect(await resolve(op, observation)).toMatchObject({ state: 'rejected' });
+  expect(scripted.push('first')).toBe(false);
+  await withCore(core => expect(api(core).dispatch(publisher, 'first').granted).toBe(false));
+  expect((await dispatch('second')).revision).toBe(2);
+});

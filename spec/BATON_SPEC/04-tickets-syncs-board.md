@@ -317,6 +317,9 @@ numbers.
   `std:decision@1` read from git (R-BTN-191). On a post with a runner's machine key the CLI omits
   them, and Baton drops any it finds there without refusing the board; an arena synced
   only by machine key detects no outside work and counts no answers from git.
+  - **Publication readback.** A verified delivery (R-BTN-381) submits the course's fact through
+    the policy-admitted service arrival path (R-BTN-39, R-BTN-192). The receipt does not bypass
+    a hold, choose a continuation or close a ticket on its own.
   - **A leg done by hand is a fact leg.** A course names, as legs of their own, the hand acts it
     accepts: each a leg with `arrives` (R-BTN-69), one outcome, and its own `from`, so the course
     file says exactly where a hand act may move a ticket. The kinds, each read for the ticket's

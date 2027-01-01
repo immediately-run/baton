@@ -74,6 +74,12 @@ export function notifyCore(store: Store, now: number, entry: {
   if (log) logEvent(store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
 }
 
+export function closeCoreNotice(store: Store, now: number, repo: string, type: string, ref: string | null, ticket: string | null = null) {
+  store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+    WHERE repository_id = ? AND type = ? AND COALESCE(ticket_id, '') = ? AND COALESCE(ref, '') = ? AND outcome = 'open'`,
+  now, repo, type, ticket ?? '', ref ?? '');
+}
+
 export interface Ctx {
   store: Store;
   now: () => number;
@@ -451,8 +457,7 @@ export class Conditions {
   }
 
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {
-    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-      WHERE repository_id = ? AND type = ? AND COALESCE(ticket_id, '') = ? AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ticket ?? '', ref ?? '');
+    closeCoreNotice(this.c.store, this.c.now(), repo, type, ref, ticket);
   }
 
   personNeed(ticket: string, claim: number, run: { leg: string; run_id: string | null }, index: number, text: string) {

@@ -5,6 +5,7 @@ import { attestationPins } from './fido';
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
 import { settleStationWaits } from './stationWaits';
+import { escalatePublications, nextPublicationDeadline } from './publicationNotices';
 import { versionedStore, type VersionedStore } from './stateVersion';
 import { BatonError, isV1, servedClientVersions, servedDibberVersions, withClientVersions } from './http';
 import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
@@ -130,6 +131,7 @@ export class BatonCore {
    *  repository and kind. */
   private pendingDispatch = new Map<string, Workflow>();
   private syncTrailingQueued = false;
+  private publicationDeadline: number | null = null;
   /** The dispatch call; tests replace it (as they replace `now`) to see what would be sent. */
   dispatcher: (workflow: Workflow) => Promise<unknown>;
   /** §3: a signature check (R3-1239) is awaited through this, so
@@ -323,6 +325,7 @@ export class BatonCore {
     await this.armBy(this.resources.nextLapse());
     // R-BTN-90 (B-234): a claim deadline armed before a restart still wakes the alarm.
     await this.armBy(this.claims.nextDeadline());
+    await this.armPublicationDeadline(nextPublicationDeadline(this.store));
   }
 
   /** The runner keys from BATON_KEYS (R3-1239). A list that cannot be seeded changes nothing
@@ -440,6 +443,13 @@ export class BatonCore {
     if (current == null || at < current) await this.ports.scheduler.set(at);
   }
 
+  /** The internal publisher arms its responder deadline before obtaining a dispatch grant.
+   * Startup reconstructs the alarm from outstanding receipts. */
+  async armPublicationDeadline(at: number | null) {
+    if (at !== null && (this.publicationDeadline === null || at < this.publicationDeadline)) this.publicationDeadline = at;
+    await this.armBy(this.publicationDeadline);
+  }
+
   /** B-249 / B-380 (S-BTN-2): one timestamp sample and at most one invalidation per period.
    *  Commit recovery with its sample; update the in-memory clock only after commit. */
   private lastServedAt = -Infinity;
@@ -532,6 +542,7 @@ export class BatonCore {
     let lapse: number | null = null;
     let live: LiveClaimRunner[] = [];
     let stage = 'runners';
+    const publicationDue = this.publicationDeadline !== null && this.publicationDeadline <= this.now();
     try {
       this.store.transaction(() => {
         this.runners.alarm();
@@ -570,6 +581,7 @@ export class BatonCore {
         this.claims.flagUnconfirmed(this.now());
         this.blocks.flagCapabilityMissing(this.now());
         this.notices.alarm();
+        if (publicationDue) escalatePublications(this.store, this.now());
         this.notices.warnOldForms(this.conditions);
         this.observations.alarm();
         stage = 'webhook rotation';
@@ -613,6 +625,8 @@ export class BatonCore {
     }
     // R-BTN-116: the earliest person expiry still pending, so the alarm wakes at the instant.
     await this.armBy(this.questions.nextDue());
+    if (publicationDue) this.publicationDeadline = nextPublicationDeadline(this.store);
+    await this.armBy(this.publicationDeadline);
     // R-BTN-90 (B-234): the earliest armed claim deadline, so a run's clock wakes the alarm.
     await this.armBy(this.claims.nextDeadline());
     // R-BTN-149: archive old events before pruning. Storage I/O never spans a SQL transaction.
