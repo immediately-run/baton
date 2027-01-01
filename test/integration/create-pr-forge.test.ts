@@ -2284,6 +2284,7 @@ exec "$TEST_REAL_GIT" "$@"
     const commands = readFileSync(pushes, 'utf8').trim().split('\n');
     expect(commands).toHaveLength(attempts);
     expect(commands[0].split(' ')).toContain(`--force-with-lease=refs/heads/main:${main}`);
+    expect(commands[0].split(' ').at(-2)).toBe(remote);
     expect(new Set(commands).size).toBe(1);
     expect(forge!.merge.attempts).toBe(0);
     if (end === 'done') {

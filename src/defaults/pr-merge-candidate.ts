@@ -23,9 +23,9 @@ export function mergeDefault(checkout: string, base: string): 'clean' | 'conflic
   }
 }
 
-export function fetchPrHead(checkout: string, branch: string, oid?: string): string {
+export function fetchPrHead(checkout: string, branch: string, oid?: string, remote = 'origin'): string {
   checkoutGit(checkout, 'check-ref-format', `refs/heads/${branch}`);
-  checkoutGit(checkout, 'fetch', '-q', '--no-tags', 'origin', `refs/heads/${branch}`);
+  checkoutGit(checkout, 'fetch', '-q', '--no-tags', '--', remote, `refs/heads/${branch}`);
   const head = checkoutGit(checkout, 'rev-parse', 'FETCH_HEAD');
   if (oid && head !== oid) throw new LegError('error.blocked', `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
   return head;
@@ -46,13 +46,15 @@ export function testedCandidateTree(checkout: string, { base, tested, tree }: { 
   return candidate;
 }
 
-/** Keep the resolved transport private: an origin may include a credential. */
+/** Keep the exact destination, including spaces in local paths. Never put
+ * credentials embedded in HTTP remotes on a transfer command line. */
 export function landingOrigin(checkout: string, expected?: string) {
-  const url = checkoutGit(checkout, 'remote', 'get-url', '--all', 'origin');
-  if (!url || url.includes('\n') || (expected != null && url !== expected)
-      || checkoutGit(checkout, 'remote', 'get-url', '--push', '--all', 'origin') !== url) {
+  const resolved = (...flags: string[]) => execRaw('git', ['remote', 'get-url', ...flags, '--all', 'origin'], checkout).replace(/\n$/, '');
+  const url = resolved();
+  if (!url || /[\r\n]/.test(url) || (expected != null && url !== expected) || resolved('--push') !== url) {
     throw new LegError('error.blocked', 'the home fetch or push target changed or is ambiguous');
   }
+  if (/^https?:\/\/(?:[^/]*@|.*[?#])/i.test(url)) throw new LegError('error.blocked', 'use a credential-free home URL for tested landing');
   return url;
 }
 
@@ -70,7 +72,7 @@ export async function landTestedCandidate(checkout: string, branch: string, gate
     // through the other parent. Use an explicit lease for equality, not to permit a rewind.
     await retryPush(() => {
       landingOrigin(checkout, origin);
-      return git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, 'origin', `${candidate}:${ref}`);
+      return git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, '--', origin, `${candidate}:${ref}`);
     }, signal);
   } catch (e) {
     if (e instanceof LegError || signal?.aborted) throw e;

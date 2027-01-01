@@ -1100,7 +1100,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
             || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== 'green') {
             throw new LegError('error.transient', 'the reviewed home PR or its checks changed before landing');
           }
-          fetchPrHead(ctx.workdir, branch, gate.head);
+          fetchPrHead(ctx.workdir, branch, gate.head, origin);
           const merge = await landTestedCandidate(ctx.workdir, baseBranch, gate, origin, ctx.abortSignal);
           landed = { target: selected.target, origin, reads: deliveryReads(ctx.workdir, ctx.abortSignal),
             number: current.number, branch, head: gate.head, base: baseBranch, merge, signal: ctx.abortSignal };

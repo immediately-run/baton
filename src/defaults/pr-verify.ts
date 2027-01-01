@@ -550,7 +550,7 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec, landed?: Home
     try {
       const result = landed?.reads ? await landed.reads.git(args) : run('git', args, ask.checkout);
       signal?.throwIfAborted();
-      return result.trim();
+      return args[0] === 'remote' ? result.replace(/\n$/, '') : result.trim();
     } catch (e) {
       signal?.throwIfAborted();
       if (ancestry && (e as { status?: number } | null)?.status === 1) return null;
@@ -626,7 +626,8 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec, landed?: Home
       if (landed && pr.remote === 'origin' && await git(['remote', 'get-url', '--all', 'origin'], 'could not check home origin') !== landed.origin) {
         throw new LegError('error.blocked', 'the home fetch target changed after landing');
       }
-      await git(['fetch', '-q', '--no-tags', '--', pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
+      const remote = landed && pr.remote === 'origin' ? landed.origin : pr.remote;
+      await git(['fetch', '-q', '--no-tags', '--', remote, ref], `could not fetch the default branch for ${pr.label}`);
       checked.set(key, (await git(['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], `could not read FETCH_HEAD for ${pr.label}`))!);
     }
     const tip = checked.get(key)!;

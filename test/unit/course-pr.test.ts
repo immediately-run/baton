@@ -1017,6 +1017,7 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
     const reads = {
       gh: async (args: string[]) => run('gh', args, checkout),
       git: async (args: string[]) => {
+        if (args[0] === 'fetch') expect(args.at(-2)).toBe(landed.origin);
         if (args[0] === 'merge-base') {
           await Promise.resolve();
           abort.abort(new Error('released during ancestry'));
@@ -1025,6 +1026,7 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
       },
     };
     await expect(verifyPrsMerged(ask(), run, { ...landed, reads, origin: 'different' })).rejects.toThrow('fetch target changed');
+    await expect(verifyPrsMerged(ask(), run, { ...landed, reads, origin: landed.origin + ' ' })).rejects.toThrow('fetch target changed');
     await expect(verifyPrsMerged(ask(), run, { ...landed, reads, signal: abort.signal })).rejects.toThrow('released during ancestry');
   });
 
