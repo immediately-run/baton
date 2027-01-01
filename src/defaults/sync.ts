@@ -59,7 +59,7 @@ import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
-import { SYNC_CANDIDATE, SYNC_EVIDENCE, SYNC_PRESSURE_RETURNS, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { SYNC_CANDIDATE, SYNC_EVIDENCE, SYNC_HOST_LIMIT, SYNC_PRESSURE_RETURNS, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
 /** The control walks' git (B-127): untrimmed — a commit object's bytes are what its SSHSIG
@@ -278,6 +278,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const courses: CourseEntry[] = [];
   for (const c of homeEntries) {
     const resolved = await resolveCourseAt(root, at, c, { cache: args.sourceCache!, warn: log, localSource: builtInSource });
+    if (!record?.supported_features?.includes(SYNC_HOST_LIMIT)
+      && Object.values(resolved.graph.legs ?? {}).some((leg) => leg && typeof leg === 'object' && 'max_per_host' in leg)) {
+      throw new Error(`course ${c.id} uses max_per_host; deploy a Baton server advertising ${SYNC_HOST_LIMIT} before enabling these settings`);
+    }
     if (!record?.supported_features?.includes(SYNC_PRESSURE_RETURNS)
       && Object.values(resolved.graph.legs ?? {}).some((leg) => leg && typeof leg === 'object' && 'pressure_returns' in leg)) {
       throw new Error(`course ${c.id} uses pressure_returns; deploy a Baton server advertising ${SYNC_PRESSURE_RETURNS} before enabling these settings`);

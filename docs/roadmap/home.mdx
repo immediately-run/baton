@@ -1,0 +1,43 @@
+---
+title: Baton roadmap
+description: A proposed order for Baton's designs, from fewer manual rescues to verified production delivery.
+nav: Roadmap
+order: 0
+tags: [roadmap]
+---
+
+<BatonRoadmap />
+
+## How to choose the next proposal
+
+Start with [operational evidence](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/spec/proposals/operational-evidence.md).
+Take one proposal at a time. For a broad proposal, finish the part named here and leave the
+rest for a fresh decision. Check existing tickets, PRs and prerequisites before starting.
+Record the result, including a decision to stop, before taking the next proposal.
+
+**Measure human minutes per verified change.** Compare similar work over the same follow-up
+window. Count investigation, reviews, retries, corrections and later rework. Track elapsed
+time, spend, unfinished work, regressions and rollbacks alongside it. A quieter inbox can
+hide a stalled queue. Keep required reviews, tests and permissions in force.
+
+**Change the order when the evidence changes.** Fix a demonstrated safety or recovery failure
+first. Otherwise prefer the largest recurring drain on attention, then the shortest missing
+step to verified delivery. A prerequisite can move ahead of its consumer. Pause the current
+proposal explicitly before switching.
+
+Keep the [72-hour stabilization rehearsal](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/docs/plans/factory-stabilization.mdx)
+on its existing checks and limits. Use its results to revise the order. The roadmap grants
+no repair slot, rollout or change to CI.
+
+## What counts as a win?
+
+For a checkout fix, the PR merges, the intended revision serves customers, a real purchase
+succeeds and latency stays within the agreed limit for an hour under sufficient traffic.
+That can finish delivery. A separate evaluation asks whether more customers complete checkout
+over the next month. A negative result still lets someone write the report; expanding the
+rollout can require a favorable one.
+
+[Product definition](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/docs/context/product.mdx)
+· [Why human attention matters](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/README.md)
+· [Values](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/docs/context/values.mdx)
+· [Investigation plan](https://github.com/immediately-run/baton/blob/145d7662feed84fc53432b312c7d7e04aacb0b9a/docs/plans/mcp-investigation.mdx)

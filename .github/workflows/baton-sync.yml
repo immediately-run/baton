@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: immediately-run/baton
-          ref: 4b74661bd3fa23063ccdd2d1b63b41b4a4385b8f
+          ref: 89798154be01f80a0e72918d448a16dd304b6b66
           path: .baton-cli
       - run: npm ci --prefix .baton-cli
       # --latest main: after its observation number the run reads the newest main, so a slow
@@ -58,9 +58,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.BATON_GITHUB_READ_TOKEN || secrets.GITHUB_TOKEN }}
       # B-89: a run that posted nothing is an annotation, never a green check — a held board
       # from another run's reading in flight (`busy`), or any failed post. The step above
-      # fails on a failed post, so this runs even then (`!cancelled()`). A `busy` run over a CLI
-      # without `--busy-retry` (this repository's pin) still exits 0; here it is the warning
-      # that keeps it from looking posted. The retry and its flag arrive with the pin.
+      # fails on a failed post, so this runs even then (`!cancelled()`). The pinned CLI
+      # retries a busy observation once by default and exits nonzero if still busy.
       - name: A sync that posted nothing is not a success
         if: ${{ !cancelled() }}
         run: |

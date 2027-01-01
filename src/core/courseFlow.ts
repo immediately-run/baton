@@ -18,7 +18,7 @@ export class FlowSnapshot {
   held = new Map<string, Map<string, number[]>>();
 }
 export type FlowRefusal =
-  | { code: 'leg-full'; leg: string; slots_held: number; max_concurrency: number }
+  | { code: 'leg-full'; leg: string; slots_held: number; max_concurrency: number; scope?: 'host' }
   | { code: 'station-pressure'; leg: string; stations: string[] };
 
 // Each ticket has one selected action (R-BTN-83). Multiple outcomes of
@@ -111,11 +111,13 @@ export class CourseFlow {
       paused: destinations(g, leg, g.start, true).filter((s) => paused.has(s)) }));
   }
 
-  assignments(repo: string, course: string, g: Graph) {
+  assignments(repo: string, course: string, g: Graph, hostname?: string) {
     const held = new Map<string, number[]>();
     for (const r of this.rows<Assignment>(`SELECT id, slot_leg FROM claims WHERE course_id = ?
       AND (status = 'active' OR fence_pending = 1) AND slot_leg IS NOT NULL
-      AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) = ?`, course, repo)) {
+      AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) = ?
+      ${hostname == null ? '' : 'AND runner_id IN (SELECT id FROM runners WHERE hostname = ?)'}`,
+      course, repo, ...(hostname == null ? [] : [hostname]))) {
       const leg = resolveLeg(g, r.slot_leg) ?? r.slot_leg;
       if (!held.has(leg)) held.set(leg, []);
       held.get(leg)!.push(r.id);
@@ -124,7 +126,7 @@ export class CourseFlow {
   }
 
   check(item: { repository: string; course: string; id: string }, leg: string, except?: number, from?: string,
-    cache?: FlowSnapshot): FlowRefusal | undefined {
+    cache?: FlowSnapshot, hostname?: string): FlowRefusal | undefined {
     const { repository: repo, course, id } = item;
     const g = this.graph(repo, course);
     if (!g) return;
@@ -136,6 +138,16 @@ export class CourseFlow {
       const held = pool.get(leg) ?? [];
       if (held.length >= limit && (except == null || !held.includes(except))) {
         return { code: 'leg-full', leg, slots_held: held.length, max_concurrency: limit };
+      }
+      const localLimit = g.legs.get(leg)?.maxPerHost;
+      if (localLimit != null && hostname != null) {
+        const hostKey = `${key}\0${hostname}`;
+        const local = cache?.held.get(hostKey) ?? this.assignments(repo, course, g, hostname);
+        cache?.held.set(hostKey, local);
+        const ids = local.get(leg) ?? [];
+        if (ids.length >= localLimit && (except == null || !ids.includes(except))) {
+          return { code: 'leg-full', leg, scope: 'host', slots_held: ids.length, max_concurrency: localLimit };
+        }
       }
     }
     if (!g.thresholds.size) return;

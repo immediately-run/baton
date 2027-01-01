@@ -11,12 +11,16 @@ import standard from '../../.baton/courses/standard-create-pr/course.json';
 it('S-BTN-459: applies arena limits to both local and pinned course reads without modifying the source', async () => {
   const at = gitText('.', 'rev-parse', 'HEAD');
   const opts = { cache: '.', warn: () => {}, localSource: () => builtIn('create-pr') };
-  const flow = { legs: { 'run-tests': { max_concurrency: 1 } } };
+  const flow = { legs: { 'run-tests': { max_concurrency: 2, max_per_host: 1 } } };
   const local = await resolveCourseAt('.', at, { id: 'create-pr', flow }, opts);
   const source = `github/immediately-run/baton/${at}/standard-create-pr`;
   const pinned = await resolveCourseAt('.', at, { id: 'trial', source, flow }, opts);
-  for (const { graph } of [local, pinned]) expect(graph.legs['run-tests'].max_concurrency).toBe(1);
+  for (const { graph } of [local, pinned]) expect(graph.legs['run-tests']).toMatchObject({ max_concurrency: 2, max_per_host: 1 });
   expect(JSON.parse(pinned.source!.graph).legs['run-tests'].max_concurrency).toBeUndefined();
+  for (const limit of [0, 1.5, 3, '1']) {
+    applyCourseFlow(local.graph, { legs: { 'run-tests': { max_per_host: limit } } });
+    expect(validateCourse(local.graph)).toContainEqual(expect.objectContaining({ path: 'legs.run-tests.max_per_host' }));
+  }
 });
 
 it.each([own, standard])('S-BTN-459: schedules the v9 graph without changing its code or routes', (file) => {
