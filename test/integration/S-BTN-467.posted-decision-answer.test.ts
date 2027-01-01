@@ -10,6 +10,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { course, keyCall, placed, rows } from '../helpers';
 import { COURSE, fixture, postSession, readAs, readSession, REVIEWED, type Fixture, type Json } from '../lib/needsYouFixture';
+import { seedLegacyDecisionLeg } from '../lib/postedDecisionFixture';
 import { makeKey } from '../lib/sshKeys';
 
 const ROUNDS = {
@@ -124,8 +125,7 @@ describe('S-BTN-467 a posted decision is answered from the dashboard', () => {
     f.git.place('D', arbitrate);
     expect((await f.git.post()).status).toBe(200);
     expect((await ticket()).position.next_leg).toBe('arbitrate');
-    // The pre-B-708 writer stored the posted alias even though readiness used the current name.
-    await rows(`UPDATE ticket_decisions SET leg = 'adjudicate' WHERE ticket_id = 'docs:D' AND decision_id = ?`, ROUNDS.id);
+    await seedLegacyDecisionLeg('docs:D', ROUNDS.id, 'adjudicate');
     expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: ROUNDS.id, leg: 'adjudicate' })]);
 
     f.git.registry = [renamedCourse(5, false)];
