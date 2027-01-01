@@ -12,7 +12,7 @@ const hourOf = (at: number) => Math.floor(at / HOUR) * HOUR;
 const earliestHour = (at: number) => hourOf(at) - 7 * DAY;
 type KeyState = { at: number; since: number; enabled: number; absent_at: number | null; empty_at: number | null; estimated: number; rates: string };
 type Score = { arena: string; weight: number; balance: string };
-type Hour = { hour: number; arena: string; actual: number; target: number; outside: number; estimated: number };
+type Hour = { hour: number; arena: string; actual: number; target: number; outside: number; estimated: number; unmeasured: number };
 type Comparison = {
   offers: readonly string[];
   // Only fully compared arenas with no work; unknown/paused/partial is not empty.
@@ -44,7 +44,7 @@ function spans(s: KeyState, until: number): Hour[] {
   for (let at = Math.max(s.at, earliestHour(until)); at < until;) {
     const hour = hourOf(at), end = Math.min(until, hour + HOUR), dt = end - at;
     for (const r of rates) if (r.actual || r.target) out.push({ hour, arena: r.arena,
-      actual: r.actual * dt, target: r.target * dt, outside: r.outside * dt, estimated: s.estimated * (r.actual - r.outside) * dt });
+      actual: r.actual * dt, target: r.target * dt, outside: r.outside * dt, estimated: s.estimated * (r.actual - r.outside) * dt, unmeasured: s.enabled ? 0 : r.actual * dt });
     at = end;
   }
   return out;
@@ -78,11 +78,12 @@ function center(scores: Score[]) {
 function settleHours(store: Store, key: string, s: KeyState, at: number) {
   const rows = spans(s, at);
   if (!rows.length) return;
-  store.exec(`INSERT INTO occupancy_hours (key, hour, arena, actual, target, outside, estimated)
-    SELECT ?, value->>0, value->>1, value->>2, value->>3, value->>4, value->>5 FROM json_each(?) WHERE 1
+  store.exec(`INSERT INTO occupancy_hours (key, hour, arena, actual, target, outside, estimated, unmeasured)
+    SELECT ?, value->>0, value->>1, value->>2, value->>3, value->>4, value->>5, value->>6 FROM json_each(?) WHERE 1
     ON CONFLICT (key, hour, arena) DO UPDATE SET actual = actual + excluded.actual,
-      target = target + excluded.target, outside = outside + excluded.outside, estimated = estimated + excluded.estimated`,
-  key, JSON.stringify(rows.map(r => [r.hour, r.arena, r.actual, r.target, r.outside, r.estimated])));
+      target = target + excluded.target, outside = outside + excluded.outside, estimated = estimated + excluded.estimated,
+      unmeasured = unmeasured + excluded.unmeasured`,
+  key, JSON.stringify(rows.map(r => [r.hour, r.arena, r.actual, r.target, r.outside, r.estimated, r.unmeasured])));
 }
 
 /** Refresh after the source writes, integrating the *previous* committed rates
@@ -94,10 +95,12 @@ function refresh(store: Store, key: string, now: number, comparison?: Comparison
   const enabled = mode ?? Boolean(s.enabled);
   const reset = enabled && !s.enabled;
   const excluded = new Set(store.exec<{ arena: string }>('SELECT arena FROM occupancy_exclusions WHERE key = ?', key).toArray().map(r => r.arena));
+  const moved = new Set(store.exec<{ runner: number }>('SELECT runner FROM occupancy_moved_runners WHERE key = ?', key).toArray().map(r => r.runner));
   const active = store.exec<{ id: number; ticket_id: string; runner_id: number; sample: string | null }>(`
-    SELECT c.id, c.ticket_id, c.runner_id, p.sample FROM claims c INDEXED BY claims_active_by_runner
-    CROSS JOIN runners r ON r.id = c.runner_id LEFT JOIN occupancy_samples p ON p.claim = c.id
+    SELECT c.id, c.ticket_id, c.runner_id, p.sample FROM runners r INDEXED BY runners_by_secret
+    CROSS JOIN claims c INDEXED BY claims_active_by_runner ON c.runner_id = r.id LEFT JOIN occupancy_samples p ON p.claim = c.id
     WHERE c.status = 'active' AND r.credential_id = ? AND r.kind != 'legacy' ORDER BY c.id`, key).toArray();
+  const lostAlternatives = new Set<string>();
   const participating = new Set(comparison?.offers ?? []);
   const witnessed = new Set<string>();
   const needsRefs = enabled && active.some(c => c.sample != null);
@@ -111,11 +114,20 @@ function refresh(store: Store, key: string, now: number, comparison?: Comparison
       return { arena, runner: c.runner_id, ticket };
     }
     const sample = JSON.parse(c.sample) as Opportunity;
-    if (excluded.size) {
-      const before = sample.offers.length;
-      sample.offers = sample.offers.filter(o => !excluded.has(o.arena));
-      let changed = before !== sample.offers.length;
-      for (const a of excluded) if (Object.hasOwn(sample.limits, a)) { delete sample.limits[a]; changed = true; }
+    if (excluded.size || moved.size) {
+      const affected = new Set(sample.offers.filter(o => moved.has(o.runner)).map(o => o.arena));
+      const before = sample.offers.length, runners = sample.runners.length;
+      sample.runners = sample.runners.filter(r => !moved.has(r.id));
+      sample.offers = sample.offers.filter(o => !excluded.has(o.arena) && !moved.has(o.runner));
+      const surviving = new Set(sample.offers.map(o => o.arena));
+      let changed = before !== sample.offers.length || runners !== sample.runners.length;
+      for (const a of affected) if (!surviving.has(a)) lostAlternatives.add(a);
+      for (const a of [...excluded, ...[...affected].filter(a => !surviving.has(a))]) {
+        if (Object.hasOwn(sample.limits, a)) {
+          delete sample.limits[a];
+          changed = true;
+        }
+      }
       if (changed) store.exec('UPDATE occupancy_samples SET sample = ? WHERE claim = ?', JSON.stringify(sample), c.id);
     }
     for (const a of Object.keys(sample.limits)) witnessed.add(a);
@@ -135,7 +147,7 @@ function refresh(store: Store, key: string, now: number, comparison?: Comparison
     const repo = registry.get(arena);
     if (!repo) return [];
     const prior = previous.get(arena);
-    if (!witnessed.has(arena) && (repo.retired_at != null || repo.revoked || (excluded.has(arena) && !repo.binding) || empty.has(arena))) return [];
+    if (!witnessed.has(arena) && (repo.retired_at != null || repo.revoked || ((excluded.has(arena) || lostAlternatives.has(arena)) && !repo.binding) || empty.has(arena))) return [];
     if (!participating.has(arena) && !prior) return [];
     return [{ arena, weight: repo.weight, balance: prior?.balance ?? '0' }];
   });
@@ -157,6 +169,7 @@ function refresh(store: Store, key: string, now: number, comparison?: Comparison
   key, at, s.since, +enabled, absent, places.length ? null : s.empty_at ?? at,
   Number(samples.length > 1 || samples.some(p => p.sample!.estimated)), JSON.stringify(rates));
   if (excluded.size) store.exec('DELETE FROM occupancy_exclusions WHERE key = ?', key);
+  if (moved.size) store.exec('DELETE FROM occupancy_moved_runners WHERE key = ?', key);
   store.exec('DELETE FROM occupancy_changes WHERE key = ?', key);
 }
 
@@ -165,8 +178,8 @@ export function settleOccupancyChanges(store: Store, now: number) {
 }
 
 export function seedOccupancy(store: Store, now: number) {
-  store.exec(`INSERT OR IGNORE INTO occupancy_changes SELECT r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id
-    WHERE c.status = 'active' AND r.kind != 'legacy'`);
+  store.exec(`INSERT INTO occupancy_changes SELECT r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id
+    WHERE c.status = 'active' AND r.kind != 'legacy' ON CONFLICT DO NOTHING`);
   settleOccupancyChanges(store, now);
 }
 
@@ -194,13 +207,13 @@ export function observeOccupancy(store: Store, key: string, now: number, compari
 export function occupancyView(store: Store, key: string, now: number, hours = 24) {
   const s = state(store, key, now), until = Math.max(now, s.at);
   const from = Math.max(earliestHour(until), hourOf(until) - Math.max(1, Math.min(168, Math.floor(hours))) * HOUR);
-  const rows = store.exec<Hour>(`SELECT hour, arena, actual, target, outside, estimated FROM occupancy_hours
+  const rows = store.exec<Hour>(`SELECT hour, arena, actual, target, outside, estimated, unmeasured FROM occupancy_hours
     WHERE key = ? AND hour BETWEEN ? AND ? ORDER BY hour, arena`, key, from, hourOf(until)).toArray();
   const buckets = new Map(rows.map(r => [`${r.hour}/${r.arena}`, r]));
   for (const r of spans(s, until)) if (r.hour >= from) {
     const id = `${r.hour}/${r.arena}`, old = buckets.get(id);
     buckets.set(id, old ? { ...old, actual: old.actual + r.actual, target: old.target + r.target,
-      outside: old.outside + r.outside, estimated: old.estimated + r.estimated } : r);
+      outside: old.outside + r.outside, estimated: old.estimated + r.estimated, unmeasured: old.unmeasured + r.unmeasured } : r);
   }
   return { from, until, since: s.since, enabled: Boolean(s.enabled), estimated: Boolean(s.estimated),
     rates: JSON.parse(s.rates) as Rate[], scores: projectedScores(store, key, s, until),
@@ -208,15 +221,21 @@ export function occupancyView(store: Store, key: string, now: number, hours = 24
 }
 
 export function pruneOccupancy(store: Store, now: number, batch: number): number {
-  const due = store.exec<{ rowid: number }>('SELECT rowid FROM occupancy_hours WHERE hour < ? ORDER BY hour LIMIT ?', earliestHour(now), batch).toArray();
-  if (due.length) store.exec('DELETE FROM occupancy_hours WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(due.map(r => r.rowid)));
+  const due = store.exec<{ key: string; hour: number; arena: string }>(
+    'SELECT key, hour, arena FROM occupancy_hours WHERE hour < ? ORDER BY hour LIMIT ?', earliestHour(now), batch).toArray();
+  if (due.length) store.exec(`DELETE FROM occupancy_hours WHERE (key, hour, arena) IN (
+    SELECT value->>0, value->>1, value->>2 FROM json_each(?))`, JSON.stringify(due.map(r => [r.key, r.hour, r.arena])));
   return due.length;
 }
 
 export function clearOccupancy(store: Store) {
-  for (const table of ['occupancy_keys', 'occupancy_scores', 'occupancy_hours', 'occupancy_samples', 'occupancy_changes', 'occupancy_exclusions']) {
-    store.exec(`DELETE FROM ${table}`);
-  }
+  store.exec('DELETE FROM occupancy_keys');
+  store.exec('DELETE FROM occupancy_scores');
+  store.exec('DELETE FROM occupancy_hours');
+  store.exec('DELETE FROM occupancy_samples');
+  store.exec('DELETE FROM occupancy_changes');
+  store.exec('DELETE FROM occupancy_exclusions');
+  store.exec('DELETE FROM occupancy_moved_runners');
 }
 
 /** Retirement has already ended active claims and removed live alternatives.

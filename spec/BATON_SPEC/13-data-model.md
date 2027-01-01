@@ -304,8 +304,9 @@ intervals with a persisted high-water timestamp per key (R-BTN-32). A backward
 clock step contributes nothing until caught up. Reads project unfinished time
 without updating any scheduling state (R-BTN-196). Retain seven days of UTC hour
 buckets plus the current bucket, integrating the rates that were in force then.
-Separate outside work and estimated coverage. Pre-installation time and sampled
-alternatives while coordination is off are unmeasured. Keep opaque ticket
+Separate outside work and estimated coverage. Pre-installation time is unknown;
+record occupied place-time while coordination is off as unmeasured coverage, without
+subtracting it from actual time or the pinned target. Keep opaque ticket
 references only in current samples. Retirement removes alternatives immediately;
 purge erases the arena's samples, rollups and scores and starts a fresh coverage
 interval on affected keys. Owner exports do not include this derived state
@@ -316,6 +317,7 @@ interval on affected keys. Owner exports do not include this derived state
 | `occupancy_keys` | `key` | `at`, `since`, `enabled`, `absent_at`, `empty_at`, `estimated`, `rates` JSON | Committed projection and coverage epoch (R-BTN-380) |
 | `occupancy_scores` | `(key, arena)` | `weight`, `balance` (decimal fixed-point string) | Continuing comparison, not historical usage (R-BTN-380) |
 | `occupancy_samples` | `claim` | `sample` JSON | Bounded alternatives retained only while the claim is active (R-BTN-380) |
-| `occupancy_hours` | `(key, hour, arena)` | `actual`, `target` (fixed-point), `outside`, `estimated` | UTC rollups, independent of the comparison score (R-BTN-380) |
+| `occupancy_hours` | `(key, hour, arena)` | `actual`, `target` (fixed-point), `outside`, `estimated`, `unmeasured` | UTC rollups, independent of the comparison score (R-BTN-380) |
 | `occupancy_changes` | `key` | — | Keys to settle before the current transaction commits (R-BTN-380) |
 | `occupancy_exclusions` | `(key, arena)` | — | Alternatives invalidated in the current transaction (R-BTN-380) |
+| `occupancy_moved_runners` | `(key, runner)` | — | Runners removed from the old key's samples in the current transaction (R-BTN-380) |

@@ -13,5 +13,10 @@ rates and capped specialists. A gap does not erase the participants' scores. A
 does not inherit a departed peer's credit. Test on both hosts, including clock
 reversal, adoption, key transfer, mode and grant changes, owner-state export and
 restore, retention and reuse of a purged arena id. Reads do not settle state.
+Verify that grant and reap seek by key with unrelated claims held; verify the
+restarted alarm's final charge for an abandoned leg and that later reads add
+nothing. Equal remainders break by arena ID. Both idle and occupied transfers
+invalidate the moved runner's old alternatives. Mode-off coverage stays visible
+after coordination resumes.
 
 **Rules:** R-BTN-4, R-BTN-32, R-BTN-196, R-BTN-380
