@@ -351,6 +351,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     lookup: it reads no key, home or server and offers no authority. Unknown inputs
     exit 2 without echoing the input. Keyed help still lists only the caller's actions.
     The dashboard definition uses the same reviewed data (`src/shared/publicVocabulary.mjs`).
+    Hold and Backoff distinguish an existing assignment from eligibility for new work.
+    The lookup covers the active hold and unhold inputs (R-BTN-12) and explains the
+    retry policy settings, including the distinction between timed exhaustion retry
+    (R-BTN-122) and manual holds. Removing a block does not guarantee a run starts.
     Check each affected command, flag and enumerated value with a parser fixture, including
     the command metadata in `src/dashboard/screens/credentials/commands.ts` where applicable.
     Match existing action IDs without adding a dispatcher or a new authorization path.
@@ -573,6 +577,8 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
 | Claim | `claim, claim_id` | `admin claim confirm ID`; `admin claim release ID`; `admin claim reap ID`; `admin claim fence-clear ID`; `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
 | Holder | `holder` | `ticket hold TICKET --stop-holder`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders` |
 | Session claim | `session.claim` | `session claim TICKET --leg LEG --lease SECONDS`; `session release ID` |
+| Hold | `hold, held, hold_reason, ticket.hold, ticket.unhold` | `ticket hold TICKET`; `ticket hold TICKET --stop-holder`; `ticket hold TICKET --stop-holder --yes`; `ticket unhold TICKET`; `owner settings REPO --exhausted-retry-s DURATION` |
+| Backoff | `backoff, backing-off, retry_after` | `owner settings REPO --retry-first-s FIRST --retry-factor FACTOR --retry-cap-s CAP --max-failed N`; `owner settings REPO --retry default` |
 | Expedite | `expedite, expedited` | `ticket expedite TICKET`; `ticket expedite TICKET --clear` |
 | Status | `runner.status-request, status_request, status request` | `runner status ID` |
 | Wind down | `runner.wind-down, wind-down` | `runner wind-down ID` |

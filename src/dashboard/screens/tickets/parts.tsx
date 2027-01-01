@@ -181,7 +181,7 @@ export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail
       return <>Blocked on <Text value={d.kind ?? 'a block'} /> <Text mono value={ref ?? ''} /></>;
     }
     case 'backing-off':
-      return <>Backing off — <Text value={d.attempt ?? '—'} /> of <Text value={d.max_runs ?? '—'} /> failed attempts{num(d.until) !== null ? <>; offered again <RelTime at={d.until} /></> : null}</>;
+      return <>Backing off — <Text value={d.attempt ?? '—'} /> of <Text value={d.max_runs ?? '—'} /> failed attempts{num(d.until) !== null ? <>; retry delay ends <RelTime at={d.until} /></> : null}</>;
     case 'awaiting-sync':
       return <>Waiting for a sync after the last claim ended.</>;
     case 'waiting-person':
