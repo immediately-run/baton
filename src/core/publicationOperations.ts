@@ -120,9 +120,11 @@ export class PublicationOperations {
       if (!supplied) throw new BatonError('conflict', 'publication responder coverage is missing');
       const { repository, responder, deadline } = checkPublicationCoverage(supplied);
       if (deadline <= now) throw new BatonError('conflict', 'publication response deadline expired');
+      // The recovery pager uses the notice ref so its cursor never carries the internal identity.
       this.store.exec(`UPDATE publication_operations SET state = 'outstanding', revision = revision + 1, changed_at = ?,
-        recovery_repository = ?, responder = ?, deadline = ?, dispatched_at = ?, next_check = ?
-        WHERE ${KEY}`, now, repository, responder, deadline, now, Math.min(deadline, now + FIRST_CHECK_MS), ...identity(operation));
+        recovery_repository = ?, recovery_ref = ?, responder = ?, deadline = ?, dispatched_at = ?, next_check = ?
+        WHERE ${KEY}`, now, repository, publicationNoticeRef(operation), responder, deadline, now,
+      Math.min(deadline, now + FIRST_CHECK_MS), ...identity(operation));
       return { granted: true, operation: this.current(operation) };
     }, { outermost: true });
   }

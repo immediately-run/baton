@@ -3,7 +3,7 @@ import { restartForTenantAlarm, tick } from '#host';
 import type { BatonCore } from '../../src/core/baton';
 import { ARRIVAL_TYPE } from '../../src/core/attestations';
 import { acceptPublicationArrival } from '../../src/core/publicationArrival';
-import { PUBLICATION_RECOVERY_NOTICE } from '../../src/core/publicationNotices';
+import { PUBLICATION_RECOVERY_NOTICE, publicationNoticeRef } from '../../src/core/publicationNotices';
 import { PublicationOperations, publicationDigest, type PublicationOperation } from '../../src/core/publicationOperations';
 import { COOPERATIVE } from '../../src/core/policy';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
@@ -160,10 +160,32 @@ it('backs off unavailable history and in-flight sends, escalates without releasi
   expect(await rows('SELECT outcome FROM conditions WHERE type = ?', PUBLICATION_RECOVERY_NOTICE)).toEqual([{ outcome: 'open' }]);
   await withCore(core => expect(() => api(core).prepare(publisher, 'second', candidate, binding)).toThrow('overlapping'));
   const view = await keyCall(owner, recoveryPath, undefined, 'GET');
-  expect(view).toMatchObject({ status: 200, json: { operations: [{ state: 'outstanding', escalated: true, next_check: null,
+  expect(view).toMatchObject({ status: 200, json: { operations: [{ ref: publicationNoticeRef(op), state: 'outstanding', escalated: true, next_check: null,
     age_ms: at - NOW, last_observation: { at, result: 'history-unavailable' } }] } });
   expect(JSON.stringify(view.json)).not.toMatch(/ticket-lineage|refs\/heads|publisher|configuration|candidate|unavailable forge response/);
   expect((await keyCall(reader, recoveryPath, undefined, 'GET')).status).toBe(403);
+});
+
+it('pages redacted recovery status when dispatch times tie', async () => {
+  const refs = await withCore(core => core.store.transaction(() => Array.from({ length: 101 }, (_, i) => {
+    const operation_id = `internal-${i}`;
+    const ref = publicationNoticeRef({ ...publisher, operation_id });
+    core.store.exec(`INSERT INTO publication_operations (arena, lineage, operation_id, resource, request_json,
+      state, revision, prepared_at, changed_at, recovery_repository, recovery_ref, responder, deadline, dispatched_at)
+      VALUES (?, ?, ?, ?, '{}', 'outstanding', 2, ?, ?, 'docs', ?, ?, ?, ?)`,
+    publisher.arena, publisher.lineage, operation_id, `resource-${i}`, NOW, NOW, ref, owner.fingerprint, DEADLINE, NOW);
+    return ref;
+  })));
+  refs.sort().reverse();
+  const first = await keyCall(owner, recoveryPath);
+  expect(first.status).toBe(200);
+  expect(first.json.operations.map((op: { ref: string }) => op.ref)).toEqual(refs.slice(0, 100));
+  const [position] = first.json.next_cursor.split('.');
+  expect(JSON.parse(atob(position.replace(/-/g, '+').replace(/_/g, '/')))).toEqual([NOW, refs[99]]);
+  const second = await keyCall(owner, `${recoveryPath}?cursor=${encodeURIComponent(first.json.next_cursor)}`);
+  expect(second.status).toBe(200);
+  expect(second.json.operations.map((op: { ref: string }) => op.ref)).toEqual(refs.slice(100));
+  expect(second.json.next_cursor).toBeUndefined();
 });
 
 it.each(['wrong-parents', 'conflicting-receipts'])('freezes on %s and refuses another attempt on that target', async (problem) => {

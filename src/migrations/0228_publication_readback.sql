@@ -1,6 +1,7 @@
 -- R-BTN-381. Keep the original dispatch record even after settlement.
 ALTER TABLE publication_operations ADD COLUMN disposition TEXT CHECK (disposition IN ('delivered', 'rejected', 'frozen'));
 ALTER TABLE publication_operations ADD COLUMN recovery_repository TEXT;
+ALTER TABLE publication_operations ADD COLUMN recovery_ref TEXT;
 ALTER TABLE publication_operations ADD COLUMN responder TEXT;
 ALTER TABLE publication_operations ADD COLUMN dispatched_at INTEGER;
 ALTER TABLE publication_operations ADD COLUMN deadline INTEGER;
@@ -12,7 +13,7 @@ ALTER TABLE publication_operations ADD COLUMN reply_lost INTEGER NOT NULL DEFAUL
 DROP INDEX publication_outstanding_resource;
 CREATE UNIQUE INDEX publication_outstanding_resource ON publication_operations (resource)
   WHERE state = 'outstanding' AND disposition IS NULL;
-CREATE INDEX publication_recovery_repository ON publication_operations (recovery_repository, prepared_at);
+CREATE UNIQUE INDEX publication_recovery_repository ON publication_operations (recovery_repository, dispatched_at, recovery_ref);
 CREATE INDEX publication_recovery_deadline ON publication_operations (deadline) WHERE escalated = 0 AND disposition IS NULL;
 
 CREATE TABLE publication_observations (
