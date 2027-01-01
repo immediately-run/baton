@@ -29,6 +29,11 @@ it('S-BTN-439: refuses a literal URL that pushInsteadOf would redirect despite a
     git('config', 'url.https://other.example/.pushInsteadOf', 'https://code.example/');
     expect(git('remote', 'get-url', '--push', 'origin')).toBe(url);
     expect(() => landingOrigin(cwd, url)).toThrow('interpreted again');
+    const empty = join(cwd, 'empty');
+    writeFileSync(empty, '');
+    vi.stubEnv('GIT_CONFIG', empty);
+    try { expect(() => landingOrigin(cwd, url)).toThrow('interpreted again'); }
+    finally { vi.unstubAllEnvs(); }
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 

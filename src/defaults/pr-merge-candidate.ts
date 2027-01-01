@@ -1,5 +1,6 @@
 // B-364: prepare the same PR + default branch tree for the test gate and for fix (S-BTN-230).
 import { LegError } from '../runner/legClient.mjs';
+import { git as readGit } from './git.mjs';
 import { execRaw, ticketsBranch } from './ticket-state';
 import { retryPush } from './push-failure';
 import { verificationCause } from './verification-cause';
@@ -58,7 +59,8 @@ export function landingOrigin(checkout: string, expected?: string) {
   // An explicit remote.pushurl suppresses pushInsteadOf for the named
   // remote. Passing its resolved URL literally would enable rewriting again.
   let rules = '';
-  try { rules = execRaw('git', ['config', '--null', '--get-regexp', '^url\\..*\\.(pushinsteadof|insteadof)$'], checkout); }
+  // GIT_CONFIG redirects only the config subcommand, never the transfer.
+  try { rules = readGit(checkout, ['config', '--null', '--get-regexp', '^url\\..*\\.(pushinsteadof|insteadof)$'], { env: { GIT_CONFIG: undefined } }); }
   catch (e) { if ((e as { status?: number }).status !== 1) throw e; } // No matching settings.
   if (rules.split('\0').some((entry) => entry && url.startsWith(entry.slice(entry.indexOf('\n') + 1)))
       || checkoutGit(checkout, 'remote').split('\n').includes(url)) {
