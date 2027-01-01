@@ -18,6 +18,15 @@ Baton owns course progression. A GitHub Action imports changes under `tickets/` 
 from Git, CI or the forge, name the fact and obtain it independently of ticket import.
 Phase 1 proves this separation before retiring recurring syncs in either arena.
 
+**Scope of the rehearsal:** recover acknowledged publications and recognize
+outside work under the installed course and policy. Keep full independent CI,
+final testing and the existing landing limits. Two separate proposals cover
+[verification and coordinated landing](../../spec/proposals/verification-and-landing.md)
+and [course-defined delivery requirements](../../spec/proposals/course-delivery-requirements.md).
+Use the measurements below for both. Neither proposal occupies a repair slot
+or changes the qualification criteria. If the current configuration misses a
+gate, report the failure and qualify again after any separately approved repair.
+
 This is an engineering rehearsal. [B-366](https://github.com/immediately-run/baton/blob/main/tickets/B-366.mdx)
 retains its own prerequisites, stage, windows, decision and release authority. This plan
 does not start that ticket, supersede an owner ruling, grant access or authorize live changes.
@@ -293,6 +302,30 @@ baton report soak hq --from 2026-12-27T00:00:00Z --to 2026-12-30T00:00:00Z --jso
    prevent the affected live trial. Continue unrelated work. No implied authority
    to change policy.
 
+### Delivery timeline
+
+Use the preparation baseline and the same record in phases 1–5. Join events by
+arena, ticket lineage, review round, attempt, repository, target ref and candidate
+(base, head, commit and tree). Keep references to the original timestamps in UTC.
+Track the reviewed head, scratch test merge, marker-bearing PR head, CI checkout
+and published commit separately. If only a tree was recorded, mark the commit
+unknown. Instrument missing links before claiming exact matches or savings.
+
+| From | To | What to measure |
+|---|---|---|
+| Current approval or acceptance | Final test start | Queue and placement delay |
+| Test start | Verified result | Execution time and outcome, including failures |
+| Verified green | Required CI complete | Remaining CI wait; record the marker push and resulting head separately |
+| All required checks green | Forge acceptance | Wait for publication, including handoff |
+| Forge acceptance | Confirmed closure | Readback and confirmation separately, per target and from the last required merge |
+| Confirmed closure | Dependent eligible | Time to release the dependency and any other gates still blocking it |
+
+Keep actual start and finish times for overlapping checks. Count only the
+remaining wait after green when CI started earlier. Report elapsed CI job and
+suite minutes separately from runner occupancy and paid minutes. Mark absent
+stages inapplicable where justified. For unfinished attempts report age at cutoff;
+leave missing timestamps unknown. Never reset a deadline when a read is retried.
+
 ### Preflight decisions and proofs
 
 | Decision by end of day 1 | Proof required before the affected trial |
@@ -407,12 +440,51 @@ ticket must stop stale execution and request the affected source update.
 
 ### 1B. Obtain the specific external evidence
 
+**Prove the route first.** For each P0 entry, demonstrate the installed reader,
+admitted identity, endpoint, reference and deferral rules without a board post.
+Today [sync attestations](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)
+ride on the board. The [service route](../../spec/BATON_SPEC/12-security.md#sec-12-8)
+accepts arrivals only. A refused arrival or partial merge cannot be sent as a
+successful arrival. Before building a targeted path, review and amend R-BTN-191
+and R-BTN-203 for sync transport, R-BTN-192 if extending service admission,
+and R-BTN-10 and R-BTN-62 for confirmation and observation ordering as needed.
+Prove each route separately, including evidence without an arrival. A missing
+route blocks cutover in that arena.
+
 **Sync maintainer.** Persist each outstanding request with the arena, ticket, claim
 or operation, repository, exact ref, required fact, earliest valid observation and
 permitted writer. Cover commits, CI on the current head, home and sibling PRs,
 outside changes and exact landings. Verify notifications by reading the source.
 Detect missed notifications with bounded checks of relevant refs and outstanding
 work. Keep a reader available without an eligible runner.
+
+**Find missed outside merges.** Starting from outstanding tickets and known PRs,
+check for changes even when no claim has requested a read. Include held,
+suspended, unconfirmed and externally executed tickets, and tickets with no
+eligible runner. Resolve recorded PR identities even after branch deletion.
+Check the full current mapping, including sibling repositories and their
+default branches ([B-692](../../tickets/B-692.mdx)). Missing pages or ambiguous
+matches leave coverage unknown. Keep PR lists with the course reader.
+
+For each detected merge, show the target and merge reference, observation time,
+writer admission, applicable course edge, remaining requirements and next actor.
+Distinguish a fact waiting for a hold to lift from `merged-early` evidence waiting
+for reconciliation. A sync arrival during an active claim needs a fresh read
+afterward. Apply the [outside-work rules](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1)
+and preserve execution ownership. Never launch a reconcile runner on an external
+ticket. A coverage report alone cannot advance a ticket.
+
+**Deferred arrivals need a guard.** Today [lifting a hold](https://github.com/immediately-run/baton/blob/113709acc/src/core/claims.ts#L3518-L3524)
+can [apply a pending arrival](https://github.com/immediately-run/baton/blob/113709acc/src/core/outsideWork.ts#L336-L354)
+before another read. Review the R-BTN-39 amendment before implementation.
+Fence settlement until an authorized observation after the wait verifies
+current scope and coverage. Reject superseded observations at settlement.
+Keep the original record for audit. Block the affected trial until this works
+on manual and automatic lifts, claim end and restart.
+Under R-BTN-192 the same service key can receive the old record ID even with
+a fresh nonce. Test that replay explicitly. Require a separately authenticated
+post-wait observation bound to the pending arrival and current mapping, or
+amend service replay semantics through review before enabling that route.
 
 Batch compatible reads. Preserve ordering, one active board reader per arena and
 [writer restrictions](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2).
@@ -428,6 +500,15 @@ Review B-318 and B-639 for recovery and overdue diagnostics. Faster polling alon
 cannot pass this phase.
 
 ### 1C. Trigger ticket imports only on ticket changes
+
+**Core and sync maintainers:** define a separate ticket import before changing
+triggers. Review and amend [R-BTN-74](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2),
+[the sync run](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) and
+[R-BTN-96](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)
+before implementation. Today's sync runs station functions and requires
+complete forge reads. Keep its failure on unreadable repositories. Test that
+the new importer can accept a ticket edit during the same outage while
+affected work still waits for complete evidence. Never post a partial board.
 
 **Workflow maintainer.** Prepare the following ticket importer for Baton and HQ.
 Update the [workflow generator](https://github.com/immediately-run/baton/blob/49fb8180a/src/defaults/init.ts#L590-L598)
@@ -481,6 +562,17 @@ negative control withhold one required fact, restart the reader and prove unrela
 work proceeds, the affected ticket stays blocked and matching evidence resumes it
 exactly once. Replay the stale-source and uncertain-write cases separately.
 
+Drop the merge notification, delete the source branch and restart the reader
+with no eligible runner. Within the healthy-reader budget require an admitted,
+complete fact to take its permitted edge exactly once. Repeat with an active
+claim, a hold, a missing sibling and a disallowed writer. Within the same
+budget identify each blocker, evidence reference, responsible reader or decision
+maker and deadline. Before each deferred settlement above, open a sibling
+during the wait. Replay the old fact. Require zero closure or dependency
+release until the sibling is resolved and fresh coverage admitted. Duplicate
+deliveries must leave the outcome unchanged. A diagnosis never counts as a
+required confirmation.
+
 **Timing tests:** internal events must update eligibility by the next scheduling
 opportunity. Start the UTC clock for imports at the push, for reported work at
 claim end and for CI or outside work when the result becomes available, even if the
@@ -514,27 +606,46 @@ publisher or release a hold.
 and independent checks. Inventory automated, agent, manual and external writers by
 repository and ref. Only qualify paths whose writer and actual effect can be observed.
 
-1. Reproduce B-719, B-720 and B-733 with separate test and merge checkouts. In
-   [the merge stub](https://github.com/immediately-run/baton/blob/338ed2ca8/src/defaults/stub-runtime.ts#L1010-L1024) a push can succeed before the
+1. Reproduce B-719, B-720 and B-733 with separate test and merge checkouts.
+   Add [B-732](https://github.com/immediately-run/hq/blob/0a30edbc96d01a7d83eca3e8e0234cae02905463/factory/interventions/2027-01-01-0706-b-732-retry.mdx)
+   and [B-679, B-736 and B-737](https://github.com/immediately-run/hq/blob/0a30edbc96d01a7d83eca3e8e0234cae02905463/factory/interventions/2027-01-01-0805-bering-merge-retries.mdx)
+   to the replay. Verify that B-679's closure releases its prerequisite for
+   B-680 and B-682 even if intake remains paused. These assisted recoveries
+   supply fixtures only. In [the merge stub](https://github.com/immediately-run/baton/blob/338ed2ca8/src/defaults/stub-runtime.ts#L1010-L1024) a push can succeed before the
    forge list catches up. Preserve the refusal when an agent exits successfully with
-   a genuinely open PR. For a recorded publication, retain the exact approved head,
-   tested base, candidate, ordered parents, tree, target and operation identity.
+   a genuinely open PR. For the [current home path](https://github.com/immediately-run/baton/blob/113709acc/src/defaults/pr-merge-candidate.ts#L34-L61),
+   verify the approved inputs, target and operation identity. Reconstruct the
+   tested tree from the tested head and base. Require the marker head to preserve
+   the tested head's tree and the published commit to have the tested tree and
+   ordered parents (tested base, marker head). This proves tree equality only.
 2. On contradictory observations retry **reads only**. Use one ten-minute budget
    from forge acceptance through confirmation, including the targeted landing read.
    Budget up to four minutes for readback and six for confirmation; record both.
    Verify target ancestry even after the tip advances, all
    mapped PRs and ordinary arrival authority. Confirm closure and release dependents
    without a ticket import. Keep independent owner holds. The readback must have no route to another push.
-3. Replay [IR-180](https://github.com/immediately-run/hq/blob/efdb917/factory/interventions/2026-12-31-0857-ir-180-merged-evidence.mdx):
-   a suspended review survived both a verified outside merge and a retry. Require the
-   projection to identify the displaced leg before attempting recovery. Never send a
-   merged PR back through review. Respect the owner hold and prove the authorized
-   continuation reaches confirmation once the independent decision is resolved.
+3. Before retrying, project the next leg and any displaced work
+   ([B-691](../../tickets/B-691.mdx)). Show the precise reason an arrival or
+   reconcile leg cannot proceed ([B-644](../../tickets/B-644.mdx)). Verify the
+   following cases on both backends. Preserve owner decisions throughout.
+
+**Separate two causes in [IR-180](https://github.com/immediately-run/hq/blob/efdb917/factory/interventions/2026-12-31-0857-ir-180-merged-evidence.mdx).**
+The suspended review survived a retry. Independently, the
+[ticket](https://github.com/immediately-run/hq/blob/8ba6c590/tickets/IR-180.mdx)
+names `sdk` in `repos:` and links HQ #318. The
+[installed completion check](https://github.com/immediately-run/baton/blob/0e56db5af/src/defaults/outside-work.ts#L30-L37)
+requires coverage of both. An implied station of `merged` cannot establish it.
+
+| Replay | Required outcome |
+|---|---|
+| All required PRs merged, review suspended | With an admitted terminal fact and no active claim, preserve any independent hold. Once clear, apply the phase 1B guard and verify closure once without another review or push. If only evidence is available, expose the suspended continuation and require an authorized resolution before proceeding. |
+| HQ merged, required SDK merge absent | Show partial delivery, including the missing SDK requirement and any suspension. Keep the dependent blocked after retry. Repeat with unreadable SDK results and report coverage unknown. |
+| Verification work with no SDK change intended | Exercise the course's existing evidence and person-confirmation path where available. Otherwise identify the missing decision and keep the ticket blocked. Never infer an exemption from prose or remove a required repository to pass. |
 
 **2A exit:** on both backends prove one settlement per acknowledged write despite stale
 reads and duplicate notifications; a genuinely open PR stays open. For ten consecutive
-real Baton home landings after activation, each approved candidate
-matches the landed parents and tree, reaches confirmed closure within ten minutes of
+real Baton home landings after activation, each passes the parent and tree
+checks above, reaches confirmed closure within ten minutes of
 forge acceptance and releases its completion prerequisite without a manual retry.
 Start with the first publication attempt; retain all aborted, failed and unresolved
 attempts alongside the landed cohort. A rescue or uncertain write breaks the streak.
@@ -547,8 +658,13 @@ for tolerating lost replies. If dispatch becomes uncertain stop the trial immedi
 notify the operator and stop conflicting admissions under existing authority.
 
 **2B. Separate safety project: ambiguous dispatch.** The current [push helper](https://github.com/immediately-run/baton/blob/338ed2ca8/src/defaults/push-failure.ts)
-can reattempt named server errors. Do not inject a lost reply live or claim that
-the current path prevents another send. Before any new publisher, automated takeover
+can reattempt named server errors before an operator sees them. In isolation
+count actual sends below the helper for an accepted write with a lost reply,
+a server error after acceptance and a definitive rejection. Exclude any path
+that can resend on ambiguity from single-dispatch claims. An ambiguous attempt
+cannot count toward 2A even if a later send succeeds. If individual sends are
+unobservable, the path cannot qualify. Do not inject a lost reply live.
+Before any new publisher, automated takeover
 or retry of an uncertain operation, require all of the following in disposable trials:
 
 - Connect B-679's record to B-680's admission and retry guards, B-681's identity and
@@ -636,6 +752,13 @@ Compare another host before attributing the cause to CPU. Do not raise all timeo
 - Rerun `node factory/proposals/landing-replay.mjs` in HQ before changing landing
   concurrency. Compare lost work, queue age and completions, including unfinished work.
   A single test slot does not serialize all writers or cover the wait across claims.
+- Use the [delivery timeline](#delivery-timeline) to count invalidations during
+  testing and after green, including the CI wait. Attribute each to another
+  factory landing, supervisor landing, other outside write, PR update or unknown
+  using verified history. Report repeated runs on unchanged inputs separately
+  from repeated failures. Count overlapping losses once per occupied slot.
+  Include failed and unfinished work in total lost minutes and report the total
+  per confirmed delivery. Retain the phase 5 waste denominator.
 
 ### Verify queue drainage
 
