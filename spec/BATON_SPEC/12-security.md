@@ -655,10 +655,13 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     contains the mapping revision, registration revision, covered indices in the sorted
     repository reach, result, known-open flag, digest and observation time (R-BTN-131). The
     registration revision binds the ordered reach to the registered forges, origins and pinned
-    identities. Baton checks it independently of the preview against the current registration,
-    records the authenticated key as the source, and requires expiry no more than five
-    minutes from observation. It does not replace a later observation from that key with an
-    older one. A preview uses the existing attestation read with `type=std:coverage@1`,
+    identities. Baton requires every repository listed on the stored ticket to resolve within
+    current reach; lost access does not shrink the mapping. While any mapping is unresolved,
+    Baton refuses new coverage records and returns no live coverage. Baton checks the revision
+    independently of the preview against the current registration, records the authenticated
+    key as the source, and requires expiry no more than five minutes from observation. It does
+    not replace a later observation from that key with an older one. A preview uses the
+    existing attestation read with `type=std:coverage@1`,
     `live=1`, `subject` and `mapping_revision`. It never posts evidence or supplies a digest.
     On each read Baton rechecks registration, source admission and expiry. Missing, stale,
     contradictory or mismatched coverage returns `coverage: null`, as does partial coverage

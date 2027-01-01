@@ -35,6 +35,11 @@ export function coverageRegistration(store: Store, repo: string, ticket: string)
     'SELECT github, forge, web_base, forge_repo_id FROM repositories WHERE id = ? AND retired_at IS NULL', repo).toArray()[0];
   if (!row || !home) return null;
   const reach = ticketRepositoryReach(store, repo, row.repos);
+  // Reach filters out inaccessible paths; a missing ticket mapping is not a smaller scope.
+  const namespace = home.github.slice(0, home.github.lastIndexOf('/'));
+  const reachable = new Set(reach.git);
+  const mapped = JSON.parse(row.repos) as string[];
+  if (mapped.some((name) => !reachable.has((name.includes('/') ? name : `${namespace}/${name}`).toLowerCase()))) return null;
   const repositories = reach.git.sort();
   const bases = new Map(reach.web.map((base) => [new URL(base).pathname.slice(1).toLowerCase(), base]));
   // The reader addresses repositories by path; it cannot represent two forges at one path.

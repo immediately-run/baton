@@ -105,6 +105,13 @@ it('S-BTN-309 admits only bounded, current coverage for the exact ticket scope',
   expect(await keyCall(service, path, await observe())).toMatchObject({ status: 200 });
   expect(await get()).toMatchObject({ result: 'merged' });
   expect(await settings()).toMatchObject({ status: 200 });
+  expect(await get()).toBeNull();
+  await setClock(++time);
+  const homeOnly = { ...ask, repositories: [], forge_repositories: [] };
+  const reduced = await observe(homeOnly);
+  expect(reduced.value).toMatchObject({ result: 'merged', covered: [0] });
+  expect(await keyCall(service, path, reduced)).toMatchObject({ status: 400 });
+  expect(await get(mappedCoverageScope(homeOnly))).toBeNull();
   expect(await settings('7002')).toMatchObject({ status: 200 });
   expect(await get()).toBeNull(); // Same path, old query, no board sync.
   expect(await keyCall(service, path, await observe())).toMatchObject({ status: 400 });

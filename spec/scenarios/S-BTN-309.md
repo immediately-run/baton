@@ -11,7 +11,9 @@ sync ran. A newly opened same-repository sibling on a later page changes the com
 with the same branch name does not count unless explicitly mapped. A fresh reading of the same
 facts matches. A nondefault historical merge changes the digest without undoing a complete set
 of default-branch merges. Remapping a registered path to another forge identity invalidates the
-old observation even when preview still sends the old revision. A replaced pinned home or an
+old observation even when preview still sends the old revision. Removing a cross-owner
+registration without a board sync leaves its ticket mapping unresolved: the old preview
+returns no coverage and Baton rejects a fresh home-only report. A replaced pinned home or an
 unread page leaves completeness unknown, but an open PR in a fully read sibling remains known
 open. Disagreement between admitted readers, expiry or loss of writer admission leaves no current
 coverage. The preview read neither posts evidence nor moves the ticket, coverage cannot be a leg
