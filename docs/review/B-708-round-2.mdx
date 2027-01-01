@@ -1,0 +1,15 @@
+---
+title: "B-708: posted owner decisions, round 2"
+description: "Disposition of the two blocking findings about legacy aliases and replacement decisions."
+---
+
+[Review verdict](https://github.com/immediately-run/baton/pull/1152#issuecomment-8276693087)
+on `42eda0f6586f96308c6ca580f434e4565051e6f5`: **changes requested**.
+
+- [Legacy alias removal](https://github.com/immediately-run/baton/pull/1152#discussion_r5115503681):
+  fixed. Resolve legacy decision associations through the previous graph before rewriting the
+  queue. S-BTN-467 seeds a legacy row, drops the alias on the next post, and answers the retained decision.
+- [Replacement outside the posted next list](https://github.com/immediately-run/baton/pull/1152#discussion_r5115503685):
+  fixed. An explicit decision on Baton's queued owner leg is leg-scoped even when the snapshot
+  suggests another leg. S-BTN-467 checks that only the replacement stays open and history
+  records the old decision as withdrawn, not answered.

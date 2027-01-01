@@ -119,7 +119,25 @@ describe('S-BTN-467 a posted decision is answered from the dashboard', () => {
     expect(await grant()).toEqual([{ runs_json: '{"review":1}' }]);
   });
 
-  it('retains a decision posted under an alias, then withdraws it when replaced via the alias', async () => {
+  it('keeps a legacy decision stored under an alias that the next post removes', async () => {
+    f.git.registry = [renamedCourse(4, true)];
+    f.git.place('D', arbitrate);
+    expect((await f.git.post()).status).toBe(200);
+    expect((await ticket()).position.next_leg).toBe('arbitrate');
+    // The pre-B-708 writer stored the posted alias even though readiness used the current name.
+    await rows(`UPDATE ticket_decisions SET leg = 'adjudicate' WHERE ticket_id = 'docs:D' AND decision_id = ?`, ROUNDS.id);
+    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: ROUNDS.id, leg: 'adjudicate' })]);
+
+    f.git.registry = [renamedCourse(5, false)];
+    expect((await f.git.post()).status).toBe(200);
+    expect((await ticket()).position.next_leg).toBe('arbitrate');
+    expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: ROUNDS.id, leg: 'arbitrate' })]);
+    expect(await closures()).toEqual([]);
+    expect((await keyCall(f.owner, '/v1/owner/docs/tickets/D/resolve', { decision: ROUNDS.id, answer: 'round' })).status).toBe(200);
+    expect(await grant()).toEqual([{ runs_json: '{"review":1}' }]);
+  });
+
+  it('withdraws an omitted decision when a replacement names the held leg via an alias, not in next', async () => {
     f.git.registry = [renamedCourse(4, true)];
     f.git.place('D', { ...waiting, decisions: [ROUNDS] });
     expect((await f.git.post()).status).toBe(200);
@@ -128,8 +146,9 @@ describe('S-BTN-467 a posted decision is answered from the dashboard', () => {
     expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: ROUNDS.id, leg: 'arbitrate' })]);
     expect(await closures()).toEqual([]);
     const replacement = { ...ROUNDS, id: 'review-rounds-4' };
-    f.git.place('D', { ...arbitrate, decisions: [replacement] });
+    f.git.place('D', placed('reviewed', REVIEWED, [['fix', 'ready']], { decisions: [replacement] }));
     expect((await f.git.post()).status).toBe(200);
+    expect((await ticket()).position.next_leg).toBe('arbitrate');
     expect(await needsYou()).toEqual([expect.objectContaining({ decision_id: replacement.id, leg: 'arbitrate' })]);
     expect(await closures()).toEqual([{ kind: 'decision-withdrawn', detail: { decision: ROUNDS.id } }]);
     expect(await answers()).toEqual([]);

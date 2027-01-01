@@ -287,6 +287,13 @@ export class Stations {
   recheckCourse(repo: string, course: string, previous: Graph | null = null) {
     const g = this.graph(repo, course);
     if (!g) return;
+    // Older sync decisions could store an alias even when the queue held the canonical name.
+    // Resolve changing aliases under the previous graph before moving the queue to new names.
+    for (const [alias, priorLeg] of previous?.legRenames ?? []) {
+      if (resolveLeg(g, alias) === priorLeg) continue;
+      this.exec(`UPDATE ticket_decisions SET leg = ? WHERE source = 'sync' AND leg = ?
+                 AND ticket_id IN (SELECT id FROM tickets WHERE repository_id = ? AND course_id = ?)`, priorLeg, alias, repo, course);
+    }
     // A retained position can outlast the alias itself and return without a placement repost.
     for (const t of this.rows<{ ticket_id: string; station: string; to_end: number; next_leg: string | null }>(
       `SELECT s.ticket_id, s.station, s.to_end, s.next_leg FROM ticket_stations s

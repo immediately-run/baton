@@ -558,6 +558,9 @@ export class Blocks {
       const graph = this.c.graph(repo, course_id);
       const name = (leg: string) => (graph && resolveLeg(graph, leg)) ?? leg;
       const legs = new Set((st?.next ?? []).map((n) => name(n.leg)));
+      const waitingLeg = owner_wait == null ? null : name(owner_wait);
+      // The snapshot's advisory next list need not include the leg Baton is waiting on.
+      if (waitingLeg != null) legs.add(waitingLeg);
       const checkedUrl = (url: string | null | undefined) => url && basesOf(id).some((b) => underWebBase(url, b.webBase)) ? url : null;
       // B-110: a decision the owner has answered (`decision_answers`) is never posted open again —
       // a sync that read its observation before the answer would otherwise reopen it.
@@ -575,7 +578,6 @@ export class Blocks {
         ({ id: decision_id, leg, asks, url, question, options: options_json }));
       // A missing post is not an answer. Keep the checked question and options while Baton's
       // queued leg still waits for the owner, unless the post supplies a replacement for it.
-      const waitingLeg = owner_wait == null ? null : name(owner_wait);
       if (closed_as == null && waitingLeg != null && !decisions.some((d) => d.leg === waitingLeg)) {
         const postedIds = new Set(decisions.map((d) => d.id));
         decisions.push(...haveDecisions.filter((d) => name(d.leg) === waitingLeg && !postedIds.has(d.id) && !answered.has(d.id))
