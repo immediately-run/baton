@@ -1338,8 +1338,11 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
 type Candidate = Awaited<ReturnType<typeof checkCandidate>>;
 
 function defaultRedEnd(ctx: LegCtx, station: string, branch: string, candidate: Candidate, script: string) {
+  // S-BTN-385: a marker can carry more evidence than the claim end permits.
+  const wait = `Waiting on default CI at ${candidate.base}`;
+  const detail = `${wait}: ${candidate.shared!.names}`;
   return { reached: station, next: null, suspend: true, finished_self_loop: true,
-    detail: `Waiting on default CI at ${candidate.base}: ${candidate.shared!.names}`,
+    detail: isFreeText(detail, END_DETAIL_MAX) ? detail : `${wait}: see the red test marker`,
     ...candidateMarker(ctx, branch, candidate, script) };
 }
 
