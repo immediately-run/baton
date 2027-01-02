@@ -1,0 +1,10 @@
+---
+title: B-704 review round 2
+description: Finding and fix for custom leg predicates in dependency preflight.
+---
+
+Reviewed `958fe301c8a5460fdcd9b0b77829689358259fe7`.
+[Forge review](https://github.com/immediately-run/baton/pull/1154#pullrequestreview-6583321385).
+Verdict: changes requested.
+
+- [False cycle from a leg-scoped `done` predicate](https://github.com/immediately-run/baton/pull/1154#discussion_r5116540292): fixed by retaining only stored `depends_on` edges and unbound whole-ticket `done` waits in the Markdown filing graph. The both-host regression verifies that a leg-scoped predicate neither creates a preflight cycle nor prevents the post, while an unbound wait still creates a preflight cycle.

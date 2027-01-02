@@ -825,10 +825,18 @@ export function bodyDependencies(body: string, idPattern: RegExp): string[] | nu
  *  Fieldhouse's algorithm, made iterative. Pure, so `src/defaults/tickets-check.ts` runs it
  *  too (defaults may import core, never the reverse). */
 export function dependsCycles(tickets: readonly { id: string; depends_on: readonly string[] }[]): string[][] {
-  const deps = new Map(tickets.map((t) => [t.id, t.depends_on ?? []]));
-  const state = new Map<string, 'open' | 'closed'>(); // 'open' while on the current path
   const found: string[][] = [];
   const seen = new Set<string>(); // a cycle's canonical key, so one loop is named once
+  for (const loop of dependencyLoops(new Map(tickets.map((t) => [t.id, t.depends_on ?? []])))) {
+    const key = [...new Set(loop)].sort().join('\u0000');
+    if (!seen.has(key)) { seen.add(key); found.push(loop); }
+  }
+  return found;
+}
+
+/** Walk qualified or local edges, allowing a caller to stop at the first matching cycle. */
+export function* dependencyLoops(deps: ReadonlyMap<string, readonly string[]>): Generator<string[]> {
+  const state = new Map<string, 'open' | 'closed'>(); // 'open' while on the current path
   for (const root of [...deps.keys()].sort()) {
     if (state.has(root)) continue;
     // An explicit stack: each frame is an id, the position it reached in its dependency list,
@@ -850,10 +858,7 @@ export function dependsCycles(tickets: readonly { id: string; depends_on: readon
       const dep = list[frame.at++];
       if (!deps.has(dep)) continue;
       if (state.get(dep) === 'open') {
-        const loop = [...path.slice(onPath.get(dep)!), dep];
-        // The same loop reached from another entry point has the same members: one finding.
-        const key = [...new Set(loop)].sort().join('\u0000');
-        if (!seen.has(key)) { seen.add(key); found.push(loop); }
+        yield [...path.slice(onPath.get(dep)!), dep];
         continue;
       }
       if (state.has(dep)) continue;
@@ -863,12 +868,11 @@ export function dependsCycles(tickets: readonly { id: string; depends_on: readon
       stack.push({ id: dep, at: 0 });
     }
   }
-  return found;
 }
 
 /** The first dependency cycle, `dependsCycles`' first — the board's refusal names one (§4.4). */
 export function dependsCycle(tickets: readonly { id: string; depends_on: readonly string[] }[]): string[] | null {
-  return dependsCycles(tickets)[0] ?? null;
+  return dependencyLoops(new Map(tickets.map((t) => [t.id, t.depends_on ?? []]))).next().value ?? null;
 }
 
 /** A posted station as stored: optional fields filled. */
