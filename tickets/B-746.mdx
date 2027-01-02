@@ -1,0 +1,60 @@
+---
+id: B-746
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-746 — Retire the shipped repository Settings proposal and link the UX guide to the rule
+depends_on: []
+parent: B-732
+order: 1096
+project: baton-ui-v2
+repos: [baton]
+description: The proposal still describes Access, Policy, Rules and Attestations as future work after their behavior moved to the dashboard rule.
+---
+
+The [B-732 review](https://github.com/immediately-run/baton/pull/1122#discussion_r5093511444)
+found that the proposal still presents the shipped repository Settings guidance
+as future work. That leaves two places for the same behavior to drift.
+
+**Depends on:** none.
+
+**Spec:** [Dashboard contract](../spec/BATON_SPEC/11-people.md#sec-11-4),
+[monitoring and settings](../spec/proposals/dashboard-first-use.md#5-monitoring-and-settings)
+and [proposal convention](../docs/context/spec-writing.mdx#proposals).
+
+### What to build
+
+1. Compare the Access, Policy, Rules and Attestations rows with the shipped
+   §11.4 requirements and S-BTN-477. Remove the promoted rows and B-732's
+   active ticket and builder references from the proposal. Preserve the
+   remaining work and links to the walkthrough. If a section becomes empty,
+   keep a short link to the owning rule where necessary for existing anchors.
+2. Link the Settings guidance in `docs/context/ux.mdx` to §11.4. Keep
+   repository Settings distinct from system Administration. Preserve the
+   public labels and the mapping to implementation fields in the rule.
+
+### Trust
+
+Documentation only. No new input or changes to permissions, actions or data.
+
+### Invariants
+
+Keep the shipped behavior in its owning rule. Preserve other tickets' scope,
+history and scenarios. Do not edit the ticket files or their status.
+
+### Exit criteria
+
+- [ ] The Settings link resolves to §11.4. The proposal has no duplicate
+      B-732 requirements or active B-732 work, and still describes each
+      unshipped slice. Existing references to its sections resolve.
+- [ ] Run `npm run check:spec`, `npm run check:wiki` and
+      `node scripts/link-spec-refs.mjs --check` successfully.
+
+**Tests:** Documentation checks above. S-BTN-477 keeps its existing UI
+coverage. No runtime change or new scenario.
+
+## Status
+
+_filed 2026-12-30._
