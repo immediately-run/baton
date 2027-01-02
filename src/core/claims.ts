@@ -2,6 +2,8 @@ import { dibberPinBelow, dibberSource } from './dibber';
 import { legAttestationBlocks, reservedWorkRun, workHead, type AttestationBlock } from './attestationRequirements';
 import { WorkAttestations } from './attestations';
 import { backoffMs, backoffSample, fixedBackoff } from './backoff';
+import { recordOpportunity } from './runnerOccupancy';
+import type { Opportunity } from './occupancyFlow';
 // claims.ts — the fenced lease (BATON_SPEC §6.1–6.7, §7.2 rules 1–10, §11 claim, end, holder and
 // reap rows; R3-1212), with attempts, retries, holds and resume records (§6.10–6.11; R3-1217): claiming by the matching rules, ending in §6.5's vocabulary, the alarm's
 // reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and ending a claim the
@@ -2031,7 +2033,7 @@ export class Claims {
 
   /** `POST /v1/runner/claim` (§6.2): idempotent by `request_id`; the lock is the index. The claim
    *  is at the ticket's posted station, running nothing, its path recorded (R-BTN-63). */
-  claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => void) {
+  claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => Opportunity | void) {
     const b = checkClaim(body);
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
     // there — is not-found before the cutover gate, which reads the live repositories alone.
@@ -2058,7 +2060,7 @@ export class Claims {
     if (idle?.refusal) throw idle.refusal;
     const version = schedulingVersion(this.c.store);
     const { item, advice, refused } = this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs);
-    beforeClaim?.(item.id, refused ? this.preferredEvidence(runnerId, refused)
+    const opportunity = beforeClaim?.(item.id, refused ? this.preferredEvidence(runnerId, refused)
       : b.ticket_id ? [] : this.successfulClaimEvidence(w, item.id, now, b.legs));
     const rationale = b.rationale === null ? undefined : JSON.parse(b.rationale) as unknown;
     const savedAdvice = rationale === undefined ? advice : { ...advice, rationale };
@@ -2081,13 +2083,14 @@ export class Claims {
       id = this.exec<{ id: number }>(`INSERT INTO claims (ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, claim_observation,
                    station, course_id, start_path, offered_leg, advice_json, offered_ready_since)
                  VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-        item.id, runnerId, b.request_id, randomHex(3), head?.sha ?? '', now, head?.last_handed_out ?? 0,
+        item.id, runnerId, b.request_id, randomHex(3), head?.sha ?? '', this.c.now(), head?.last_handed_out ?? 0,
         st.station, item.course, JSON.stringify(st.path), st.next_leg, savedAdvice ? JSON.stringify(savedAdvice) : null, readySince).one().id;
     } catch (e) {
       // R-BTN-4: the partial unique indexes refuse a second holder of the ticket or the runner.
       if (isUniqueViolation(e)) throw new BatonError('not-eligible', `${item.id} is already held`, { rule: 3, rule_code: GATE_CODES[3] });
       throw e;
     }
+    if (opportunity) recordOpportunity(this.c.store, w.credential_id, id, opportunity);
     this.exec('UPDATE ticket_stations SET admitted = 1 WHERE ticket_id = ? AND admitted = 0', item.id);
     this.exec(`UPDATE claims SET slot_leg = offered_leg, (contract_course_json, contract_course_version) =
       (SELECT course_json, version FROM courses WHERE repository_id = ? AND id = ?),
@@ -2142,10 +2145,14 @@ export class Claims {
       'SELECT id, ticket_id, nonce, snapshot_sha, station, offered_leg, course_id, course_source_json, start_path FROM claims WHERE id = ?', id)[0];
     // R-BTN-81's reading of the same two facts (`legFacts`): the course in force for the claim's
     // repository, at the version the registry holds for it.
-    const courseVersion = c.course_id
-      ? this.rows<{ version: number }>('SELECT version FROM courses WHERE repository_id = ? AND id = ?', repositoryOf(c.ticket_id), c.course_id)[0]?.version ?? null
-      : null;
-    const ticketRow = this.rows<{ path: string; version: string; key: string | null; last_written_by: string | null }>('SELECT path, version, key, last_written_by FROM tickets WHERE id = ?', c.ticket_id)[0] ?? null;
+    const repo = repositoryOf(c.ticket_id);
+    const course = c.course_id
+      ? this.rows<{ version: number; facts: string }>('SELECT version, facts FROM courses WHERE repository_id = ? AND id = ?', repo, c.course_id)[0]
+      : undefined;
+    const ticketRow = this.rows<{ path: string; version: string; key: string | null; last_written_by: string | null; brief: string | null; requirements: string }>(
+      `SELECT path, version, key, last_written_by, brief,
+        (SELECT json_group_array(name) FROM ticket_requires WHERE ticket_id = tickets.id) AS requirements
+        FROM tickets WHERE id = ?`, c.ticket_id)[0] ?? null;
     const path = ticketRow?.path ?? null;
     // B-183 (§4.5): the ticket's opaque `version` as the board holds it, and how its source
     // reads — pinned (at a version) or current (as it is now) — so the runner re-verifies the
@@ -2176,18 +2183,14 @@ export class Claims {
     // `git` home's claimed ticket on a course that reads PR facts keeps its rounds in its PR's
     // conversation, on whichever forge holds the PR — the course's `facts` (R-BTN-134), as the
     // registry posted it, says whether it reads any.
-    const repo = repositoryOf(c.ticket_id);
-    const readsPrs = c.course_id != null && (this.rows<{ facts: string }>('SELECT facts FROM courses WHERE repository_id = ? AND id = ?', repo, c.course_id)[0]?.facts ?? '[]').includes('"prs"');
+    const readsPrs = (course?.facts ?? '[]').includes('"prs"');
     const legState = this.c.forgeOf ? legStateOf(this.c.forgeOf(repo), readsPrs) : null;
     // B-127: the brief's mark (item 7 — marked whether or not signed control is required), and,
     // while the repository requires it, the signed-control record the runners load from and
     // verify. `control.required` is Baton's own setting — never the post's word — and its keys
     // are the repository's owner signing keys, so a runner that trusts the record still checks
     // the signatures against keys the post did not choose.
-    const briefRow = this.rows<{ brief: string | null; requirements: string }>(`SELECT brief,
-      (SELECT json_group_array(name) FROM ticket_requires WHERE ticket_id = tickets.id) AS requirements
-      FROM tickets WHERE id = ?`, c.ticket_id)[0];
-    const requires = JSON.parse(briefRow?.requirements ?? '[]') as string[];
+    const requires = JSON.parse(ticketRow?.requirements ?? '[]') as string[];
     const graph = c.course_id ? this.stations.graph(repo, c.course_id) : null;
     // Outside arrivals have no claim leg. Keep them separate so they never
     // count as attempts, but a leg can see a later hand review (S-BTN-380).
@@ -2203,11 +2206,11 @@ export class Claims {
         });
       return arrivals.length ? { arrivals_after: arrivals } : {};
     };
-    const brief = briefRow?.brief ? JSON.parse(briefRow.brief) as { signed: boolean; signer?: string; commit: string } : null;
+    const brief = ticketRow?.brief ? JSON.parse(ticketRow.brief) as { signed: boolean; signer?: string; commit: string } : null;
     const displaced = c.offered_leg && c.course_id && this.stations.graph(repo, c.course_id)?.legs.get(c.offered_leg)?.reconciles
       ? this.c.outsideWork?.displaced(c.ticket_id) : undefined;
     return {
-      claim_id: c.id, ticket_id: c.ticket_id, course_id: c.course_id, course_version: courseVersion,
+      claim_id: c.id, ticket_id: c.ticket_id, course_id: c.course_id, course_version: course?.version ?? null,
       ...(requires.length ? { requires } : {}),
       ...(home ? { forge_home: forgeCoordinates(home) } : {}),
       ...(home ? { forge_repositories: codeReposOf(this.c.store, repo) } : {}),
