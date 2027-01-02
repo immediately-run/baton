@@ -36,8 +36,8 @@ describe('the root screen (B-208 item 1)', () => {
     const ops = within(cards[0]);
     expect(ops.getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/repositories/ops/board');
     expect(ops.getByText('SHADOW')).toBeDefined();
-    expect(cards[0].querySelector('.repo-counts')?.textContent).toBe('running now 1 · ready 9 · needs you 4');
-    expect(ops.getByRole('link', { name: /^needs you/ }).getAttribute('href')).toBe('/repositories/ops/conditions');
+    expect(cards[0].querySelector('.repo-counts')?.textContent).toBe('running now 1 · ready 9 · Inbox · 4 open');
+    expect(ops.getByRole('link', { name: 'Inbox · 4 open' }).getAttribute('href')).toBe('/repositories/ops/conditions');
     expect(cards[0].textContent).toContain('cabec94c');
     expect(cards[0].textContent).toContain('2 alive of 5');
     expect(cards[0].textContent).toContain('course-a, course-b');
@@ -98,10 +98,10 @@ describe('the overview strip (B-208 item 2)', () => {
   it('draws the three counts as links, the head and the SHADOW mark, from the row alone', () => {
     const { container } = renderWithShell(<Strip row={repoRow('docs', { mode: 'shadow', running: 2, ready: 5, needs_you: 3 })} />);
     const strip = within(container.querySelector('nav.strip') as HTMLElement);
-    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now 2·ready 5·needs you 3');
+    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now 2·ready 5·Inbox · 3 open');
     expect(strip.getByRole('link', { name: 'running now 2' }).getAttribute('href')).toBe('/repositories/docs/board#running');
     expect(strip.getByRole('link', { name: 'ready 5' }).getAttribute('href')).toBe('/repositories/docs/tickets?state=ready');
-    expect(strip.getByRole('link', { name: 'needs you 3' }).getAttribute('href')).toBe('/repositories/docs/conditions');
+    expect(strip.getByRole('link', { name: 'Inbox · 3 open' }).getAttribute('href')).toBe('/repositories/docs/conditions');
     expect(strip.getByText('SHADOW')).toBeDefined();
     expect(container.textContent).toContain('head cabec94c');
     expect(container.textContent).toMatch(/received 1 min ago/);
@@ -128,6 +128,6 @@ describe('the overview strip (B-208 item 2)', () => {
 
   it('draws a count the row does not carry as a dash, never a zero', () => {
     const { container } = renderWithShell(<Strip row={{ id: 'docs' }} />);
-    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now —·ready —·needs you —');
+    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now —·ready —·Inbox · — open');
   });
 });

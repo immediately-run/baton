@@ -1,0 +1,14 @@
+---
+title: "B-692: mapped pull request coverage, round 1"
+description: "Disposition of the first review's seven coverage findings."
+---
+
+[Review of `6321029c132db300edfe62329471676cce9247ff`](https://github.com/immediately-run/baton/pull/1151#pullrequestreview-6582116492). **Verdict: changes requested.**
+
+- [Current registration](https://github.com/immediately-run/baton/pull/1151#discussion_r5115529597): Baton validates the registration revision on write and live read. The same-path remap test keeps the old preview query without a sync.
+- [Pinned home](https://github.com/immediately-run/baton/pull/1151#discussion_r5115529602): the reader checks the home repository ID before counting coverage.
+- [Leg requirements](https://github.com/immediately-run/baton/pull/1151#discussion_r5115529607): course validation rejects coverage requirements; the evaluator ignores any already stored.
+- [Default-branch completeness](https://github.com/immediately-run/baton/pull/1151#discussion_r5115529614): the shared merge classifier decides completeness. Historical nondefault merges still change the digest.
+- [Record size](https://github.com/immediately-run/baton/pull/1151#discussion_r5115529619): covered repository indices bind to the current registered reach and fit the work-record limit at home plus 64 siblings.
+- [Open work despite partial coverage](https://github.com/immediately-run/baton/pull/1151#discussion_r5115529623): the authenticated report preserves known open work with an unknown result, which cannot compare equal.
+- [Explicit URL shape](https://github.com/immediately-run/baton/pull/1151#discussion_r5115529627): explicit PR URLs must match the target forge before a fork can count.

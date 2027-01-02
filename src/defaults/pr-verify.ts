@@ -18,7 +18,7 @@ import { uneditedGithubComment, type GithubCommentText } from './forges/github-c
 import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
-import { mappedMerges } from './outside-work';
+import { bareId, mappedMerges, mappedPrs, readMappedRepository, type PrMapping } from './pr-coverage';
 import type { ForgeRepo, OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
@@ -84,11 +84,18 @@ export async function reconcileAnswer(out: string, ask: PrOpenAsk & {
   if (station === 'merged') {
     const mapped = (await Promise.all([...new Set(repos)].map(async (repository) => {
       const sibling = reads(m[1], repository);
-      const defaultBranch = field(await sibling.request(''), 'default_branch');
-      if (typeof defaultBranch !== 'string' || !defaultBranch) throw new Error('cannot verify the default branch');
-      return (await sibling.list('pulls?state=all') as ReconcilePr[]).filter((p) => owns(p, repository))
-        .map((p) => ({ repository, state: p.merged_at ? 'merged' as const : p.state === 'open' ? 'open' as const : 'closed' as const,
-          base: p.base.ref, defaultBranch, mergeSha: p.merge_commit_sha, number: p.number }));
+      const { prs, defaultBranch } = await readMappedRepository({
+        defaultBranch: async () => {
+          const branch = field(await sibling.request(''), 'default_branch');
+          if (typeof branch !== 'string' || !branch) throw new Error('cannot verify the default branch');
+          return branch;
+        },
+        listPrs: async () => (await sibling.list('pulls?state=all') as ReconcilePr[]).map((p) => ({ number: p.number,
+          headRefName: p.head.ref, headRefOid: p.head.sha, sameRepository: githubHeadInBase(p), state: githubPrState(p),
+          baseRefName: p.base.ref, mergeSha: p.merge_commit_sha })),
+      }, mappedPrs({ ...ask, prRefs: ticketPrRefs(ask.ticketText) }, home, repository),
+      prRefs(ticketPrRefs(ask.ticketText), home).filter((r) => r.repository?.toLowerCase() === repository).map((r) => r.number));
+      return prs.map((p) => ({ repository, state: p.state!, base: p.baseRefName, defaultBranch, mergeSha: p.mergeSha, number: p.number }));
     }))).flat();
     const { complete, merged } = mappedMerges(mapped, ticket.repos, home);
     if (m[4] || !complete || !merged.some((p) => p.repository === m[2].toLowerCase() && p.number === Number(m[3]))) {
@@ -133,25 +140,11 @@ export async function reconcileAnswer(out: string, ask: PrOpenAsk & {
 export type PrExec = (cmd: 'git' | 'gh', args: string[], cwd: string) => string;
 
 /** What `verifyPrOpen` is asked: where to look, and for whose PR. */
-export interface PrOpenAsk extends RegisteredTargets {
+export interface PrOpenAsk extends RegisteredTargets, PrMapping {
   checkout: string;
-  /** The claim's ticket, its id repository-qualified (`docs:B-1`, R-BTN-51). */
-  ticket: { id: string; home?: string | null };
-  /** The course's branch patterns (R-BTN-51): `branch_pattern` and `previous_branch_pattern`. */
-  branchPatterns?: string[];
-  /** The repositories the ticket's `repos:` names, already resolved (`ticketRepositories`). */
-  repositories?: string[];
-  prRefs?: string[];
   /** B-735: the checks that do not count (`ignoredChecks`). */
   ignoredChecks?: ReadonlySet<string>;
 }
-
-/** The bare ticket id the patterns map, as `course-markers`' marker writes it: `docs:B-1` → `B-1`. */
-const bareId = (t: { id: string; home?: string | null }): string => {
-  if (t.home && t.id.startsWith(`${t.home}:`)) return t.id.slice(t.home.length + 1);
-  const colon = t.id.indexOf(':');
-  return colon < 0 ? t.id : t.id.slice(colon + 1);
-};
 
 function unread(what: string, error: unknown): LegError {
   return new LegError(error instanceof LegError ? error.type : 'error.transient', `${what}: ${verificationCause(error)}`);
@@ -176,9 +169,7 @@ export function ticketPrRefs(text: string | null): string[] {
 }
 
 export const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, pr: OpenPrRef): boolean =>
-  ticketOwns({ id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: ask.prRefs } },
-    { number: pr.number, head: pr.headRefName, repository: repo ?? home ?? undefined, sameRepository: pr.sameRepository === true },
-    matchPatterns(ask.branchPatterns), home);
+  mappedPrs(ask, home, repo)(pr);
 
 export function dependencyGitState(checkout: string, run: PrExec) {
   const git = (args: string[]) => {
