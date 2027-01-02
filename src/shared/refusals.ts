@@ -2,7 +2,7 @@
 export const REFUSAL_CLASSES = {
   race: ['not-ready', 'claimed', 'awaiting-sync', 'not-queued', 'not-selected', 'gone', 'off-graph',
     'claim-ended', 'not-holder', 'leg-timeout', 'no-eligible-ticket'],
-  waiting: ['blocked', 'backing-off', 'runner-backing-off', 'transcript-pending', 'rate-limited'],
+  waiting: ['blocked', 'backing-off', 'runner-backing-off', 'transcript-pending', 'rate-limited', 'publication-outstanding', 'publication-scope-unknown'],
   capacity: ['capacity-full', 'leg-full', 'station-pressure', 'max-claims', 'quota'],
   policy: ['held', 'externally-managed', 'arena-not-granted', 'capability-not-granted', 'barred-tag', 'policy', 'sessions', 'chain', 'isolation',
     'person', 'unsigned-control', 'floor-broken', 'not-cut-over', 'frozen', 'forbidden', 'unauthenticated', 'not-checker', 'intake'],

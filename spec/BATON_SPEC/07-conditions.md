@@ -486,6 +486,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       retry decision stays open until the leg succeeds, the ticket closes (R-BTN-12), or an owner
       answers it. A counted failure of that retry holds immediately and cannot time out again.
       An owner's `park` ends the decision and keeps or sets a hold; `retry` restarts the normal policy.
+    - An unresolved publisher operation (R-BTN-377) defers the timer before it writes a retry
+      position or lifts a hold. On settlement Baton checks again with the original hold age,
+      current settings and decisions. A refused manual release does not answer the decision or
+      grant an attempt. Runner-fault corrections still amend past charges; they are not new admissions.
   - **Runner faults (S-BTN-336).** The arena's `runner_faults` owner setting (R-BTN-66)
     is `{tickets, window_s}` (2 to 100 distinct tickets, 1 to 86400 seconds); `null` or no
     setting uses 3 tickets in 900 seconds. Each retryable `released:cannot-finish:*` end
@@ -608,10 +612,19 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   under the same key are refused. Terminal keys remain for deduplication.
 
   The internal guard checks the complete set of canonical targets and affected lineages supplied
-  by an admitted binding, in the same store transaction as the guarded write. Unknown scope is
-  refused; failure to read the index is not evidence that the scope is clear. Its blocker contains
-  no identifiers from the conflicting receipt (S-BTN-507). Scheduler admission, retry release and
-  resolution are not connected. No public API or sender uses the store.
+  by an admitted binding, in the same store transaction as the guarded write. While a receipt is
+  outstanding, overlapping or unknown scope refuses registration, reservation, claim, advance
+  into a new leg, transfer of a claim, and reconciliation admission. Dispatch also refuses to
+  overtake an incompatible admitted holder or reservation. Failure to read the index is not
+  evidence of clearance. The refusal contains no identifiers from the conflicting receipt
+  (S-BTN-507). Completing or stopping a claim, clearing its fence and reading back are not new
+  admissions and leave the outstanding record intact.
+
+  A revision-checked internal settlement requires the resolver's positive authority and retains
+  the operation key. The storage boundary refuses legacy admission writes while any receipt is
+  outstanding; an older binary cannot use its former dispatch path. This applies to code rollback
+  against the same storage, not to replacing the storage with a snapshot that predates the receipt.
+  No public API, forge verifier or sender uses the store yet.
 
 - **R-BTN-171 (the outbox).** `status: specified B-65 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
   The arena policy's `outbox` section is checked and stored (R-BTN-188). The design is in

@@ -34,6 +34,7 @@ import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
+import { admissionBlocker, hasOutstandingPublication, outstandingAdmissionBlocker, requirePublicationAdmission } from './publicationGuard';
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateRunner, type GateSession, type GateTicket, type GateVerdict, type Phase } from './gates';
 import { type CourseFlow, FlowSnapshot } from './courseFlow';
 import { END_DETAIL_MAX } from './text';
@@ -268,6 +269,7 @@ function ordinaryOrder(a: Candidate, b: Candidate): number {
 /** B-237: what one recommendation or claim decision reads many times and no write changes
  *  between — the per-request reads, held only while `cached` runs. */
 interface RequestCache {
+  publicationOutstanding?: boolean;
   dibberPins: Map<string, string | null>;
   bars: Map<string, ReturnType<Admin['bars']>>;
   capacity: { capability: string; capacity: number }[] | null;
@@ -424,6 +426,13 @@ export class Claims {
     const v = read();
     m.set(k, v);
     return v;
+  }
+
+  private publicationBlocker(ticket: string) {
+    const store = this.c.store;
+    // The synchronous decision cache cannot span dispatch or settlement.
+    const outstanding = this.cache ? (this.cache.publicationOutstanding ??= hasOutstandingPublication(store)) : hasOutstandingPublication(store);
+    return outstanding ? outstandingAdmissionBlocker(store, ticket) : null;
   }
 
   private rows<T = Row>(q: string, ...p: unknown[]): T[] {
@@ -764,6 +773,7 @@ export class Claims {
     const override = this.override(item.id);
     const facts: GateContext = {
       now: this.c.now(),
+      get publication() { return core.publicationBlocker(item.id); },
       claims: this.rows(`SELECT status, confirmed_at, fence_pending FROM claims WHERE ticket_id = ? AND id IS NOT ? AND (status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1))`, item.id, opts.except ?? null),
       override: opts.retryAfter === undefined ? override : { hold: override?.hold ?? 0, retry_after: opts.retryAfter },
       // Rule 9 (R-BTN-65): a ticket whose course is not registered fits no runner.
@@ -1497,6 +1507,7 @@ export class Claims {
     const core = this;
     const verdict = gatesFor({ ...w, holdings: this.holdingsIn(w, repository_id) }, item, posted, 'claim', {
       now, ...this.courseGateFacts(item), lastEndObservation: q.last_end_observation,
+      get publication() { return core.publicationBlocker(ticket_id); },
       claims: q.unconfirmed ? [{ status: 'completed', confirmed_at: null, fence_pending: 0 }]
         : q.unfenced ? [{ status: 'reaped', confirmed_at: null, fence_pending: 1 }] : [],
       override: q,
@@ -3520,6 +3531,7 @@ export class Claims {
    *  owner act that clears the hold under `baton.retries` closes it, so no condition outlives its
    *  hold (R-BTN-78). */
   private liftHold(item: string, actor: string) {
+    requirePublicationAdmission(this.c.store, item);
     this.upsertOverride(item, actor, { hold: 0, hold_reason: null, retry_after: null });
     this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ? AND exhausted_retry_position IS NOT NULL', item);
     this.event('override', actor, { hold: 0 }, item);
@@ -3597,6 +3609,10 @@ export class Claims {
          AND r.retired_at IS NULL AND (held_at IS NULL OR held_at + 1000 * r.exhausted_retry_s <= ?) AND s.next_leg IS NOT NULL
          AND t.status NOT IN ('done', 'withdrawn', 'superseded')
          AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM external_tickets x WHERE x.ticket_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM ticket_decisions posted WHERE posted.ticket_id = t.id AND posted.leg IN ('', s.next_leg))
+         AND NOT EXISTS (SELECT 1 FROM conditions newer WHERE newer.ticket_id = t.id AND newer.id > d.id
+           AND newer.outcome = 'open' AND (newer.disposition = 'suspend' OR newer.type = 'baton.dependents-on-hold'))
          AND NOT EXISTS (SELECT 1 FROM claims a WHERE a.ticket_id = t.id AND a.status = 'active')`, now)) {
       const legacy = t.held_at == null ? legacyExhaustion(this.c.store, t.id) : undefined;
       const heldAt = t.held_at ?? legacy?.held_at;
@@ -3606,6 +3622,7 @@ export class Claims {
       if (heldAt + delay > now) continue;
       const g = this.stations.graph(t.repository, t.course);
       if (!g || g.ends.has(t.station) || !leaves(g, t.leg, t.station) || resolveLeg(g, failedLeg) !== t.leg) continue;
+      if (admissionBlocker(this.c.store, t.id)) continue;
       this.upsertOverride(t.id, 'baton', { hold: 0, hold_reason: null, retry_after: null });
       this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?', JSON.stringify({ station: t.station, leg: t.leg }), t.id);
       this.event('override', 'baton', { hold: 0, reason: 'exhausted-retry', station: t.station, leg: t.leg }, t.id);
@@ -3680,7 +3697,11 @@ export class Claims {
   resolveCondition(actor: string, ticket: string | null, input: { restart: string; condition_id?: number }, batch?: number) {
     return this.c.blocks.batch(() => {
       const { restart, condition_id } = input;
-      const row = this.c.conditions.resolve(ticket, condition_id, restart, actor, batch);
+      const row = this.c.conditions.resolve(ticket, condition_id, restart, actor, batch, id => {
+        if (restart === 'retry' || restart === 'unhold' || restart === 'grant' || restart.startsWith('queue:')) {
+          requirePublicationAdmission(this.c.store, id);
+        }
+      });
       const id = row.ticket_id;
       if (row.missingNext) {
         if (restart === 'park') this.hold(id, 'parked', actor);
@@ -3736,6 +3757,7 @@ export class Claims {
     if (role === 'session' && !sessionMayAnswer(option)) {
       throw new BatonError('forbidden', `${a.answer} neither grants runs nor holds the ticket: only an owner key answers it (R-BTN-57)`);
     }
+    if (option.grants) requirePublicationAdmission(this.c.store, ticket);
     this.c.blocks.answerPosted(ticket, a.decision, a.answer, role === 'owner' ? by : actor, this.c.now(), option.label);
     if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
     if (option.hold) this.hold(ticket, option.hold, actor);

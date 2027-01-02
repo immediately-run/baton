@@ -404,7 +404,8 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     if (expires) expect(advanceCount).toBe(1);
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: expected } });
     if (HOST === 'cloudflare' && (expedited === 50 || expires)) {
-      expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
+      // Allow the fixed receipt probes for the decision, evidence sample and write boundary.
+      expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND + 3);
     }
   });
 

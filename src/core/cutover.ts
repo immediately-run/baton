@@ -3,6 +3,7 @@
 // by the session that was working it, which moves only on the owner's confirmation.
 import { isLive, liveRunnerSql } from './runnerLiveness';
 import { BatonError } from './http';
+import { requirePublicationAdmission } from './publicationGuard';
 import { checkConfirm, checkRepositoryId, SESSION_NAME, TICKET_ID } from './validate';
 import { localOf, repositoryOf } from './registry';
 import { logEvent, randomHex } from './db';
@@ -25,6 +26,7 @@ export function importLegacyClaim(sql: Store, now: number,
   if (sql.exec('SELECT 1 FROM external_tickets WHERE ticket_id = ?', o.item).toArray().length) {
     throw new BatonError('conflict', `${o.item} is externally managed`);
   }
+  requirePublicationAdmission(sql, o.item);
   const taken = (name: string) => sql.exec(`SELECT 1 FROM runners WHERE hostname = 'legacy' AND session_name = ?`, name).toArray().length > 0;
   sql.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('legacy', 'legacy', '[]', 'legacy') ON CONFLICT (id) DO NOTHING`);
   const session = o.preferred && SESSION_NAME.test(o.preferred) && !taken(o.preferred) ? o.preferred
@@ -155,6 +157,7 @@ export class Cutover {
   confirmAdoption(owner: string, item: string, body: unknown) {
     checkConfirm(body);
     this.checkExecution(item);
+    requirePublicationAdmission(this.c.store, item);
     const a = this.rows<{ claim_id: number; runner_id: number }>('SELECT claim_id, runner_id FROM adoptions WHERE ticket_id = ?', item)[0];
     if (!a) throw new BatonError('not-found', 'no adoption request for that item');
     // (A legacy claim that ends deletes its request in Claims.finish, so it is never stale here.)

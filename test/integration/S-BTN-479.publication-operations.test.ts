@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { HOST, config, restartForTenantAlarm, withCore } from '#host';
 import { PublicationOperations, publicationDigest } from '../../src/core/publicationOperations';
-import { publicationBlocker, requirePublicationClear } from '../../src/core/publicationGuard';
+import { bindPublicationScope, publicationBlocker, requirePublicationClear } from '../../src/core/publicationGuard';
+import { reserveExternal } from '../../src/core/execution';
+import { advance, claimItem, cutover, endClaim, Git, grantRunnerConcurrency, register, rows, seedExhaustedRetryDelay, seedRetryPolicy, setClock, syncToken, tick } from '../helpers';
 import type { Store } from '../../src/core/ports';
 import { matchesPublicationAuthority, revokePublicationAuthority, seedPublicationAuthority, setPublicationAuthority } from '../lib/publicationAuthorityFixture';
 
@@ -120,6 +122,7 @@ it('refuses to grant permission inside an enclosing transaction that could roll 
 
 function dropped(store: Store, phase: 'before' | 'after'): Store {
   return { ...store, transaction<T>(fn: () => T, options?: { outermost?: boolean }): T {
+    if (!options?.outermost) return store.transaction(fn, options);
     store.transaction(() => {
       fn();
       if (phase === 'before') throw new Error('dropped before commit');
@@ -213,4 +216,160 @@ it('validates bounded identifiers and the exact candidate digest before touching
   expect(() => api.prepare(publisher, 'bad', candidate('refs/heads//main'), binding)).toThrow('full Git ref');
   expect(() => api.prepare(publisher, 'bad', candidate(), { ...binding, affected: Array(65).fill('a') })).toThrow('at most 64');
   expect(() => api.prepare(publisher, 'bad', candidate(), { ...binding, actor: reader.actor })).toThrow('invalid fields');
+});
+
+const retryTicket = 'baton:PUB-RETRY';
+const sameTarget = 'baton:PUB-SAME';
+const otherTarget = 'baton:PUB-OTHER';
+
+async function schedulerFixture() {
+  await setClock(now);
+  const docs = new Git().add('PUB-SENDER');
+  const token = await syncToken({ repository: 'immediately-run/baton', job_workflow_ref: 'immediately-run/baton/.github/workflows/baton-sync.yml@refs/heads/main' });
+  const git = new Git(token).add('PUB-RETRY').add('PUB-SAME').add('PUB-OTHER');
+  expect((await docs.post()).status).toBe(200);
+  expect((await git.post()).status).toBe(200);
+  await cutover(1, 'docs');
+  await cutover(1, 'baton');
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 }, 'baton');
+  await seedExhaustedRetryDelay(120, 'baton');
+  const sender = await register('vm-a');
+  const runner = await register('vm-b', { concurrency: 4, courses: [{ repository: 'baton', course: 'roadmap-pr', version: 3 }] });
+  await grantRunnerConcurrency(runner.id, 4, 'baton');
+  const claim = (ticket_id: string) => claimItem('vm-b', runner.secret, { ticket_id });
+  const fail = async (id: number) => {
+    expect(await endClaim('vm-b', runner.secret, id, { end_reason: 'released:cannot-finish:transient' })).toMatchObject({ status: 200 });
+  };
+  const first = await claim(retryTicket);
+  expect(first).toMatchObject({ status: 200 });
+  await fail(first.json.claim_id);
+  expect((await git.refresh()).status).toBe(200);
+  const publish = await claimItem('vm-a', sender.secret, { ticket_id: 'docs:PUB-SENDER' });
+  expect(publish).toMatchObject({ status: 200 });
+  const senderId = publish.json.claim_id;
+
+  const receipt = { ...binding, turn: { ...binding.turn, claim: senderId }, affected: ['retry-lineage'] };
+  await withCore(core => {
+    for (const [id, ref, lineage] of [[sameTarget, 'refs/heads/main', 'different-lineage'],
+      [retryTicket, 'refs/heads/retry', 'retry-lineage'], [otherTarget, 'refs/heads/other', 'unrelated'],
+      ['docs:PUB-SENDER', 'refs/heads/main', publisher.lineage]]) {
+      bindPublicationScope(core.store, 'ticket', id, { targets: [candidate(ref)], lineages: [lineage] });
+    }
+    seedPublicationAuthority(core.store, publisher.actor, receipt);
+    const api = core.publications((store, action, ctx) => action === 'read' || action === 'cancel'
+      || (action === 'settle' ? ctx.actor === reader.actor : matchesPublicationAuthority(store, ctx.actor, ctx.operation.request, ctx.now)));
+    api.prepare(publisher, 'live', candidate(), receipt);
+    // Both orders: a competing holder admitted first prevents dispatch; after it ends, the
+    // receipt wins and its protection lasts beyond the publishing claim.
+  });
+  const dispatch = () => withCore(core => core.publications((store, _action, ctx) =>
+    matchesPublicationAuthority(store, ctx.actor, ctx.operation.request, ctx.now)).dispatch(publisher, 'live'));
+  const settle = () => withCore(core => core.publications((_store, action, ctx) => action === 'settle' && ctx.actor === reader.actor)
+    .settle(reader, 'live', 2));
+  return { claim, fail, senderId, sender, runner, dispatch, settle, git };
+}
+
+const retryState = () => rows(`SELECT hold, exhausted_retry_position AS position FROM ticket_overrides WHERE ticket_id = ?`, retryTicket);
+const retryEvents = () => rows(`SELECT 1 FROM events WHERE ticket_id = ? AND kind = 'override' AND json_extract(detail_json, '$.reason') = 'exhausted-retry'`, retryTicket);
+
+it('S-BTN-507 fences cross-arena admission, but not force-reap, fence clearance or unrelated work', async () => {
+  const { claim, senderId, sender, dispatch, git } = await schedulerFixture();
+  const competing = await claim(sameTarget);
+  expect(competing).toMatchObject({ status: 200 });
+  await expect(dispatch()).rejects.toThrow('overlapping writer');
+  await withCore(core => core.store.transaction(() => {
+    core.claims.forceReap('fixture', competing.json.claim_id, { confirm: true });
+    core.claims.fenceClear('fixture', competing.json.claim_id, { confirm: true });
+  }));
+  expect((await git.refresh()).status).toBe(200);
+  expect(await dispatch()).toMatchObject({ granted: true });
+  expect(await advance('vm-a', sender.secret, senderId, { leg: 'implement' })).toMatchObject({ status: 409, json: { reason: 'publication-outstanding' } });
+  await setClock(now + 120_000);
+
+  await Promise.all([
+    tick(),
+    withCore(core => core.store.transaction(() => {
+      core.claims.forceReap('fixture', senderId, { confirm: true });
+      core.claims.fenceClear('fixture', senderId, { confirm: true });
+      expect(core.sql('SELECT status, fence_pending FROM claims WHERE id = ?', senderId)).toEqual([{ status: 'reaped', fence_pending: 0 }]);
+    })),
+    withCore(core => {
+      expect(() => core.store.transaction(() => core.claims.resolveCondition('owner:fixture', retryTicket, { restart: 'retry' }))).toThrow('overlapping publication');
+    }),
+    claim(sameTarget).then(result => expect(result).toMatchObject({ status: 409, json: { reason: 'publication-outstanding' } })),
+  ]);
+  expect(await retryEvents()).toHaveLength(0);
+  expect(await retryState()).toMatchObject([{ hold: 1 }]);
+  expect(await rows(`SELECT 1 FROM claim_legs WHERE claim_id = ?`, senderId)).toEqual([]);
+  expect(await rows(`SELECT state FROM publication_operations`)).toEqual([{ state: 'outstanding' }]);
+  await withCore(core => {
+    expect(() => core.store.transaction(() => reserveExternal(core.store, core.now(), 'owner:fixture', sameTarget)))
+      .toThrow('overlapping publication');
+  });
+  expect(await claim(otherTarget)).toMatchObject({ status: 200 });
+});
+
+it.each(['before', 'after', 'park', 'new-decision'] as const)('S-BTN-507 keeps the original retry age with settlement %s', async mode => {
+  const { dispatch, settle, claim, fail, git } = await schedulerFixture();
+  expect(await dispatch()).toMatchObject({ granted: true });
+  if (mode === 'before') {
+    await settle();
+    expect(await retryEvents()).toHaveLength(0);
+  }
+  await setClock(now + 120_000);
+  await tick();
+  if (mode !== 'before') {
+    expect(await retryEvents()).toHaveLength(0);
+    expect(await retryState()).toMatchObject([{ hold: 1 }]);
+    if (mode === 'park') await withCore(core => core.store.transaction(() =>
+      core.claims.resolveCondition('owner:fixture', retryTicket, { restart: 'park' })));
+    if (mode === 'new-decision') await withCore(core => core.store.transaction(() =>
+      core.conditions.raiseCore('baton.contract', { ticket: retryTicket })));
+    expect(await settle()).toMatchObject({ state: 'settled', revision: 3 });
+    expect(await settle()).toMatchObject({ state: 'settled', revision: 3 });
+  }
+  if (mode === 'park' || mode === 'new-decision') {
+    expect(await retryEvents()).toHaveLength(0);
+    expect(await retryState()).toMatchObject([{ hold: 1 }]);
+    return;
+  }
+  expect(await retryEvents()).toHaveLength(1);
+  expect(await retryState()).toMatchObject([{ hold: 0 }]);
+  const retried = await claim(retryTicket);
+  expect(retried).toMatchObject({ status: 200 });
+  await fail(retried.json.claim_id);
+  expect((await git.refresh()).status).toBe(200);
+  await setClock(now + 240_000);
+  await tick();
+  expect(await retryEvents()).toHaveLength(1);
+  expect(await retryState()).toMatchObject([{ hold: 1 }]);
+});
+
+it('S-BTN-507 consults a changed retry delay at settlement without restarting the hold age', async () => {
+  const { dispatch, settle } = await schedulerFixture();
+  expect(await dispatch()).toMatchObject({ granted: true });
+  await setClock(now + 120_000);
+  await tick();
+  const held = await retryState();
+  await seedExhaustedRetryDelay(180, 'baton');
+  await settle();
+  expect(await retryState()).toEqual(held);
+  await setClock(now + 180_000);
+  await tick();
+  expect(await retryEvents()).toHaveLength(1);
+});
+
+it('S-BTN-507 refuses legacy writes at the database boundary until settlement', async () => {
+  const { dispatch, settle } = await schedulerFixture();
+  expect(await dispatch()).toMatchObject({ granted: true });
+  const legacyRetry = (store: Store) => store.script("UPDATE ticket_overrides SET hold = 0 WHERE ticket_id = 'baton:PUB-RETRY'");
+  await withCore(core => {
+    expect(() => legacyRetry(core.store)).toThrow('publication writer upgrade required');
+    expect(() => core.store.script(`INSERT INTO external_tickets (ticket_id, reservation_id, set_by, set_at)
+      VALUES ('baton:PUB-SAME', 'stale', 'owner:fixture', 0)`)).toThrow('publication writer upgrade required');
+    expect(core.sql('SELECT * FROM publication_writer')).toEqual([]);
+  });
+  expect(await settle()).toMatchObject({ state: 'settled' });
+  await withCore(core => legacyRetry(core.store));
+  expect(await retryState()).toMatchObject([{ hold: 0 }]);
 });
