@@ -83,23 +83,52 @@ export interface EvidenceReader {
   read(request: { kind: ObservationKind; planDigest: string; source: string }): Promise<readonly EvidenceRead[]>;
 }
 
-export interface ConditionalOperation {
-  operationId: string;
-  action: 'deploy' | 'stop' | 'rollback';
+/** Host-resolved candidate, not deployment instructions from a ticket. */
+export interface DeploymentCandidate {
+  attempt: string;
   planDigest: string;
   environment: string;
   audience: readonly string[];
   rolloutId: string;
   artifact: Artifact;
+}
+export interface ConditionalOperation extends DeploymentCandidate {
+  operationId: string;
+  action: 'deploy' | 'stop' | 'rollback';
   expectedGeneration: number;
 }
+export interface DeploymentReceipt {
+  operation: ConditionalOperation;
+  observedAt: number;
+  generation: number;
+  active: Rollout | null;
+}
 export type OperationResult =
-  | { state: 'observed'; rollout: Rollout }
+  | { state: 'observed'; receipt: DeploymentReceipt }
   | { state: 'pending' | 'refused' | 'failed' | 'superseded' | 'ambiguous' };
 
-/** Separate from read authority. Atomically authorize and compare the generation at the effect
- * destination. Reusing an id with different intent is refused; ambiguous lookup never permits a new id. */
-export interface ConditionalDeployment {
-  lookup(operationId: string): Promise<OperationResult | null>;
+export interface DeploymentLookup {
+  /** Null is authoritative absence. The destination compares the entire intent on a hit. */
+  lookup(operation: ConditionalOperation): Promise<OperationResult | null>;
+}
+export interface DeploymentObservation {
+  candidate: DeploymentCandidate;
+  generation: number;
+  observedAt: number;
+}
+export interface DeploymentReader {
+  /** Reads the current installation, not traffic. Null does not confirm a stop. */
+  current(environment: string): Promise<DeploymentObservation | null>;
+}
+/** A separately authorized path. Atomically authorize, deduplicate and check target ownership
+ * and generation at the effect destination. Do not expose this port for unguarded destinations. */
+export interface ConditionalDeployment extends DeploymentLookup {
   apply(operation: ConditionalOperation): Promise<OperationResult>;
+}
+
+/** Installations share a durable, immutable journal across runners. Pin returns the winner and
+ * must commit before it returns. A missing row is not evidence about the deployment system. */
+export interface DeploymentJournal {
+  read(operationId: string): Promise<ConditionalOperation | null>;
+  pin(operation: ConditionalOperation): Promise<ConditionalOperation>;
 }
