@@ -1,0 +1,17 @@
+---
+title: "B-770 review round 1"
+description: "Disposition of execution requirements contract findings in PR #1158."
+---
+
+[Review round 1](https://github.com/immediately-run/baton/pull/1158#pullrequestreview-6590021270)
+reviewed head `fc3e5bc45b730d748b715143f8aef37583fba5e0`. Verdict: changes requested.
+
+- [Blocking: direct result binding](https://github.com/immediately-run/baton/pull/1158#discussion_r5122373800).
+  R-BTN-107 now binds the effective minimum at successful admission, before execution. S-BTN-506
+  exercises direct acceptance and retry after a policy weakening, including refusal of stale run proof.
+- [Blocking: advance and consumption](https://github.com/immediately-run/baton/pull/1158#discussion_r5122373801).
+  S-BTN-506 distinguishes unrelated and consuming edges, rechecks a consumed result against its
+  bound and current constraints, and admits the next leg independently of the child's minimum.
+- [Should fix: schema limits](https://github.com/immediately-run/baton/pull/1158#discussion_r5122373804).
+  R-BTN-107 documents the raw limits and version validation order. S-BTN-506 tests the limits
+  before deduplication and checks unsupported-version precedence.

@@ -2,7 +2,7 @@
 title: "Proposal: executors and the runner designs not built"
 description: "Proposed executor and runner designs for BATON_SPEC §8 and §9, including cloud sessions, execution requirements, context refresh, recovery and leg logs."
 ---
-**Status:** scheduled — [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx), [B-770](../../tickets/B-770.mdx), [B-771](../../tickets/B-771.mdx), [B-772](../../tickets/B-772.mdx), [B-773](../../tickets/B-773.mdx), [B-774](../../tickets/B-774.mdx), [B-775](../../tickets/B-775.mdx), [B-776](../../tickets/B-776.mdx), [B-777](../../tickets/B-777.mdx), [B-778](../../tickets/B-778.mdx), [B-779](../../tickets/B-779.mdx), [B-780](../../tickets/B-780.mdx)
+**Status:** scheduled — [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx), [B-771](../../tickets/B-771.mdx), [B-772](../../tickets/B-772.mdx), [B-773](../../tickets/B-773.mdx), [B-774](../../tickets/B-774.mdx), [B-775](../../tickets/B-775.mdx), [B-776](../../tickets/B-776.mdx), [B-777](../../tickets/B-777.mdx), [B-778](../../tickets/B-778.mdx), [B-779](../../tickets/B-779.mdx), [B-780](../../tickets/B-780.mdx)
 
 Its parts move into BATON_SPEC §8 or §9 when built.
 
@@ -82,42 +82,13 @@ from the recorded work, reconciling external effects first. Work never saved
 may need repeating. A session must not carry a previous leg's authority or
 another arena's private context into the next leg.
 
-**Requirements and evidence (proposed extension).** A course
-states what its result requires. Arena policy may add constraints. Apply both
-at admission and check the evidence required for the result to count. Neither
-the caller nor a scarce resource can waive either. Rank eligible options by
-preferences such as cost, quota, model diversity and checkout reuse. A team
-might reserve its only eligible reviewer for review. A preference alone never
-blocks a leg.
-
-| What the arena needs | What to establish |
-|---|---|
-| Fresh review context | The reviewer starts with the revision and permitted inputs, without the writer's private conversation. |
-| Different model family | Compare the family actually used for review with those used to write and fix the change under review. |
-| Isolated `run-tests` | The trusted execution environment separates the test run from the writer and its mutable workspace and identifies the revision tested. |
-| Separate credential | Compare the acting credentials. `no_chain_from` already checks the named legs on the same ticket (R-BTN-106). |
-| Separate administration | Establish who controls the execution environments. Two credentials can belong to one operator. |
-
-These properties are independent. Distinguish self-review, a runner's declaration,
-an observation by an accepted instrument and an unknown. Bind evidence to the
-run and change it describes. A strict arena must wait and identify the missing
-evidence if it cannot establish a required property. A cooperative arena can
-accept a declaration and must show its source. A capability name only steers
-matching (§2.6). Even two distinct review runs under the
-[trusted merge proposal](security.md) do not establish different model families.
-
-The deployment enforces isolation and credential confinement. Under
-[§12.8](../BATON_SPEC/12-security.md#sec-12-8), handing legs to the session hosting
-the runner gives no security guarantee. Keep that runner and its credentials
-separate from work relying on those guarantees. Starting a new cloud session
-alone cannot prove isolation either.
-
-Before implementation, define how a course and an arena express each requirement,
-which writers can establish it, and how to bind their evidence to all relevant
-attempts, including earlier writers and review passes. Test the same course on
-one server in two arenas: exhaust the alternate review model's quota, allow a
-disclosed fallback in one and keep the strict review blocked in the other.
-Then remove the first session between legs and finish from the hand-off.
+**Requirements and evidence integration (proposed extension).** The pure version 1
+[execution requirements contract](../BATON_SPEC/08-runners.md#execution-requirements)
+is in R-BTN-107. Observe and attribute work, apply the resolver at admission and result
+acceptance, and enable settings only on fully supported paths. Test the same course on
+one server in two arenas: exhaust the alternate review model's quota, allow a disclosed
+fallback in one and keep the strict review blocked in the other. Then remove the first
+session between legs and finish from the hand-off.
 
 
 ### 2.4 Executor data
