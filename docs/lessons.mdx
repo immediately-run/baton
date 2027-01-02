@@ -1509,3 +1509,15 @@ controller handoff to settle the requested release of claim 5588.
 Baton recorded `released:owner-stop`, and Bering started B-770.
 [#1165](https://github.com/immediately-run/baton/pull/1165) keeps short
 valid summaries and points to the marker when the names cannot fit.
+
+## 2027-01-02 — A moved base can leave a merge held for a retry
+
+**Compare the agent's last line with the tested base before diagnosing
+a blocked merge.** [B-726](https://github.com/immediately-run/baton/pull/1113)
+landed while vltava2 was running [B-748's merge](https://github.com/immediately-run/baton/pull/1156#issuecomment-8306692718).
+An outdated base at [preflight](https://github.com/immediately-run/baton/blob/e2b993c2354fc4cefc1ad9199846309c023f3fcf/src/defaults/stub-runtime.ts#L186-L189)
+would have raised `error.transient`. Here the agent saw the move after
+preflight and withheld `ready-to-land`. The [wrapper](https://github.com/immediately-run/baton/blob/e2b993c2354fc4cefc1ad9199846309c023f3fcf/src/defaults/stub-runtime.ts#L1092-L1096)
+raised `error.blocked`. Sync selected `run-tests` again, but condition
+2859 still held the ticket. I verified the unchanged head merged cleanly
+in a scratch tree and [recorded why it needs a fresh test](https://github.com/immediately-run/hq/pull/563).
