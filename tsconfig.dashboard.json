@@ -18,6 +18,7 @@
     "skipLibCheck": true
   },
   "include": [
+    "docs/roadmap",
     "src/dashboard",
     "test/ui"
   ]

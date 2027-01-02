@@ -10,7 +10,7 @@ import { dibberSource, settleDibberNotice } from './dibber';
 import type { CourseRefusal } from './courses';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations, type OutsideNeed } from './validate';
-import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
+import { checkCrossBoardCycle, checkCrossRepository, wholeTicketDoneWaits } from './dependencies';
 import { arenaCapabilityTypes } from './executorCaps';
 import { qualify, type Repository } from './registry';
 import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
@@ -95,7 +95,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   // take them — the normative post's live ones (closed by the post is not live), the interim
   // post's items, all live. Judged inside each path's transaction, before anything is written.
   const liveDeps = normative
-    ? (() => { const live = new Set(p.tickets!.map((t) => t.id)); for (const c of p.closed ?? []) live.delete(c.id); return p.tickets!.filter((t) => live.has(t.id)).map((t) => ({ id: t.id, depends_on: t.depends_on })); })()
+    ? (() => { const live = new Set(p.tickets!.map((t) => t.id)); for (const c of p.closed ?? []) live.delete(c.id); return p.tickets!.filter((t) => live.has(t.id)); })()
     : p.state!.items.map((it) => ({ id: it.id, depends_on: it.dependsOn ?? [] }));
   // Keep accepting the legacy field, but only evidence attestations can show an end's pointer.
   if (!normative) checkConfirmations(p.confirmations);
@@ -921,9 +921,13 @@ function checkPrerequisiteLegs(core: Pick<BatonCore, 'sql'>, repo: string, p: Bo
  *  live or closed there), the target is at least as visible as the posting repository or its
  *  owners consented, and no dependency cycle runs through two boards (dependencies.ts holds
  *  both checks, pure over the store this transaction holds). */
-function checkQualifiedDependencies(core: Pick<BatonCore, 'sql'>, r: string, live: readonly { id: string; depends_on: readonly string[] }[]): void {
+function checkQualifiedDependencies(core: Pick<BatonCore, 'sql'>, r: string, live: readonly Pick<NonNullable<BoardPayload['tickets']>[number], 'id' | 'depends_on' | 'depends_at'>[]): void {
   const sql = <T>(q: string, ...a: unknown[]): T[] => core.sql<T>(q, ...a);
-  checkCrossRepository(sql, r, live);
+  // Markdown waits_for is posted as an unbound done prerequisite. Recheck it even
+  // if the sync already resolved it; custom course predicates retain R-BTN-120's gates.
+  checkCrossRepository(sql, r, live.map((t) => ({ id: t.id, depends_on: [
+    ...t.depends_on, ...wholeTicketDoneWaits(t.depends_at ?? []),
+  ] })));
   checkCrossBoardCycle(sql, r, live);
 }
 

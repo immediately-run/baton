@@ -30,8 +30,8 @@ export type RepositoryRow = {
    *  ready and nothing above it in the precedence (no claim, hold, block or back-off), so the
    *  strip's number is the length of the list it links to. */
   ready: number;
-  /** Open conditions (`conditions.outcome = 'open'`) and nothing else: the queued person legs
-   *  R-BTN-163 also lists join the count with B-57. The strip labels it "conditions" until then. */
+  /** Inbox: open conditions, queued person legs and sync-posted decisions (R-BTN-163).
+   *  This aggregate says nothing about the current session's authority. */
   needs_you: number;
   /** Of `runners_total`, those whose lease stands at the read's instant. */
   runners_alive: number;

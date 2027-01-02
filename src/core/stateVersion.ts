@@ -39,11 +39,11 @@ export interface VersionedStore extends Store {
    *  `rowsWritten`, or one for a statement whose host cannot say. The request's tail reads it
    *  into the day's usage counter, outside `liveness` so the counter's own writes never count. */
   takeWritten(): number;
-  /** B-543: `settle` runs once before the outermost transaction commits — after its last row
-   *  change — whenever a statement since the last run wrote one of `tables`; a write outside any
-   *  transaction settles right after it, in a transaction of its own. */
-  beforeCommit(tables: readonly string[], settle: () => void): void;
+  /** B-543: run each interested hook once after the outer transaction's writes, before commit. */
+  beforeCommit(...hooks: CommitHook[]): void;
 }
+
+type CommitHook = { tables: readonly string[]; settle: () => void; changes?: (table: string, sql: string) => boolean };
 
 /** A drained write's rows, with the host's counts kept for whoever measures them. */
 function cursorOf<T>(rows: T[], from: { rowsRead?: number; rowsWritten?: number }): Cursor<T> & { rowsRead?: number } {
@@ -72,14 +72,13 @@ export function versionedStore(inner: Store): VersionedStore {
   // R-BTN-2: the rows written since the last `takeWritten()` — the day's usage counter's source.
   let written = 0;
   // B-543: the before-commit settle, and whether a statement since its last run wants it.
-  let settleTables: ReadonlySet<string> | null = null;
-  let settler: (() => void) | null = null;
-  let settlePending = false;
+  let hooks: CommitHook[] = [];
+  let settlePending = new Set<number>();
   let settling = false;
   const runSettle = () => {
-    settlePending = false;
     settling = true;
-    try { settler!(); } finally { settling = false; }
+    try { for (const i of settlePending) hooks[i].settle(); } finally { settling = false; }
+    settlePending.clear();
   };
   // Through `self`, so read/write measurements include the version update.
   const bump = () => {
@@ -94,7 +93,7 @@ export function versionedStore(inner: Store): VersionedStore {
     // The owner's dispatch queue and idle timer are accounting writes, not scheduling changes.
     if (table === 'station_waits' || table === 'station_wait_changes' || table === 'queue_hours' || table === 'runner_idle' || table === 'unblocked_dispatch' || table === 'soak_capacity' || table === 'soak_claim_order'
       || table === 'soak_positions' || table === 'soak_position_observations'
-      || table === 'queue_refusals' || table === 'queue_claim_observations') return;
+      || table === 'queue_refusals' || table === 'queue_claim_observations' || table?.startsWith('occupancy_')) return;
     const activity = table != null && activityTables.has(table);
     activityDirty ||= activity;
     boardDirty ||= !activity;
@@ -104,14 +103,14 @@ export function versionedStore(inner: Store): VersionedStore {
   };
   const self: VersionedStore = {
     exec<T = Row>(query: string, ...params: unknown[]): Cursor<T> {
-      if (settleTables && !settling) {
+      if (hooks.length && !settling) {
         const k = statementKind(query);
-        if (k.write && k.table && settleTables.has(k.table)) {
-          settlePending = true;
-          if (depth === 0) {
-            let out!: Cursor<T>;
-            self.transaction(() => { out = self.exec<T>(query, ...params); });
-            return out;
+        if (k.write && k.table) {
+          const table = k.table;
+          const interested = hooks.flatMap((h, i) => h.tables.includes(table) && (!h.changes || h.changes(table, query)) ? [i] : []);
+          if (interested.length) {
+            if (depth === 0) return self.transaction(() => self.exec<T>(query, ...params));
+            for (const i of interested) settlePending.add(i);
           }
         }
       }
@@ -130,13 +129,13 @@ export function versionedStore(inner: Store): VersionedStore {
       wrote(1);
     },
     transaction<T>(fn: () => T, options?: { outermost?: boolean }): T {
-      const before = { dirty, schedulingDirty, boardDirty, activityDirty, written, settlePending };
+      const before = { dirty, schedulingDirty, boardDirty, activityDirty, written, settlePending: new Set(settlePending) };
       try {
         return inner.transaction(() => {
           const outer = depth++ === 0;
           try {
             const out = fn();
-            if (outer && settlePending && settler && !settling) runSettle();
+            if (outer && settlePending.size && !settling) runSettle();
             if (outer && dirty) bump();
             if (outer) reset();
             return out;
@@ -175,10 +174,9 @@ export function versionedStore(inner: Store): VersionedStore {
     track(): void {
       tracking = true;
     },
-    beforeCommit(tables: readonly string[], settle: () => void): void {
-      settleTables = new Set(tables);
-      settler = settle;
-      settlePending = false;
+    beforeCommit(...next: CommitHook[]): void {
+      hooks = next;
+      settlePending.clear();
     },
     takeWritten(): number {
       const n = written;

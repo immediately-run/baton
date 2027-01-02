@@ -14,6 +14,10 @@ import { requireOwnerWrite } from './kit';
 import { syncRoute } from './sync';
 import { ownerBranchHolder, sessionRoute } from './session';
 import { sharedOperatorRoute } from '../actions';
+import { checkDependencyProposal } from '../validate';
+import { dependencyPreflight } from '../dependencyPreflight';
+import { DEPENDENCY_CHECK_PATH, DEPENDENCY_CHECK_PROTOCOL } from '../../shared/dependencyCheckProtocol';
+import { readCapped, withBody } from '../auth';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
   try {
@@ -38,6 +42,16 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
     const sync = await syncRoute(core, req, url);
     if (sync) return sync;
+    if (req.method === 'POST' && path === DEPENDENCY_CHECK_PATH) {
+      const person = await personPrincipal(core, req);
+      const body = await readCapped(person.req, 512 * 1024, 'too-large');
+      const proposal = checkDependencyProposal(await readJson(withBody(person.req, body)));
+      const canRead = (repo: string) => person.administrator || core.admin.owns(person.cred, repo);
+      if (proposal.arenas.some(({ repository }) => !canRead(repository) || !core.registry.live(repository))) {
+        throw new BatonError('forbidden', 'the key must administer or own every proposed arena');
+      }
+      return json({ protocol: DEPENDENCY_CHECK_PROTOCOL, ...dependencyPreflight((q, ...args) => core.sql(q, ...args), proposal, canRead) });
+    }
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
     if (read) return read;

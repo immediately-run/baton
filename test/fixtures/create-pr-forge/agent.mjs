@@ -75,6 +75,7 @@ if (leg === 'implement') {
 } else if (leg === 'merge') {
   if (process.env.TEST_MERGE_NOT_RUN) { console.error('the merge agent ran'); process.exit(3); }
   if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('The stub owns the home write')) {
+    if (process.env.TEST_REPLACE_ORIGIN) git('remote', 'set-url', 'origin', process.env.TEST_REPLACE_ORIGIN);
     console.log(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
     process.exit(0);
   }
