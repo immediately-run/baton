@@ -4,6 +4,9 @@
 // remain unversioned; time-dependent reads add a deadline or clock bucket.
 import { sha256HexSync } from './policy';
 import type { Cursor, Row, Store } from './ports';
+import { hasOutstandingPublication, withPublicationWriter } from './publicationGuard';
+
+const PUBLICATION_WRITES = /^(?:INSERT\s+INTO\s+(?:claims|claim_legs|repositories|external_tickets|reconcile_displaced)\b|DELETE\s+FROM\s+external_tickets\b|UPDATE\s+(?:ticket_overrides\s+SET\s+(?:hold|runs_json)\s*=|claims\s+SET\s+runner_id\s*=|conditions\s+SET\s+outcome\s*=.*\brestart\s*=))/is;
 
 /** The tables whose writes are bookkeeping, never state a reader keys on: the request nonces
  *  (R-BTN-13, a replay guard), the migration ledger and deprecated-field sightings (the audit
@@ -34,7 +37,7 @@ export interface VersionedStore extends Store {
   /** Run `fn` with its writes not moving the counter — liveness writes only (see the header). */
   liveness<T>(fn: () => T): T;
   /** Start counting (after the migrations: the table exists from 0054 on). */
-  track(): void;
+  track(publicationCompatibility?: boolean): void;
   /** R-BTN-2 (R3-1258): the rows the statements since the last take wrote — the cursor's
    *  `rowsWritten`, or one for a statement whose host cannot say. The request's tail reads it
    *  into the day's usage counter, outside `liveness` so the counter's own writes never count. */
@@ -62,6 +65,7 @@ function cursorOf<T>(rows: T[], from: { rowsRead?: number; rowsWritten?: number 
 /** The host's Store, counting writes into `state_version`. */
 export function versionedStore(inner: Store): VersionedStore {
   let tracking = false;
+  let publicationCompatibility = false;
   let depth = 0;
   let dirty = false;
   let schedulingDirty = false;
@@ -116,7 +120,16 @@ export function versionedStore(inner: Store): VersionedStore {
       }
       const kind = tracking && !quiet ? statementKind(query) : null;
       if (!kind?.write || (kind.table && UNVERSIONED.has(kind.table))) return inner.exec<T>(query, ...params);
-      const cur = inner.exec<T>(query, ...params);
+      const execute = () => inner.exec<T>(query, ...params);
+      const cur = publicationCompatibility && PUBLICATION_WRITES.test(query.trimStart())
+        // Wrap even a standalone write: the probe and compatibility witness must share its transaction.
+        ? inner.transaction(() => {
+          const run = () => {
+            const result = execute();
+            return cursorOf(result.toArray(), result);
+          };
+          return hasOutstandingPublication(inner) ? withPublicationWriter(inner, run) : run();
+        }) : execute();
       // A write's cursor is drained here (its RETURNING rows kept), so its count is final.
       const rows = cur.toArray();
       const counts = cur as { rowsRead?: number; rowsWritten?: number };
@@ -171,8 +184,9 @@ export function versionedStore(inner: Store): VersionedStore {
         quiet--;
       }
     },
-    track(): void {
+    track(compatibility = false): void {
       tracking = true;
+      publicationCompatibility = compatibility;
     },
     beforeCommit(...next: CommitHook[]): void {
       hooks = next;

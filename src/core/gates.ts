@@ -1,5 +1,6 @@
 import type { AttestationBlock } from './attestationRequirements';
 import type { FlowRefusal } from './courseFlow';
+import type { PublicationBlocker } from './publicationGuard';
 // gates.ts — what stays a gate (BATON_SPEC §7.2, R-BTN-45): the rules refused at a claim and at an
 // advance whatever the runner decides, in one pure function. The matching query (claims.ts) is
 // its mirror, and G-BTN-40 checks the two against each other. Everything else Baton says about
@@ -89,6 +90,7 @@ export interface GateLeg {
 }
 
 export interface GateContext {
+  publication?: PublicationBlocker | null;
   flow?: FlowRefusal;
   /** On a diagnostic read, collect the missing rule-4 names without changing its verdict. */
   missingCapabilities?: (names: string[]) => void;
@@ -121,7 +123,7 @@ export interface GateContext {
 export type Phase = 'claim' | 'advance';
 
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
-export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions' | 'runner-protocol' | FlowRefusal['code'];
+export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions' | 'runner-protocol' | FlowRefusal['code'] | PublicationBlocker;
 
 export type GateCode = (typeof GATE_CODES)[keyof typeof GATE_CODES] | (typeof EXTRA_GATE_CODES)[number];
 export type GateVerdict = { ok: true } | ({ ok: false; rule: GateRule; code: GateCode; flow?: FlowRefusal; capability?: string; blocks?: AttestationBlock[]; missingProtocol?: string[] } & RefusalEnvelope);
@@ -139,11 +141,11 @@ export const GATE_CODES = {
   11: 'capacity-full',
 } as const;
 
-export const EXTRA_GATE_CODES = ['blocked', 'held', 'externally-managed', 'sessions', 'chain', 'isolation', 'person', 'runner-protocol', 'leg-full', 'station-pressure', 'awaiting-sync'] as const;
+export const EXTRA_GATE_CODES = ['blocked', 'held', 'externally-managed', 'sessions', 'chain', 'isolation', 'person', 'runner-protocol', 'leg-full', 'station-pressure', 'publication-outstanding', 'publication-scope-unknown', 'awaiting-sync'] as const;
 
 // The furthest gate reached wins. The snapshot clause is checked last by gatesFor.
 export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', 'externally-managed', 'sessions', GATE_CODES[7],
-  GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], 'runner-protocol', GATE_CODES[10], GATE_CODES[11], 'leg-full', 'station-pressure', 'awaiting-sync'];
+  GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], 'runner-protocol', GATE_CODES[10], GATE_CODES[11], 'leg-full', 'station-pressure', 'publication-outstanding', 'publication-scope-unknown', 'awaiting-sync'];
 
 function refuse(rule: GateRule, code: GateCode = typeof rule === 'number' ? GATE_CODES[rule] : rule,
   reason: RefusalReason = code === 'not-granted' ? 'arena-not-granted' : code, retryAt?: number): Exclude<GateVerdict, { ok: true }> {
@@ -290,6 +292,9 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
 
   const flow = facts.flow;
   if (flow) return { ...refuse(flow.code), flow };
+
+  const publication = facts.publication;
+  if (publication) return refuse(publication);
 
   // §6.7, checked last so a ticket that fails a gate says which: a ticket is claimable again only
   // after a snapshot observed after its last end, so its next claimant is never offered legs from

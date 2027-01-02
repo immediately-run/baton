@@ -4,6 +4,7 @@ import { attestationPins } from './fido';
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
+import { PublicationOperations, type PublicationAuthority } from './publicationOperations';
 import { settleStationWaits } from './stationWaits';
 import { changesOccupancy, OCCUPANCY_SOURCES, settleOccupancyChanges } from './runnerOccupancy';
 import { versionedStore, type VersionedStore } from './stateVersion';
@@ -657,13 +658,22 @@ export class BatonCore {
       },
     }, { tables: OCCUPANCY_SOURCES, changes: changesOccupancy, settle: () => settleOccupancyChanges(this.store, this.now()) });
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
-    this.store.track();
+    this.store.track(true);
   }
 
   /** B-242's key (R-BTN-196): the state version — it moves with every write to Baton's state,
    *  liveness and nonces excepted, so a reader showing clock-dependent facts adds the clock. */
   stateVersion(): number {
     return this.store.version();
+  }
+
+  /** Internal only. The resolver supplies the evidence check; the core re-evaluates releases. */
+  publications(authority: PublicationAuthority) {
+    return new PublicationOperations(this.store, () => this.now(), (store, action, context) =>
+      ((action !== 'prepare' && action !== 'dispatch') || this.ownerState.frozenAt() == null) && authority(store, action, context), () => {
+      if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
+      this.outsideWork.pending();
+    });
   }
 
   async fetch(req: Request): Promise<Response> {

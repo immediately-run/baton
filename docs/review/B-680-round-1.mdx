@@ -1,0 +1,11 @@
+---
+title: "B-680 review round 1"
+description: "Disposition of the three publication-fencing blockers on PR 1161."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1161#pullrequestreview-6590626866) of
+`9602733075a568680fd1a8d48cd37ca702f5b99b`. **Verdict: changes.**
+
+- [Scheduler admission](https://github.com/immediately-run/baton/pull/1161#discussion_r5122897937): guarded claims, advances, reservations, registration, adoption and reconciliation. Dispatch also checks holders admitted first. S-BTN-507 covers cross-arena refusal and safety cleanup.
+- [Retry release](https://github.com/immediately-run/baton/pull/1161#discussion_r5122897943): manual retry checks before answering; the alarm leaves a blocked hold and its age unchanged. Settlement rechecks the ordinary retry and respects park and newer decisions.
+- [Downgrade](https://github.com/immediately-run/baton/pull/1161#discussion_r5122897948): persistent SQLite triggers refuse incompatible writes. S-BTN-507 tests legacy SQL and verifies unrelated work and a settled receipt do not permanently disable ordinary writes.

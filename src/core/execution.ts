@@ -5,8 +5,10 @@ import { logEvent, randomHex } from './db';
 import { BatonError } from './http';
 import type { Store } from './ports';
 import { repositoryOf } from './validate';
+import { requirePublicationAdmission } from './publicationGuard';
 
 export function reserveExternal(store: Store, now: number, actor: string, ticket: string) {
+  requirePublicationAdmission(store, ticket);
   const reservation_id = randomHex(16);
   store.exec('INSERT INTO external_tickets (ticket_id, reservation_id, set_by, set_at) VALUES (?, ?, ?, ?)',
     ticket, reservation_id, actor, now);
@@ -43,6 +45,7 @@ export function requestExecution(c: Pick<BatonCore, 'store' | 'now' | 'queues' |
   } else {
     if (!reservation_id || reservation_id !== reservation) throw new BatonError('conflict', `${ticket}: reservation changed`);
     if (row.pending) throw new BatonError('conflict', `${ticket}: wait for the holder and fence to clear`);
+    requirePublicationAdmission(c.store, ticket);
     c.store.exec('DELETE FROM external_tickets WHERE ticket_id = ?', ticket);
     logEvent(c.store, now, 'override', actor, { execution, reservation_id }, ticket);
     c.outsideWork.queue(ticket);

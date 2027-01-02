@@ -573,7 +573,7 @@ export class Conditions {
   }
 
   /** Resolve exactly one open condition that takes a restart, checking its choices before any write. */
-  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string, batch?: number) {
+  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string, batch?: number, beforeResolve?: (id: string) => void) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
        WHERE (disposition = 'suspend' OR type IN ('baton.dependents-on-hold', '${MISSING_NEXT}')) AND outcome = 'open' AND ticket_id IS NOT NULL
@@ -591,6 +591,7 @@ export class Conditions {
         throw new BatonError('conflict', `land and sync ${localOf(row.ref!)} in depends_on before answering depend`);
       }
     }
+    beforeResolve?.(row.ticket_id);
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'resolved', restart = ?, answered_by = ? WHERE id = ?`,
       this.c.now(), restart, actor, row.id);
     const boundary = row.type === NO_PROGRESS && restart === 'grant' ? this.rows<{ path_len: number; last_claim: number }>(`SELECT

@@ -1,5 +1,6 @@
 // R-BTN-39, R-BTN-203 (S-BTN-309): verify placement against the course, not against the forge.
 import { COURSE_ID } from './course';
+import { admissionBlocker } from './publicationGuard';
 import { runsOf, type Graph, type Leg, type Step } from './graph';
 import { countedRuns } from './runRestarts';
 import { isFactRef, qualify } from './validate';
@@ -246,7 +247,7 @@ export class OutsideWork {
         ) >= COALESCE(json_extract(e.detail_json, '$.retry_policy.max_failed'), ?)) LIMIT 1`, JSON.stringify(lineageOf(sql, id)), leg, pos.course_id, ATTEMPTS_HOLD_AT).length > 0;
     if (alreadyQueued && exhausted && !this.c.held(id)) this.restore(id, leg, true);
     const displacedDef = pos.next_leg == null ? undefined : g.legs.get(pos.next_leg);
-    if (alreadyQueued || exhausted || !pos.next_leg || !displacedDef || this.held(id) || pos.handoff_url
+    if (alreadyQueued || exhausted || !pos.next_leg || !displacedDef || this.held(id) || admissionBlocker(sql, id) || pos.handoff_url
       || displacedDef.person || displacedDef.arrives || displacedDef.reconciles
       || this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'completed' AND end_reason LIKE 'suspended:%' AND ended_at >= (SELECT changed_at FROM ticket_stations WHERE ticket_id = ?)", id, id).length
       || this.rows("SELECT 1 FROM ticket_next_legs WHERE ticket_id = ? AND leg = ? AND waiting_on IN ('course-changed', 'exhausted', 'expired', 'routed')", id, pos.next_leg).length

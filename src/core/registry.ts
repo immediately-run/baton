@@ -4,6 +4,7 @@
 // through the same validated `register`, insert-only: a seed never changes a repository Baton
 // already knows. The sync principal is bound to one repository here.
 import { BatonError } from './http';
+import { requirePublicationAdmission } from './publicationGuard';
 import { parseSshKey } from './auth';
 import { logEvent } from './db';
 import type { Config, ForgeDispatch, Store } from './ports';
@@ -278,6 +279,7 @@ export class Registry {
     if (this.rows('SELECT 1 FROM repositories WHERE id = ? OR github = ? COLLATE NOCASE', r.id, r.github).length) {
       bad('repository', `${r.id} (${r.github}) is already registered`);
     }
+    requirePublicationAdmission(this.c.store, r.id, 'arena');
     this.c.store.exec(
       `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, forge_repo_id, weight, transcript_repos, cutover_at, insertion_order)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,

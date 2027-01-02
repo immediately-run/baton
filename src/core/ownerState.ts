@@ -1,6 +1,7 @@
 import { DEPENDENCY_NOTICE_BACKFILL } from './dependencyNotices';
 import { PENDING_ANSWER_ID_MIGRATION } from './questions';
-import { PUBLICATION_OPERATIONS_MIGRATION } from './publicationOperations';
+import { PUBLICATION_ADMISSION_MIGRATION, PUBLICATION_OPERATIONS_MIGRATION } from './publicationOperations';
+import { hasOutstandingPublication } from './publicationGuard';
 import { STATION_WAITS_MIGRATION } from './stationWaits';
 import { clearOccupancy, OCCUPANCY_MIGRATION } from './runnerOccupancy';
 import { verifySshAttestation } from './fido';
@@ -252,6 +253,7 @@ export class OwnerState {
 
   /** Step 2 (§4.8): seal once no claims are active or fence-pending. */
   seal(actor: string): { ok: true } {
+    if (hasOutstandingPublication(this.c.store)) throw new BatonError('conflict', 'the seal waits for outstanding publications');
     const claims = this.rows<{ id: number; ticket_id: string; status: string; fence_pending: number }>(
       `SELECT id, ticket_id, status, fence_pending FROM claims WHERE status = 'active' OR (fence_pending = 1 AND status = 'reaped') ORDER BY id`);
     const last = eventHead(this.c.store);
@@ -509,8 +511,8 @@ export class OwnerState {
 
   private schemaVersion(): number {
     // Arena notices, live boards, deferred person answers, publication receipts and queue telemetry aren't exported.
-    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, ?, ?, ?, ?)',
-      DEPENDENCY_NOTICE_BACKFILL, PENDING_ANSWER_ID_MIGRATION, PUBLICATION_OPERATIONS_MIGRATION, STATION_WAITS_MIGRATION, OCCUPANCY_MIGRATION)[0].n;
+    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, ?, ?, ?, ?, ?)',
+      DEPENDENCY_NOTICE_BACKFILL, PENDING_ANSWER_ID_MIGRATION, PUBLICATION_OPERATIONS_MIGRATION, STATION_WAITS_MIGRATION, OCCUPANCY_MIGRATION, PUBLICATION_ADMISSION_MIGRATION)[0].n;
   }
 
   /** Step 4 (§4.8): the import — one transaction, into an empty Baton of the same schema, every
@@ -559,7 +561,7 @@ export class OwnerState {
     await validatePolicySections(sections, admins, this.c.policies.attestationPins, legacy);
     // Recheck under the transaction after asynchronous SSH key validation.
     return this.c.store.transaction(() => {
-      if (!this.isEmpty() || this.sealedAt() != null) throw new BatonError('conflict', 'the import is into an empty, unsealed Baton alone (R-BTN-88)');
+      if (!this.isEmpty() || this.sealedAt() != null || hasOutstandingPublication(this.c.store)) throw new BatonError('conflict', 'the import is into an empty, unsealed Baton alone (R-BTN-88)');
       clearOccupancy(this.c.store);
       return this.restore(actor, b, legacy);
     });
