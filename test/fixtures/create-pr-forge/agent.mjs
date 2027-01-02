@@ -76,7 +76,25 @@ if (leg === 'implement') {
   if (process.env.TEST_MERGE_NOT_RUN) { console.error('the merge agent ran'); process.exit(3); }
   if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('The stub owns the home write')) {
     if (process.env.TEST_REPLACE_ORIGIN) git('remote', 'set-url', 'origin', process.env.TEST_REPLACE_ORIGIN);
-    console.log(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
+    const lines = [];
+    if (process.env.TEST_READ_FINDINGS) {
+      const findings = JSON.parse(execFileSync('gh', ['api', `repos/${process.env.TEST_FORGE_REPO}/pulls/7/comments`], { encoding: 'utf8' }));
+      const closed = new Set(findings.filter(c => c.in_reply_to_id && c.body.startsWith('Resolved:')).map(c => c.in_reply_to_id));
+      const open = findings.filter(c => !c.in_reply_to_id && c.body.startsWith('Should-fix: ') && !closed.has(c.id));
+      if (open.length) {
+        const { html_url } = JSON.parse(execFileSync('gh', ['api', `repos/${process.env.TEST_FORGE_REPO}/issues/7/comments`, '-X', 'POST', '-f',
+          `body=Follow-up to T-1: preserve the pending item\n\ndepends_on: []\n\n${open.map(c => `${c.html_url}: ${c.body.slice('Should-fix: '.length)}`).join('\n')}`], { encoding: 'utf8' }));
+        lines.push(`follow-up proposed: ${html_url}`);
+      }
+    }
+    lines.push(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
+    const output = lines.join('\n');
+    if (process.env.TEST_MERGE_STDOUT) writeFileSync(process.env.TEST_MERGE_STDOUT, output);
+    console.log(output);
+    if (process.env.TEST_MERGE_EXIT_NONZERO) {
+      console.error('delivery uncertain');
+      process.exit(3);
+    }
     process.exit(0);
   }
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });

@@ -527,16 +527,22 @@ describe('S-BTN-41 the runner', () => {
     ]);
   }, 30_000);
 
-  it('an advance refused for another reason suspends with the outputs, meeting the entry (3-r3-2)', async () => {
+  it.each([
+    { accepted: true },
+    { accepted: false },
+  ])('S-BTN-508: an advance refused for another reason settles with outputs (3-r3-2) and checks proposal reach (accepted: $accepted)', async ({ accepted }) => {
     // check may not be taken by the key that built: the runner's advance into it is refused,
     // rule chain, and it suspends at built — an arrival carrying build's outputs.
     const CHAINED = { ...ENTRY, legs: { ...ENTRY.legs, check: { ...ENTRY.legs.check, no_chain_from: ['build'] } } };
     home.write('.baton/courses/relay/course.json', `${JSON.stringify(CHAINED, null, 2)}\n`);
-    home.leg('build', `return { reached: 'built', next: 'check', outputs: ${ARTIFACT} };`);
+    const [{ github }] = await rows<{ github: string }>("SELECT github FROM repositories WHERE id = 'docs'");
+    const url = `https://${accepted ? `GITHUB.COM/${github}` : 'github.com/other/code'}/pull/7#issuecomment-42`;
+    home.leg('build', `return { reached: 'built', next: 'check', outputs: ${ARTIFACT}, follow_up: ${JSON.stringify(url)} };`);
     home.commit();
-    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) }, undefined, { course: CHAINED });
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) }, [ticket('T-1', { course_id: 'relay', repos: ['other/code'] })], { course: CHAINED });
     expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:built', reached: 'built' });
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'suspended:built' }]);
+    expect(await rows("SELECT url FROM conditions WHERE type = 'baton.follow-up-proposed'")).toEqual(accepted ? [{ url }] : []);
   }, 30_000);
 
   it('S-BTN-72: a whole-ticket wait posted during build refuses check and suspends at built', async () => {

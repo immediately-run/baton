@@ -2142,6 +2142,64 @@ describe('merge retries and verification against a fake forge', () => {
     await confirmEvidence(forge!.pr.head.sha);
   }
 
+  it.each(['open', 'absent', 'resolved', 'read-failed', 'agent-failed'])('S-BTN-508: handles a follow-up proposal (%s)', async (mode) => {
+    await approveAndGate();
+    const shouldFix = mode !== 'absent' && mode !== 'resolved';
+    const finding = { id: 42, html_url: `${PR_URL}#discussion_r42`, body: 'Should-fix: A retry clears the pending item before the save finishes.' };
+    forge!.routes[`/repos/${CODE_REPO}/pulls/7/comments`] = [
+      { id: 41, body: 'Nit: Rename the pending item.' },
+      ...(mode === 'absent' ? [] : [finding]),
+      ...(mode === 'resolved' ? [{ id: 43, in_reply_to_id: finding.id, body: 'Resolved: The retry now waits.' }] : []),
+    ];
+    forge!.merge.failReadAfterDelivery = mode === 'read-failed';
+    const stdout = join(dir, 'merge.stdout');
+    vi.stubEnv('TEST_READ_FINDINGS', '1');
+    vi.stubEnv('TEST_MERGE_STDOUT', stdout);
+    if (mode === 'agent-failed') vi.stubEnv('TEST_MERGE_EXIT_NONZERO', '1');
+    const before = forge!.comments.length;
+    const main = gitText(remote, 'rev-parse', 'main');
+    const files = gitText(remote, 'ls-tree', '-r', '--name-only', 'main', 'tickets');
+    const { outcome, log } = await run('merge');
+    if (mode === 'read-failed') {
+      expect(outcome?.end_reason).not.toBe('done');
+      expect(log.join('\n')).toContain('cannot verify T-1’s PRs merged');
+    } else if (mode === 'agent-failed') {
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+      expect(log.join('\n')).toContain('the agent exited with code 3');
+      expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+    } else {
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    }
+    expect(forge!.pr.state).toBe(mode === 'agent-failed' ? 'open' : 'closed');
+    forge!.merge.failReadAfterDelivery = false;
+    if (mode !== 'agent-failed') await sync();
+    const type = 'baton.follow-up-proposed';
+    const notices = async () => {
+      const res = await keyCall(owner, '/v1/repositories/home/needs-you', undefined, 'GET');
+      expect(res.status).toBe(200);
+      return res.json.conditions.filter((c: { type: string }) => c.type === type);
+    };
+    const proposals = forge!.comments.slice(before).filter(c => c.body.startsWith('Follow-up to T-1:'));
+    expect(proposals).toHaveLength(shouldFix ? 1 : 0);
+    if (shouldFix) {
+      const [{ body, html_url: url }] = proposals;
+      expect(body).toContain(`depends_on: []\n\n${finding.html_url}: A retry clears the pending item`);
+      expect(body).not.toContain('Rename the pending item');
+      expect(readFileSync(stdout, 'utf8')).toBe(`follow-up proposed: ${url}\nready-to-land`);
+      const open = await notices();
+      expect(open).toEqual([expect.objectContaining({ ticket_id: ticket, disposition: 'notify', url, detail: { url } })]);
+      const id = open[0].condition_id;
+      const resolved = await keyCall(owner, '/v1/owner/home/tickets/T-1/resolve', { condition_id: id, restart: 'decline' });
+      expect(resolved).toMatchObject({ status: 200, json: { ok: true } });
+      const closed = await keyCall(owner, `/v1/repositories/home/conditions/${id}`, undefined, 'GET');
+      expect(closed.json).toMatchObject({ outcome: 'closed', closed_how: 'resolved' });
+    } else {
+      expect(readFileSync(stdout, 'utf8')).toBe('ready-to-land');
+    }
+    expect(await notices()).toEqual([]);
+    expect(gitText(remote, 'ls-tree', '-r', '--name-only', 'main', 'tickets')).toBe(files);
+  });
+
   it('S-BTN-439: waits for home CI on the green gate marker before offering merge', async () => {
     const markerChecks: { conclusion: string | null }[] = [];
     await approveAndGate(markerChecks);

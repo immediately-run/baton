@@ -19,6 +19,7 @@ import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
 import { checkJoinTarget, type JoinTarget } from './legJoin';
+import { PR_URL } from './forges';
 import { isAccountId, isRosterSource, ROSTER_MAX_MEMBERS, ROSTER_TYPE, type RosterAttestation } from '../shared/roster';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
@@ -887,6 +888,14 @@ export function checkClaim(body: unknown): { request_id: string; ticket_id: stri
  *  `httpsLink` (§10.4). */
 export const isHttpsPointer = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= HTTPS_POINTER_MAX_LENGTH && HTTPS_POINTER.test(v);
+
+/** S-BTN-508: a proposal pointer is advisory; malformed pointers cannot refuse an arrival. */
+export function followUpComment(value: unknown): string | null {
+  if (!isHttpsPointer(value)) return null;
+  const [pr, anchor, extra] = value.split('#');
+  return /^https:\/\/[^/@\\]+\//.test(pr) && PR_URL.test(pr)
+    && extra === undefined && /^(?:issuecomment-?|discussion_r|note-)\d+$/.test(anchor ?? '') ? value : null;
+}
 /** An evidence pointer (R-BTN-8): a commit sha, or the URL of the comment or review that ended
  *  the leg. */
 const isPointer = (v: unknown) => typeof v === 'string' && (GIT_SHA.test(v) || isHttpsPointer(v));
@@ -992,6 +1001,7 @@ export const isProtocolEntry = (v: unknown): v is string =>
 
 export interface End {
   end_reason: string;
+  follow_up: string | null;
   needs: LegNeed[] | null;
   status: 'completed' | 'released';
   /** `suspended:<station>`'s station. */
@@ -1202,7 +1212,7 @@ export function checkEnd(body: unknown, minClient = MIN_CLIENT): End {
   const selection = b.verdict;
   const selection_attention = isObj(selection) && isFreeText(selection.attention, 128)
     && !Object.hasOwn(selection, 'run') && !Object.hasOwn(selection, 'wait');
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, selection_attention, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order), needs };
+  return { end_reason: reason, follow_up: followUpComment(b.follow_up), status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, selection_attention, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order), needs };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg
@@ -1227,6 +1237,7 @@ function checkLocalOrder(v: unknown): LocalOrder | null {
 }
 
 export interface Advance {
+  follow_up: string | null;
   start_before: number | null;
   course: string | null;
   leg: string | null;
@@ -1472,7 +1483,7 @@ export function checkAdvance(body: unknown): Advance {
   const start_before = b.start_before ?? null;
   if (start_before !== null && !Number.isSafeInteger(start_before)) bad('start_before', 'must be a Unix timestamp in milliseconds');
   retiredFields(b);
-  return { leg, next, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
+  return { leg, next, reached, follow_up: followUpComment(b.follow_up), evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
 }
 
 /** §6.7: the sync's confirmations, `[{claim_id, sha}]`. */

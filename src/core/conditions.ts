@@ -21,6 +21,8 @@ import type { Store } from './ports';
 import { BATON_WAITS, CAPABILITY_MISSING, STALLED_AFTER_MS } from './blocks';
 import { protocolBlockMessages } from './protocolDiagnostics';
 import { DEPENDENCY_UNCONSENTED } from './dependencies';
+import { ticketRepositories } from './codeRepos';
+import { isPullRequestUrl } from './links';
 
 /** R-BTN-160: a claim holds at most 20 open conditions. */
 export const OPEN_CONDITIONS_MAX = 20;
@@ -33,6 +35,7 @@ export const NO_LEG_QUEUED = 'No leg is queued';
 const SELECTION_ATTENTION = 'baton.selection-attention';
 const UNRANKED = 'baton.unranked';
 export const UNSUPPORTED = 'baton.unsupported';
+export const FOLLOW_UP_PROPOSED = 'baton.follow-up-proposed';
 const UNCONFIRMED = 'baton.unconfirmed';
 export const OLD_FORM = 'baton.old-form';
 const HOUR = 3_600_000;
@@ -129,7 +132,7 @@ export interface ConditionEntry {
 
 function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json' | 'outcome' | 'repository_id'>, explain: ReturnType<typeof protocolBlockMessages>) {
   const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', CAPABILITY_MISSING, 'baton.queue-over', 'baton.deadlock', UNCONFIRMED, DEPENDENCY_UNCONSENTED, DIBBER_NOTICE].includes(r.type);
-  const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === FOLLOW_UP_PROPOSED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
@@ -450,6 +453,25 @@ export class Conditions {
     notifyCore(this.c.store, this.c.now(), { repo, type, ref, detail }, options);
   }
 
+  /** S-BTN-508: keep a proposal until a person answers it, independently of the ticket's position. */
+  followUpProposed(ticket: string, claim: number, run: { run_id: string | null; leg: string } | null, url: string): void {
+    const repo = repositoryOf(ticket);
+    const pr = url.split('#', 1)[0];
+    const rowRepos = this.rows<{ repos: string }>('SELECT repos FROM tickets WHERE id = ?', ticket)[0];
+    const reachable = ticketRepositories(this.c.store, repo, JSON.parse(rowRepos?.repos ?? '[]'), { enforceReach: true });
+    if (!reachable.some(({ forge, webBase }) => isPullRequestUrl(forge, pr, webBase))) return;
+    if (this.rows('SELECT 1 FROM conditions WHERE ticket_id = ? AND type = ? AND url = ?', ticket, FOLLOW_UP_PROPOSED, url).length) return;
+    const at = this.c.now();
+    const restarts = { filed: 'Filed the follow-up', decline: 'Decline the follow-up' };
+    const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, claim_id, run_id, leg, type, disposition, raised_at, url, detail_json, restarts_json)
+      VALUES (?, ?, ?, ?, ?, ?, 'notify', ?, ?, ?, ?) RETURNING id`, repo, ticket, claim, run?.run_id ?? null, run?.leg ?? null,
+    FOLLOW_UP_PROPOSED, at, url, JSON.stringify({ url }), JSON.stringify(restarts))[0];
+    const detail = { condition_id: row.id, type: FOLLOW_UP_PROPOSED, disposition: 'notify' };
+    logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, claim, repo);
+    this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail }, at);
+    this.c.conditionBlocks?.(ticket);
+  }
+
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
       WHERE repository_id = ? AND type = ? AND COALESCE(ticket_id, '') = ? AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ticket ?? '', ref ?? '');
@@ -576,7 +598,7 @@ export class Conditions {
   resolve(ticket: string | null, id: number | undefined, restart: string, actor: string, batch?: number) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
-       WHERE (disposition = 'suspend' OR type IN ('baton.dependents-on-hold', '${MISSING_NEXT}')) AND outcome = 'open' AND ticket_id IS NOT NULL
+       WHERE (disposition = 'suspend' OR type IN ('baton.dependents-on-hold', '${MISSING_NEXT}', '${FOLLOW_UP_PROPOSED}')) AND outcome = 'open' AND ticket_id IS NOT NULL
          AND (? IS NULL OR ticket_id = ?) AND (? IS NULL OR id = ?)
          AND (? IS NOT NULL OR restarts_json <> '{}' OR type = '${MISSING_NEXT}') LIMIT 2`, ticket, ticket, id ?? null, id ?? null, id ?? null);
     if (rows.length > 1) throw new BatonError('invalid-params', 'condition_id is required when more than one condition offers a restart');

@@ -54,13 +54,15 @@ Baton closes the ticket when it records the confirmed end at `merged`. Do not ch
 status, move its file, or push a separate closure commit. Reviews not already recorded on the
 branch stay on the PR; do not modify an approved head to archive them.
 
-**Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings
-still open: only blocking ones stop it. Before you close the ticket, list every should-fix finding
-on the ticket's PRs that no reply closed and no commit fixed, and file them as **one** new ticket
-with `$BATON_DIBBER new` (the order from `baton tickets filing-order`, as the fix leg files
-follow-ups), its body naming this ticket, each finding's link and its one-line mechanism, and
-`depends_on` empty. Nits are not filed. With no open should-fix finding, file nothing. Name the
-new ticket's id in your last output before the answer line.
+Only blocking findings stop a merge. A proposal (or inability to post one) does not stop it.
+
+If open should-fix findings remain on the ticket's PRs (no reply closed them and no commit fixed
+them), write **one** proposed follow-up as a comment on a ticket PR. Write it as the ticket would
+read: name this ticket, give each finding's link and one-line mechanism, and leave `depends_on`
+empty. Do not propose nits. If there are no open should-fix findings, propose nothing. Do not file
+a ticket or allocate an id. Print `follow-up proposed: <comment URL>` immediately before the
+answer line, or last if there is no answer line. If you cannot post, report why without inventing
+a URL or changing the leg's outcome.
 
 ## When you do not merge
 

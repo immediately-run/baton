@@ -16,7 +16,7 @@ import { decisionWriters } from '../policy';
 //     for the reader — a drawing hint, decided again on the write. A dashboard session answers
 //     nothing: an administrator's is no owner (R-BTN-57), and an owner's session and its write
 //     path are B-76's;
-import { conditionLink, MISSING_NEXT, type Conditions } from '../conditions';
+import { conditionLink, FOLLOW_UP_PROPOSED, MISSING_NEXT, type Conditions } from '../conditions';
 import { BatonError } from '../http';
 import { ACTIONS, admitsSession, keyCaller } from '../actions';
 import { canRead, cursorOf, nextCursorOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
@@ -69,7 +69,7 @@ function conditionOf(cx: ReadCtx, r: ConditionRow, disclose: boolean, principal:
     ...diagnose(r),
     outcome: r.outcome, closed_at: r.closed_at, closed_how: r.closed_how,
     resolve_url: resolvePath(r.repository_id, r.id),
-    allowed: r.outcome === 'open' && (r.disposition === 'suspend' || r.type === 'baton.dependents-on-hold' || r.type === MISSING_NEXT) && r.ticket_id && restarts
+    allowed: r.outcome === 'open' && (r.disposition === 'suspend' || r.type === 'baton.dependents-on-hold' || r.type === MISSING_NEXT || r.type === FOLLOW_UP_PROPOSED) && r.ticket_id && restarts
       && (principal.kind === 'session' ? admitsSession(resolveAction, principal.role) : keyCaller(resolveAction, principal.role === 'admin' ? 'administrator' : principal.role))
       ? [resolveAction.id] : [],
   };

@@ -76,7 +76,7 @@ from first observation, not from its historical start.
     finish and queue a person's leg (R-BTN-116), send `reached` and `next` instead of `leg`;
     this starts no run. Baton checks the edge and the gates before moving the claim.
     A request finishing a run can carry `evidence`, `outputs`, `scope_exceeded` (§12.9),
-    `session_url` (R-BTN-113) and `local_order` (R-BTN-202). One starting a run can carry
+    `session_url` (R-BTN-113), `local_order` (R-BTN-202) and `follow_up` (R-BTN-163). One starting a run can carry
     `bars` (the tags the holder bars from it, R-BTN-63), `head_sha`, `run_inputs` (R-BTN-84)
     and `start_before` (a start deadline in UTC epoch milliseconds, R-BTN-106).
     Either can carry `course`, at most 4 KB, which Baton accepts and never reads.
@@ -258,7 +258,7 @@ A claim ends with `POST /v1/runner/claims/{id}/end`. Its body, stated here once:
 finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-BTN-8; a completed end's only),
 `finished_self_loop`, `next` (below), `error` (an `interrupt`'s `{type, message}`, R-BTN-160),
 `unsupported` (below), `prerequisite` (R-BTN-126), `scope_exceeded` (§12.9), `session_url`
-(R-BTN-113) and `local_order` (R-BTN-202). An end whose `error` is a routed `error.needs-person`
+(R-BTN-113), `local_order` (R-BTN-202) and `follow_up` (R-BTN-163). An end whose `error` is a routed `error.needs-person`
 carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
 
 - **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the

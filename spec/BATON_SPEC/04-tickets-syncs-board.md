@@ -286,6 +286,8 @@ numbers.
       below R-BTN-376's `min` is offered no claim. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
+    - **Follow-ups are for people to file.** A `create-pr` leg never files a ticket or allocates
+      an id. It proposes a follow-up on the PR for a person to file or decline (R-BTN-163).
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
     store, the same text in every config repository but for the store settings, legacy patterns
     and default project, and writes it again when it differs.
