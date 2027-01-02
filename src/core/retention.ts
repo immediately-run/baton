@@ -11,6 +11,7 @@
 import { HELD_CLAIMS_SQL } from './blocks';
 import { groupBy } from './db';
 import { eventPage, type EventRow } from './eventArchive';
+import { pruneOccupancy } from './runnerOccupancy';
 import type { EventArchive, EventArchivePart, Store } from './ports';
 
 /** B-238: the rows one tick deletes, at most, across the steps. */
@@ -62,6 +63,7 @@ export class Retention {
           let left = batch - this.deleteEvents(exported, now);
           if (left > 0) left -= this.snapshots(now, left);
           if (left > 0) left -= this.runners(now, left);
+          if (left > 0) left -= pruneOccupancy(this.c.store, now, left);
           if (left > 0) this.claims(now, left);
         });
       } finally {

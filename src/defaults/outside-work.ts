@@ -3,6 +3,7 @@ import type { PostedAttestation } from '../core/board';
 import { runsOf, type Graph, type Step } from '../core/graph';
 import { LOCAL_ID } from '../core/validate';
 import { latestHeadVerdict, ticketOwns, verdictOf, type PrFact } from './course-pr';
+import { mappedMerges } from './pr-coverage';
 import type { SourceTicket } from './tickets-markdown';
 
 export interface OutsideRecord {
@@ -26,15 +27,6 @@ export interface MentionCommit {
 const named = (text: string) => new Set((text.match(/[\w-]+/g) ?? []).filter((word) => LOCAL_ID.test(word) && /-[0-9]+[a-z0-9]*$/i.test(word)));
 const lower = (login: string | undefined) => login?.toLowerCase();
 const repoName = (name: string) => name.toLowerCase().replace(/\.git$/, '');
-
-/** The shared completion test, after mapping PRs to the ticket. A closed unmerged PR
- * does not add a repository requirement on its own. */
-export function mappedMerges<T extends Pick<PrFact, 'state' | 'repository' | 'base' | 'defaultBranch' | 'mergeSha'>>(facts: T[], repos: string[], home: string | null) {
-  const merged = facts.filter((f) => f.state === 'merged' && f.mergeSha && (f.defaultBranch == null || f.base === f.defaultBranch));
-  const mergedRepos = new Set(merged.map((f) => repoName(f.repository ?? home ?? '')));
-  const expected = new Set([...facts.filter((f) => f.state !== 'closed').map((f) => f.repository ?? home ?? ''), ...repos].map(repoName));
-  return { merged, complete: merged.length > 0 && !facts.some((f) => f.state === 'open') && [...expected].every((r) => mergedRepos.has(r)) };
-}
 
 export function outsideAttestations(input: {
   tickets: SourceTicket[];

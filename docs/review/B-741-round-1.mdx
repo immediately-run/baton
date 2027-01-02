@@ -1,0 +1,13 @@
+---
+title: "B-741 review round 1: runner-key occupancy"
+description: "Disposition of the first review's five blockers for runner-key accounting."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1149#pullrequestreview-6582238874)
+of `c8dc1948bb07940d3696c5c34e7d358c74a0cfc4`. **Verdict: changes requested.**
+
+- [Settlement scan](https://github.com/immediately-run/baton/pull/1149#discussion_r5115633029): seek runners by credential, then active claims by runner. Verify grant and reap with unrelated active claims.
+- [Remainder tie](https://github.com/immediately-run/baton/pull/1149#discussion_r5115633030): use exact rational flow and compare against an independent one-runner oracle for weights 1:1:13.
+- [Runner move](https://github.com/immediately-run/baton/pull/1149#discussion_r5115633031): settle the old rates, then remove the runner and its alternatives from surviving samples. Cover both idle and occupied transfers.
+- [Mode coverage](https://github.com/immediately-run/baton/pull/1149#discussion_r5115633034): preserve mode-off place-time in the hourly rollup without changing actual occupancy or the pinned target.
+- [Restart and abandonment](https://github.com/immediately-run/baton/pull/1149#discussion_r5115633038): verify the restarted alarm commits the abandoned leg's full charge exactly once and that the chained claim on the other key stops accruing when ended.
