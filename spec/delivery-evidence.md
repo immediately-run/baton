@@ -80,16 +80,42 @@ and routing at the deadline are course steps, not schema validation.
 
 ## Conditional actions and exceptions
 
-The [adapter types](../src/defaults/delivery/contract.ts) separate evidence reads from deploy,
-stop and rollback. Persist a stable operation ID and full intent before dispatch, including plan
-digest, target, artifact, rollout ID and expected generation (zero for a previously absent
-rollout). The effect destination must check current authority and generation atomically with
-the effect. Reuse an ID only for the identical intent; after a lost reply look it up before
-retrying. A null result means no recorded operation, not permission to invent a new ID; if
-absence cannot be established, report ambiguity. If the destination cannot enforce the guard,
-observe and escalate instead. An observation, cancellation, or request for an exception does
-not authorize a write. The deployment authenticates the permitted answerer and checks the
-choice and current action authority under [§12.8](BATON_SPEC/12-security.md#sec-12-8).
-No exception choice declares delivery verified.
+The [course adapter](../src/defaults/delivery/deployment.ts) takes a host-resolved candidate
+bound to the attempt, plan digest, exact artifact, rollout ID, environment and audience.
+Observe-only code holds a reader, not a writer. An installation receipt says which artifact
+was installed and when, not that it served traffic; staging or building an artifact proves
+neither. An installation observation with a malformed time or generation is ambiguous, not
+observed or superseded. Observation, cancellation and requests for exceptions confer no action authority.
+The deployment authenticates the permitted answerer and checks the choice and current authority
+under [§12.8](BATON_SPEC/12-security.md#sec-12-8). No exception choice declares delivery verified.
 
-See [S-BTN-497](scenarios/S-BTN-497.md) for executable shared-release and refusal examples.
+Before any dispatch, atomically pin the full intent and stable ID in a durable journal shared
+by runners (R-BTN-38). An attempt ID is unique within the adapter installation and yields one
+operation ID per action. The precondition is the original target generation, zero only for a
+target that has never been changed. A takeover reads the original intent and looks up the
+operation first (R-BTN-25); do not change the intent or refresh its precondition in place.
+Only authoritative absence permits a separately authorized dispatch of the identical intent.
+A pending, refused, failed, superseded or ambiguous result does not dispatch. Unknown transport
+outcomes and mismatched receipts are ambiguous. A recorded failure requires a new authorized
+attempt to deploy the same artifact. Keep credentials outside the journal and receipts.
+
+The destination, not Baton's claim fence (R-BTN-46), enforces action scope, deduplication and
+the generation comparison atomically with the effect. Stop and rollback bind to the exact
+deployed candidate and generation. If a replacement wins the race, the old intent is superseded
+and changes nothing. Cancellation starts by reconciling; an absent operation may still be in
+flight. Until an authoritative stop or rollback receipt joins to the exact affected generation,
+remediation is unconfirmed. A retry of remediation looks up its own receipt first, since its
+effect may already have superseded the original deploy. A confirmed rollback receipt must name
+the restored rollout and its artifact name and digest under the new generation; it does not
+restore old exposure evidence.
+Where atomic guarding or authoritative lookup is unavailable, observe and escalate instead.
+
+The [disposable reference destination](../src/defaults/delivery/reference-deployment.ts) keeps
+one monotonic generation per environment, including overlapping audiences, and retains operation
+history for the life of the destination. The [local SQLite journal](../src/defaults/delivery/sqlite-journal.ts)
+persists intents across runner restarts and refuses to pin inside a caller's transaction.
+A production integration supplies its own shared journal,
+durable effect history, authenticated ports and traffic evidence. No live backend is installed.
+
+See [S-BTN-497](scenarios/S-BTN-497.md) for shared-release and evidence refusal examples and
+[S-BTN-499](scenarios/S-BTN-499.md) for conditional deployment and recovery.
