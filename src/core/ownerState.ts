@@ -561,6 +561,8 @@ export class OwnerState {
     return this.c.store.transaction(() => {
       if (!this.isEmpty() || this.sealedAt() != null) throw new BatonError('conflict', 'the import is into an empty, unsealed Baton alone (R-BTN-88)');
       clearOccupancy(this.c.store);
+      this.c.store.exec('DELETE FROM coordinated_dispatch');
+      this.c.store.exec('DELETE FROM coordinated_dispatch_grants');
       return this.restore(actor, b, legacy);
     });
   }

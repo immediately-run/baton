@@ -68,7 +68,8 @@ export function soakWindow(query: URLSearchParams, now: number): Window {
 
 type Intervention = { ticket_id: string | null; at: number; act: string; key: string | null };
 type CourseIssue = { ticket_id: string; at: number; code: string; leg?: string };
-type OrderRow = { ticket_id: string; at: number; position: number | null; skipped: string[]; skipped_outside: number; overridden: boolean; inversion: boolean; measured: boolean };
+type OrderRow = { ticket_id: string; at: number; position: number | null; skipped: string[]; skipped_outside: number; overridden: boolean; inversion: boolean; measured: boolean;
+  method?: 'coordinated'; winner?: number };
 type Sample = Omit<CapacitySample, 'repository' | 'refusals'> & { at: number; refusals_json: string };
 type Arrival = { ticket_id: string; arrived: number; exempt?: true };
 
@@ -299,15 +300,17 @@ export class Soak {
     const chronological = (a: { at: number }, b: { at: number }) => a.at - b.at;
     const interventions = [...this.interventions(repository, from, to), ...hand].sort(chronological);
     issues.sort(chronological);
-    const order: OrderRow[] = this.rows<{ ticket_id: string; at: number; position: number | null; skipped_json: string | null; overridden: number | null }>(`
-      SELECT c.ticket_id, c.claimed_at AS at, o.position, o.skipped_json, o.overridden FROM claims c
+    const order: OrderRow[] = this.rows<{ ticket_id: string; at: number; position: number | null; skipped_json: string | null; overridden: number | null; winner: number | null }>(`
+      SELECT c.ticket_id, c.claimed_at AS at, o.position, o.skipped_json, o.overridden,
+             CASE WHEN c.advice_json->>'method' = 'coordinated' THEN c.advice_json->>'winner' END AS winner FROM claims c
       LEFT JOIN soak_claim_order o ON o.claim_id = c.id
       WHERE c.ticket_id >= ? AND c.ticket_id < ? AND c.claimed_at >= ? AND c.claimed_at < ? AND c.start_path = '[]'
-      ORDER BY c.claimed_at,c.id`, `${repository}:`, `${repository};`, from, to).map(({ skipped_json, overridden, ...r }) => {
+      ORDER BY c.claimed_at,c.id`, `${repository}:`, `${repository};`, from, to).map(({ skipped_json, overridden, winner, ...r }) => {
       const prefix = JSON.parse(skipped_json ?? '[]') as (string | null)[];
       const skipped = prefix.filter((id): id is string => id !== null);
       return { ...r, skipped, skipped_outside: prefix.length - skipped.length, overridden: !!overridden,
-        measured: skipped_json != null, inversion: !overridden && prefix.length > 0 };
+        measured: skipped_json != null, inversion: !overridden && prefix.length > 0,
+        ...(winner == null ? {} : { method: 'coordinated' as const, winner }) };
     });
     const samples = this.rows<Sample>(`WITH samples AS (
       SELECT *, LEAD(at) OVER (PARTITION BY runner_id ORDER BY at) AS next_at
@@ -318,7 +321,7 @@ export class Soak {
       const inside = ({ at }: { at: number }) => start <= at && at < end;
       const claims = order.filter(inside);
       return { interventions: interventions.filter(inside), order: { claims, inversions: claims.filter((r) => r.inversion).length,
-        unmeasured: claims.filter((r) => !r.measured).length }, course: { deviations: issues.filter(inside) },
+        unmeasured: claims.filter((r) => !r.measured && r.method !== 'coordinated').length }, course: { deviations: issues.filter(inside) },
         capacity: summarizeCapacity(samples, start, end) };
     };
     const total = bucket(from, to);

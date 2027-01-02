@@ -10,6 +10,9 @@ import { authenticated, verifySigned } from './principal';
 import { holderTicket, liveRepoParam, requireGrant, runnerSecret } from './kit';
 import { noteIdle, type IdleDetail } from '../idleReasons';
 import { requireRunnerKeyPolicy, runnerKeyAllowed } from '../runnerKeyPolicy';
+import { coordinatedDispatch } from '../coordinatedDispatch';
+import { checkDispatch } from '../dispatchWire';
+import { sha256Hex } from '../runnerApi';
 
 type RunnerAuthCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'admin'>;
 type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config' | 'queueHealth'>;
@@ -72,6 +75,19 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       return json(await core.runners.heartbeat(cred, secret, body, client));
     }
     const view = p.slice('/v1/runner/'.length);
+    if (m === 'POST' && view.startsWith('dispatch/')) {
+      if (!req.headers.has('X-Baton-Signed') || core.runners.credential(cred).kind !== 'runner') {
+        throw new BatonError('forbidden', 'dispatch requires a signed machine request');
+      }
+      const request = checkDispatch(view.slice('dispatch/'.length), await readJson(req));
+      const hash = request.action === 'commit' && secret ? await sha256Hex(secret) : null;
+      const answer = coordinatedDispatch(core, cred, request, hash);
+      if ('claim' in answer && answer.claim) {
+        return json({ ...answer, claim: { ...answer.claim,
+          ...await claimControl(core, String(answer.claim.ticket_id), Number(answer.claim.claim_id)) } });
+      }
+      return json(answer);
+    }
     if (m === 'GET' && view === 'doctor') {
       const { id } = liveRepoParam(core.registry, url.searchParams.get('repository'));
       const credential = core.runners.credential(cred);

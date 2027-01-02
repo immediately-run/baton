@@ -67,6 +67,17 @@ from first observation, not from its historical start.
     `brief?` (R-BTN-194), `scope` (§12.9), `leg_state?` (R-BTN-188), `handoff_url?`, `previous_attempts`
     (R-BTN-24), and on a reconcile leg `evidence: [{ref, kind}]` and `displaced` (R-BTN-39).
   - The runner then reads the ticket from git and re-verifies it (R-BTN-34, R-BTN-5).
+- **Coordinated claiming (R-BTN-380).** A key's controller reads advice across its roster via
+  §14. Advice is not a reservation. Only the authenticated winning runner and incarnation can
+  submit the matching intent. In the claim transaction Baton verifies the generation, round,
+  scope, deadline, version and recomputed choice, then checks the normal gates and ceilings.
+  The claim, occupied-time witness, signed-control pairing and terminal receipt commit together.
+  A changed decision closes stale without a claim or attempt. A single-member scope can select
+  in the commit transaction. An empty round can be closed after rechecking the original scope;
+  a member with a passing offer that lost is not empty. A receipt is not a lease; recovery uses
+  the holder's existing claim and fence. Ordinary claims, preference lists and advice overrides
+  retain their contract. Soak distinguishes a coordinated grant and its winner from ordinary
+  merged positions and never reports it as an ordinary inversion.
 - **One claim runs a run of legs** (unnumbered). A claim runs as many legs as it can.
   - The claim authorizes its offered leg under R-BTN-79. A later start checks station
     pressure and slots in the advance transaction. A refused chain leaves the prior run

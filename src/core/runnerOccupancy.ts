@@ -203,6 +203,12 @@ export function observeOccupancy(store: Store, key: string, now: number, compari
   store.transaction(() => refresh(store, key, now, comparison, enabled));
 }
 
+/** Decision projection: no buckets, writes or retained claims are read. */
+export function dispatchBalances(store: Store, key: string, now: number) {
+  const s = state(store, key, now);
+  return { scores: projectedScores(store, key, s, Math.max(s.at, now)), rates: JSON.parse(s.rates) as Rate[] };
+}
+
 /** One-key internal report projection; raw samples and ticket refs stay private. */
 export function occupancyView(store: Store, key: string, now: number, hours = 24) {
   const s = state(store, key, now), until = Math.max(now, s.at);

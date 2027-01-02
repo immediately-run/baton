@@ -1,8 +1,46 @@
 ---
 title: "14. API"
-description: "The routes Baton serves, each with its caller, body and response."
+description: "BATON_SPEC — 14. API."
 ---
 ## 14. API
+
+### Coordinated runner dispatch
+
+R-BTN-380 uses private, signed machine-key POSTs under `/v1/runner/dispatch/`.
+Each body names `version: 1` and `generation`; extra fields are refused.
+Negotiate through `status` before use (R-BTN-197). There is no ordinary claim fallback.
+
+- `status`: use `generation: null` for discovery. Returns `version`, `generation`,
+  `enabled`, `next_round` and the key's unacknowledged `result`, if any. Does not renew a lease.
+- `open`: compare-and-swap `generation` (null initially), with UUID `operation_id` and
+  boolean `enabled`. Returns status with a new generation and fences unresolved old intents.
+  Replays cannot advance the generation again. A takeover keeps the unacknowledged receipt.
+- `advise`: supply `round` and `scope: {room, members}`. Host room is 0–32,
+  with 1–32 distinct members `{runner, incarnation, arenas}`. Each supplies 1–32 distinct
+  arena restrictions `{arena, binding, legs?, before?}`. Restrictions can only narrow current
+  declarations and grants. Returns nullable `winner: {runner, incarnation, binding, arena,
+  ticket, leg, course}`, `position_version`, `until`, opaque `advice`, `estimated`,
+  and `considered` scopes tagged `eligible`, `empty` or `unknown`. A `mixed-ceilings`
+  diagnostic explains refused coordination. Advice expires within 30 seconds; reading it
+  neither reserves a place nor settles time.
+- `commit`: supply `round`, exact `scope`, UUID `request_id`, `start_before` and the `advice`
+  (optional only for a single-member comparison). Use the winning runner's secret alongside
+  the key signature. A successful first execution includes the ordinary `claim`; its terminal
+  `result` contains the reference and holder incarnation. An exact replay returns the result
+  reference only. Neither this request namespace nor a receipt can be used to take ordinary work.
+- `close`: supply `round` to fence an unresolved intent. To confirm an empty decision, supply
+  the original `scope` and empty `advice`. Returns the terminal `result`; an existing committed
+  result wins a close race. A changed comparison is stale, not confirmed empty.
+- `ack`: supply `round` and `result_generation` after the controller has durably saved the
+  receipt. The controller cannot advance to another round with an unacknowledged receipt.
+  Older rounds and generations remain fenced after the receipt is replaced.
+- `observe`: supply `round` and disjoint bounded lists `missing`, `paused`, `failed` of this
+  key's runners. The latest accepted host report is separate from the server result and cannot
+  affect selection, accounting, or leases. Replays deduplicate by generation and round.
+
+Only server facts determine selection. Terminal results bind the canonical request and, for
+commits, its authenticated runner incarnation. Foreign memberships are refused without
+identifying who holds them. None of these actions expose another key's control record.
 
 The routes Baton serves, each with its caller, body and response. Under `/v1`, an unmatched
 request is `404 not-found`. A row cites the rules that own its behaviour, bounds and
