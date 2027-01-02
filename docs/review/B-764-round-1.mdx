@@ -1,0 +1,18 @@
+---
+title: "B-764 review round 1"
+description: "Findings and fixes for bounded rollout observation evaluation."
+---
+
+Reviewed head: `2955b5decdcd1e51efd8965fefc8b0626dee96f7`.
+[Forge review](https://github.com/immediately-run/baton/pull/1173#pullrequestreview-6590642880).
+Verdict: changes requested.
+
+- [Blocking: health batch budget](https://github.com/immediately-run/baton/pull/1173#discussion_r5122913270).
+  Fixed: reject plans requiring more health buckets than the reader accepts. Test 64 and 65.
+- [Blocking: independent failures during read outages](https://github.com/immediately-run/baton/pull/1173#discussion_r5122913279).
+  Fixed: validate the available evidence and preserve a checked failure, while still requiring
+  matching exposure for journey and health evidence and all sources for a pass.
+- [Should fix: wake during the window](https://github.com/immediately-run/baton/pull/1173#discussion_r5122913285).
+  Fixed: use a bounded cadence and preserve the window and deadline boundaries.
+- [Should fix: order-dependent deadline reason](https://github.com/immediately-run/baton/pull/1173#discussion_r5122913290).
+  Fixed: check validity and consistency before freshness; test both record orders.

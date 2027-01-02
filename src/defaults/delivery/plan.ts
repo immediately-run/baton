@@ -1,7 +1,7 @@
 import { canonicalJson, sha256HexSync } from '../../core/policy';
 import { validate } from '../../shared/schema.mjs';
 import { observationKinds, type DeliveryPlan, type EvidencePolicy, type RequiredChange, type Revision } from './contract';
-import { deliverySchema, validHealthValue } from './schemas';
+import { deliverySchema, MAX_OBSERVATIONS_PER_KIND, validHealthValue } from './schemas';
 
 export const deliveryDigest = (text: string): string => `sha256:${sha256HexSync(text)}`;
 export const revisionKey = ({ repository, revision }: Revision): string => `${repository}@${revision}`;
@@ -34,6 +34,9 @@ export function pinDeliveryPlan(raw: unknown, policy: EvidencePolicy, retainedDi
   if (!unique(plan.audience) || !unique(plan.requiredChanges.map(changeKey)) || !unique(plan.requiredRevisions.map(revisionKey)) || !unique(plan.health.map((check) => check.id))
       || !unique(plan.exception.choices)) throw new Error('delivery plan has duplicate set members');
   if (plan.health.some((check) => !validHealthValue(check.threshold, check.unit))) throw new Error('invalid health threshold');
+  if (plan.audience.length * plan.health.length > MAX_OBSERVATIONS_PER_KIND) {
+    throw new Error('delivery plan exceeds the health observation budget');
+  }
   if (plan.policy !== policy.id || plan.environment !== policy.environment || plan.audience.some((cohort) => !policy.audience.includes(cohort))
       || plan.exception.route !== policy.exception.route || plan.exception.authority !== policy.exception.authority
       || plan.exception.choices.some((choice) => !policy.exception.choices.includes(choice))) throw new Error('delivery scope or exception is not admitted');

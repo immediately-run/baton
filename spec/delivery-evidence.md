@@ -48,6 +48,9 @@ over the exact body in every case. The adapter enforces actual repository, host 
 before fetching, including redirects. Release bodies are limited to 8,192 bytes so a single
 compact manifest can name all 32 revisions (up to 16 resolved changes and 16 pinned revisions).
 Other bodies are limited to 4,096 bytes and a validation batch to 64 observations per kind.
+Pinning rejects a plan whose cohort count times health check count exceeds that budget: each
+pair needs at least one bucket. When a check needs several buckets to preserve its limit,
+the plan and adapter must leave room for them within the same budget.
 JSON with duplicate member names is refused at any depth, including escape-equivalent names.
 These are bounds for out-of-line evidence, not changes to the inline output envelope.
 Raw logs, credentials and customer records stay in their source systems
@@ -75,8 +78,51 @@ stream cannot overlap. Functional and health samples must be continuously covere
 more adjacent exposure intervals with positive served counts for the exact subject. A gap or a
 zero-served interval breaks coverage. Missing cohorts and partial exposure are representable;
 neither a partial batch nor a well-formed failing sample is delivery success. A replacement's
-traffic can never extend the old generation's window. Evaluation of sufficiency, remediation,
-and routing at the deadline are course steps, not schema validation.
+traffic can never extend the old generation's window.
+
+## Bounded rollout evaluation
+
+The course kit's [reader and evaluator](../src/defaults/delivery/evaluate.ts) use the retained
+plan pin and an independently resolved rollout receipt. The course retains the exact artifact
+digest, rollout ID, generation and window start; neither a retry nor a later healthy reading
+changes them. After completed remediation, retain a fresh start (and the replacement receipt
+when applicable), discard earlier check credit, and keep the original deadline. A changed plan
+requires a new authorized attempt, not a window reset.
+
+`observeRollout` asks only the pinned exposure, functional and health sources for a consistent
+snapshot of the exact rollout, half-open interval and host-supplied `asOf` time. The deployment
+collects the telemetry and supplies complete, bounded aggregates aligned to the requested window,
+including any stop or supersession of the subject known at `asOf`, even outside the interval.
+An unavailable source is not an empty source. `evaluateRollout` validates the batch and applies
+the following checks without I/O or clock reads:
+
+- Only whole samples inside the fixed interval contribute. Do not extrapolate or prorate a
+  bucket that crosses a boundary. A stopped or superseded subject cannot pass.
+- Each planned cohort needs gap-free positive served traffic through the entire interval, its
+  own minimum served requests, and its own minimum served-to-eligible ratio over the interval.
+- Each cohort needs the minimum successful runs of the prescribed journey. Any admitted failed
+  run in the interval fails the check. The journey need not run throughout the interval.
+- Each named health check in each cohort needs gap-free coverage for the entire interval and
+  its own minimum sample count. Every bucket must meet the limit; averaging a breach away is
+  not allowed. Limits and minima are inclusive.
+
+A sound batch with a terminal rollout, failed journey or breached limit yields `failed`.
+If an unrelated read is unavailable, the evaluator still returns a failure and its checked
+pointers when the available evidence establishes it. A journey or health failure still needs
+matching exposure. Otherwise `passed` requires every source, all three checks and the end of
+the interval. Invalid or contradictory evidence takes precedence over staleness in the same
+batch, independent of sample order.
+
+Until the absolute deadline, incomplete, invalid, stale or unavailable evidence yields
+`still-waiting`. The suggested cadence is a quarter of the window rounded down to whole
+milliseconds, at least one millisecond and at most one minute, and never skips the window end
+or deadline. At the deadline the same deficiencies yield `decision-required`. After the
+deadline, do not read again or retroactively pass. If a reset cannot fit, require a decision
+immediately. A verdict carries fixed reason codes and up to eight distinct checked pointers
+(with explicit truncation), not raw data, exceptions or permission to act. A course still
+routes the result and uses the pinned exception policy; the evaluator does not schedule work.
+
+See [S-BTN-500](scenarios/S-BTN-500.md) for executable clock, rollout and remediation examples.
 
 ## Conditional actions and exceptions
 
