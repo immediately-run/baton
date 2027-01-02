@@ -607,7 +607,42 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   reusable permission. Repeating an identical preparation returns state only; changed inputs
   under the same key are refused. Terminal keys remain for deduplication.
 
-  Admission guards and resolution are not connected. No public API or sender uses the store.
+  Resolution is R-BTN-381. Broader admission guards are not connected. No public write API or
+  live sender uses the store.
+
+- **R-BTN-381 (publication readback and escalation).** `status: built` Dispatch requires an
+  authorized responder and a future deadline. The publisher can report reply loss once to make
+  the initial check due immediately; otherwise the first check is due within five seconds.
+  The course starts a check on reply loss and resumes from persisted due times on startup and
+  subsequent polls. It bounds each source read to ten seconds and submits its scoped observation
+  as a currently admitted reader (R-BTN-96). An arena-authorized resolver checks the expected
+  revision, scope and observation time in the settlement transaction. An observation can be at
+  most one minute old, cannot predate dispatch and cannot be future dated. A read older than the
+  current revision or a newer observation can only add safety facts or freeze, not settle or
+  spend a retry. Each read attempt is counted at most once. Core does no forge reads.
+
+  Only exact delivery or definitive non-delivery releases the publication receipt's guard.
+  Non-delivery requires an authoritative rejection or a durable cancellation before send by
+  the sole publisher, with a fence against late completion in either case. Unavailable history,
+  a missing receipt, a timeout and an in-flight send do not prove non-delivery. A conflicting
+  observation freezes the target and affected work for review. Scoped positive and fenced-negative
+  facts survive inconclusive and competing reads and also freeze the target if they contradict
+  across observations. Delivery settles only with an admissible handoff through R-BTN-203 in the
+  same transaction, using an authorized service writer independent of the reader's authority.
+  If the ordinary handoff is refused, the verified facts are retained without settling delivery.
+  Replays do not give another arrival, and a fresh
+  dispatch needs a fresh identity and the ordinary checks. The audit records resolver, reader,
+  times, outcome and opaque evidence reference, never a raw response.
+
+  Uncertain checks back off exponentially from five seconds, capped at five minutes and twelve
+  checks; stopping checks does not stop resolution. At the deadline, or immediately on conflict,
+  Baton raises `baton.publication-recovery` at the ordinary Needs-you notification boundary
+  (R-BTN-163, R-BTN-209). The core tracks the deadline before the dispatch grant commits,
+  so the periodic alarm can escalate even if the publisher did not arm an earlier wakeup.
+  Startup recovers the deadline from the persisted receipt. A notice, its acknowledgement and deadline
+  expiry do not resolve a write. The owning repository's owner key can read redacted status with
+  `baton owner publication-recovery`: age, last observation, next check, responder and deadline,
+  identified by an opaque operation reference. No endpoint accepts raw forge responses.
 
 - **R-BTN-171 (the outbox).** `status: specified B-65 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
   The arena policy's `outbox` section is checked and stored (R-BTN-188). The design is in

@@ -690,6 +690,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     throw new Error('baton admin repos|repo|grant|probe|resource|instance|capacity|settings|revoke|open');
   }
   if (role === 'owner') {
+    if (cmd === 'publication-recovery') {
+      const { flags, positional } = parseArgs(rest, ['json'], ['cursor'], 1);
+      const repo = repoOrHome(positional[0], home);
+      const path = `/v1/repositories/${enc(repo)}/publication-recovery`;
+      return { method: 'GET', path: flags.cursor === undefined ? path : `${path}?cursor=${enc(flags.cursor)}` };
+    }
     if (cmd === 'sync-key') {
       const [action, ...args] = rest;
       if (action !== 'add' && action !== 'revoke') throw new Error('baton owner sync-key add|revoke');
@@ -877,7 +883,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local.includes(':') ? local : `${repository}:${local}`)}/resolve`,
         body: { decision: need(decision, 'the decision id'), answer: need(answer, "one of the decision's options") } };
     }
-    throw new Error('baton owner grants|grant|revoke|owners|sync-key|bar|settings|courier|resolve|need met');
+    throw new Error('baton owner grants|grant|revoke|owners|sync-key|bar|settings|courier|resolve|need met|publication-recovery');
   }
   throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }
@@ -1520,7 +1526,7 @@ export const HELP_TOPICS = {
   admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import | claim',
   session: 'claim | status | release',
   request: 'TEXT --course COURSE',
-  owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
+  owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config | publication-recovery',
   ticket: 'history TICKET | show TICKET | external TICKET [--yes] | factory TICKET | hold | unhold | expedite | resolve',
   tickets: 'new | claim | set | done | check | next',
   leg: 'raise | replay | why | stop | status | output | done | suspend | release',

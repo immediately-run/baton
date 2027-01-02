@@ -24,7 +24,8 @@ function operations(store: Store, clock = () => now) {
     if (action === 'read') return actor === reader.actor || actor === publisher.actor;
     if (action === 'cancel') return actor === reader.actor;
     return matchesPublicationAuthority(tx, actor, operation.request, now);
-  });
+  }, { coverage: () => ({ repository: 'arena-1', responder: reader.actor, deadline: now + 60_000 }),
+    trackDeadline: () => {}, arrive: () => false });
 }
 
 it('gives two dispatchers one permission and keeps cancellation and expiry from undoing it', async () => {

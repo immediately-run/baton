@@ -413,6 +413,13 @@ Enterprise hosts.
 
 ### 3.4 Reading the forge
 
+For a registered merge publication (R-BTN-381), the course reader checks the candidate's exact
+commit, ordered base and approved-head parents, and tree against a pinned observation of the full
+target ref. The commit can be an ancestor of a later tip. Delivery also requires an authoritative
+publication receipt matching the operation identity, candidate digest and publisher generation;
+a later tip or a PR's merged state alone is not that receipt. The reader can reuse those forge
+facts but does not walk repositories looking for operations.
+
 - **R-BTN-96 (course facts come from an adapter per forge).** `status: built B-29` The CLI reads PR facts for every
   course (R-BTN-203), not only one whose `course.json` declares `facts: ["prs"]` (R-BTN-134),
   through a **fact adapter** chosen

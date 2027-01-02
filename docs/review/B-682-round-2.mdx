@@ -1,0 +1,12 @@
+---
+title: "B-682 review round 2: publication recovery gaps"
+description: "Disposition of two blockers in arrival refusal and deadline discovery."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1162#pullrequestreview-6590778903)
+of `02bb33d0d4b42ad671005ad524aab5906efabdab`. **Verdict: changes requested.**
+
+- [Refused handoff loses proof](https://github.com/immediately-run/baton/pull/1162#discussion_r5123038463): isolate the handoff in a savepoint. An ordinary refusal leaves delivery unresolved but keeps verified facts for contradiction checks. A successful arrival still commits atomically with settlement.
+- [Interrupted deadline arming](https://github.com/immediately-run/baton/pull/1162#discussion_r5123038468): register the deadline with the running core before the grant commits. Retrying dispatch grants no permission, and the next overdue tick raises one notice even if arming the earlier wakeup was interrupted. Restart still recovers from the durable receipt.
+
+S-BTN-507 reproduces both gaps on local SQLite and Cloudflare and verifies the fixes.

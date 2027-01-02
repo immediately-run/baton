@@ -1,6 +1,6 @@
 import { DEPENDENCY_NOTICE_BACKFILL } from './dependencyNotices';
 import { PENDING_ANSWER_ID_MIGRATION } from './questions';
-import { PUBLICATION_OPERATIONS_MIGRATION } from './publicationOperations';
+import { PUBLICATION_OPERATIONS_MIGRATION, PUBLICATION_READBACK_MIGRATION } from './publicationOperations';
 import { STATION_WAITS_MIGRATION } from './stationWaits';
 import { clearOccupancy, OCCUPANCY_MIGRATION } from './runnerOccupancy';
 import { verifySshAttestation } from './fido';
@@ -509,8 +509,8 @@ export class OwnerState {
 
   private schemaVersion(): number {
     // Arena notices, live boards, deferred person answers, publication receipts and queue telemetry aren't exported.
-    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, ?, ?, ?, ?)',
-      DEPENDENCY_NOTICE_BACKFILL, PENDING_ANSWER_ID_MIGRATION, PUBLICATION_OPERATIONS_MIGRATION, STATION_WAITS_MIGRATION, OCCUPANCY_MIGRATION)[0].n;
+    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id NOT IN (?, ?, ?, ?, ?, ?)',
+      DEPENDENCY_NOTICE_BACKFILL, PENDING_ANSWER_ID_MIGRATION, PUBLICATION_OPERATIONS_MIGRATION, PUBLICATION_READBACK_MIGRATION, STATION_WAITS_MIGRATION, OCCUPANCY_MIGRATION)[0].n;
   }
 
   /** Step 4 (§4.8): the import — one transaction, into an empty Baton of the same schema, every

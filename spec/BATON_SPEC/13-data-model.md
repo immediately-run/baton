@@ -267,7 +267,8 @@ Timers are not built: `ticket_timers` is in
 | `events` | `seq` | `at`, `repository_id` (NULL for a tenant event), `kind`, `ticket_id`, `claim_id`, `actor`, `detail_json` | The append-only log the dashboard reads |
 | `messages` | `id` | `kind` (`release`\|`status_request`\|`status_report`\|`unblocked`\|`wind-down`), `payload_json`, `from_runner_id`, `from_principal`, `to_runner_id` or `to_claim_id`, `in_reply_to`, `sent_at`, `delivered_at`, `acknowledged_at`, `status` (`pending`\|`delivered`\|`acknowledged`\|`expired`) | Messages to runners (§6) or a release addressed to a session claim (R-BTN-372) |
 | `state_version` | one row | `v` (the state version), `scheduling_v`, `board_v`, `activity_v` | R-BTN-196's versions |
-| `publication_operations` | `(arena, lineage, operation_id)` | `resource`, `request_json`, `state`, `revision`, `prepared_at`, `changed_at` | R-BTN-377's publisher receipt, independent of claim and ticket lifetime |
+| `publication_operations` | `(arena, lineage, operation_id)` | `resource`, `request_json`, `state`, `revision`, `prepared_at`, `changed_at`, readback disposition and schedule | R-BTN-377's publisher receipt and R-BTN-381's recovery record, independent of claim and ticket lifetime |
+| `publication_observations` | `(arena, lineage, operation_id, revision)` | `actor`, `reader`, `observed_at`, `recorded_at`, `result`, `evidence_ref`, `attempt_id`, `accepted_ref`, `fenced_ref`, `exact_history` | R-BTN-381's readback audit and scoped proof, not the forge response |
 | `publication_lineages` | `(affected, arena, lineage, operation_id)` | key only | Affected work indexed by lineage (R-BTN-377) |
 
 `events.kind`: `claimed`, `advanced`, `completed`, `confirmed`, `released`, `reaped`,

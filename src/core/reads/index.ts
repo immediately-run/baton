@@ -43,6 +43,7 @@ import { COURSE_SHOW_READS } from './course';
 import { CONDITION_READS } from './conditions';
 import { SYNC_READS } from './sync';
 import { ATTESTATION_READS } from './attestations';
+import { PUBLICATION_READS } from './publications';
 
 /** Every read served through here. A later domain appends its list — one line. */
 export const READS: ReadRoute[] = [
@@ -56,6 +57,7 @@ export const READS: ReadRoute[] = [
   ...CONDITION_READS,
   ...SYNC_READS,
   ...ATTESTATION_READS,
+  ...PUBLICATION_READS,
 ];
 
 let byAction: Map<string, ReadRoute> | null = null;
