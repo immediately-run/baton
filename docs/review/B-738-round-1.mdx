@@ -1,0 +1,12 @@
+---
+title: "B-738: draft readiness, round 1"
+description: "Disposition of the first review of GitHub draft readiness."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1147#pullrequestreview-6579395798)
+of `ae157c7e9b4ab868648a04f8cedcd517b7daa29f`. **Verdict: changes requested.**
+
+- [Blocking: sibling listing failure suppressed a red gate](https://github.com/immediately-run/baton/pull/1147#discussion_r5113231167). Fixed: continue preflight across unread siblings, but require a complete reading after green. The regression covers both red and green results.
+- [Blocking: a GraphQL read passed where writes were refused](https://github.com/immediately-run/baton/pull/1147#discussion_r5113231171). Fixed: check update permission on the mapped PR (repository write permission in doctor), and exercise mutation policy without a real PR id or an executed mutation field. Tests cover readable GraphQL with insufficient permission or mutation requests forbidden.
+- [Should-fix: doctor skipped SSH over port 443](https://github.com/immediately-run/baton/pull/1147#discussion_r5113231177). Fixed: parse the SSH URL pathname and test that remote in doctor.
+- [Should-fix: color broke the stored-login response parser](https://github.com/immediately-run/baton/pull/1147#discussion_r5113231183). Fixed: strip terminal escapes from the HTTP envelope, not the body. Doctor tests use colored headers on the stored-login path.

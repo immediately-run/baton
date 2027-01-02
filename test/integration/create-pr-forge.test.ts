@@ -1391,7 +1391,11 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
   });
 
-  it.each([true, false])('S-BTN-377 gates a tested draft through the session route without gh (GraphQL supported: %s)', async (supported) => {
+  it.each(['graphql', 'rest', 'moved', 'moved-after-write', 'still-draft', 'denied', 'write-denied', 'read-only', 'limited'])(
+    'S-BTN-377 gates a draft through the configured origin: %s', async (mode) => {
+    const ran = join(dir, 'test-command-ran');
+    pushFiles(branch, { 'package.json': JSON.stringify({ scripts: { test: `touch "${ran}"` } }) });
+    readPrHead();
     const head = forge!.pr.head.sha;
     const pull = { ...forge!.pr, draft: true, node_id: 'fixture-pr-node' };
     const tokenFile = join(dir, 'session-token');
@@ -1406,43 +1410,81 @@ describe('merge preflight against a fake home forge', () => {
       forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` } };
     await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
-      import { writeFileSync } from 'node:fs';
+      import { existsSync, writeFileSync } from 'node:fs';
       import { run, close } from ${JSON.stringify(runTestsStub)};
       const pr = ${JSON.stringify(pull)}, ctx = ${JSON.stringify(ctx)};
-      let promoted = 0;
+      const mode = ${JSON.stringify(mode)}, ran = ${JSON.stringify(ran)};
+      let mutations = 0, restWrites = 0;
+      let token = 'fixture-session-token';
+      const offer = (headers) => Response.json({ message: 'GraphQL blocked; use https://not-the-forge.example/suggested/ready_for_review fixture-writer-token' }, { status: 403, headers });
       globalThis.fetch = async (input, init) => {
         const url = new URL(input);
         assert.equal(url.origin, 'https://gate.example');
-        assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture-' + (init.method === 'POST' ? 'writer-token' : 'session-token'));
+        assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + token);
         if (url.pathname === '/api/v3/repos/${CODE_REPO}/pulls') return Response.json([pr]);
         if (url.pathname === '/api/v3/repos/${CODE_REPO}/pulls/' + pr.number) {
-          writeFileSync(process.env.BATON_GITHUB_TOKEN_FILE, 'fixture-writer-token');
+          token = 'fixture-writer-token';
+          writeFileSync(process.env.BATON_GITHUB_TOKEN_FILE, token);
           return Response.json(pr);
         }
         if (url.pathname === '/api/graphql') {
           assert.equal(init.method, 'POST');
           const body = JSON.parse(init.body);
+          if (body.query === 'query { repository(owner: "acme", name: "code") { pullRequest(number: ' + pr.number + ') { viewerCanUpdate } } }') {
+            assert.equal(existsSync(ran), false);
+            if (mode === 'denied') return Response.json({ message: 'forbidden' }, { status: 403 });
+            if (['graphql', 'limited', 'write-denied', 'read-only', 'rest'].includes(mode)) {
+              return Response.json({ data: { repository: { pullRequest: { viewerCanUpdate: mode !== 'read-only' } } } });
+            }
+            return offer();
+          }
+          if (body.query.includes('@skip(if: true)')) {
+            assert.equal(existsSync(ran), false);
+            assert.ok(body.query.includes('pullRequestId: ""'));
+            assert.equal(body.variables, undefined);
+            if (mode === 'write-denied') return Response.json({ message: 'writes forbidden' }, { status: 403 });
+            if (mode === 'rest') return offer();
+            return Response.json({ data: { __typename: 'Mutation' } });
+          }
+          assert.equal(existsSync(ran), true);
           assert.match(body.query, /markPullRequestReadyForReview/);
           assert.deepEqual(body.variables, { id: pr.node_id });
-          promoted++;
-          if (!${supported}) return new Response(null, { status: 404 });
+          mutations++;
+          if (mode === 'limited') return offer({ 'x-ratelimit-remaining': '0' });
+          if (mode === 'moved') pr.head.sha = 'b'.repeat(40);
+          if (mode !== 'graphql') return offer();
+          pr.draft = false;
           return Response.json({ data: { markPullRequestReadyForReview: { pullRequest: { id: pr.node_id, isDraft: false } } } });
+        }
+        if (url.pathname === '/api/v3/repos/${CODE_REPO}/pulls/' + pr.number + '/ccr/ready_for_review') {
+          assert.equal(init.method, 'POST');
+          restWrites++;
+          if (mode !== 'still-draft') pr.draft = false;
+          if (mode === 'moved-after-write') pr.head.sha = 'b'.repeat(40);
+          return new Response(null, { status: 204 });
         }
         throw new Error('unexpected path: ' + url.pathname);
       };
-      if (${supported}) {
+      if (mode === 'graphql' || mode === 'rest') {
         const result = await run(ctx);
         assert.equal(result.tested, ${JSON.stringify(head)});
         assert.equal(result.tests, 'green');
         assert.equal(result.next, 'review');
         await close(ctx, result);
       } else {
-        await assert.rejects(run(ctx), /the configured GitHub route does not support GraphQL draft readiness.*HTTP 404/);
+        const early = /cannot mark the home draft ready on this host; no tests ran/;
+        const reason = { denied: early, 'write-denied': early, 'read-only': early, limited: /GraphQL draft readiness .*HTTP 403/,
+          moved: /tested PR is no longer current/, 'moved-after-write': /tested PR is no longer current/,
+          'still-draft': /did not confirm marking the draft ready/ }[mode];
+        await assert.rejects(run(ctx), reason);
       }
-      assert.equal(promoted, 1);
+      const preflightDenied = ['denied', 'write-denied', 'read-only'].includes(mode);
+      assert.equal(existsSync(ran), !preflightDenied);
+      assert.equal(mutations, preflightDenied ? 0 : 1);
+      assert.equal(restWrites, ['rest', 'moved-after-write', 'still-draft'].includes(mode) ? 1 : 0);
     `], { cwd: home, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
     expect(() => readFileSync(ghCalls)).toThrow(/ENOENT/);
-    if (supported) expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
+    if (mode === 'graphql' || mode === 'rest') expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
     else expect(gitText(remote, 'rev-parse', branch)).toBe(head);
   });
 
@@ -2007,6 +2049,22 @@ it.each([false, true])('S-BTN-309 (B-740): a mixed-repository fix does not count
   const head = gitText(remote, 'rev-parse', branch);
   expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([initialHead, base]);
   expect(result).toMatchObject({ reached: 'fixed', next: 'decide', fixHead: head });
+});
+
+it.each([false, true])('S-BTN-377 runs a ready home gate despite an unread sibling (green: %s)', async (green) => {
+  await setup(true, 3, true);
+  const ran = join(dir, 'test-command-ran');
+  const head = pushFiles(branch, { 'package.json': JSON.stringify({ scripts: { test: `touch "${ran}"; exit ${green ? 0 : 1}` } }) });
+  readPrHead();
+  vi.stubEnv('TEST_SIBLING_UNREADABLE_WHEN', dir);
+  if (green) {
+    await expect(stub('run-tests', 'pr-open', true)).rejects.toThrow(/fixture forge unavailable/);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  } else {
+    expect(await stub('run-tests', 'pr-open', true)).toMatchObject({ tests: 'red', next: 'fix' });
+    expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests red for T-1');
+  }
+  expect(existsSync(ran)).toBe(true);
 });
 
 it.each([

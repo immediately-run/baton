@@ -4,6 +4,7 @@ import { sameRepo } from '../course-pr';
 import { countedChecks } from '../ignored-checks';
 import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader, graphqlEndpoint } from './github-facts';
+import { githubDraftReadiness, githubReadyCli, readyRoute } from './github-ready';
 import { forgeConnection, ForgeRouteError, publicHost, tokenOf } from './connection.mjs';
 export { forgeApi, publicHost, tokenOf } from './connection.mjs';
 import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
@@ -204,6 +205,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const { api, cli, cliApi, connection, given, host, origin } = forgeTransport(repo, opts, reader?.spend);
   const path = repo.path;
   const pulls = adapter.prs(path);
+  const graphqlPath = '/graphql';
+  const graphql = rest({ api: () => graphqlEndpoint(connection.api()).slice(0, -graphqlPath.length), token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
+  const readiness = repo.forge === 'github' ? githubDraftReadiness(path, async (query, id) => cli
+    ? githubReadyCli(cli, host, 'graphql', [`query=${query}`, ...(id ? [`id=${id}`] : [])])
+    : graphql.response(graphqlPath, { query, ...(id ? { variables: { id } } : {}) })) : undefined;
   const readCli = cli && opts.readCli ? async (endpoint: string) =>
     JSON.parse(await opts.readCli!(['api', '--hostname', host, endpoint.slice(1)])) : null;
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
@@ -234,6 +240,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       return opened(repo, url);
     },
     listOpenPrs,
+    ...(readiness ? { probeDraftReady: readiness.probe } : {}),
     async verifyRepository(entry) {
       const endpoint = adapter.restFacts?.identity(path) ?? `/repos/${path}`;
       const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
@@ -270,40 +277,28 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : undefined)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
       if (!current.draft) return;
-      if (repo.forge === 'github') {
-        if (connection.configured) {
-          const raw = await api.request(endpoint);
+      if (readiness) {
+        const checkedHead = async () => {
+          const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
           const head = openHead(raw);
           if (head.number !== pr.number || head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName
               || head.sameRepository !== pr.sameRepository || githubPrState(raw) !== 'open') throw new Error('the tested PR is no longer current');
-          if (!head.draft) return;
-          const id = field(raw, 'node_id');
-          if (typeof id !== 'string' || !id) throw new Error('the forge answered no GitHub PR node id');
-          // GitHub only offers this write over GraphQL. Use the same origin and endpoint
-          // convention as the sync, never gh or a credential intended for another origin.
-          const route = '/graphql';
-          const graphql = rest({ api: () => graphqlEndpoint(connection.api()).slice(0, -route.length), token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
-          let result: unknown;
-          try {
-            result = await graphql.request(route, {
-              query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }',
-              variables: { id },
-            });
-          } catch (e) {
-            const { status, limited } = e as { status?: number; limited?: boolean };
-            if (connection.routed && !limited && (status === 404 || status === 405 || status === 501)) {
-              throw new Error(`the configured GitHub route does not support GraphQL draft readiness (HTTP ${status}); the gate cannot promote the draft`);
-            }
-            throw e;
-          }
-          const updated = field(result, 'data', 'markPullRequestReadyForReview', 'pullRequest');
-          if (field(result, 'errors') !== undefined || field(updated, 'id') !== id || field(updated, 'isDraft') !== false) {
-            throw new Error('GitHub did not confirm marking the draft ready');
-          }
-          return;
-        }
-        if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
-        opts.run('gh', ['pr', 'ready', `${repo.webBase}/pull/${pr.number}`], opts.checkout);
+          return raw;
+        };
+        const raw = await checkedHead();
+        if (field(raw, 'draft') === false) return;
+        if (field(raw, 'draft') !== true) throw new Error('GitHub answered no draft status');
+        const id = field(raw, 'node_id');
+        if (typeof id !== 'string' || !id) throw new Error('the forge answered no GitHub PR node id');
+        if (await readiness.promote(id) === 'graphql') return;
+        // The rejected mutation took a round trip; check the tested head again before writing.
+        const currentDraft = field(await checkedHead(), 'draft');
+        if (currentDraft === false) return;
+        if (currentDraft !== true) throw new Error('GitHub answered no draft status');
+        const route = readyRoute(endpoint);
+        const response = cli ? githubReadyCli(cli, host, route.slice(1), []) : await api.response(route, {});
+        if (!response.ok) throw new Error(`GitHub did not allow REST draft readiness (HTTP ${response.status})`);
+        if (field(await checkedHead(), 'draft') !== false) throw new Error('GitHub did not confirm marking the draft ready');
       } else {
         const raw = await api.request(endpoint);
         const head = openHead(raw);

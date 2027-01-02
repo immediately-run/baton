@@ -21,7 +21,7 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, branchMatches, isReviewRound, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, homeFixUnchanged, liveSiblingCi, mappedHomePr, MultipleHomePrs, readSiblingHeads, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { checkDraftReadiness, dependencyGitState, deliveredDetail, findDelivered, homeFixUnchanged, liveSiblingCi, mappedHomePr, MultipleHomePrs, readSiblingHeads, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, CLOSE_TIMEOUT_MS, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
@@ -395,7 +395,7 @@ async function gateBranch(ctx: LegCtx, ask: ReturnType<typeof gateAsk>, entry: C
   if (!gitAt(ctx.workdir, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined, headChecks: undefined, comment: undefined } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined, probeDraftReady: undefined, headChecks: undefined, comment: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -1306,8 +1306,10 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const { branch } = selected;
   const timeout = command.npmScript && !reviewed ? entry.test_rerun?.timeout : undefined;
-  const candidate = await checkCandidate(ctx, selected, sha, command,
-    typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
+  const candidate = await checkCandidate(ctx, selected, sha, command, {
+    beforeTests: () => checkDraftReadiness(draftAsk, legRun, selected.probeDraftReady),
+    rerun: typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined,
+  });
   const { base, tested, verdict, candidateTree } = candidate;
   if (candidate.shared) return defaultRedEnd(ctx, station, branch, candidate, script);
   const verifyHome = () => {
@@ -1367,7 +1369,7 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
 }
 
 async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, command: ReturnType<typeof testCommand>,
-  rerun?: { timeout: string; ceiling: number }) {
+  { beforeTests, rerun }: { beforeTests: () => Promise<void>; rerun?: { timeout: string; ceiling: number } }) {
   const { branch } = selected;
   const script = command.npmScript ?? command.label;
   const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
@@ -1385,6 +1387,7 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
     if (mergeDefault(tree, base) === 'conflict') {
       verdict = { tests: 'red', tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran`, failures: undefined };
     } else {
+      await beforeTests();
       const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
       candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
       const bound = runTestsBound();

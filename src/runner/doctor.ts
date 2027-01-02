@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,8 +13,9 @@ import { isCapabilityName } from '../core/validate';
 import { compareVersions, parseClientVersions, parseVersion } from '../shared/versions.mjs';
 import { runnerHome } from '../defaults/homes';
 import { splitWords } from '../defaults/agent-words';
-import { inferForge, publicHost } from '../defaults/forges';
+import { forgeClient, inferForge, publicHost } from '../defaults/forges';
 import { hostOf } from '../defaults/forges/remote';
+import { fromRemote } from '../defaults/forges/targets';
 import { remoteUrl } from '../defaults/remote-slug';
 import { resolveSyncAuth, resolveSyncOrigin } from '../defaults/sync';
 import { envAuth } from './api';
@@ -26,7 +27,7 @@ import { maskLegOutput, namesASecret, runnerConfigPath, secretValues } from './m
 
 const GUIDE = 'docs/runbooks/baton-doctor.mdx';
 const USAGE = 'Usage: baton doctor [--role admin|owner|runner|sync] [--json] [-i KEY] [--url URL] [--home DIR] [--repository ID]\n';
-type Row = { check: string; status: 'pass' | 'fail' | 'unchecked'; detail?: string; fix?: string };
+type Row = { check: string; status: 'pass' | 'fail' | 'unchecked' | 'warn'; detail?: string; fix?: string };
 type Add = (check: string, ok: boolean | undefined, detail?: string, fix?: string) => void;
 
 /** Null when the child exited 0 (with the expected answer, when one is given), otherwise what
@@ -46,6 +47,23 @@ function failure(file: string, args: string[], cwd: string, env: NodeJS.ProcessE
 }
 
 const command = async (...args: Parameters<typeof failure>) => await failure(...args) === null;
+
+/** Use the gate's forge transport. The result is advisory: no PR is changed and a host that
+ * cannot promote a draft can still run gates for ready PRs. */
+async function draftReadinessRow(home: string, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<Row> {
+  const check = 'GitHub draft readiness';
+  try {
+    const remote = remoteUrl(home);
+    const target = remote && fromRemote(remote, false, env);
+    if (!target || target.forge !== 'github') return { check, status: 'unchecked', detail: 'origin names no known GitHub repository' };
+    const forge = forgeClient(target, { env, fetchImpl, checkout: home, run: (file, args, cwd) =>
+      execFileSync(file, args, { cwd, env: { ...env, GH_PROMPT_DISABLED: '1' }, timeout: 30_000,
+        killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) });
+    const route = await forge.probeDraftReady?.();
+    if (route) return { check, status: 'pass', detail: route === 'graphql' ? 'GraphQL readiness probe passed' : 'forge advertises the REST route' };
+  } catch { /* Do not report child output or the forge's refusal. */ }
+  return { check, status: 'warn', detail: 'cannot confirm draft promotion on this host; ready PRs can still be gated' };
+}
 
 /** The `gh api` read of the checkout's own repository, from the same `origin` the dry-run push
  *  uses, or why there is none: no forge path, a forge `gh` does not serve, or a host (an SSH
@@ -311,6 +329,7 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
       }
       if (!rows.some((row) => row.check === 'runner config' && row.status === 'fail')) {
         await runnerChecks(add, options, home, scratch, env, hostConfig, known ? data.capabilities.filter((name: unknown) => typeof name === 'string' && isCapabilityName(name)) : [], agentTimeoutMs);
+        rows.push(await draftReadinessRow(home, env, fetchImpl));
       }
     } else if (known && role === 'owner') {
       const interval = Number(flags['sync-interval-s'] ?? env.BATON_SYNC_INTERVAL_S ?? 900);

@@ -11,10 +11,11 @@ export interface RegisteredTargets {
   forge_repositories?: CodeRepoEntry[];
 }
 
-export function fromRemote(url: string, legacy = false): ForgeRepo | null {
-  const host = hostOf(url);
+export function fromRemote(url: string, legacy = false, env?: NodeJS.ProcessEnv): ForgeRepo | null {
+  const named = hostOf(url, env);
+  const host = named === 'ssh.github.com' ? publicHost('github') : named;
   const forge = inferForge(host) ?? (legacy && host ? DEFAULT_FORGE : null);
-  const path = slugOfUrl(url);
+  const path = slugOfUrl(url, env);
   return forge && isForgePath(forge, path) ? prRepo({ forge, path, webBase: `https://${host}/${path}` }) : null;
 }
 

@@ -2860,7 +2860,29 @@ describe('S-BTN-435 role preflight', () => {
     expect(t.row('create-pr: forge login')).toEqual({ check: 'create-pr: forge login', status: 'pass' });
     expect(t.row('capability create-pr')?.status).toBe('pass');
     expect(t.called).toEqual(['gh api --hostname github.com --silent repos/example/arena',
-      expect.stringMatching(/^git push --dry-run --no-verify origin HEAD:refs\/baton\/doctor-/)]);
+      expect.stringMatching(/^git push --dry-run --no-verify origin HEAD:refs\/baton\/doctor-/),
+      expect.stringContaining('gh api --hostname github.com --include -X POST graphql -f query=query { repository')]);
+  });
+
+  it.each([
+    ['WRITE', 200, '{"data":{"__typename":"Mutation"}}', 'pass', 'GraphQL readiness probe passed'],
+    ['WRITE', 403, '{"message":"use ready_for_review"}', 'pass', 'forge advertises the REST route'],
+    ['WRITE', 403, '{"message":"denied fixture-secret"}', 'warn', 'cannot confirm draft promotion'],
+    ['READ', 200, '{"data":{"__typename":"Mutation"}}', 'warn', 'cannot confirm draft promotion'],
+  ])('S-BTN-377: reports advisory draft readiness with %s and mutation probe HTTP %s', async (permission, status, body, expected, detail) => {
+    const gh = `case "$*" in
+      *viewerPermission*) printf 'HTTP/2.0 200 OK\\n\\033[1mContent-Type\\033[0m: application/json\\n\\n%s\\n' '{"data":{"repository":{"viewerPermission":"${permission}"}}}';;
+      *'@skip(if: true)'*) printf 'HTTP/2.0 %s\\n\\033[1mContent-Type\\033[0m: application/json\\n\\n%s\\n' '${status}' '${body}'; exit ${status === 403 ? 1 : 0};;
+      *) exit 2;;
+    esac`;
+    const t = await preflight('run-tests', { gh }, { origin: 'ssh://git@ssh.github.com:443/x/home.git' });
+    expect(t.code).toBe(0);
+    expect(t.row('GitHub draft readiness')).toMatchObject({ status: expected, detail: expect.stringContaining(detail) });
+    expect(t.output).not.toContain('fixture-secret');
+    expect(t.called).toEqual([
+      expect.stringContaining('--hostname github.com --include -X POST graphql -f query=query { repository(owner: "x", name: "home") { viewerPermission } }'),
+      expect.stringContaining('markPullRequestReadyForReview(input: {pullRequestId: ""}) @skip(if: true)'),
+    ]);
   });
 
   it.each([

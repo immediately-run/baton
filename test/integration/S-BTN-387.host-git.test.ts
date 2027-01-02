@@ -133,6 +133,10 @@ describe.runIf(HOST === 'local')('host git routing', () => {
       if (url.pathname === '/api/graphql') {
         expect(init?.method).toBe('POST');
         const body = JSON.parse(String(init?.body)) as { query: string; variables: unknown };
+        if (body.query === 'query { repository(owner: "acme", name: "app") { pullRequest(number: 1) { viewerCanUpdate } } }') {
+          return Response.json({ data: { repository: { pullRequest: { viewerCanUpdate: true } } } });
+        }
+        if (body.query.includes('@skip(if: true)')) return Response.json({ data: { __typename: 'Mutation' } });
         expect(body.query).toMatch(/markPullRequestReadyForReview/);
         expect(body.variables).toEqual({ id: 'fixture-pr-node' });
         promoted++;

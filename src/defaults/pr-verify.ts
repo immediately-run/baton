@@ -390,6 +390,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
+  const { probeDraftReady } = forge;
   return { target, number: pr.number, branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
     approvedHead: async (ref: string) => {
       const conversation = await forge.reviewConversation?.(pr.number, []);
@@ -399,7 +400,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
     headChecks: forge.headChecks,
     comment: (body: string) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
-    ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+    ...(pr.draft ? { ready: () => forge.ready(pr), probeDraftReady: probeDraftReady && (() => probeDraftReady(pr.number)) } : {}) };
 }
 
 /** S-BTN-309: preparation selected the only mapped home PR. A second PR, a new
@@ -416,7 +417,7 @@ export async function homeFixUnchanged(ask: PrOpenAsk, run: PrExec, baseline: { 
   }
 }
 
-async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = false) {
+async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = false, onUnread?: (repo: string, error: unknown) => void) {
   const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
   const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
@@ -426,7 +427,14 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = fa
     const forge = forgeClient(target, { run, checkout: ask.checkout, ignoredChecks: ask.ignoredChecks });
     const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
     if (verifyIdentity && entry) await forge.verifyRepository(entry);
-    for (const pr of await forge.listOpenPrs()) {
+    let prs;
+    try { prs = await forge.listOpenPrs(); }
+    catch (e) {
+      if (!onUnread) throw e;
+      onUnread(repo, e);
+      continue;
+    }
+    for (const pr of prs) {
       if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
     }
   }
@@ -480,6 +488,22 @@ async function mappedSiblingCi(mapped: SiblingPrs) {
 
 export async function liveSiblingCi(ask: PrOpenAsk, run: PrExec) {
   return mappedSiblingCi(await mappedSiblingPrs(ask, run));
+}
+
+export async function checkDraftReadiness(ask: PrOpenAsk, run: PrExec, homeProbe?: () => Promise<unknown>) {
+  const probe = async (label: string, read?: () => Promise<unknown>) => {
+    try { await read?.(); }
+    catch (e) { throw new LegError('error.transient', `cannot mark ${label} ready on this host; no tests ran: ${verificationCause(e)}`); }
+  };
+  await probe('the home draft', homeProbe);
+  // An unread sibling is not a known blocked draft. Green still requires a complete
+  // reading in readyDrafts; red must be able to record its verdict without one.
+  for (const { forge, pr, repo } of await mappedSiblingPrs(ask, run, false, (repo, e) => {
+    if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${ask.ticket.id}: cannot read ${repo} draft status: ${verificationCause(e)}\n`);
+  })) {
+    const { probeDraftReady } = forge;
+    if (pr.draft && probeDraftReady) await probe(`${repo}#${pr.number}`, () => probeDraftReady(pr.number));
+  }
 }
 
 /** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
