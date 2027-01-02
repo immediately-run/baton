@@ -2,8 +2,7 @@
 // records an approval, writes to a source, or admits a call.
 import { baseChain, parseSchemaId, type Resolve } from '../shared/schema.mjs';
 import { POINTER_DIGEST } from '../shared/contractPointerShapes.mjs';
-import { CONTRACT_NAME, COURSE_ID } from './course';
-import { OUTPUTS_MAX } from './contractPointers';
+import { CONTRACT_NAME, COURSE_ID, STATION_ENTRY_MAX } from './course';
 import type { EntryRequirement } from './graph';
 import { canonicalJson, sha256HexSync } from './policy';
 import { COURSE_VERSION_MAX } from './validate';
@@ -107,7 +106,7 @@ export function checkCallInput(raw: unknown, target: CallTarget, resolve: Resolv
     || raw.version !== 1 || !matches(raw.course, COURSE_ID) || typeof raw.course_version !== 'number'
     || !Number.isInteger(raw.course_version) || raw.course_version < 0 || raw.course_version > COURSE_VERSION_MAX
     || !matches(raw.parent_brief_version, opaqueRef) || !matches(raw.reader_ref, opaqueRef)
-    || !matches(raw.content_digest, POINTER_DIGEST) || !Array.isArray(raw.fields) || raw.fields.length > OUTPUTS_MAX) {
+    || !matches(raw.content_digest, POINTER_DIGEST) || !Array.isArray(raw.fields) || raw.fields.length > STATION_ENTRY_MAX) {
     return refuse('invalid call input descriptor');
   }
   if (raw.course !== target.course || raw.course_version !== target.course_version) return refuse('wrong target course version');

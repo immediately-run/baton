@@ -302,11 +302,12 @@ new run. Retain the binding through the parent's lifetime and any permitted
 replay period. If it can no longer be proved, refuse replay.
 
 **What the child may do.** A call carries the actual initiating actor and driver.
-Admission applies [the approval rules](ticket-ownership.md#approval-under-protected)
-to the child independently, binding the approved work to the R-BTN-111 input
-digest. A runner resolves that
-input through an authorized reader, checks the digest and supplies the usual local
-ticket text. Keep the body outside Baton (R-BTN-33). A later edit to the Linear
+Admission applies [the approval and file-merge rules](ticket-ownership.md#approval-under-protected)
+to the child independently. For a source-first child, the call input digest is
+not approval of the posted source version or proof of a required file merge.
+For an internal child, a runner resolves the R-BTN-111 input through an authorized
+reader, checks its digest and supplies the usual local ticket text. Keep the body
+outside Baton (R-BTN-33). A later edit to the Linear
 issue cannot silently change the approved work. Missing or changed inputs stop
 the leg until reconciled and approved as required. No child inherits a claim,
 credential or permission to deploy from its parent.

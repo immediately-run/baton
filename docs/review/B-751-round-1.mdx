@@ -1,0 +1,15 @@
+---
+title: "B-751: Course call contract, round 1"
+description: "The fix shares the start-entry limit and separates internal approval from source-file approval."
+---
+
+[PR #1155 review](https://github.com/immediately-run/baton/pull/1155#pullrequestreview-6589996754)
+of `4199d04b1b20274b9f9578bdc0e530518fecff22`. **Verdict: changes.**
+
+- [Blocking: descriptor smaller than a valid signature](https://github.com/immediately-run/baton/pull/1155#discussion_r5122354347).
+  Fixed: descriptor and station-entry validation share the same limit. S-BTN-487
+  accepts 17 and 64 required inputs and rejects 65 distinct fields.
+- [Should-fix: approval subject for source-first children](https://github.com/immediately-run/baton/pull/1155#discussion_r5122354348).
+  Fixed in both proposals: the internal approval binds the input digest; for a
+  source-first child the digest does not replace source-version approval or
+  satisfy a required file merge.

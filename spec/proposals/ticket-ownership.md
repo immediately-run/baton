@@ -214,25 +214,27 @@ the PR carrying it". Under this proposal:
   for a written ticket, the version the sync posted — on Dibber its file's blob id, which is a hash
   of its bytes — and for a Baton-created ticket no post has shown, the SHA-256 of its canonical `{course, title, description, fields}`, since the course
   decides what runs.
-  For a called child, the [call preflight contract](../BATON_SPEC/05-courses.md#sec-5-5-call-preflight)
-  (R-BTN-111) defines the input digest that the child approval must bind.
-  Baton holds both without holding a written ticket's content (R-BTN-33). Before a leg that
-  requires approval acts, the holder checks it: a runner's stub reads the ticket at that version;
-  for a session claim, Baton compares the approval with the version the latest post shows, or with
-  the hash of the start text it serves. An edit in the store is new content, which needs approving again. That is the whole
-  guarantee, and it holds for any store. (The security proposal's `{paths, blobs}` value gains this
-  ticket form.)
+  An internal called child instead binds approval to the input digest defined by the
+  [call preflight contract](../BATON_SPEC/05-courses.md#sec-5-5-call-preflight) (R-BTN-111).
+  For a source-first child, the call input digest does not replace approval of the posted
+  source version or satisfy a required file merge. Baton holds these references without
+  holding a written ticket's content (R-BTN-33). Before a leg that requires approval acts,
+  the holder checks it: a runner's stub reads the approved version, or verifies the content
+  against the approved digest. For a session claim, Baton checks the approval against the
+  latest posted version, the start-text hash or the internal call input digest, as applicable.
+  An edit in the store is new content, which needs approving again. That is the whole guarantee,
+  and it holds for any store. (The security proposal's `{paths, blobs}` value gains this ticket form.)
 - **The guarantee's condition becomes the source's ability, not its kind.** "The last accepted
   post's ticket source is the markdown source" becomes "the ticket source reads a ticket at a
   version" (`versions: "pinned"`): that, not git, is what lets the runner read the bytes that were
   approved. Dibber meets it; a tracker meets it when its source reads past revisions.
-- **A Baton-created ticket no post has shown is approved by its start text's hash.** Under `tickets-approved` no leg of
+- **A Baton-created ticket no post has shown requires approval of its applicable digest.** Under `tickets-approved` no leg of
   it is offered, and no session claim of one is granted, until a writer the policy admits for
-  `std:approval@1` — `human` alone, under that guarantee — approves the hash; `claim: true` on such
+  `std:approval@1` — `human` alone, under that guarantee — approves that subject; `claim: true` on such
   a start is refused `invalid-params`, so the CLI approves and then claims.
 - **A ticket an agent-driven credential starts waits for a human wherever tickets are
   proposals.** Where `tickets.created` is `proposed`, whatever guarantees the policy names, none of
-  its legs is offered until a human-driven act approves its start text's hash: it does not exist
+  its legs is offered until a human-driven act approves the applicable subject above: it does not exist
   for runners before a person has read it, as a proposed ticket in git does not land before a
   person merges it.
 - **The human's merge of the PR carrying the file** stays as the second form, on Dibber.

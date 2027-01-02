@@ -843,8 +843,9 @@ tickets. See [the proposed call semantics](../proposals/conditions.md#sec-3).
   supplied by Baton; it and the parent brief version are opaque tokens of 1–128 ASCII
   letters, digits, dots, underscores or hyphens, beginning with a letter or digit. Neither
   is an endpoint or credential. `content_digest` is `sha256:` followed by 64 lower-case
-  hexadecimal digits. Each of at most 16 approved fields is `{name, schema, digest}` with
-  a distinct contract name, a known versioned schema and a digest in the same format.
+  hexadecimal digits. The number of approved fields has the same limit as the ordinary
+  start station's `entry` (64). Each field is `{name, schema, digest}` with a distinct
+  contract name, a known versioned schema and a digest in the same format.
   Required field names and schema identity or refinement come from the target's ordinary
   start signature (R-BTN-109); any additional fields are bound to the digest too. There
   are no inline values or ticket text (R-BTN-33). The reader and byte/schema verification

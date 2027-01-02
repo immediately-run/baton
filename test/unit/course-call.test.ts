@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { validateCourse } from '../../src/core/course';
 import { checkCallInput, checkCallPublication, checkCallSlots, type ArenaCallRestriction, type CallPublication } from '../../src/core/courseCall';
 import { signatureOf } from '../../src/core/graph';
 import type { Resolve } from '../../src/shared/schema.mjs';
@@ -122,12 +123,30 @@ describe('S-BTN-487 call input', () => {
     }
   });
 
+  it.each([17, 64])('accepts all %i fields of a valid start signature', (count) => {
+    const fields = Array.from({ length: count }, (_, i) => ({ ...brief, name: `field-${i}` }));
+    const course = {
+      start: 'filed', start_leg: 'finish', end: ['done'],
+      stations: { filed: { entry: fields.map(({ name, schema }) => ({ output: name, schema })) }, done: {} },
+      legs: { finish: { from: ['filed'], to: 'done' } },
+    };
+    expect(validateCourse(course)).toEqual([]);
+    const selected = { ...target, input: signatureOf(course).input };
+    expect(selected.input).toHaveLength(count);
+    expect(checkCallInput({ ...fixture, fields }, selected, resolve).ok).toBe(true);
+    expect(checkCallInput({ ...fixture, fields: fields.slice(1) }, selected, resolve).ok).toBe(false);
+    if (count === 64) {
+      const oversized = [...fields, brief];
+      expect(checkCallInput({ ...fixture, fields: oversized }, selected, resolve)).toEqual({ ok: false, reason: 'invalid call input descriptor' });
+    }
+  });
+
   it('refuses malformed or oversized descriptors without carrying values or endpoints', () => {
     for (const change of [
       { version: 2 }, { course_version: -1 }, { course_version: 7.5 }, { course_version: 1_000_000_001 },
       { parent_brief_version: 'x'.repeat(129) }, { reader_ref: 'https://tracker.example/api' },
       { content_digest: hash('A') }, { credential: 'not-allowed' }, { body: 'not-allowed' },
-      { fields: Array(17).fill(brief) }, { fields: [brief, brief] }, { fields: [null] },
+      { fields: [brief, brief] }, { fields: [null] },
       { fields: [{ ...brief, schema: 'child:brief' }] }, { fields: [{ ...brief, value: 'not-allowed' }] },
     ]) expect(checkCallInput({ ...fixture, ...change }, target, resolve).ok, JSON.stringify(change)).toBe(false);
   });
