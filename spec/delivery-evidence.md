@@ -46,8 +46,8 @@ Plan source IDs are aliases, not URLs or credentials. No ticket may supply an al
 writer or endpoint. The validator checks R-BTN-82 pointer shapes and requires a SHA-256 digest
 over the exact body in every case. The adapter enforces actual repository, host or bucket reach
 before fetching, including redirects. Release bodies are limited to 8,192 bytes so a single
-compact manifest can name all 32 revisions (up to 16 resolved changes and 16 pinned revisions).
-Other bodies are limited to 4,096 bytes and a validation batch to 64 observations per kind.
+compact manifest can name all 32 revisions. Child revision snapshots are limited to 24 KiB;
+other bodies are limited to 4,096 bytes and a validation batch to 64 observations per kind.
 JSON with duplicate member names is refused at any depth, including escape-equivalent names.
 These are bounds for out-of-line evidence, not changes to the inline output envelope.
 Raw logs, credentials and customer records stay in their source systems
@@ -102,25 +102,42 @@ ends at `merged` or `confirmed` with neither end declaring any output in its sig
 permits this lookup, not a deployment. An absent or pending child waits; a withdrawal or refusal
 needs a decision, regardless of available release evidence.
 
-One pass queries the admitted forge reader once per pinned change, using the invocation, recorded
-child, repository and change ID. The reader returns `delivery:child-revision@1` through the same
-forge source and envelope checks. It independently verifies the association with that invocation
-and the exact integrated revision's membership in the intended repository's target. For a merged
-PR (including a manual merge), it reports the repository, PR number, independently bound head
-and actual merged head; the heads must agree. The integrated revision need not be that head
-(for example, on a squash merge). For confirmed existing work it may report an independently
-associated target revision without a PR. Title matches, stale invocations, ticket statuses and
-unattested runner reports are not associations. A missing proof is not an empty change set.
+The host projection includes the independently established complete set of repositories with
+work for the recorded child and invocation, not the repository set from the pin. Unknown scope
+waits; a pin whose changes omit or add a repository needs a decision. One pass queries the
+admitted forge reader once per repository using the invocation and recorded child. A
+`delivery:child-revisions@1` envelope certifies `complete: true` for that scope and lists
+all associated PRs and existing revisions, even several PRs for one change. Return no snapshot
+if enumeration or verification is incomplete; do not turn a partial result into a snapshot.
+The helper requires coverage of every pinned change and accepts at most 32 proofs across the
+child and 32 distinct revisions including any additional pins.
 
-The release reader returns a consistent, bounded batch using the same scope and plan pin.
-Readers must complete or fail by the supplied deadline; the helper does not poll and rechecks
-its clock and freshness after reads. One manifest must contain every resolved revision and
-every additional pinned revision. Missing membership waits within the attempt; conflicting
-evidence or multiple qualifying artifact identities require a decision. A selection carries
-the exact artifact name and digest, not a label, revision alias or choice of latest build.
+The forge reader independently verifies association with the invocation and membership of the
+integrated revision in the intended repository's target. For a merged PR (including a manual
+merge), it reports the repository, PR number, independently bound head and actual merged head;
+the heads must agree. The integrated revision need not be that head (for example, on a squash
+merge). For confirmed existing work it may report an independently associated target revision
+without a PR. Title matches, stale invocations, ticket statuses and unattested runner reports
+are not associations. A missing proof is not an empty change set.
+
+The release reader returns a consistent, bounded batch using the same invocation, child and
+plan pin. The helper does not poll: it rechecks the clock and freshness after reads and returns
+a decision at the deadline even if a reader has not settled. Readers receive the absolute
+deadline and an abort signal to cancel outstanding work. Missing or refreshably stale evidence
+waits before the deadline; malformed or contradictory evidence needs a decision. One manifest
+must contain every resolved revision and every additional pinned revision. Multiple qualifying
+artifact identities need a decision. A selection carries the exact artifact name and digest,
+not a label, revision alias or choice of latest build.
+
+For `confirmed`, the helper queries the admitted exposure reader for current serving state for
+the exact artifact and pinned environment and audience. `delivery:current-exposure@1` reports
+the rollout identity and serving cohorts, from a current read that accounts for stopped or
+superseding rollouts. Only a fresh match for the exact artifact and every pinned cohort yields
+`already-serving`; missing or partial evidence leaves deployment `unestablished`, not proven
+absent. For `merged`, this lookup leaves deployment `not-checked`.
 
 Retain the selected candidate before proceeding. Use its artifact to join a deployment receipt
 and validate fresh exposure, functional and health evidence for that exact rollout. Existing
-production exposure may make a new deploy unnecessary, but neither a person confirming the
-change nor the candidate itself can satisfy verification. No read grants effect authority.
+production exposure may make a new deploy unnecessary, but the serving disposition is not a
+verification window. Verification remains required, and no read grants effect authority.
 See [S-BTN-498](scenarios/S-BTN-498.md).

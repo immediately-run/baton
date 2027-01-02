@@ -36,14 +36,17 @@ const sample = (kind: 'exposure' | 'functional' | 'health') => ({
   ...envelope(kind), environment: token, cohort: token, rollout, window: object({ from: time, to: time }),
 });
 const forge = { ...envelope('forge'), requirement: token, change: revision };
+const childRevision = object({ requirement: token, change: revision,
+  pullRequest: { ...object({ repository, number: positive, boundHead: oid, mergedHead: oid }), type: ['object', 'null'] } });
 
 export const deliverySchemas = {
   'delivery:plan@1': plan,
   'delivery:rollout@1': rollout,
   'delivery:forge@1': object(forge),
-  'delivery:child-revision@1': object({ ...forge, invocation: token, child: token,
-    pullRequest: { ...object({ repository, number: positive, boundHead: oid, mergedHead: oid }), type: ['object', 'null'] } }),
+  'delivery:child-revisions@1': object({ ...envelope('forge'), invocation: token, child: token,
+    repository, complete: { const: true }, revisions: array(childRevision, 32) }),
   'delivery:release@1': object({ ...envelope('release'), artifact, revisions: array(revision, 32) }),
+  'delivery:current-exposure@1': object({ ...envelope('exposure'), environment: token, serving: array(token, 16, 0), rollout }),
   'delivery:exposure@1': object({ ...sample('exposure'), eligibleRequests: time, servedRequests: time,
     state: enumeration(['active', 'stopped', 'superseded']), replacement: { ...rollout, type: ['object', 'null'] } }),
   'delivery:functional@1': object({ ...sample('functional'), check: token, runs: positive, passed: time }),

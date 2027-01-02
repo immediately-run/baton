@@ -50,11 +50,24 @@ interface Sample<K extends ObservationKind> extends Envelope<K> {
   window: Window;
 }
 export interface ForgeObservation extends Envelope<'forge'> { requirement: string; change: Revision }
-export interface ChildRevisionObservation extends ForgeObservation {
-  invocation: string;
-  child: string;
+export interface ChildRevision {
+  requirement: string;
+  change: Revision;
   /** Null represents an independently verified existing revision with no PR association. */
   pullRequest: { repository: string; number: number; boundHead: string; mergedHead: string } | null;
+}
+export interface ChildRevisionSnapshot extends Envelope<'forge'> {
+  invocation: string;
+  child: string;
+  repository: string;
+  complete: true;
+  revisions: ChildRevision[];
+}
+/** Current serving cohorts, not a verification window or a deployment receipt. */
+export interface CurrentExposure extends Envelope<'exposure'> {
+  environment: string;
+  serving: string[];
+  rollout: Rollout;
 }
 export interface ReleaseObservation extends Envelope<'release'> { artifact: Artifact; revisions: Revision[] }
 export interface ExposureObservation extends Sample<'exposure'> {
