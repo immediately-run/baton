@@ -13,7 +13,8 @@ const path = 'scripts/sql-dialect-allowlist.json';
 
 function baseAllowlist(cwd, env, file = path, allowed = {}) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }).trim();
-  const base = checkBaseline(cwd, env);
+  const base = checkBaseline(cwd, env, { pushParentFallback: true });
+  if (base === undefined) return undefined;
 
   // Only a successful tree lookup proving the file is absent permits its first introduction.
   if (!git('ls-tree', base, '--', file)) return undefined;
@@ -287,7 +288,52 @@ it.each(['pull_request', 'push'])('requires the exact %s event base even in a de
     const allowed = { old: 1, new: 1 };
     expect(excess(allowed, baseline(base, allowed))).toEqual(['new']);
     expect(baseline(before)).toBeUndefined();
-    expect(() => baseline('f'.repeat(40))).toThrow();
+    if (eventName === 'pull_request') expect(() => baseline('f'.repeat(40))).toThrow();
+    else expect(baseline('f'.repeat(40))).toEqual({ old: 1 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['main', 'topic'])('pins a depth-one push to %s even after origin/main moves', (branch) => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'sql-dialect-push-'));
+  const remote = resolve(dir, 'remote');
+  const clone = resolve(dir, 'clone');
+  const event = resolve(dir, 'event.json');
+  const file = 'allow.json';
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const commit = (message) => git(remote, '-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--no-gpg-sign', '-qam', message, '--allow-empty');
+  const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: `refs/heads/${branch}`, GITHUB_EVENT_PATH: event };
+  const baseline = (before) => {
+    writeFileSync(event, JSON.stringify({ before, ref: env.GITHUB_REF }));
+    return baseAllowlist(clone, env, file);
+  };
+  try {
+    git(dir, 'init', '-qb', 'main', remote);
+    writeFileSync(resolve(remote, file), '{"old":2}');
+    git(remote, 'add', file);
+    commit('Before the push');
+    const before = git(remote, 'rev-parse', 'HEAD');
+    writeFileSync(resolve(remote, file), '{"old":1}');
+    commit('First commit of the push');
+    const parent = git(remote, 'rev-parse', 'HEAD');
+    commit('Last commit of the push');
+    const pushed = git(remote, 'rev-parse', 'HEAD');
+    writeFileSync(resolve(remote, file), '{}');
+    commit('Main removes the allowance later');
+
+    git(dir, 'clone', '-q', '--depth=1', `file://${remote}`, clone);
+    git(clone, 'fetch', '-q', '--depth=1', 'origin', pushed);
+    git(clone, 'switch', '-q', '--detach', pushed);
+    expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('true');
+    expect(git(clone, 'show', `origin/main:${file}`)).toBe('{}');
+    expect(() => git(clone, 'cat-file', '-e', before)).toThrow();
+    expect(baseline(before)).toEqual({ old: 2 });
+    expect(() => git(clone, 'cat-file', '-e', parent)).toThrow();
+    expect(baseline('0'.repeat(40))).toEqual({ old: 1 });
+    expect(baseline('not a SHA')).toEqual({ old: 1 });
+    git(clone, 'switch', '-q', '--detach', before);
+    expect(baseline(undefined)).toBeUndefined();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
