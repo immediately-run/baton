@@ -917,6 +917,11 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   ready leg in the arena needs, even when a different runner can take the leg. The runner read
   and the state read share this projection (§14); state covers the runner's arenas together.
   Ticket, Queue health and Conditions draw the protocol upgrade explanation from R-BTN-75.
+  The runner timeline presents the handoff and current-attention fields from §14 separately,
+  with distinct words and symbols in the legend, bars, accessible names, table and details.
+  A suspension without completion evidence says what is missing. Details retain the recorded
+  end and reason, with a ticket link to inspect the current wait. A handoff says nothing about
+  test success, verification or ticket completion.
 
 ### 11.5 People and linked identities
 

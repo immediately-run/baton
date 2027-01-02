@@ -32,6 +32,8 @@ export const RUNNERS_NOT_BUILT = { executor: 'B-184' } as const;
 /** How a claim ended, in the timeline's six words. */
 export type ClaimEnd = 'running' | 'released' | 'silent' | 'reaped' | 'done' | 'suspended';
 
+export type ClaimAttention = { kind: 'decision' | 'person' | 'hold' | 'condition'; reason: string | null };
+
 export function claimEnd(status: string, reason: string | null): ClaimEnd {
   if (status === 'active') return 'running';
   if (status === 'reaped') return reason === 'reaped:silent' ? 'silent' : 'reaped';
@@ -275,6 +277,42 @@ function runnerId(call: ReadCall): number {
   return Number(raw);
 }
 
+/** Current, ticket-local waits only. Look up successors by qualified ticket, not by runner
+ *  or by window; even a successor that did not start a leg supersedes this suspension. */
+function currentAttention(sql: ReadCtx['sql'], repository: string, suspended: number[]): Map<number, ClaimAttention> {
+  if (!suspended.length) return new Map();
+  // Match openDecisions and queuedQuestions. Keep the joins and predicates visible to the SQL inventory.
+  // Like the Inbox, distinguish notices from conditions with a wait, interaction or resolution path.
+  const rows = sql<{ id: number; decision: number; person: number; hold: number | null; hold_reason: string | null; condition: string | null }>(
+    `SELECT c.id, o.hold, o.hold_reason,
+       EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = t.id AND d.source = 'sync') AS decision,
+       EXISTS (SELECT 1 FROM ticket_stations s
+         JOIN course_legs l ON l.repository_id = t.repository_id AND l.course_id = t.course_id AND l.leg = s.next_leg AND l.person = 1
+         LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id AND q.leg = s.next_leg
+         WHERE s.ticket_id = t.id AND q.answered_at IS NULL) AS person,
+       (SELECT type FROM conditions
+         WHERE ticket_id = t.id AND repository_id = t.repository_id AND outcome = 'open'
+           AND (disposition = 'suspend' OR type = 'interact' OR type LIKE 'interact.%'
+             OR type IN ('baton.person-need', 'baton.dependency-unconsented', 'baton.unconfirmed', 'baton.missing-next', 'baton.selection-attention')
+             OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(restarts_json) THEN restarts_json ELSE '{}' END) r
+               WHERE r.key IS NOT NULL))
+         ORDER BY raised_at DESC, id DESC LIMIT 1) AS condition
+     FROM json_each(?) j JOIN claims c ON c.id = j.value
+     JOIN tickets t ON t.id = c.ticket_id AND t.repository_id = ?
+     LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
+     WHERE NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)
+       AND c.id = (SELECT n.id FROM claims n WHERE n.ticket_id = t.id ORDER BY n.claimed_at DESC, n.id DESC LIMIT 1)`,
+    JSON.stringify(suspended), repository);
+  const attention = new Map<number, ClaimAttention>();
+  for (const r of rows) {
+    if (r.decision) attention.set(r.id, { kind: 'decision', reason: null });
+    else if (r.person) attention.set(r.id, { kind: 'person', reason: null });
+    else if (r.hold) attention.set(r.id, { kind: 'hold', reason: r.hold_reason });
+    else if (r.condition != null) attention.set(r.id, { kind: 'condition', reason: r.condition });
+  }
+  return attention;
+}
+
 function showRunner(cx: ReadCtx, call: ReadCall) {
   const repo = call.repository!;
   const q = queryOf(call);
@@ -302,11 +340,16 @@ function showRunner(cx: ReadCtx, call: ReadCall) {
     .map(({ running: _running, ...r }) => r);
 
   // The window: this runner's claims on the repository that were live at any instant since
-  // `since` — three statements whatever their number (the claims, their runs, their activities).
-  const claims = cx.sql<{ id: number; ticket_id: string; claimed_at: number; ended_at: number | null; status: string; end_reason: string | null; end_detail: string | null }>(
-    `SELECT id, ticket_id, claimed_at, ended_at, status, end_reason, end_detail FROM claims
-     WHERE runner_id = ? AND substr(ticket_id, 1, length(?)) = ? AND (ended_at IS NULL OR ended_at >= ?) AND claimed_at <= ?
-     ORDER BY claimed_at, id`, id, prefix, prefix, since, upper);
+  // `since` — three statements for history and at most one for current attention.
+  const claims = cx.sql<{ id: number; ticket_id: string; claimed_at: number; ended_at: number | null; status: string; end_reason: string | null; end_detail: string | null; handoff_station: string | null }>(
+    `SELECT c.id, c.ticket_id, c.claimed_at, c.ended_at, c.status, c.end_reason, c.end_detail,
+       CASE WHEN c.status = 'completed' AND c.end_reason = 'suspended:' || c.station AND l.to_station = c.station
+         AND l.finished_at <= c.ended_at AND l.abandoned_at IS NULL THEN l.to_station END AS handoff_station
+     FROM claims c LEFT JOIN claim_legs l ON l.claim_id = c.id
+       AND l.seq = (SELECT MAX(m.seq) FROM claim_legs m WHERE m.claim_id = c.id)
+     WHERE c.runner_id = ? AND substr(c.ticket_id, 1, length(?)) = ? AND (c.ended_at IS NULL OR c.ended_at >= ?) AND c.claimed_at <= ?
+     ORDER BY c.claimed_at, c.id`, id, prefix, prefix, since, upper);
+  const attention = currentAttention(cx.sql, repo, claims.filter((c) => claimEnd(c.status, c.end_reason) === 'suspended').map((c) => c.id));
   const claimIds = JSON.stringify(claims.map((c) => c.id));
   const runs = new Map<number, { leg: string; run_id: string | null; started_at: number; ended_at: number | null; reached: string | null; session_url: string | null; session_link: boolean; log_dir: string | null }[]>();
   const activities = new Map<number, Record<string, unknown>[]>();
@@ -335,6 +378,7 @@ function showRunner(cx: ReadCtx, call: ReadCall) {
         return {
           claim_id: c.id, ticket_id: c.ticket_id, leg: last?.leg ?? null, started_at: c.claimed_at, ended_at: c.ended_at,
           end: claimEnd(c.status, c.end_reason), end_reason: c.end_reason, detail: c.end_detail,
+          handoff_station: c.handoff_station, attention_now: attention.get(c.id) ?? null,
           session_url: last?.session_url ?? null, session_link: last?.session_link ?? false, log_dir: last?.log_dir ?? null,
           runs: legs,
           activities: activities.get(c.id) ?? [],
