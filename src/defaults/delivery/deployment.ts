@@ -9,6 +9,9 @@ export const operationKey = (attempt: string, action: Action): string => JSON.st
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right);
 const ambiguous = { state: 'ambiguous' } as const;
 const pending = { state: 'pending' } as const;
+const validTime = (time: number): boolean => Number.isSafeInteger(time) && time >= 0;
+const validGeneration = (generation: number): boolean => Number.isSafeInteger(generation) && generation > 0;
+const nonBlank = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0;
 
 export function deploymentSubject(candidate: DeploymentCandidate): DeploymentCandidate {
   const { attempt, planDigest, environment, audience, rolloutId, artifact: { name, digest } } = candidate;
@@ -22,9 +25,11 @@ export async function observeDeployment(reader: DeploymentReader, candidate: Dep
   { state: 'observed'; observation: DeploymentObservation } | { state: 'pending' | 'superseded' | 'ambiguous' }
 > {
   try {
+    if (!validGeneration(generation)) return ambiguous;
     const observation = await reader.current(candidate.environment);
     if (!observation) return pending;
-    if (observation.candidate.environment !== candidate.environment) return ambiguous;
+    if (!validGeneration(observation.generation) || !validTime(observation.observedAt)
+        || observation.candidate.environment !== candidate.environment) return ambiguous;
     if (observation.generation > generation) return { state: 'superseded' };
     return observation.generation === generation && sameCandidate(candidate, observation.candidate)
       ? { state: 'observed', observation } : ambiguous;
@@ -34,11 +39,12 @@ export async function observeDeployment(reader: DeploymentReader, candidate: Dep
 function checked(operation: ConditionalOperation, result: OperationResult): OperationResult {
   if (result.state !== 'observed') return result;
   const { receipt } = result;
-  if (!same(operation, receipt.operation) || !Number.isSafeInteger(receipt.observedAt) || receipt.observedAt < 0
-      || !Number.isSafeInteger(receipt.generation) || receipt.generation !== operation.expectedGeneration + 1) return ambiguous;
+  if (!same(operation, receipt.operation) || !validTime(receipt.observedAt)
+      || !validGeneration(receipt.generation) || receipt.generation !== operation.expectedGeneration + 1) return ambiguous;
   const { active } = receipt;
   if (operation.action === 'stop') return active === null ? result : ambiguous;
-  if (active?.generation !== receipt.generation) return ambiguous;
+  if (active?.generation !== receipt.generation || !nonBlank(active.id)
+      || !nonBlank(active.artifact?.name) || !nonBlank(active.artifact?.digest)) return ambiguous;
   if (operation.action === 'deploy' && (active.id !== operation.rolloutId || !same(active.artifact, operation.artifact))) return ambiguous;
   return result;
 }

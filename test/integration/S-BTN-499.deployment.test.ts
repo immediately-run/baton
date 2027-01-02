@@ -99,6 +99,47 @@ describe('S-BTN-499 conditional deployment', () => {
       receipt: { generation: 3, operation: { expectedGeneration: 2 }, active: { id: owner.rolloutId, generation: 3 } } });
   });
 
+  it('requires the restored rollout and artifact identity in a rollback receipt', async () => {
+    const { backend, writer, journal } = fixture();
+    backend.stage(candidate.artifact);
+    backend.stage(replacement.artifact);
+    expect(await deployArtifact(journal, writer, candidate, 0)).toMatchObject({ state: 'observed' });
+    expect(await deployArtifact(journal, writer, replacement, 1)).toMatchObject({ state: 'observed' });
+    const rollback = await remediateDeployment(journal, writer, replacement, 'rollback');
+    expect(rollback).toMatchObject({ state: 'observed', receipt: { active: {
+      id: candidate.rolloutId, artifact: candidate.artifact, generation: 3,
+    } } });
+    if (rollback.state !== 'observed') throw new Error('expected a rollback receipt');
+    const apply = vi.fn(writer.apply);
+    for (const active of [
+      { generation: 3 },
+      { generation: 3, id: ' ', artifact: candidate.artifact },
+      { generation: 3, id: candidate.rolloutId, artifact: { name: candidate.artifact.name } },
+      { generation: 3, id: candidate.rolloutId, artifact: { name: '', digest: candidate.artifact.digest } },
+    ]) {
+      // Transport data can violate the static receipt type even when the intent and generation match.
+      const lookup = async () => ({ ...rollback, receipt: { ...rollback.receipt, active } }) as OperationResult;
+      expect(await remediateDeployment(journal, { lookup, apply }, replacement, 'rollback')).toEqual({ state: 'ambiguous' });
+    }
+    expect(apply).not.toHaveBeenCalled();
+    expect(await reconcileDeployment(journal, backend, replacement, 'rollback')).toEqual(rollback);
+  });
+
+  it('classifies only well-formed installation observations', async () => {
+    const observation = { candidate, generation: 1, observedAt: 100 };
+    for (const observedAt of [NaN, Infinity, -1, 0.5]) {
+      expect(await observeDeployment({ current: async () => ({ ...observation, observedAt }) }, candidate, 1))
+        .toEqual({ state: 'ambiguous' });
+    }
+    for (const generation of [NaN, Infinity, -1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(await observeDeployment({ current: async () => ({ ...observation, generation }) }, candidate, 1))
+        .toEqual({ state: 'ambiguous' });
+    }
+    const newer = { current: async () => ({ ...observation, generation: 2 }) };
+    expect(await observeDeployment(newer, candidate, -1)).toEqual({ state: 'ambiguous' });
+    expect(await observeDeployment(newer, candidate, 1)).toEqual({ state: 'superseded' });
+  });
+
   it('leaves cancellation unresolved until the exact stop receipt is read, and checks authority at dispatch', async () => {
     const { backend, writer, journal, connect, tick } = fixture();
     backend.stage(candidate.artifact);
@@ -151,8 +192,18 @@ describe('S-BTN-499 conditional deployment', () => {
       const path = join(dir, 'journal.db');
       const first = new DatabaseSync(path);
       try {
+        const journal = sqliteDeploymentJournal(first);
+        const apply = vi.fn(writer.apply);
+        first.exec('BEGIN');
+        try {
+          expect(await deployArtifact(journal, { ...writer, apply }, candidate, 0)).toEqual({ state: 'ambiguous' });
+          expect(apply).not.toHaveBeenCalled();
+        } finally { first.exec('ROLLBACK'); }
+        expect(await backend.current(candidate.environment)).toBeNull();
+        expect(await journal.read(operationKey(candidate.attempt, 'deploy'))).toBeNull();
+
         const lost = { ...writer, async apply(intent: ConditionalOperation) { await writer.apply(intent); throw new Error('reply lost'); } };
-        expect(await deployArtifact(sqliteDeploymentJournal(first), lost, candidate, 0)).toEqual({ state: 'ambiguous' });
+        expect(await deployArtifact(journal, lost, candidate, 0)).toEqual({ state: 'ambiguous' });
       } finally { first.close(); }
       const second = new DatabaseSync(path);
       try {

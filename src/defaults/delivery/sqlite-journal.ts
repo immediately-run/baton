@@ -13,10 +13,20 @@ export function sqliteDeploymentJournal(db: DatabaseSync): DeploymentJournal {
   return {
     async read(id) { return read(id); },
     async pin(operation) {
-      insert.run(operation.operationId, JSON.stringify(operation));
-      const pinned = read(operation.operationId);
-      if (!pinned) throw new Error('deployment journal lost pinned intent');
-      return pinned;
+      const { operationId } = operation;
+      const intent = JSON.stringify(operation);
+      // A nested BEGIN fails without touching the caller's transaction.
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        insert.run(operationId, intent);
+        const pinned = read(operationId);
+        if (!pinned) throw new Error('deployment journal lost pinned intent');
+        db.exec('COMMIT');
+        return pinned;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
   };
 }

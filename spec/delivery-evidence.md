@@ -84,7 +84,8 @@ The [course adapter](../src/defaults/delivery/deployment.ts) takes a host-resolv
 bound to the attempt, plan digest, exact artifact, rollout ID, environment and audience.
 Observe-only code holds a reader, not a writer. An installation receipt says which artifact
 was installed and when, not that it served traffic; staging or building an artifact proves
-neither. Observation, cancellation and requests for exceptions confer no action authority.
+neither. An installation observation with a malformed time or generation is ambiguous, not
+observed or superseded. Observation, cancellation and requests for exceptions confer no action authority.
 The deployment authenticates the permitted answerer and checks the choice and current authority
 under [§12.8](BATON_SPEC/12-security.md#sec-12-8). No exception choice declares delivery verified.
 
@@ -104,14 +105,16 @@ deployed candidate and generation. If a replacement wins the race, the old inten
 and changes nothing. Cancellation starts by reconciling; an absent operation may still be in
 flight. Until an authoritative stop or rollback receipt joins to the exact affected generation,
 remediation is unconfirmed. A retry of remediation looks up its own receipt first, since its
-effect may already have superseded the original deploy. A confirmed rollback restores the
-predecessor under a new generation; it does not restore old exposure evidence.
+effect may already have superseded the original deploy. A confirmed rollback receipt must name
+the restored rollout and its artifact name and digest under the new generation; it does not
+restore old exposure evidence.
 Where atomic guarding or authoritative lookup is unavailable, observe and escalate instead.
 
 The [disposable reference destination](../src/defaults/delivery/reference-deployment.ts) keeps
 one monotonic generation per environment, including overlapping audiences, and retains operation
 history for the life of the destination. The [local SQLite journal](../src/defaults/delivery/sqlite-journal.ts)
-persists intents across runner restarts. A production integration supplies its own shared journal,
+persists intents across runner restarts and refuses to pin inside a caller's transaction.
+A production integration supplies its own shared journal,
 durable effect history, authenticated ports and traffic evidence. No live backend is installed.
 
 See [S-BTN-497](scenarios/S-BTN-497.md) for shared-release and evidence refusal examples and

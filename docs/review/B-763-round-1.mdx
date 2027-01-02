@@ -1,0 +1,13 @@
+---
+title: "B-763: conditional deployment, round 1"
+description: "Disposition of the journal and evidence findings on PR #1171."
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/1171#pullrequestreview-6590631719)
+reviewed `5e902548b5ee1f1fa5bae897785e29bab2b8caa7`. **Verdict: changes.**
+
+- [Blocking: a journal pin could dispatch before commit](https://github.com/immediately-run/baton/pull/1171#discussion_r5122902495). Fixed: SQLite starts its own transaction and commits before returning the pin. An enclosing transaction prevents dispatch and remains the caller's to roll back.
+- [Blocking: an incomplete rollback receipt counted as confirmation](https://github.com/immediately-run/baton/pull/1171#discussion_r5122902500). Fixed: confirmation requires the restored rollout ID and artifact name and digest at the new generation.
+- [Should-fix: malformed observations counted as observed or superseded](https://github.com/immediately-run/baton/pull/1171#discussion_r5122902505). Fixed: validate the time and generation before classifying a read.
+
+S-BTN-499 exercises all three regressions with disposable fixtures.
