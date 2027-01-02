@@ -13,6 +13,14 @@ is `active` until it ends `completed`, `released` or `reaped`.
 Publisher operation receipts (R-BTN-377) are separate from claims and do not renew them or
 replace the sender's fence (R-BTN-6).
 
+For R-BTN-380, charge each runner claim from grant until it stops counting under
+R-BTN-4, including setup, chained legs, waits, and the interval awaiting reap.
+Session claims and unadopted legacy claims belong to no runner key. A transfer to
+another key settles both keys and begins outside occupancy for the new holder,
+without transferring balance. Re-keying a session under the same credential does
+not change attribution. Count an open claim on installation or legacy adoption
+from first observation, not from its historical start.
+
 - **R-BTN-4 (the lock).** `status: partly B-352 B-580 B-582` At most one `active` claim per ticket, enforced by a partial unique
   index. A claim holds one ticket through a run of its legs. A new runner's claim must fit both
   ceilings, each counting active claims across every arena (a session claim fits R-BTN-372's
