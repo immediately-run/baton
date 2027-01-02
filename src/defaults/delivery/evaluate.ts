@@ -6,6 +6,7 @@ import { deliverySchema, MAX_BASIS_POINTS } from './schemas';
 
 const trafficKinds = ['exposure', 'functional', 'health'] as const;
 const MAX_REFERENCES = 8;
+const MAX_POLL_INTERVAL_MS = 60_000;
 
 type Reason = 'window-open' | 'insufficient-exposure' | 'incomplete-functional' | 'incomplete-health'
   | 'failed-journey' | 'breached-health-limit' | 'rollout-stopped' | 'rollout-superseded'
@@ -38,7 +39,9 @@ function decision(reason: Reason): RolloutEvaluation {
   return { status: 'decision-required', nextObservationAt: null, ...details([reason]) };
 }
 
-function prepare({ pin, policy, target, now }: RolloutEvaluationContext): { plan: DeliveryPlan; window: Window } | RolloutEvaluation {
+interface PreparedRollout { plan: DeliveryPlan; window: Window }
+
+function prepare({ pin, policy, target, now }: RolloutEvaluationContext): PreparedRollout | RolloutEvaluation {
   let plan: DeliveryPlan;
   try { plan = readPinnedDeliveryPlan(pin, policy); } catch { return decision('invalid-attempt'); }
   const from = target.startedAt;
@@ -51,7 +54,8 @@ function prepare({ pin, policy, target, now }: RolloutEvaluationContext): { plan
 
 function pending(plan: DeliveryPlan, window: Window, now: number, info: Details): RolloutEvaluation {
   if (now === plan.deadline) return { status: 'decision-required', nextObservationAt: null, ...info };
-  const nextObservationAt = now < window.to ? window.to : now + Math.min(plan.windowMs, plan.deadline - now);
+  const cadence = Math.max(1, Math.min(MAX_POLL_INTERVAL_MS, Math.floor(plan.windowMs / 4)));
+  const nextObservationAt = now + Math.min(cadence, plan.deadline - now, now < window.to ? window.to - now : Infinity);
   return { status: 'still-waiting', nextObservationAt, ...info };
 }
 
@@ -69,13 +73,14 @@ function sum<T>(samples: readonly T[], count: (sample: T) => number): bigint {
   return samples.reduce((total, sample) => total + BigInt(count(sample)), 0n);
 }
 
-function evaluate(reads: ObservationReads, context: RolloutEvaluationContext, plan: DeliveryPlan, window: Window): RolloutEvaluation {
+function evaluate(reads: ObservationReads, context: RolloutEvaluationContext, { plan, window }: PreparedRollout, readUnavailable = false): RolloutEvaluation {
   const { now, target } = context;
   let accepted: AcceptedObservation[];
   try {
     accepted = validateDeliveryObservations(reads, { ...context, rollout: target.rollout });
   } catch (error) {
-    return pending(plan, window, now, details([error instanceof StaleDeliveryEvidence ? 'stale-evidence' : 'invalid-evidence']));
+    const reason = error instanceof StaleDeliveryEvidence ? 'stale-evidence' : 'invalid-evidence';
+    return pending(plan, window, now, details(readUnavailable ? [reason, 'read-unavailable'] : [reason]));
   }
 
   const failures = new Map<Reason, AcceptedObservation[]>();
@@ -97,6 +102,7 @@ function evaluate(reads: ObservationReads, context: RolloutEvaluationContext, pl
   });
   if (failures.size) return { status: 'failed', nextObservationAt: null,
     ...details([...failures.keys()].sort(), [...failures.values()].flat()) };
+  if (readUnavailable) return pending(plan, window, now, details(['read-unavailable']));
 
   const reasons = new Set<Reason>();
   if (now < window.to) reasons.add('window-open');
@@ -124,7 +130,7 @@ function evaluate(reads: ObservationReads, context: RolloutEvaluationContext, pl
 /** Use the retained pin and receipt/start from course state, never from a fresh ticket read. */
 export function evaluateRollout(reads: ObservationReads, context: RolloutEvaluationContext): RolloutEvaluation {
   const prepared = prepare(context);
-  return 'status' in prepared ? prepared : evaluate(reads, context, prepared.plan, prepared.window);
+  return 'status' in prepared ? prepared : evaluate(reads, context, prepared);
 }
 
 /** The deployment supplies the authenticated reader; it accounts for terminal state even outside the window. */
@@ -137,10 +143,16 @@ export async function observeRollout(reader: EvidenceReader, context: RolloutEva
     kind, planDigest: pin.digest, source: plan.inputs[kind].source, observation: { rollout: target.rollout, window, asOf: now },
   })] as const));
   const reads: ObservationReads = {};
+  let readUnavailable = false;
   for (const result of results) {
-    if (result.status === 'rejected') return pending(plan, window, now, details(['read-unavailable']));
+    if (result.status === 'rejected') {
+      readUnavailable = true;
+      continue;
+    }
     const [kind, items] = result.value;
     reads[kind] = items;
   }
-  return evaluate(reads, context, plan, window);
+  // Neither journey nor health can establish a failure without matching exposure.
+  if (reads.exposure === undefined) return pending(plan, window, now, details(['read-unavailable']));
+  return evaluate(reads, context, prepared, readUnavailable);
 }

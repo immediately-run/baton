@@ -87,6 +87,29 @@ describe('S-BTN-500 bounded rollout evaluation', () => {
     });
   });
 
+  it('admits a full health batch at the budget and refuses a plan requiring 65 buckets', () => {
+    const { context, plan, samples } = fixture();
+    const batch = samples();
+    const audience = ['north', 'south', 'east', 'west', 'central'];
+    const policy = { ...context.policy, audience };
+    const health = Array.from({ length: 16 }, (_, i) => ({ ...plan.health[0], id: `check-${i}` }));
+    const cohorts = audience.slice(0, 4);
+    const pin = pinDeliveryPlan({ ...plan, audience: cohorts, health }, policy);
+    const bind = <T extends Observation>(item: T, cohort: string, suffix = ''): T => ({
+      ...item, cohort, planDigest: pin.digest, id: `${item.id}-${cohort}${suffix}`,
+    });
+    const full = reads({
+      exposure: cohorts.map((cohort) => bind(batch.exposure[0], cohort)),
+      functional: cohorts.map((cohort) => bind(batch.functional[0], cohort)),
+      health: cohorts.flatMap((cohort) => health.map(({ id }) => bind({ ...batch.health[0], check: id }, cohort, `-${id}`))),
+    });
+    expect(full.health).toHaveLength(64);
+    expect(evaluateRollout(full, { ...context, policy, pin }).status).toBe('passed');
+    expect(evaluateRollout({ ...full, health: [...full.health, full.health[0]] }, { ...context, policy, pin }).reasons)
+      .toEqual(['invalid-evidence']);
+    expect(() => pinDeliveryPlan({ ...plan, audience, health: health.slice(0, 13) }, policy)).toThrow('health observation budget');
+  });
+
   it('waits or asks for a decision on incomplete, contradictory and stale evidence at the pinned deadline', () => {
     const { context, plan, samples } = fixture();
     // Closing the window at 1600 makes its end exactly fresh at the 2000 deadline.
@@ -103,6 +126,10 @@ describe('S-BTN-500 bounded rollout evaluation', () => {
     expect(evaluateRollout(conflict, before)).toMatchObject({ status: 'still-waiting', reasons: ['invalid-evidence'] });
     expect(evaluateRollout(conflict, deadline)).toMatchObject({ status: 'decision-required', reasons: ['invalid-evidence'] });
     expect(evaluateRollout(stale, deadline)).toMatchObject({ status: 'decision-required', reasons: ['stale-evidence'] });
+    const mixed = { ...stale, health: [stale.health[0], { ...stale.health[1], writer: 'unknown' }] };
+    for (const health of [mixed.health, mixed.health.toReversed()]) {
+      expect(evaluateRollout({ ...mixed, health }, deadline)).toMatchObject({ status: 'decision-required', reasons: ['invalid-evidence'] });
+    }
     expect(evaluateRollout(full, deadline).status).toBe('passed');
     expect(evaluateRollout(full, { ...deadline, now: plan.deadline + 1 })).toMatchObject({ status: 'decision-required', reasons: ['deadline-elapsed'] });
   });
@@ -175,5 +202,53 @@ describe('S-BTN-500 bounded rollout evaluation', () => {
     const offline: EvidenceReader = { async read() { throw new Error('deployment diagnostic not in verdict'); } };
     expect(await observeRollout(offline, context)).toMatchObject({ status: 'still-waiting', reasons: ['read-unavailable'], references: [] });
     expect(await observeRollout(offline, { ...context, now: plan.deadline })).toMatchObject({ status: 'decision-required', reasons: ['read-unavailable'] });
+  });
+
+  it('schedules a check within the window and can see a breach at the suggested time', async () => {
+    const { context, plan, window, samples } = fixture();
+    const empty: EvidenceReader = { async read() { return []; } };
+    const first = await observeRollout(empty, { ...context, now: window.from });
+    expect(first).toMatchObject({ status: 'still-waiting', nextObservationAt: window.from + 50 });
+    const now = first.nextObservationAt!;
+    const batch = samples({ ...window, to: now });
+    batch.health[0] = { ...batch.health[0], value: 101 };
+    expect(evaluateRollout(reads(batch), { ...context, now })).toMatchObject({ status: 'failed', reasons: ['breached-health-limit'] });
+    expect(evaluateRollout({}, context).nextObservationAt).toBe(window.to + 50);
+    expect(evaluateRollout({}, { ...context, now: plan.deadline - 1 }).nextObservationAt).toBe(plan.deadline);
+  });
+
+  it('keeps checked failures during unrelated outages but cannot pass with a missing source', async () => {
+    const { context, plan, samples } = fixture();
+    const span = { from: plan.deadline - plan.windowMs, to: plan.deadline - 1 };
+    const target = { ...context.target, startedAt: span.from };
+    const healthy = reads(samples(span));
+    const batch = samples(span);
+    batch.exposure[0] = { ...batch.exposure[0], state: 'stopped' };
+    batch.health[0] = { ...batch.health[0], value: 101 };
+    batch.functional[0] = { ...batch.functional[0], passed: 0 };
+    const bad = reads(batch);
+    const reader = (evidence: typeof bad, offline: keyof typeof bad): EvidenceReader => ({ async read({ kind }) {
+      if (kind === offline) throw new Error('source offline');
+      return evidence[kind as keyof typeof bad];
+    } });
+    for (const now of [plan.deadline - 1, plan.deadline]) {
+      const current = { ...context, target, now };
+      for (const [kind, offline, reason] of [
+        ['exposure', 'health', 'rollout-stopped'], ['health', 'functional', 'breached-health-limit'],
+        ['functional', 'health', 'failed-journey'],
+      ] as const) {
+        const evidence = { ...healthy, [kind]: bad[kind] };
+        expect(await observeRollout(reader(evidence, offline), current)).toMatchObject({
+          status: 'failed', reasons: [reason], references: [bad[kind][0].pointer], nextObservationAt: null,
+        });
+      }
+      const expected = { status: now === plan.deadline ? 'decision-required' : 'still-waiting', reasons: ['read-unavailable'], references: [] };
+      expect(await observeRollout(reader(bad, 'exposure'), current)).toMatchObject(expected);
+      expect(await observeRollout(reader(healthy, 'health'), current)).toMatchObject(expected);
+    }
+    const full = reads(samples({ ...span, to: plan.deadline }));
+    const current = { ...context, target, now: plan.deadline };
+    expect(evaluateRollout(full, current).status).toBe('passed');
+    expect(await observeRollout(reader(full, 'health'), current)).toMatchObject({ status: 'decision-required', reasons: ['read-unavailable'] });
   });
 });

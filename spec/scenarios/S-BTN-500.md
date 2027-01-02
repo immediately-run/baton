@@ -17,4 +17,10 @@ writers, wrong units, future times, other populations, and evidence bound to a d
 attempt or changed threshold. At the deadline, require an explicit decision for stale,
 incomplete, unavailable or contradictory evidence. After the deadline, never infer success.
 
+Pass with exactly 64 healthy cohort/check buckets; refuse a plan requiring 65. Wake within
+the window and detect a breach at the suggested time. Before and at the deadline, retain
+the checked pointer to a terminal rollout or a confirmed check failure when an unrelated
+reader is down, but never pass during an outage. Report invalid evidence over stale evidence
+when a batch contains both, regardless of record order.
+
 **Rules:** R-BTN-32, R-BTN-82, R-BTN-98, R-BTN-33

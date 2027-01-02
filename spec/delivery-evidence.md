@@ -48,6 +48,9 @@ over the exact body in every case. The adapter enforces actual repository, host 
 before fetching, including redirects. Release bodies are limited to 8,192 bytes so a single
 compact manifest can name all 32 revisions (up to 16 resolved changes and 16 pinned revisions).
 Other bodies are limited to 4,096 bytes and a validation batch to 64 observations per kind.
+Pinning rejects a plan whose cohort count times health check count exceeds that budget: each
+pair needs at least one bucket. When a check needs several buckets to preserve its limit,
+the plan and adapter must leave room for them within the same budget.
 JSON with duplicate member names is refused at any depth, including escape-equivalent names.
 These are bounds for out-of-line evidence, not changes to the inline output envelope.
 Raw logs, credentials and customer records stay in their source systems
@@ -104,10 +107,16 @@ the following checks without I/O or clock reads:
   not allowed. Limits and minima are inclusive.
 
 A sound batch with a terminal rollout, failed journey or breached limit yields `failed`.
-Otherwise `passed` requires all three checks and the end of the interval. Until the absolute
-deadline, incomplete, invalid, stale or unavailable evidence yields `still-waiting` with a
-next observation time (the interval end, then at most one window duration later, capped at
-the deadline). At the deadline the same deficiencies yield `decision-required`. After the
+If an unrelated read is unavailable, the evaluator still returns a failure and its checked
+pointers when the available evidence establishes it. A journey or health failure still needs
+matching exposure. Otherwise `passed` requires every source, all three checks and the end of
+the interval. Invalid or contradictory evidence takes precedence over staleness in the same
+batch, independent of sample order.
+
+Until the absolute deadline, incomplete, invalid, stale or unavailable evidence yields
+`still-waiting`. The suggested cadence is a quarter of the window rounded down to whole
+milliseconds, at least one millisecond and at most one minute, and never skips the window end
+or deadline. At the deadline the same deficiencies yield `decision-required`. After the
 deadline, do not read again or retroactively pass. If a reset cannot fit, require a decision
 immediately. A verdict carries fixed reason codes and up to eight distinct checked pointers
 (with explicit truncation), not raw data, exceptions or permission to act. A course still

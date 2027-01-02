@@ -13,6 +13,7 @@ const version = { type: 'integer', const: 1 };
 const time = integer(0);
 const positive = integer(1);
 export const MAX_BASIS_POINTS = 10_000;
+export const MAX_OBSERVATIONS_PER_KIND = 64;
 const unit = enumeration(healthUnits);
 const repository = { type: 'string', maxLength: 160, pattern: '^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$' };
 const revision = object({

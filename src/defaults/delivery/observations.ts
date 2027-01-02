@@ -4,7 +4,7 @@ import { validate } from '../../shared/schema.mjs';
 import { observationKinds, type DeliveryPlan, type EvidencePolicy, type EvidenceRead, type ExposureObservation,
   type Observation, type ObservationKind, type Rollout } from './contract';
 import { changeKey, deliveryDigest, pinDeliveryPlan, revisionKey, unique, type PinnedDeliveryPlan } from './plan';
-import { deliverySchema, validHealthValue } from './schemas';
+import { deliverySchema, MAX_OBSERVATIONS_PER_KIND, validHealthValue } from './schemas';
 
 interface ObservationContext {
   pin: PinnedDeliveryPlan;
@@ -63,12 +63,8 @@ function readObservation(read: EvidenceRead, kind: ObservationKind, plan: Delive
   if (faults.length) invalid(`invalid ${kind} observation at ${faults[0].path || '/'}`);
   const observation = raw as Observation;
   const { now } = context;
-  const checkClock = (at: number, message: string) => {
-    if (at < plan.startedAt || at > now) invalid(message);
-    if (now - at > plan.inputs[kind].maxAgeMs) throw new StaleDeliveryEvidence(`delivery evidence: ${message}`);
-  };
   if (observation.planDigest !== context.pin.digest) invalid('observation belongs to another attempt');
-  checkClock(observation.observedAt, 'observation is stale or outside the attempt clock');
+  if (observation.observedAt < plan.startedAt || observation.observedAt > now) invalid('observation is outside the attempt clock');
 
   if (observation.kind === 'forge') {
     if (!plan.requiredChanges.some(({ id, repository }) => id === observation.requirement && repository === observation.change.repository)) {
@@ -80,8 +76,7 @@ function readObservation(read: EvidenceRead, kind: ObservationKind, plan: Delive
     if (!context.rollout || !sameRollout(context.rollout, observation.rollout) || observation.environment !== plan.environment
         || !plan.audience.includes(observation.cohort)) invalid('sample belongs to another rollout or audience');
     const { from, to } = observation.window;
-    if (from < plan.startedAt || from >= to || to > observation.observedAt) invalid('invalid or stale sample window');
-    checkClock(to, 'invalid or stale sample window');
+    if (from < plan.startedAt || from >= to || to > observation.observedAt) invalid('invalid sample window');
     if (observation.kind === 'exposure') {
       const { replacement, rollout, state, eligibleRequests, servedRequests } = observation;
       if (servedRequests > eligibleRequests || (state === 'superseded') !== (replacement !== null)
@@ -157,7 +152,7 @@ export function validateDeliveryObservations(reads: ObservationReads, context: O
   const seen = new Map<string, AcceptedObservation>();
   for (const kind of observationKinds) {
     const items = reads[kind] ?? [];
-    if (items.length > 64) invalid('too many observations');
+    if (items.length > MAX_OBSERVATIONS_PER_KIND) invalid('too many observations');
     for (const read of items) {
       const record = readObservation(read, kind, plan, context);
       const key = `${kind}/${record.observation.id}`;
@@ -169,5 +164,8 @@ export function validateDeliveryObservations(reads: ObservationReads, context: O
   }
   const accepted = [...seen.values()];
   checkConflicts(accepted);
+  // Invalid or contradictory data takes precedence over staleness, regardless of record order.
+  if (accepted.some(({ observation }) => context.now - ('window' in observation ? observation.window.to : observation.observedAt)
+      > plan.inputs[observation.kind].maxAgeMs)) throw new StaleDeliveryEvidence('delivery evidence: stale observation or sample window');
   return accepted;
 }
