@@ -1,0 +1,25 @@
+---
+title: "Portable leg outputs — review round 1"
+description: "How the proposal addresses ambiguous writes, stale inputs, Git races, consumer preparation, optional checks and suspension reports."
+---
+
+The [author's self-review of PR #1089](https://github.com/immediately-run/baton/pull/1089#pullrequestreview-6529316089)
+found four blockers and two corrections on `b805a6a9a6394a4e9ba9d84290d1b96cba2b4035`.
+Verdict: changes needed before adoption. The
+[revised proposal](https://github.com/immediately-run/baton/commit/e28af0021c248d5a043e2777d6fc05847cf29a38)
+addresses all six and adds acceptance cases for each.
+
+- **Ambiguous writes.** Record intent before dispatch, including effects during `run`.
+  Reconcile a lost response before retrying. Hold when evidence cannot establish a safe retry.
+- **Stale inputs.** Choose one completed producer run first. Its omissions cannot be filled
+  from earlier runs, even if those older objects are still readable.
+- **Git race.** The push leases the default tip. The proposal describes the remaining race
+  after the last PR read and requires reconciliation if the PR stays open.
+- **Missing tree.** The runner checks reproducibility. The consuming course must construct
+  and check the tree in the checkout that performs the first diff.
+- **Conditional outcomes.** Capture absent and ambiguous PR mappings at start; evaluate
+  the requirement only for the selected outcome. A failed read remains inconclusive.
+- **Suspensions.** Completed suspensions can already carry outputs. The proposed wire
+  change adds the verification report and preserves existing completion paths.
+
+These are proposed requirements. The PR changes no runtime behavior.
