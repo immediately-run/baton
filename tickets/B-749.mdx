@@ -1,0 +1,71 @@
+---
+id: B-749
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-749 — Confirm only the retry decisions previewed in the Inbox
+depends_on: []
+parent: B-726
+project: baton-ui-v2
+repos: [baton]
+description: The repository batch can currently answer decisions that appeared after the person reviewed the preview.
+---
+
+The [B-726 review](https://github.com/immediately-run/baton/pull/1113#pullrequestreview-6550622248)
+found that a preview can list decision A and a later confirmation can
+answer A and B. The dashboard retains the preview when membership changes.
+The repository write computes the matching set again, without checking
+that it contains only the decisions the person reviewed.
+
+**Depends on:** none.
+
+**Spec:** [Dashboard and Inbox](../spec/BATON_SPEC/11-people.md#sec-11-4),
+[operator commands](../spec/BATON_SPEC/11-people.md#sec-11-3),
+[repository batch API](../spec/BATON_SPEC/14-api.md),
+[S-BTN-47](../spec/scenarios/S-BTN-47.md),
+[S-BTN-455](../spec/scenarios/S-BTN-455.md) and
+[S-BTN-289](../spec/scenarios/S-BTN-289.md).
+
+### What to build
+
+1. Bind repository retry and park confirmation in the Inbox to the reviewed
+   decision identities, repository, scope and answer. Invalidate the preview
+   on an observed change. Explain that the person must review the new list.
+2. Verify the reviewed membership in the transaction that resolves the
+   decisions. Refuse a stale selection in full, including a replacement
+   decision on the same ticket. Cover changes between the last poll and
+   confirmation. Leave separate ticket actions and queue selections intact.
+3. Address the [proposal status finding](https://github.com/immediately-run/baton/pull/1113#discussion_r5092901829):
+   remove finished builders B-719 and B-720 from the Status line if still
+   present. Preserve the walkthrough and all unfinished work.
+
+### Trust
+
+Use the existing session and target authorization checks on every write.
+Treat preview data as untrusted. A preview grants no authority.
+
+### Invariants
+
+Preserve the restricted Inbox batch scope, atomic effects, history
+correlation, refusal of stale queue selections and existing direct CLI
+behavior. Update the owning rules and API contract with the change.
+
+### Exit criteria
+
+- [ ] With local fixtures, preview A, open B, then confirm. Neither is
+      answered. Repeat for removal, replacement, changed scope or answer,
+      lost permission and changes without an intervening poll.
+- [ ] A fresh preview can confirm the unchanged set once. Cancellation and
+      refusals send no automatic follow-up. Exercise both answers, keyboard
+      controls, the filtered Inbox and the existing queue selection.
+- [ ] Check the proposal Status line and run typecheck, wiki, spec and
+      full tests successfully.
+
+**Tests:** Extend S-BTN-455 and the S-BTN-47 repository batch integration tests.
+Keep S-BTN-289 passing on both hosts.
+
+## Status
+
+_filed 2026-12-30._
