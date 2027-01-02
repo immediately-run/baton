@@ -2,6 +2,9 @@
 import type { Store } from './ports';
 import { BatonError } from './http';
 import { ROSTER_TYPE } from '../shared/roster';
+import { coverageCoordinate, COVERAGE_TYPE, type CoverageObservation, type CoverageValue } from '../shared/coverage';
+import { ticketRepositoryReach } from './contracts';
+import { sha256HexSync } from './policy';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const SERVICE_ARRIVAL_MIGRATION = 215;
@@ -22,8 +25,52 @@ const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', 
 
 /** Work-write admission; person answers and observer records have their own routes. */
 export function mayWriteWork(type: string, policy: Record<string, readonly string[]> | undefined, writer: AttestationWriter): boolean {
-  if (type === ARRIVAL_TYPE) return writer.kind === 'service' && writerAllowed(policy?.[type] ?? [], writer);
+  if (type === ARRIVAL_TYPE || type === COVERAGE_TYPE) return writer.kind === 'service' && writerAllowed(policy?.[type] ?? [], writer);
   return !internalTypes.has(type) && writerAllowed(policy?.[type] ?? (type === 'std:approval@1' ? ['human'] : []), writer);
+}
+
+export function coverageRegistration(store: Store, repo: string, ticket: string) {
+  const row = store.exec<{ repos: string }>('SELECT repos FROM tickets WHERE repository_id = ? AND id = ?', repo, ticket).toArray()[0];
+  const home = store.exec<{ github: string; forge: string; web_base: string | null; forge_repo_id: string | null }>(
+    'SELECT github, forge, web_base, forge_repo_id FROM repositories WHERE id = ? AND retired_at IS NULL', repo).toArray()[0];
+  if (!row || !home) return null;
+  const reach = ticketRepositoryReach(store, repo, row.repos);
+  // Reach filters out inaccessible paths; a missing ticket mapping is not a smaller scope.
+  const namespace = home.github.slice(0, home.github.lastIndexOf('/'));
+  const reachable = new Set(reach.git);
+  const mapped = JSON.parse(row.repos) as string[];
+  if (mapped.some((name) => !reachable.has((name.includes('/') ? name : `${namespace}/${name}`).toLowerCase()))) return null;
+  const repositories = reach.git.sort();
+  const bases = new Map(reach.web.map((base) => [new URL(base).pathname.slice(1).toLowerCase(), base]));
+  // The reader addresses repositories by path; it cannot represent two forges at one path.
+  if (bases.size !== reach.web.length) return null;
+  const coordinates = repositories.map((path) => {
+    if (path === home.github.toLowerCase()) return coverageCoordinate(path, home.forge, home.web_base, home.forge_repo_id);
+    const base = bases.get(path)!;
+    const entry = reach.repositories.find((r) => r.web_base === base);
+    return coverageCoordinate(path, entry?.forge ?? home.forge, base, entry?.repo_id, entry?.owner_id);
+  });
+  return { repositories, revision: sha256HexSync(JSON.stringify(coordinates)) };
+}
+
+export function currentCoverage(store: Store, repo: string, ticket: string, now: number, admitted: (key: string) => boolean): CoverageObservation | null {
+  const registration = coverageRegistration(store, repo, ticket);
+  if (!registration) return null;
+  const { repositories, revision } = registration;
+  const rows = store.exec<{ value_json: string; writer_key: string; lapses_at: number }>(`SELECT value_json, writer_key, lapses_at
+    FROM work_attestation_status WHERE repository_id = ? AND ticket_id = ? AND type = ? AND writer_class = 'service'
+    AND NOT revoked AND superseded_by IS NULL AND lapses_at > ? ORDER BY at DESC, id DESC`, repo, ticket, COVERAGE_TYPE, now).toArray();
+  let latest: CoverageObservation | null = null;
+  for (const row of rows) {
+    if (!admitted(row.writer_key)) continue;
+    const value = JSON.parse(row.value_json) as CoverageValue;
+    if (value.registration_revision !== revision || value.observed_at > now || value.covered.some((i) => i >= repositories.length)) return null;
+    const covered = value.covered.map((i) => repositories[i]);
+    if (latest && (latest.digest !== value.digest || latest.result !== value.result || latest.mapping_revision !== value.mapping_revision
+      || latest.known_open !== value.known_open || latest.covered.length !== covered.length || latest.covered.some((path, i) => path !== covered[i]))) return null;
+    latest ??= { ...value, covered, repositories, ticket, source: row.writer_key, lapses_at: row.lapses_at };
+  }
+  return latest?.result === 'unknown' && !latest.known_open ? null : latest;
 }
 
 export class WorkAttestations {

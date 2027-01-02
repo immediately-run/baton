@@ -1,5 +1,6 @@
 // B-364: prepare the same PR + default branch tree for the test gate and for fix (S-BTN-230).
 import { LegError } from '../runner/legClient.mjs';
+import { git as readGit } from './git.mjs';
 import { execRaw, ticketsBranch } from './ticket-state';
 import { retryPush } from './push-failure';
 import { verificationCause } from './verification-cause';
@@ -23,9 +24,9 @@ export function mergeDefault(checkout: string, base: string): 'clean' | 'conflic
   }
 }
 
-export function fetchPrHead(checkout: string, branch: string, oid?: string): string {
+export function fetchPrHead(checkout: string, branch: string, oid?: string, remote = 'origin'): string {
   checkoutGit(checkout, 'check-ref-format', `refs/heads/${branch}`);
-  checkoutGit(checkout, 'fetch', '-q', '--no-tags', 'origin', `refs/heads/${branch}`);
+  checkoutGit(checkout, 'fetch', '-q', '--no-tags', '--', remote, `refs/heads/${branch}`);
   const head = checkoutGit(checkout, 'rev-parse', 'FETCH_HEAD');
   if (oid && head !== oid) throw new LegError('error.blocked', `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
   return head;
@@ -46,8 +47,30 @@ export function testedCandidateTree(checkout: string, { base, tested, tree }: { 
   return candidate;
 }
 
+/** Keep the exact destination, including spaces in local paths. Never put
+ * credentials embedded in HTTP remotes on a transfer command line. */
+export function landingOrigin(checkout: string, expected?: string) {
+  const resolved = (...flags: string[]) => execRaw('git', ['remote', 'get-url', ...flags, '--all', 'origin'], checkout).replace(/\n$/, '');
+  const url = resolved();
+  if (!url || /[\r\n]/.test(url) || (expected != null && url !== expected) || resolved('--push') !== url) {
+    throw new LegError('error.blocked', 'the home fetch or push target changed or is ambiguous');
+  }
+  if (/^https?:\/\/(?:[^/]*@|.*[?#])/i.test(url)) throw new LegError('error.blocked', 'use a credential-free home URL for tested landing');
+  // An explicit remote.pushurl suppresses pushInsteadOf for the named
+  // remote. Passing its resolved URL literally would enable rewriting again.
+  let rules = '';
+  // GIT_CONFIG redirects only the config subcommand, never the transfer.
+  try { rules = readGit(checkout, ['config', '--null', '--get-regexp', '^url\\..*\\.(pushinsteadof|insteadof)$'], { env: { GIT_CONFIG: undefined } }); }
+  catch (e) { if ((e as { status?: number }).status !== 1) throw e; } // No matching settings.
+  if (rules.split('\0').some((entry) => entry && url.startsWith(entry.slice(entry.indexOf('\n') + 1)))
+      || checkoutGit(checkout, 'remote').split('\n').includes(url)) {
+    throw new LegError('error.blocked', 'the resolved home destination would be interpreted again by Git');
+  }
+  return url;
+}
+
 /** S-BTN-439: land only the tree Baton tested, as a child of the tested default tip. */
-export async function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }, signal?: AbortSignal) {
+export async function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }, origin: string, signal?: AbortSignal) {
   const { base, head } = gate;
   const git = (...args: string[]) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
@@ -58,11 +81,15 @@ export async function landTestedCandidate(checkout: string, branch: string, gate
   try {
     // A plain push could accept a concurrently advanced base that is already an ancestor
     // through the other parent. Use an explicit lease for equality, not to permit a rewind.
-    await retryPush(() => git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, 'origin', `${candidate}:${ref}`), signal);
+    await retryPush(() => {
+      landingOrigin(checkout, origin);
+      return git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, '--', origin, `${candidate}:${ref}`);
+    }, signal);
   } catch (e) {
     if (e instanceof LegError || signal?.aborted) throw e;
     throw new LegError('error.transient', `the tested candidate push was not confirmed; verify delivery and retest if the base moved: ${String(e)}`);
   }
+  return candidate;
 }
 
 export async function prepareFix(checkout: string, branch: string, defaultBranch: string | null | undefined, oid?: string, signal?: AbortSignal) {

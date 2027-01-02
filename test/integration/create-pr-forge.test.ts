@@ -26,11 +26,14 @@ import { protocolViolations } from '../../src/local/testCourse';
 import protocolExamples from '../fixtures/protocol/messages.json';
 import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
 import { extractHistory, previousRunner } from '../../scripts/lib/previousRunner.mjs';
-import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, TOKENS, withCore } from '../helpers';
+import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, SSH_KEYS, TOKENS, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
+import { COOPERATIVE } from '../../src/core/policy';
+import { mappedCoverageScope, readMappedCoverage } from '../../src/defaults/pr-coverage';
+import { compareCoverage, COVERAGE_TYPE, type CoverageObservation } from '../../src/shared/coverage';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -556,6 +559,92 @@ describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
       .toEqual([{ weighed_at: time }]);
   });
 });
+
+it('S-BTN-309 reads live mapped coverage independently of the recorded merge', async () => {
+  await setup(true, undefined, true, undefined, true);
+  const service = SSH_KEYS['vm-ed'];
+  const other = SSH_KEYS['vm-p256'];
+  const path = '/v1/repositories/home/attestations';
+  const policy = (base_version: number, sources: string[]) => keyCall(owner, '/v1/owner/home/policy', { base_version,
+    policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, [COVERAGE_TYPE]: sources.map((key) => `service:${key}`) } },
+  }, 'PUT');
+  expect(await policy(1, [service.fingerprint, other.fingerprint])).toMatchObject({ status: 200 });
+  for (const f of [forge!, sibling!]) Object.assign(f.pr, { state: 'closed', merged_at: new Date(time).toISOString(), merge_commit_sha: f.pr.head.sha });
+  gitText(home, 'push', '-q', 'origin', `refs/remotes/origin/${branch}:main`);
+  await sync();
+  expect(board.attestations).toContainEqual(expect.objectContaining({ type: 'std:arrival@1', ref: expect.stringMatching(/^[a-f0-9]{40}$/) }));
+  const position = await station();
+  const history = () => rows('SELECT * FROM ticket_history WHERE ticket_id = ?', ticket);
+  const beforeHistory = await history();
+  const ask = { ticket: { id: ticket }, repositories: [siblingRepo, CODE_REPO],
+    forge_home: { path: CODE_REPO, forge: 'github' as const, webBase: `https://github.com/${CODE_REPO}` },
+    forge_repositories: [{ path: siblingRepo, forge: 'github' as const, host: 'github.com', web_base: `https://github.com/${siblingRepo}`,
+      repo_id: '7001', owner_id: '31' }] };
+  const scope = mappedCoverageScope(ask);
+  const get = async (mapping = scope) => {
+    const r = await keyCall(owner, `${path}?type=${COVERAGE_TYPE}&live=1&subject=T-1&mapping_revision=${mapping.mapping_revision}`, undefined, 'GET');
+    expect(r.status).toBe(200);
+    return r.json.coverage as CoverageObservation | null;
+  };
+  const record = (key = service, mapping = ask) => readMappedCoverage(mapping, { env: { GH_TOKEN: 'fixture' } }, time, String(time))
+    .then(async (body) => { expect(await keyCall(key, path, body)).toMatchObject({ status: 200 }); return body; });
+  const stored = () => rows<{ value_json: string }>('SELECT value_json FROM attestations WHERE ticket_id = ? AND type = ? ORDER BY id', ticket, COVERAGE_TYPE);
+  const tickReading = async () => { time += 1000; await setClock(time); };
+  expect(await get()).toBeNull();
+  const original = await record();
+  expect(await keyCall(owner, path, original)).toMatchObject({ status: 403 });
+  expect(await keyCall(service, path, { ...original, value: { ...original.value, prs: [PR_URL] } })).toMatchObject({ status: 400 });
+  const baseline = await get();
+  expect(baseline).toEqual({ ...original.value, ticket, lapses_at: original.lapses_at, source: service.fingerprint,
+    result: 'merged', repositories: scope.repositories, covered: scope.repositories });
+  expect(await stored()).toEqual([{ value_json: JSON.stringify(original.value) }]);
+
+  const list = `/repos/${siblingRepo}/pulls?state=all`;
+  const secondPage = `${list}&page=2`;
+  const f = sibling!;
+  f.routes[list] = [[f.pr], secondPage];
+  const fork = { ...f.pr, number: 8, state: 'open', merged_at: null, merge_commit_sha: null, head: { ...f.pr.head, repo: { id: 8 } } };
+  f.routes[secondPage] = [fork];
+  await tickReading();
+  await record();
+  expect(f.calls).toContain(secondPage);
+  expect(compareCoverage(scope, baseline, await get(), time)).toBe('same');
+  const remap = { ...ask, prRefs: [`https://github.com/${siblingRepo}/pull/8`] };
+  expect(await get(mappedCoverageScope(remap))).toBeNull();
+  const wrongShape = { ...ask, prRefs: [`https://github.com/${siblingRepo}/-/merge_requests/8`] };
+  expect((await readMappedCoverage(wrongShape, { env: { GH_TOKEN: 'fixture' } }, time, 'wrong-shape')).value)
+    .toMatchObject({ result: 'unknown', known_open: false });
+  await tickReading();
+  f.routes[secondPage] = [fork, { ...fork, number: 9, head: f.pr.head }];
+  await record(); // No board sync after the recorded merge.
+  const changed = await get();
+  expect(changed?.result).toBe('open');
+  expect(compareCoverage(scope, baseline, changed, time)).toBe('changed');
+  expect(compareCoverage(mappedCoverageScope(remap), baseline, changed, time)).toBe('unknown');
+
+  delete f.routes[secondPage];
+  await tickReading();
+  expect((await record()).value).toMatchObject({ covered: [scope.repositories.indexOf(CODE_REPO)], result: 'unknown', known_open: false });
+  expect(await get()).toBeNull();
+  f.routes[secondPage] = [fork];
+  await tickReading();
+  await record();
+  expect((await record(other, remap)).value).toMatchObject({ result: 'open', known_open: true }); // The explicit fork has its own revision.
+  expect(await get()).toBeNull();
+  expect(await policy(2, [service.fingerprint])).toMatchObject({ status: 200 });
+  expect(await get()).toMatchObject({ result: 'merged' });
+  await tickReading();
+  f.routes[secondPage] = [fork, { ...f.pr, number: 10, base: { ...f.pr.base, ref: 'release' } }];
+  expect((await record()).value).toMatchObject({ result: 'merged' });
+  expect(compareCoverage(scope, baseline, await get(), time)).toBe('changed'); // The nondefault merge is still a fact.
+  const count = (await stored()).length;
+  const live = (await get())!;
+  await setClock(live.lapses_at);
+  expect(await get()).toBeNull();
+  expect(await stored()).toHaveLength(count);
+  expect(await history()).toEqual(beforeHistory);
+  expect(await station()).toEqual(position);
+}, 120_000);
 
 describe('shipped create-pr against a fake forge', () => {
   beforeEach(() => setup());
@@ -1757,14 +1846,14 @@ describe.each(['home graph', 'source-built graph'] as const)('S-BTN-385 (%s): a 
     forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
   }
 
-  function breakMain(checks: (string | null)[] = ['failure']) {
+  function breakMain(checks: (string | null)[] = ['failure'], failureName = 'broken') {
     const base = pushFiles('main', {
       'package.json': '{"scripts":{"test":"node test.cjs"}}',
       'broken': 'default\n',
       'test.cjs': `const fs = require('node:fs');
 const filter = JSON.parse(process.env.BATON_GATE_FILES || '[]');
 if (filter.length && JSON.stringify(filter) !== '["test.cjs"]') throw Error('wrong file filter');
-const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name, fingerprint: 'a'.repeat(64) }));
+const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name: name === 'broken' ? ${JSON.stringify(failureName)} : name, fingerprint: 'a'.repeat(64) }));
 if (failures.length) {
   fs.writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(failures));
   console.log(failures.map((f) => f.name).join(', '));
@@ -1774,6 +1863,19 @@ if (failures.length) {
     defaultChecks(base, ...checks);
     return base;
   }
+
+  it.each(['citation; '.repeat(27), 'invalid <tag>'])('settles a shared red even when the name cannot fit in end detail: %s', async (name) => {
+    await setupDefaultCi();
+    await review('approve');
+    const base = breakMain(['failure'], name);
+    const result = await run('run-tests');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect(await end()).toMatchObject({ end_detail: `Waiting on default CI at ${base}: see the red test marker` });
+    const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(marker).toContain(`Reproduced at default ${base}: test.cjs: ${name.trim()}`);
+    expect(marker).toContain('Baton-Default-Red: yes');
+    expect(forge!.merge.attempts).toBe(0);
+  });
 
   // B-427: merge runs no preflight; the gate before merge is `run-tests` at `reviewed`.
   it.each(['run-tests', 'pre-merge run-tests'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
@@ -2284,6 +2386,7 @@ exec "$TEST_REAL_GIT" "$@"
     const commands = readFileSync(pushes, 'utf8').trim().split('\n');
     expect(commands).toHaveLength(attempts);
     expect(commands[0].split(' ')).toContain(`--force-with-lease=refs/heads/main:${main}`);
+    expect(commands[0].split(' ').at(-2)).toBe(remote);
     expect(new Set(commands).size).toBe(1);
     expect(forge!.merge.attempts).toBe(0);
     if (end === 'done') {
@@ -2325,6 +2428,19 @@ exec "$TEST_REAL_GIT" "$@"
     expect(forge!.pr.state).toBe('open');
     expect(forge!.pr.head.sha).toBe(head);
     expect(gitText(remote, 'rev-parse', 'main')).toBe(advanced);
+  });
+
+  it('S-BTN-439: refuses an agent change to origin even with identical branches', async () => {
+    await approveAndGate();
+    const other = join(dir, 'other.git');
+    gitText(home, 'clone', '--bare', remote, other);
+    const main = gitText(remote, 'rev-parse', 'main');
+    vi.stubEnv('TEST_REPLACE_ORIGIN', other);
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(log.join('\n')).toContain('home fetch or push target changed');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+    expect(gitText(other, 'rev-parse', 'main')).toBe(main);
   });
 
   it('S-BTN-439: leaves a green candidate open if the merge agent does not clear it', async () => {

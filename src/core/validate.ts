@@ -12,6 +12,7 @@ import { END_DETAIL_MAX, FREE_TEXT_MAX, isFreeText } from './text';
 import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
 import type { WorkAttestation } from './attestations';
+import { COVERAGE_MAX_MS, COVERAGE_MAX_REPOS, type CoverageValue } from '../shared/coverage';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, DIBBER_VERSION, compareVersions, isDibberVersion, parseDibberFormatVersion, parseVersion } from '../shared/versions.mjs';
 import { MAX_CLAIMS_CAP, ROLES } from '../shared/vocabulary.mjs';
@@ -1354,6 +1355,52 @@ export function checkDependenciesRead(v: unknown): string[] {
   return r.ids as string[];
 }
 
+export const DEPENDENCY_PROPOSAL_MAX = 500;
+export interface DependencyProposal {
+  arenas: {
+    repository: string;
+    sha: string;
+    base: string | null;
+    tickets: { id: string; depends_on: string[]; waits_for: string[] }[];
+  }[];
+}
+
+/** B-704: proposed Markdown dependency declarations, not board rows or an acceptance token. */
+export function checkDependencyProposal(value: unknown): DependencyProposal {
+  const fields = (v: unknown, keys: string[], field: string): Record<string, unknown> => {
+    if (!isObj(v) || Object.keys(v).some((k) => !keys.includes(k))) bad(field, `expected only ${keys.join(', ')}`);
+    return v as Record<string, unknown>;
+  };
+  const { arenas } = fields(value, ['arenas'], 'proposal');
+  if (!Array.isArray(arenas) || !arenas.length || arenas.length > 32) return bad('arenas', 'expected 1 to 32 arena proposals');
+  const repos = new Set<string>();
+  let tickets = 0;
+  let refs = 0;
+  const list = (v: unknown, field: string): string[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || (refs += v.length) > 2000 || v.length > DEPENDENCY_PROPOSAL_MAX ||
+      !v.every((id) => typeof id === 'string' && DEPENDENCY_ID.test(id))) bad(field, 'expected valid dependency ids within the proposal limits');
+    return v as string[];
+  };
+  return { arenas: arenas.map((row) => {
+    const a = fields(row, ['repository', 'sha', 'base', 'tickets'], 'arena');
+    const repository = matches(REPOSITORY_ID, 'repository')(a.repository);
+    const sha = matches(GIT_SHA, 'sha')(a.sha);
+    const base = a.base === null ? null : matches(GIT_SHA, 'base')(a.base);
+    if (repos.has(repository)) bad('repository', 'duplicate proposal arena');
+    repos.add(repository);
+    if (!Array.isArray(a.tickets) || (tickets += a.tickets.length) > DEPENDENCY_PROPOSAL_MAX) return bad('tickets', `at most ${DEPENDENCY_PROPOSAL_MAX} proposed tickets in total`);
+    const ids = new Set<string>();
+    return { repository, sha, base, tickets: a.tickets.map((row) => {
+      const t = fields(row, ['id', 'depends_on', 'waits_for'], 'ticket');
+      const id = matches(LOCAL_ID, 'id')(t.id);
+      if (ids.has(id)) bad('id', 'duplicate proposed ticket');
+      ids.add(id);
+      return { id, depends_on: list(t.depends_on, 'depends_on'), waits_for: list(t.waits_for, 'waits_for') };
+    }) };
+  }) };
+}
+
 /** B-190: `run_inputs` as the advance carries it (§13.5 `leg_run_inputs`): pointers and digests
  *  only, validated before SQL (R-BTN-33). */
 export function checkRunInputs(v: unknown): RunInputs {
@@ -1706,6 +1753,31 @@ export function checkWorkAttestation(body: unknown, repository: string): WorkAtt
 
 export function isFactRef(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 200 && (GIT_SHA.test(v.toLowerCase()) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
+}
+
+export function checkCoverage(a: WorkAttestation, now: number): CoverageValue {
+  if (a.subject.head !== undefined || a.subject.ref !== undefined || a.subject.run !== undefined) bad('subject', 'coverage names only a ticket');
+  const v = a.value;
+  if (!isObj(v) || Object.keys(v).some((k) => !['mapping_revision', 'registration_revision', 'covered', 'known_open', 'result', 'digest', 'observed_at'].includes(k))) {
+    return bad('value', 'expected a coverage summary');
+  }
+  const { mapping_revision, registration_revision, covered, known_open, result, digest, observed_at } = v;
+  const hash = (x: unknown): x is string => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
+  const indices = (x: unknown): x is number[] => Array.isArray(x) && x.length <= COVERAGE_MAX_REPOS
+    && x.every((n, i) => Number.isInteger(n) && n >= 0 && n < COVERAGE_MAX_REPOS && (i === 0 || x[i - 1] < n));
+  if (!hash(mapping_revision) || !hash(registration_revision) || !hash(digest)) return bad('value', 'expected full mapping, registration and coverage digests');
+  if (!indices(covered)) {
+    return bad('value.covered', 'expected sorted unique repository indices');
+  }
+  if (result !== 'merged' && result !== 'open' && result !== 'incomplete' && result !== 'unknown') return bad('value.result', 'expected a coverage result');
+  if (typeof known_open !== 'boolean' || (result !== 'unknown' && known_open !== (result === 'open')) || (known_open && !covered.length)) {
+    return bad('value.known_open', 'must agree with the coverage result and covered repositories');
+  }
+  if (typeof observed_at !== 'number' || !Number.isSafeInteger(observed_at) || observed_at < 0 || observed_at > now
+    || a.lapses_at === undefined || a.lapses_at <= now || a.lapses_at > observed_at + COVERAGE_MAX_MS) {
+    return bad('lapses_at', 'expected a live observation of no more than five minutes');
+  }
+  return { mapping_revision, registration_revision, covered, known_open, result, digest, observed_at };
 }
 
 /** The standard schema is checked first. Bind its ref to the stored subject and leave next to the course. */

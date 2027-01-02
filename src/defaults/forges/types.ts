@@ -17,6 +17,8 @@ export type ForgeExec = (cmd: 'git' | 'gh', args: string[], cwd: string) => stri
 export interface ForgeOptions {
   checkout?: string;
   run?: ForgeExec;
+  /** Signal-aware reads for the merge verifier's PR listing and default branch. */
+  readCli?: (args: string[]) => Promise<string>;
   env?: Record<string, string | undefined>;
   /** B-735: the names of the checks `headChecks` leaves out (`ignoredChecks`). */
   ignoredChecks?: ReadonlySet<string>;
@@ -60,7 +62,7 @@ export interface ForgeClient {
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
   ready(pr: OpenPrRef): Promise<void>;
   headChecks(oid: string): Promise<(string | null)[]>;
-  verifyRepository(entry: CodeRepoEntry): Promise<void>;
+  verifyRepository(entry: { repo_id: string; owner_id?: string }): Promise<void>;
   listPrs(head?: string): Promise<OpenPrRef[]>;
   listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
   readPr(number: number): Promise<OpenPrRef>;

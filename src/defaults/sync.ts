@@ -59,7 +59,7 @@ import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
-import { SYNC_CANDIDATE, SYNC_EVIDENCE, SYNC_PRESSURE_RETURNS, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { SYNC_CANDIDATE, SYNC_EVIDENCE, SYNC_HOST_LIMIT, SYNC_PRESSURE_RETURNS, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
 /** The control walks' git (B-127): untrimmed — a commit object's bytes are what its SSHSIG
@@ -262,6 +262,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const foreign = qualified.filter((d) => ownRepoId == null || !d.startsWith(`${ownRepoId}:`));
+  const foreignIds = new Set(foreign);
   if (foreign.length) {
     if (!resolveDeps) throw new Error(`tickets name cross-repository dependencies (${foreign.join(', ')}) that this run cannot resolve — the sync's dependencies read was not given (B-113)`);
     for (const d of await resolveDeps(foreign)) if (d.done) doneIds.add(d.ticket);
@@ -278,6 +279,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const courses: CourseEntry[] = [];
   for (const c of homeEntries) {
     const resolved = await resolveCourseAt(root, at, c, { cache: args.sourceCache!, warn: log, localSource: builtInSource });
+    if (!record?.supported_features?.includes(SYNC_HOST_LIMIT)
+      && Object.values(resolved.graph.legs ?? {}).some((leg) => leg && typeof leg === 'object' && 'max_per_host' in leg)) {
+      throw new Error(`course ${c.id} uses max_per_host; deploy a Baton server advertising ${SYNC_HOST_LIMIT} before enabling these settings`);
+    }
     if (!record?.supported_features?.includes(SYNC_PRESSURE_RETURNS)
       && Object.values(resolved.graph.legs ?? {}).some((leg) => leg && typeof leg === 'object' && 'pressure_returns' in leg)) {
       throw new Error(`course ${c.id} uses pressure_returns; deploy a Baton server advertising ${SYNC_PRESSURE_RETURNS} before enabling these settings`);
@@ -475,7 +480,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       if (!startLeg && !t.depends_at) continue;
       t.depends_at = [
         ...(startLeg ? [...new Set(t.depends_on)].filter((id) => !doneIds.has(id)).map((ticket) => ({ ticket, done: true as const, leg: startLeg })) : []),
-        ...(t.depends_at ?? []).filter((d) => settings.batonClosure || !doneIds.has(d.ticket)),
+        // The post must recheck foreign whole-ticket waits even if the earlier read
+        // saw them done. A retained done predicate is satisfied, not an open gate.
+        ...(t.depends_at ?? []).filter((d) => settings.batonClosure || !doneIds.has(d.ticket)
+          || ('done' in d && !d.leg && foreignIds.has(d.ticket))),
       ];
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];

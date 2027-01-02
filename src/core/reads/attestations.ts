@@ -6,7 +6,8 @@
 import { ARRIVAL_TYPE, EVIDENCE_TYPE } from '../outsideWork';
 import { BatonError } from '../http';
 import { DECISION_TYPE_NAME, TICKET_ID } from '../validate';
-import { mayWriteWork } from '../attestations';
+import { currentCoverage, mayWriteWork } from '../attestations';
+import { COVERAGE_TYPE } from '../../shared/coverage';
 import { answerWord } from './conditions';
 import { cursorOf, pageOf, queryOf, type ReadRoute } from './kit';
 
@@ -26,6 +27,19 @@ export const ATTESTATION_READS: ReadRoute[] = [
       const q = queryOf(call);
       const repository = call.repository!;
       if (q.live !== undefined && q.live !== '1') throw new BatonError('invalid-params', 'live: 1, or nothing');
+      if (q.type === COVERAGE_TYPE && q.live === '1') {
+        const ticket = q.subject?.includes(':') ? q.subject : `${repository}:${q.subject ?? ''}`;
+        if (!TICKET_ID.test(ticket) || !ticket.startsWith(`${repository}:`) || !/^[a-f0-9]{64}$/.test(q.mapping_revision ?? '')) {
+          throw new BatonError('invalid-params', 'live coverage requires a ticket in this arena and its mapping revision');
+        }
+        const [admins, breakGlass] = await Promise.all([cx.core.admin.adminFingerprints(), cx.core.humanBreakGlass()]);
+        const policy = cx.core.policies.current(repository)?.policy.attestations;
+        const observation = currentCoverage(cx.store, repository, ticket, cx.now(), (key) =>
+          mayWriteWork(COVERAGE_TYPE, policy, { kind: 'service', key }) && !!cx.core.runners.publicKey(key)
+          && !admins.has(key) && !breakGlass.has(key) && !cx.core.admin.humanKeyLine(key) && !cx.core.policies.serviceWriterConflict(key));
+        return { coverage: observation?.mapping_revision === q.mapping_revision ? observation : null };
+      }
+      if (q.mapping_revision !== undefined) throw new BatonError('invalid-params', 'mapping_revision is only for live coverage');
       const word = await answerWord(cx, call, repository);
       const { principal, req } = call;
       const policy = cx.core.policies.current(repository)?.policy.attestations;
@@ -76,11 +90,11 @@ export const ATTESTATION_READS: ReadRoute[] = [
           UNION ALL
           SELECT id * 4 + 3, at, ticket_id, writer_class || ':' || writer_key, value_json, type,
             id, subject_json, lapses_at, revoked_at, superseded_by, revoked FROM work_attestation_status WHERE repository_id = ?
-        ) WHERE (? IS NULL OR (NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)))
+        ) WHERE (? IS NULL OR (type <> ? AND NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)))
           AND (? IS NULL OR type = ?) AND (? IS NULL OR ticket_id = ?)
           AND (? IS NULL OR at < ? OR (at = ? AND seq < ?)) ORDER BY at DESC, seq DESC LIMIT ?`,
         DECISION_TYPE_NAME, repository, ARRIVAL_TYPE, repository, EVIDENCE_TYPE, repository, repository,
-        liveAt, liveAt, type, type, subject, subject, afterAt, afterAt, afterAt, afterSeq, limit + 1);
+        liveAt, COVERAGE_TYPE, liveAt, type, type, subject, subject, afterAt, afterAt, afterAt, afterSeq, limit + 1);
       const p = pageOf(cx, call, rows, (last) => [last.at, last.seq], limit);
       return {
         attestations: p.items.map((e) => {
