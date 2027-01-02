@@ -1509,3 +1509,16 @@ controller handoff to settle the requested release of claim 5588.
 Baton recorded `released:owner-stop`, and Bering started B-770.
 [#1165](https://github.com/immediately-run/baton/pull/1165) keeps short
 valid summaries and points to the marker when the names cannot fit.
+
+## 2027-01-01 — A later deadline can mean a failed run entered handoff
+
+**Compare the original deadline, the pending operation and the sandbox
+before interpreting a 40-minute extension.** [HQ claim 5597](https://github.com/immediately-run/hq/pull/560)
+on vltava2 started at 13:54:07 UTC. Its three-hour deadline changed
+to 17:34:06 just before it expired. The executor could not archive the
+guest files. The provider confirmed the sandbox was gone while the
+runner still held the slot with a pending handoff. The
+[runner reports both successful and crashed returns](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/claimRun.ts#L1354-L1359)
+before validation. That heartbeat can [re-arm a live deadline once](https://github.com/immediately-run/baton/blob/e419336a6905d5177903c34dea922acc9d292622/spec/BATON_SPEC/07-conditions.md#L546-L567).
+I checked for a saved end and pushed work before requesting release
+of the stranded claim through Baton.
