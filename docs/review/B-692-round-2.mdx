@@ -1,0 +1,8 @@
+---
+title: "B-692: mapped pull request coverage, round 2"
+description: "Disposition of the second review's scope-removal finding."
+---
+
+[Review of `4773e9a64624b843f72ab976f9ac80a4e3747e33`](https://github.com/immediately-run/baton/pull/1151#pullrequestreview-6583157011). **Verdict: changes requested.**
+
+- [Unresolved sibling registration](https://github.com/immediately-run/baton/pull/1151#discussion_r5116402520): coverage registration checks every repository on the stored ticket against current reach. The regression removes a cross-owner registration without syncing and verifies that the old read becomes unknown and a fresh home-only report is refused on both hosts.

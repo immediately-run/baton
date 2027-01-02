@@ -2,6 +2,7 @@ import { ticketInputs } from './contracts';
 import type { Graph } from './graph';
 // R-BTN-181 / S-BTN-181: course requirements narrow the arena's authority.
 import { parseSchemaId } from '../shared/schema.mjs';
+import { COVERAGE_TYPE } from '../shared/coverage';
 import type { Store } from './ports';
 import { subjectJson, writerAllowed, type WorkSubject } from './attestations';
 
@@ -18,7 +19,7 @@ export interface WorkRequirement {
 export function validRequirement(raw: unknown, trusted: boolean): raw is WorkRequirement {
   if (!isObject(raw) || Object.keys(raw).some((k) => !['type', 'subject', 'head', 'run', 'writers', 'where', 'count', 'distinct', 'binds', 'missing'].includes(k))) return false;
   const { type, subject, head, run, writers, where, count, distinct, binds, missing } = raw;
-  return typeof type === 'string' && !!parseSchemaId(type) && subject === 'work'
+  return typeof type === 'string' && type !== COVERAGE_TYPE && !!parseSchemaId(type) && subject === 'work'
     && (head === undefined || typeof head === 'boolean') && (run === undefined || run === 'this')
     && (writers === undefined || Array.isArray(writers) && writers.length <= 32 && writers.every((w) => typeof w === 'string' && /^[a-z][A-Za-z0-9:+/_-]{0,100}$/.test(w)))
     && (where === undefined || Array.isArray(where) && where.length <= 32 && where.every((w) => isObject(w)
@@ -77,6 +78,8 @@ export function unmetAttestations(store: Store, reqs: readonly WorkRequirement[]
 }): AttestationBlock[] {
   const out: AttestationBlock[] = [];
   for (const [i, r] of reqs.entries()) {
+    // Coverage is not a requirement, including in an already stored graph.
+    if (r.type === COVERAGE_TYPE) continue;
     const binds = r.binds ?? 'gate';
     const allowMissing = (r.missing ?? (binds === 'advice' ? 'allow' : 'block')) === 'allow';
     const policy = evaluation.policy[r.type] ?? [];

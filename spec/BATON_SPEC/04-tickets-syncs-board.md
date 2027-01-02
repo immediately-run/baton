@@ -320,6 +320,9 @@ numbers.
   - **Publication readback.** A verified delivery (R-BTN-381) submits the course's fact through
     the policy-admitted service arrival path (R-BTN-39, R-BTN-192). The receipt does not bypass
     a hold, choose a continuation or close a ticket on its own.
+  - **Coverage is separate from arrival.** A merge reference records the fact found by that sync,
+    not which pull requests are open now. The course can refresh its coverage independently
+    (R-BTN-131, R-BTN-181). Coverage never arrives, releases a hold, or confirms a completion.
   - **A leg done by hand is a fact leg.** A course names, as legs of their own, the hand acts it
     accepts: each a leg with `arrives` (R-BTN-69), one outcome, and its own `from`, so the course
     file says exactly where a hand act may move a ticket. The kinds, each read for the ticket's
