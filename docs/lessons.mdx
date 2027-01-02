@@ -1509,3 +1509,250 @@ controller handoff to settle the requested release of claim 5588.
 Baton recorded `released:owner-stop`, and Bering started B-770.
 [#1165](https://github.com/immediately-run/baton/pull/1165) keeps short
 valid summaries and points to the marker when the names cannot fit.
+
+## 2026-12-27 — A green test marker changed the commit the merge agent checked
+
+On [#1077](https://github.com/immediately-run/baton/pull/1077), the
+[review](https://github.com/immediately-run/baton/pull/1077#issuecomment-8127178096)
+approved `a6132e44`. The [test marker](https://github.com/immediately-run/baton/commit/c65fdd5d30debefa65f17a576912b0127fca6bcc)
+had that commit as its only parent and the same tree. After
+[CI passed](https://github.com/immediately-run/baton/actions/runs/52158845706),
+the course offered `merge`. Claim 4975 stopped because the review named the parent,
+leaving [condition 2601](https://baton.immediately.run/repositories/baton/conditions/2601).
+**Compare the review's commit with the live PR head before retrying a refused merge.**
+An independent reviewer [approved the marker commit](https://github.com/immediately-run/baton/pull/1077#pullrequestreview-6523513937)
+before the owner-authorized retry. The course still needs
+to reconcile how it counts a verified marker with the approval its merge instructions require.
+
+## 2026-12-27 — The merge verifier saw an open PR after the write succeeded
+
+GitHub dated the merge of [#1077](https://github.com/immediately-run/baton/pull/1077)
+at 20:16:20 UTC. Eleven seconds later claim 4983 ended
+`released:cannot-finish:blocked`. The runner log said the PR was still open.
+The attempt detail kept only `ready-to-land`. **Before retrying a merge, fetch the
+default branch and check whether it already contains the tested candidate.**
+We verified that [the merge](https://github.com/immediately-run/baton/commit/0d6115f930c992f1fd0c7ae47d3a92a7e349de85)
+had the recorded parents and tree and confirmed delivery on `origin/main`.
+The [push sync](https://github.com/immediately-run/baton/actions/runs/52165525144)
+recognized delivery but left [condition 2605](https://baton.immediately.run/repositories/baton/conditions/2605)
+open. After one owner-authorized retry, claim 4985 verified the existing merge
+and reported `done` without writing to `main` again.
+
+## 2026-12-27 — The host wrapper intercepted the test suite's agents
+
+The [pre-merge test run](https://github.com/immediately-run/baton/commit/f6cbd613673b6e2af6e4c51f705ca12e653fc101)
+reported 56 failures. We compared two CLI tests on the candidate and
+[its base](https://github.com/immediately-run/baton/commit/031b9aa8cb9ff13cd9c1710d75a370d10fc4a35c).
+The snapshot-command and closed-stdin cases both failed with `unexpected target`
+on both trees when the host wrapper received the fixture's ticket. Both passed
+without it. **Keep the host's `BATON_AGENT_WRAPPER` out of deterministic test
+runs that start their own fixture agents.** The local launcher now clears it
+for `run-tests`. Those two cases do not establish the cause of every failure.
+
+## 2026-12-27 — A blocked merge still queued merge after a review found defects
+
+The [review of the green commit](https://github.com/immediately-run/baton/pull/1079#pullrequestreview-6524250529)
+found two blocking gaps in B-720's tests. At 22:56:36 UTC claim 5034 released
+`merge` as blocked. [Condition 2621](https://baton.immediately.run/repositories/baton/conditions/2621)
+offered `retry` and `park`. `tickets check B-720 --claimable` printed “ready”,
+but `ticket show` reported `held` with `merge` still next. `leg why` listed
+both the hold and the missing selection for `fix`.
+
+**Check which leg a retry would run before answering a blocked merge.** A
+review comment on the PR author's account cannot select `fix` under the hand
+verdict rule ([R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)).
+After [the reviewed fix](https://github.com/immediately-run/baton/pull/1083)
+changed the branch, the owner answered `retry` on 2026-12-28. Event 164295
+queued `run-tests` against the new head.
+
+## 2026-12-28 — A pre-merge test can finish after the two-hour stall warning
+
+Claim 5070 on vltava2 started testing [the reviewed change](https://github.com/immediately-run/baton/pull/1079#pullrequestreview-6528382338)
+at 09:25:56 UTC. Baton showed `alive` and `stalled` at 11:26 UTC. The runner
+finished at 11:36:29 UTC without intervention. Its
+[test report](https://github.com/immediately-run/baton/commit/b35516c15adc1ca971abae88b24e0f8ab5958ee3)
+recorded the same missing citation on the candidate and the default branch.
+The citation check reports no test file to select, so the comparison can
+run the full suite again.
+
+**Check for a comparison against the default branch before interrupting a quiet
+test run.** The stall flag measures time since reported activity. A heartbeat
+alone cannot tell which test is running. We verified the same failure on
+both trees, isolated [the citation repair](https://github.com/immediately-run/baton/pull/1093)
+and confirmed the ticket was waiting on `default-ci`.
+
+## 2026-12-28 — A sync can see itself running on the default branch
+
+After [the citation repair](https://github.com/immediately-run/baton/pull/1093)
+landed, [a sync](https://github.com/immediately-run/baton/actions/runs/52326922531)
+was the only unfinished check on `442749456`. It confirmed the board, but
+B-720 still waited on `default-ci`. The pinned [GitHub reader](https://github.com/immediately-run/baton/blob/f6efef6ae6c94d4c2e0422447096f859d7c6977d/src/defaults/forges/github-facts.ts#L469-L483)
+includes the check for the sync itself.
+
+**Compare the running check's job URL with the sync reading it.** Once all
+six checks finished successfully or skipped, we verified that the preceding
+revision of `main` had the same workflow and CLI pin. We
+[reran its sync](https://github.com/immediately-run/baton/actions/runs/52286866087/attempts/2).
+The workflow fetched `--latest main` and confirmed `442749456` at 15:38:56 UTC.
+Claim 5077 started the required pre-merge tests on that commit at 15:39:30 UTC.
+
+## 2026-12-28 — Passing focused tests can leave a fix queued at review
+
+Claim 5077 recorded [five failures](https://github.com/immediately-run/baton/commit/08ca664e8dc5bf91e0af50936bf8264613e01728).
+The [reruns on both trees](https://github.com/immediately-run/baton/pull/1079#issuecomment-8159253777)
+and [GitHub CI](https://github.com/immediately-run/baton/actions/runs/52342834099)
+passed. The fix leg had already merged the default branch into the PR.
+That merge produced exactly the tree that failed. The runner found no
+change to make and Baton raised [condition 2631](https://baton.immediately.run/repositories/baton/conditions/2631).
+
+**Compare the prepared head's tree with `Baton-Tested-Tree` before retrying
+a fix.** After [sync](https://github.com/immediately-run/baton/actions/runs/52352529316),
+`leg why` showed the hold was the only obstacle to `fix`, while `run-tests`
+also lacked a station prerequisite. Retrying on this tree would send another
+runner to investigate the same failures. We left the hold in place.
+
+## 2026-12-29 — Host sleep interrupted the runner and its tests
+
+**Compare the host's sleep intervals with the runner's last heartbeat and
+test durations before changing timeouts.** During [B-721](https://github.com/immediately-run/baton/pull/1109#issuecomment-8180915939),
+metallic slept for 576 seconds and then 740 seconds. Unrelated tests recorded
+those same delays. Claim 5188 ended `released:lease-lost` three seconds after
+wake. The local session socket remained on disk with no listener. We verified
+the release in ticket history and archived the disconnected socket. A new
+assignment can continue the pushed draft after backoff. Separately, moving
+the checkout's HEAD mid-suite invalidated two CLI pins; use a fixed commit
+for the entire run, including while editing the ticket's PR link elsewhere.
+
+## 2026-12-29 — Idle sleep can strike during a focused check
+
+**Keep the host awake for the lifetime of an active runner on a Mac that
+permits it.** A process-scoped assertion protected [the long test run](https://github.com/immediately-run/baton/pull/1109#issuecomment-8182111573).
+During focused checks on [B-724](https://baton.immediately.run/repositories/baton/tickets/B-724),
+metallic slept again. The last maintenance sleep lasted 901 seconds and
+claim 5212 lost its lease at 11:32:23 UTC (event 198024). The local launcher
+now uses `caffeinate -i -w` with the runner's PID. The assertion ends when
+that process exits and leaves the machine's power settings alone.
+
+## 2026-12-29 — Maintenance sleep outlasted a lease on AC power
+
+**Check the kind of sleep as well as the length.** On [the second B-724 attempt](https://github.com/immediately-run/baton/pull/1111#issuecomment-8186827271),
+the power log showed `PreventUserIdleSystemSleep` outstanding through two
+maintenance sleeps of 614 and 901 seconds. Baton recorded `released:lease-lost`
+for claim 5226 at 12:22 UTC. We stopped the interrupted suite, continued the
+pushed draft under claim 5237, and verified the launcher requested
+`PreventSystemSleep` on AC power for that process too. A power assertion is
+no guarantee against interruption. The pushed commit remains the recovery point.
+
+## 2026-12-29 — A test run's last line can hide the gate's reason
+
+**Check the run duration and test marker before diagnosing a held test from its
+last line.** After [approval](https://github.com/immediately-run/baton/pull/1109#issuecomment-8188697893),
+B-721's pre-merge tests ran for 3,661 seconds on bering. Claim 5249 ended
+`released:cannot-finish:spec` with `tenant-mismatch` and
+[condition 2684](https://baton.immediately.run/repositories/baton/conditions/2684).
+The [gate](https://github.com/immediately-run/baton/blob/82f6f4a4a103a8d79296d69c8df3505296a47771/src/defaults/stub-runtime.ts#L1082-L1089)
+can append test output after its diagnosis. The runner's `failureDetail` keeps
+only the last nonempty line. That line alone cannot establish a tenant issue or
+a timeout. The approved head had no new marker, and `main` had advanced
+during testing. We checked the queued leg before the owner authorized one retry
+(event 209564). Three later runs on the same host also stopped after about 61
+minutes, each with a different last line. The host log is needed to verify the cause.
+
+## 2026-12-29 — Git can still start maintenance with `gc.auto=0`
+
+**Check the temporary repository when a test fails while creating Git history.**
+In [B-721's local run](https://github.com/immediately-run/baton/pull/1109#issuecomment-8195794916),
+`git fsck` found an invalid tip and a missing blob. The previous tip still
+resolved to 197 commits. In a separate disposable repository, Apple Git
+2.54.0 launched detached maintenance on commit with `gc.auto=0`. Setting
+`maintenance.auto=false` for the process suppressed that launch. We used
+the second setting for B-726's test run. The experiment did not establish
+why B-721's fixture lost objects.
+
+## 2026-12-29 — Three local merges saw the PR open after delivery
+
+**Verify the parents and tree as well as ancestry before deciding what to retry.**
+The immediate forge read disagreed with GitHub's eventual result on
+[#1077](https://github.com/immediately-run/baton/pull/1077),
+[#1079](https://github.com/immediately-run/baton/pull/1079#issuecomment-8169269929)
+and [#1110](https://github.com/immediately-run/baton/pull/1110#issuecomment-8200788834).
+For #1110 the tested base and approved marker were the two parents of
+`15e341e90` on `origin/main`. Its tree matched both the green marker and
+the GitHub CI preview. We recorded that evidence and left the successful
+write alone. [Condition 2705](https://baton.immediately.run/repositories/baton/conditions/2705)
+arose during verification, twelve seconds after the recorded merge.
+
+## 2026-12-30 — A sync posted after two claims ended but began before them
+
+**Check when Baton handed out the observation before relying on its post time.**
+[Observation 3301](https://github.com/immediately-run/baton/actions/runs/52691380513)
+began at 06:03:00 UTC and posted at 06:04:58. B-731 and B-732 ended claims
+5385 and 5386 between those times. Both then showed `awaiting-sync`.
+For B-732, `tickets check --claimable` and `leg why` both said ready.
+The [claim gate](https://github.com/immediately-run/baton/blob/edc3fd8082a4f37d2d6d27fb9ebda569b92fa927/src/core/gates.ts#L295)
+requires a newer observation than the one recorded at claim end. We waited
+to take a claim and requested [one shared refresh](https://github.com/immediately-run/baton/actions/runs/52691838758).
+
+## 2026-12-30 — A fix can finish without starting an editor
+
+**Read the fix event before treating an absent agent session as a failed claim.**
+The [B-721 red marker](https://github.com/immediately-run/baton/commit/1718c6b566dc237078e677dd3508b4dd011d2782)
+named tree `28db7ea51`. Claim 5383 prepared that same tree and stopped
+after the agent made no further change. After `main` advanced, claim 5396
+prepared [a different tree](https://github.com/immediately-run/baton/commit/7ca724b8cf3b91b4f38624ab361780d20ef32b79).
+B-495 sent it directly to review (event 234151). The local launcher
+expected an editor and returned 1 when the runner exited 0 without
+starting one. We checked the recorded stage and pushed head and left
+the completed fix alone.
+
+## 2026-12-30 — A runner heartbeat can outlast a published review
+
+**Compare the review's finish event with its posted verdict.** Runner 131
+posted [two blockers on B-724](https://github.com/immediately-run/baton/pull/1111#issuecomment-8200167504)
+at 21:17:30 UTC on December 29. At 07:58 UTC the next morning its claim
+5325 still had an open review run. The runner was also working on B-731.
+The [ticket read](https://github.com/immediately-run/baton/blob/0e56db5af23ab5b18545317abfdc55eab07c8771/src/core/tickets.ts#L199)
+gets its last activity from the runner, so the timestamp alone cannot
+establish that a particular review is progressing. We checked the run
+history and left the active lease intact.
+
+## 2026-12-30 — An interrupted review close had no deadline
+
+**Check the step deadline separately from the runner lease.** On bering,
+the [B-724 verdict](https://github.com/immediately-run/baton/pull/1111#issuecomment-8200167504)
+reached GitHub at 21:17:30 UTC. The sandbox connection ended before `close`
+returned its result. At 21:17:40 the runner logged `claim 5325 is parked
+at close; no recoverable completion`. Its heartbeats kept renewing the
+lease. [Review had no time limit](https://github.com/immediately-run/baton/blob/82f6f4a4a103a8d79296d69c8df3505296a47771/.baton/courses/create-pr/course.json#L125-L153),
+and [the 40-minute allowance](https://github.com/immediately-run/baton/blob/82f6f4a4a103a8d79296d69c8df3505296a47771/src/core/claims.ts#L4186-L4192)
+only resets an existing deadline. An owner stop ended the claim at
+08:06:49 UTC (event 235514). We matched the archived call to the review
+and left the published verdict intact.
+
+## 2026-12-30 — Different tests can share a timeout fingerprint
+
+**Check the case name before grouping red markers by file and fingerprint.**
+[B-721](https://github.com/immediately-run/baton/commit/ebd2e31b3ad95550d2ee07585f2c8c27768a8681)
+and [B-726](https://github.com/immediately-run/baton/commit/2a7317cd56172f2191e873ab228320e5e0d63d98)
+both timed out in the merge confirmation case at `create-pr-forge.test.ts:1052`.
+An [earlier B-721 run](https://github.com/immediately-run/baton/commit/1718c6b566dc237078e677dd3508b4dd011d2782)
+listed the same file and fingerprint `8700fe62…` for a different case at
+line 1286. The [reporter](https://github.com/immediately-run/baton/blob/20c46c9ba9814e1d6b459fb23cee425b2874b799/vitest.config.ts#L180-L190)
+fingerprints the error type and message. The [gate comparison](https://github.com/immediately-run/baton/blob/20c46c9ba9814e1d6b459fb23cee425b2874b799/src/defaults/gate-failures.ts#L31-L41)
+also checks the case name, which the marker's failure index omits.
+We matched the names in the logs and reran the case on the base and
+[both tested trees](https://github.com/immediately-run/baton/pull/1113#issuecomment-8231139947).
+All three runs passed in isolation. The original cause remains unknown.
+
+## 2027-01-02 — A ready implementation can still be waiting for queue space
+
+**Check the course's intake and the runner's refusal before trying a ready ticket.**
+[Observation 3388](https://github.com/immediately-run/baton/actions/runs/53296701632)
+confirmed [B-726](https://github.com/immediately-run/baton/pull/1113) and unblocked
+[B-727](https://github.com/immediately-run/baton/blob/dcfdbecbaef964b86118aed63a551be02e74517c/tickets/B-727.mdx).
+Both `tickets check --claimable` and `leg why` said ready. When runner 167
+registered, `ticket show` reported `station-pressure` for that runner.
+The [course](https://github.com/immediately-run/baton/blob/dcfdbecbaef964b86118aed63a551be02e74517c/.baton/baton.json#L25-L30)
+pauses intake at eight tickets in `pr-open` and resumes at five. Two of
+the eight had live claims and still counted. The runner stopped before
+sending a claim. We removed the local order and left the limits in place.
