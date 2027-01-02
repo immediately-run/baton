@@ -70,7 +70,7 @@ const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations'
 const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry', 'high_watermark', 'low_watermark']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
-const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'max_concurrency', 'pressure_returns', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
+const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'max_concurrency', 'max_per_host', 'pressure_returns', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
   'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as', 'sessions', 'reported_outcomes']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
@@ -360,6 +360,10 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     if ('max_queue' in l && !(isInt(l.max_queue) && l.max_queue >= 1 && l.max_queue <= 10_000)) add('bound', `${at}.max_queue`, 'max_queue is an integer from 1 to 10000');
     if ('max_concurrency' in l && (!isInt(l.max_concurrency) || l.max_concurrency < 1 || l.max_concurrency > 10_000 || l.kind === 'person' || 'arrives' in l)) {
       add('bound', `${at}.max_concurrency`, 'expected 1 to 10000 on a leg run under a claim');
+    }
+    if ('max_per_host' in l && (!isInt(l.max_per_host) || l.max_per_host < 1
+      || !isInt(l.max_concurrency) || l.max_per_host > l.max_concurrency)) {
+      add('bound', `${at}.max_per_host`, 'expected a positive integer no greater than the required max_concurrency');
     }
     if ('version' in l && !(isInt(l.version) && l.version >= 0)) add('bound', `${at}.version`, 'a contract version is an integer of at least 0');
     if ('replay_safe' in l && typeof l.replay_safe !== 'boolean') add('bound', `${at}.replay_safe`, 'replay_safe is true or false');

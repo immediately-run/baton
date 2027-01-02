@@ -351,6 +351,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     lookup: it reads no key, home or server and offers no authority. Unknown inputs
     exit 2 without echoing the input. Keyed help still lists only the caller's actions.
     The dashboard definition uses the same reviewed data (`src/shared/publicVocabulary.mjs`).
+    Hold and Backoff distinguish an existing assignment from eligibility for new work.
+    The lookup covers the active hold and unhold inputs (R-BTN-12) and explains the
+    retry policy settings, including the distinction between timed exhaustion retry
+    (R-BTN-122) and manual holds. Removing a block does not guarantee a run starts.
     Check each affected command, flag and enumerated value with a parser fixture, including
     the command metadata in `src/dashboard/screens/credentials/commands.ts` where applicable.
     Match existing action IDs without adding a dispatcher or a new authorization path.
@@ -573,6 +577,8 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
 | Claim | `claim, claim_id` | `admin claim confirm ID`; `admin claim release ID`; `admin claim reap ID`; `admin claim fence-clear ID`; `owner grant REPO --key FILE --max-claims N`; `admin grant REPO --key FILE --max-claims N` |
 | Holder | `holder` | `ticket hold TICKET --stop-holder`; `owner bar REPO --course COURSE --tag TAG --applies claim+advance --reason TEXT --legs LEGS --release-holders` |
 | Session claim | `session.claim` | `session claim TICKET --leg LEG --lease SECONDS`; `session release ID` |
+| Hold | `hold, held, hold_reason, ticket.hold, ticket.unhold` | `ticket hold TICKET`; `ticket hold TICKET --stop-holder`; `ticket hold TICKET --stop-holder --yes`; `ticket unhold TICKET`; `owner settings REPO --exhausted-retry-s DURATION` |
+| Backoff | `backoff, backing-off, retry_after` | `owner settings REPO --retry-first-s FIRST --retry-factor FACTOR --retry-cap-s CAP --max-failed N`; `owner settings REPO --retry default` |
 | Expedite | `expedite, expedited` | `ticket expedite TICKET`; `ticket expedite TICKET --clear` |
 | Status | `runner.status-request, status_request, status request` | `runner status ID` |
 | Wind down | `runner.wind-down, wind-down` | `runner wind-down ID` |
@@ -857,7 +863,25 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   Clamp only the decorative bar, and omit it and the percentage for a missing or zero denominator.
   Keep wide tables independently scrollable and reachable by keyboard at narrow widths.
 
-  Conditions presents the R-BTN-163 list as an inbox (S-BTN-455). It groups open entries by
+  **Inbox (S-BTN-455, S-BTN-467, S-BTN-461).** The Conditions screen shows the
+  R-BTN-163 list (`repo.needs-you`). On repository cards, the strip and the sidebar,
+  **Inbox · N open** links to all open entries. Use `repo.list`'s `needs_you` alone
+  there. No per-repository Inbox requests on the landing page. In the Inbox, count
+  each open condition, queued person question and sync-posted decision once, even
+  with several options. Exclude diagnostics, held sync posts, batch summaries and
+  closed history. When any collection is missing or incomplete, show available
+  entries without exact totals, an empty verdict or a repository batch.
+
+  **You can act here** links to exactly the entries with a drawable, permitted
+  choice or a validated interaction link. For each restart check `allowed`; for
+  each posted option check `answerable` and its own target. Both require the
+  session registry's control. A person leg answered by CLI belongs under
+  **Action elsewhere**. Keep **Information** and **Permission unknown** separate.
+  Classify once for totals and filters, using the same eligibility check as the
+  controls. Recompute on refresh. The two totals link to the full sets across
+  filters. A type chooser and editable dotted prefix share the `type` filter.
+
+  Group open entries by
   severity, kind and whether the current session can act, another route or role is needed,
   there is no action to take, or the authority is unknown. Classification uses the reads,
   registry controls and validated session links, not a client role check. Within a severity,
@@ -870,10 +894,32 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   show zero only when measured. Closed conditions show their outcome. Keep `unblocks` separate
   as “Direct blocks naming this ticket” on condition detail if displayed. Resolving a condition
   need not free each waiter.
-  Technical details and choices expand in place.
+  On each entry and direct condition link show the cause, urgency, age, audience
+  and impact before technical details. Keep condition ID, type, raw reason and
+  timestamps available. Put each resolution option (`restart`) together with
+  its ID, visible effect and permitted button, including at phone width. Name
+  the target and outcome on the button and associate the effect with it for
+  assistive technology. Preserve unfamiliar options and questions as text.
+  Keep the R-BTN-163 effects distinct: `retry` on `baton.stalled` restarts
+  the waiting period. A retry decision can still be open after an automatic
+  attempt. Show R-BTN-122's eligibility time or used allowance where known.
+  Use “Retries exhausted” only for `attempts-exhausted`. Show failure detail
+  and the last error message only when linked to the failure (§14). If neither
+  is available, say so and link to ticket history. The queued leg can differ
+  from the failed one. Never recommend a choice from a waiting count.
   The URL carries the type, ticket, authority and questions-only filters and the separate
   history toggle. The repository retry batch is unavailable in filtered views: the filters
   are not batch scope. Its own preview, scope inputs, confirmation and results stay unchanged.
+
+  **Worked example: condition 2621 on B-720.** With `non-retryable:blocked`,
+  both the Inbox and the direct link explain that the runner reported a blocker.
+  Automatic retries stopped. Leaving the decision open keeps the ticket paused.
+  The queued leg is `run-tests` and 13 tickets are waiting. If the read gives
+  no further failure details, direct the reader to the history. **Allow another
+  attempt** (`retry`) closes the decision, clears the retry hold and delay and
+  resets failed attempts. Other requirements still apply. **Keep paused** (`park`)
+  closes the decision and leaves the pause in place. These are the effects
+  for that case under R-BTN-122 and R-BTN-163.
 
   Access and Rules each draw `GET /v1/owner/{repository}/grants` (§14): Access shows who or
   what may act (owner keys, runner grants and sync keys); Rules shows what the arena enforces

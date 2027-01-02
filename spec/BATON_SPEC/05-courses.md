@@ -78,7 +78,7 @@ Designs for this section that are not built are on the proposal page
     it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
   - **Arena scheduling.** A `courses[]` entry may set `flow.stations` by station id
     (`high_watermark`, `low_watermark`) and `flow.legs` by leg id (`max_concurrency`,
-    `pressure_returns`). Sync, course test and course diff apply those fields to the
+    `max_per_host`, `pressure_returns`). Sync, course test and course diff apply those fields to the
     local or sourced graph before validation. Unknown ids and other fields are errors.
     R-BTN-79 governs admission. Source files and runner permissions are unchanged.
   - **`baton repo init --check --diff BASE HEAD [--course ID]`** reads only committed Git
@@ -150,6 +150,7 @@ Designs for this section that are not built are on the proposal page
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `high_watermark`, `low_watermark` | non-end station | pause and resume new producers | R-BTN-79 |
   | `max_concurrency` | runner leg | simultaneous assignments, including sessions | R-BTN-79 |
+  | `max_per_host` | runner leg | simultaneous assignments across runners with the same registered hostname, within `max_concurrency` | R-BTN-79 |
   | `pressure_returns` | ordinary runner leg | outcomes that only return to their own departure for pressure accounting | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
   | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg; retiring (B-564) | R-BTN-71 |
@@ -516,6 +517,13 @@ Designs for this section that are not built are on the proposal page
     release it; a fence-pending reap retains it until clearance. Count existing assignments
     through renames and reductions. A reduced limit prevents new assignments until room
     returns. Omitted limits are unbounded. Capability seats remain independent.
+    A leg with `max_concurrency` may additionally set `max_per_host` (integer from
+    one through that limit). All runners on the same registered hostname share
+    this allowance within the pool. Hostless person sessions count only against
+    the overall pool. Check the overall limit first. If only the host is full,
+    `leg-full` carries `scope: host` and the host's count and limit. Use the same
+    assignment lifetime and rename rules for both checks. A sync using the
+    setting requires `host-leg-limit` in the server's `supported_features`.
   - **Deadlock detection.** In one arena, follow live prerequisite blocks on the selected
     action and its paused targets. Treat active work, external waits and fences as possible
     releases. A holder can finish independently of its next slot. Repeatedly remove tickets
@@ -528,7 +536,7 @@ Designs for this section that are not built are on the proposal page
     thresholds to release the wait. Raising only high leaves a previous pause in place
     between watermarks: set low at or above the current occupancy to resume immediately.
     `course.show` exposes `entries`, `deadlocks`, `detection_incomplete`, station `occupancy`,
-    watermarks and `paused`, and leg `slots_held` and `max_concurrency`. The alarm opens
+    watermarks and `paused`, and leg `slots_held`, `max_concurrency` and any `max_per_host`. The alarm opens
     `baton.deadlock` while a group persists or the check is incomplete (over 5,000 live
     positions or 20,000 wait edges). An incomplete check grants no exception.
     This snapshot cannot guarantee eventual progress.
@@ -696,6 +704,9 @@ tickets. See [the proposed call semantics](../proposals/conditions.md#sec-3).
     `released:cannot-finish:contract-input`, not a failed attempt: the ticket is held at once
     (`hold_reason: non-retryable:contract-input`) and raises `baton.contract`, whose `detail`
     names the input, the schema, and the producing leg and version.
+  - The [production delivery evidence contract](../delivery-evidence.md) defines course-side
+    meaning for its versioned evidence. It does not extend the runner's output envelope or
+    grant any new pointer reach.
 - **R-BTN-108 (one envelope, named schemas, one validator).** `status: partly B-521` Leg outputs and readings
   are one mechanism.
   - **Core owns the envelope.** A leg output is `{name, schema: "<id>@<version>", uri?,
@@ -1130,6 +1141,15 @@ It is not among the shipped courses.
     fast-forwards the exact tested default tip to a merge commit with the recorded tree and
     the recorded PR tip as its second parent. A moved default tip refuses the write. The
     write does not lease the PR branch. A test waiver applies only before the first review.
+    Keep the selected home forge across the agent call. Require a single
+    unchanged Git destination for both fetch and push when landing the
+    tested candidate and checking its ancestry.
+    After the stub pushes this merge, if the only open home PR still has the
+    selected number, repository, branch, head and base, repeat the home forge
+    read after 2, 5, 10 and 20 seconds at most, stopping on cancellation or a
+    changed result. Never repeat the agent or push for this check. Require the
+    forge to identify that exact PR and merge commit, verify default-branch
+    ancestry and apply the usual checks to every sibling before reporting success.
     Other repositories use their own CI. A merge outside Baton is not gated by Baton.
   - **Repository test command.** The standard create-pr gate reads `test_command` from
     the pinned repository’s `.baton/baton.json`, using the verified `agent_command` revision

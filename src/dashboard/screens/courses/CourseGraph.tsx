@@ -143,7 +143,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
         {map.chips.map(({ leg, x, y }) => {
           const l = legOf.get(leg);
           const queue = queueWords(l);
-          const name = `Leg ${textOf(leg)}: ${legWords(l).join(', ') || 'idle'}${queue ? `; ${queue}` : ''}${l?.max_concurrency ? `; ${l.slots_held} of ${l.max_concurrency} slots held` : ''}`;
+          const name = `Leg ${textOf(leg)}: ${legWords(l).join(', ') || 'idle'}${queue ? `; ${queue}` : ''}${l?.max_concurrency ? `; ${l.slots_held} of ${l.max_concurrency} slots held` : ''}${l?.max_per_host ? `; limit ${l.max_per_host} per host` : ''}`;
           return <button key={leg} {...button('leg', leg, name)} className={`cg-chip cg-${legMark(l)}`} data-leg={leg}
             style={{ ...CHIP_BOX, left: x, top: y }}>
             <span className="cg-label">{textOf(leg)}</span>

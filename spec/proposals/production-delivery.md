@@ -5,7 +5,7 @@ description: "Call create-pr, follow the resulting revision into production and 
 
 # A course for production delivery
 
-**Status:** scheduled — [B-761](../../tickets/B-761.mdx), [B-762](../../tickets/B-762.mdx), [B-763](../../tickets/B-763.mdx), [B-764](../../tickets/B-764.mdx), [B-765](../../tickets/B-765.mdx), [B-766](../../tickets/B-766.mdx), [B-767](../../tickets/B-767.mdx), [B-768](../../tickets/B-768.mdx), [B-769](../../tickets/B-769.mdx)
+**Status:** scheduled — [B-762](../../tickets/B-762.mdx), [B-763](../../tickets/B-763.mdx), [B-764](../../tickets/B-764.mdx), [B-765](../../tickets/B-765.mdx), [B-766](../../tickets/B-766.mdx), [B-767](../../tickets/B-767.mdx), [B-768](../../tickets/B-768.mdx), [B-769](../../tickets/B-769.mdx)
 
 The [product direction](../../docs/context/product.mdx#where-a-course-ends) is settled:
 keep `create-pr` focused and compose it into a larger course for production work.
@@ -93,9 +93,8 @@ The validator still refuses [`kind: call`](../BATON_SPEC/07-conditions.md#sec-7-
 The proposed delivery course would wait for the children of a particular invocation
 without holding a runner claim.
 
-1. **Agree on the evidence.** Prescribe the target environment, release identity,
-   functional check, health limits, minimum exposure, observation deadline and who
-   handles exceptions. Identify any outcome that needs a longer evaluation.
+1. **Agree on the evidence.** Pin the [delivery evidence plan](../delivery-evidence.md).
+   Identify any outcome that needs a longer evaluation.
 2. **Call `create-pr`.** Wait for the required children. A closed or withdrawn child
    alone cannot authorize deployment. Check the actual outcome and resolve the
    intended revision from authoritative forge or release evidence. If a change was
@@ -113,10 +112,6 @@ without holding a runner claim.
    Report a stopped or reverted rollout distinctly from success. Preserve a link to
    longer-term evaluation without making it a condition of delivery. Work that
    requires the evaluation can depend on that result separately.
-
-Monitoring systems retain raw telemetry. The course should use evidence references
-and bounded observations within [R-BTN-33](../BATON_SPEC/01-what-baton-is.md#sec-1).
-No production credentials or logs belong in a ticket's hand-off to a child.
 
 ## What downstream work requires
 
@@ -148,8 +143,5 @@ check fresh deployment evidence before acting.
   versioned tracker brief.
 - Specify how to reconcile a cancelled parent with a child that has already
   merged. Cancellation alone gives no authority to revert the change.
-- Define the evidence contract for a release containing several changes, a partial
-  rollout and a revision superseded during observation. A later healthy release
-  cannot by itself prove an earlier revision was healthy.
-- Choose which parts ship as a reusable course and which adapters and thresholds
-  each deployment supplies. Keep the CLI default unchanged.
+- Assemble and package the course around the implemented
+  [delivery evidence contract](../delivery-evidence.md). Keep the CLI default unchanged.

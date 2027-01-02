@@ -1,7 +1,7 @@
 // S-BTN-459 — actual queue selections, lease transactions and reads on both hosts.
 import { beforeEach, describe, expect, it } from 'vitest';
 import file from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
+import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { postSession, readSession } from '../lib/needsYouFixture';
 
@@ -209,6 +209,47 @@ describe('S-BTN-459 hard leg concurrency', () => {
     expect((await git.post()).status).toBe(200);
     expect(await rows('SELECT slot_leg FROM claims WHERE id = ?', id)).toEqual([{ slot_leg: 'amend' }]);
     expect(await recommended(b.id)).toEqual([]);
+  });
+
+  it('shares a host limit across sessions while the second host can still take a slot', async () => {
+    const git = board({}, { implement: { ...file.legs.implement, max_concurrency: 2, max_per_host: 1 } });
+    expect((await git.add('A').add('B').add('C').post()).status).toBe(200);
+    const a = await register('vm-a');
+    const second = await register('vm-a', { session_name: 'second' });
+    await grantRunnerConcurrency(a.id, 3);
+    const b = await register('vm-b');
+    const { claim_id } = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json;
+    expect((await advance('vm-a', a.secret, claim_id, { leg: 'implement' })).status).toBe(200);
+    expect(await recommended(second.id)).toEqual([]);
+    expect((await claimItem('vm-a', second.secret, { ticket_id: 'docs:B' })).json).toMatchObject({
+      rule_code: 'leg-full', flow: { scope: 'host', max_concurrency: 1, slots_held: 1 },
+    });
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' })).status).toBe(200);
+    expect((await claimItem('vm-a', second.secret, { ticket_id: 'docs:C' })).json.flow).toMatchObject({ max_concurrency: 2, slots_held: 2 });
+    expect((await advance('vm-a', a.secret, claim_id, { leg: 'review', reached: 'pr-open' })).status).toBe(200);
+    expect(await recommended(second.id)).toEqual(['docs:C']);
+    expect((await claimItem('vm-a', second.secret)).json.ticket_id).toBe('docs:C');
+  });
+
+  it('checks the destination host on a chain and keeps a reaped slot until fenced', async () => {
+    const git = board({}, { review: { ...file.legs.review, max_concurrency: 2, max_per_host: 1 } });
+    git.add('A').add('B', {}, fixed);
+    expect((await git.postWithHistory(['B'])).status).toBe(200);
+    const a = await register('vm-a');
+    const second = await register('vm-a', { session_name: 'second' });
+    await grantRunnerConcurrency(a.id, 3);
+    const id = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json.claim_id;
+    expect((await advance('vm-a', a.secret, id, { leg: 'implement' })).status).toBe(200);
+    const held = (await claimItem('vm-a', second.secret, { ticket_id: 'docs:B' })).json.claim_id;
+    const chain = () => advance('vm-a', a.secret, id, { leg: 'review', reached: 'pr-open' });
+    expect((await chain()).json.flow).toMatchObject({ scope: 'host' });
+    const reap = await ownerCall(`/v1/ui/claims/${held}/reap`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ confirm: true }),
+    });
+    expect(await reap.json()).toMatchObject({ fence_pending: true });
+    expect((await chain()).json.rule_code).toBe('leg-full');
+    await beat('vm-a', second.secret, { session_name: 'second', fenced: [{ claim_id: held, terminated: true }] });
+    expect((await chain()).status).toBe(200);
   });
 
   it('retains the assignment until the reaped runner is fenced', async () => {

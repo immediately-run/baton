@@ -15,6 +15,8 @@ import { fileUrl, type Forge } from './links';
 import { qualify, repositoryOf, TICKET_ID } from './validate';
 import type { Store } from './ports';
 import { consentAsk } from '../shared/dependencyConsent.mjs';
+import { dependencyLoops } from './board';
+import type { PostedDependency } from './ticketRequirement';
 
 /** The most boards one post's dependency graph walks (spec-silent, as board.ts's own bounds: a
  * `depends_on` graph naming more repositories than this is out of scale, and refused as one). */
@@ -52,16 +54,24 @@ const sliceOf = (sql: Sql, repo: string): BoardSlice => ({
 /** Whether `id` names another repository's ticket (B-113): qualified, and not the posting
  *  repository's own id spelled out — that stays a local dependency read as before. */
 export const isCrossRepository = (id: string, repo: string): boolean => id.includes(':') && repositoryOf(id) !== repo;
+export const qualifyDependency = (repo: string, id: string): string => id.includes(':') ? id : qualify(repo, id);
+export const wholeTicketDoneWaits = (entries: readonly PostedDependency[]): string[] =>
+  entries.filter((d) => 'done' in d && !d.leg).map((d) => d.ticket);
 
 /** Every `depends_on` entry of a post's live tickets, as the checks take them. */
 export type DepGraph = readonly { id: string; depends_on: readonly string[] }[];
 
 /** The target repository's registration, or the refusal: it must be live-registered — a retired
  *  one is as one never registered (R-BTN-47). `id` names the qualified id the refusal prints. */
-function liveRepository(sql: Sql, id: string): { id: string; forge: Forge; web_base: string | null; default_branch: string } {
+export function dependencyRepository(sql: Sql, repo: string) {
   const row = sql<{ id: string; forge: Forge; web_base: string | null; default_branch: string; retired_at: number | null }>(
-    'SELECT id, forge, web_base, default_branch, retired_at FROM repositories WHERE id = ?', repositoryOf(id))[0];
-  if (!row || row.retired_at != null) throw new BatonError('invalid-params', `depends_on names ${id}, which is not a repository registered here (B-113)`);
+    'SELECT id, forge, web_base, default_branch, retired_at FROM repositories WHERE id = ?', repo)[0];
+  return row && row.retired_at == null ? row : undefined;
+}
+
+function liveRepository(sql: Sql, id: string) {
+  const row = dependencyRepository(sql, repositoryOf(id));
+  if (!row) throw new BatonError('invalid-params', `depends_on names ${id}, which is not a repository registered here (B-113)`);
   return row;
 }
 
@@ -142,7 +152,7 @@ export function checkCrossBoardCycle(sql: Sql, repo: string, live: DepGraph): vo
   const graph = new Map<string, string[]>();
   const loaded = new Set<string>([repo]);
   const load = (r: string, rows: readonly { id: string; depends_on: readonly string[] }[]): void => {
-    for (const t of rows) graph.set(qualify(r, t.id), (t.depends_on ?? []).map((d) => (d.includes(':') ? d : qualify(r, d))));
+    for (const t of rows) graph.set(qualify(r, t.id), (t.depends_on ?? []).map((d) => qualifyDependency(r, d)));
   };
   load(repo, live);
   for (let grew = true; grew;) {
@@ -159,41 +169,9 @@ export function checkCrossBoardCycle(sql: Sql, repo: string, live: DepGraph): vo
       }
     }
   }
-  // The walk: iterative depth-first, `dependsCycles`' shape — a legal board may be one
-  // 10 000-long chain, which recursion cannot walk. Only a cycle over two or more repositories
-  // is named here: one board's own loop, however its edges are spelled, was that board's own
-  // post's refusal — `checkPayload` reads a self-qualified edge as its local id (§3.1, round 1).
-  const state = new Map<string, 'open' | 'closed'>();
-  for (const root of [...graph.keys()].sort()) {
-    if (state.has(root)) continue;
-    const stack: { id: string; at: number }[] = [{ id: root, at: 0 }];
-    const path = [root];
-    const onPath = new Map<string, number>([[root, 0]]);
-    state.set(root, 'open');
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
-      const list = graph.get(frame.id) ?? [];
-      if (frame.at >= list.length) {
-        stack.pop();
-        path.pop();
-        onPath.delete(frame.id);
-        state.set(frame.id, 'closed');
-        continue;
-      }
-      const dep = list[frame.at++];
-      if (!graph.has(dep)) continue;
-      if (state.get(dep) === 'open') {
-        const loop = [...path.slice(onPath.get(dep)!), dep];
-        if (new Set(loop.map(repositoryOf)).size > 1) {
-          throw new BatonError('invalid-params', `tickets.depends_on: a dependency cycle across repositories: ${loop.join(' → ')}`);
-        }
-        continue;
-      }
-      if (state.has(dep)) continue;
-      state.set(dep, 'open');
-      onPath.set(dep, path.length);
-      path.push(dep);
-      stack.push({ id: dep, at: 0 });
+  for (const loop of dependencyLoops(graph)) {
+    if (loop.some((id) => repositoryOf(id) !== repositoryOf(loop[0]))) {
+      throw new BatonError('invalid-params', `tickets.depends_on: a dependency cycle across repositories: ${loop.join(' → ')}`);
     }
   }
 }

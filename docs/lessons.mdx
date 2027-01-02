@@ -1256,3 +1256,256 @@ checks membership and verifies each retained commit in the home checkout.
 Once the runner had drained, replacing the old entry with the full SHA of
 [the HQ merge](https://github.com/immediately-run/hq/commit/8a902bf25298e027ce0786175096e8e11ffa75c5)
 let runner 153 start and claim R3-1449.
+
+## 2026-12-30 — Two services can share a runner backoff
+
+**When two services report the same backoff deadline, check both logs for the first failure.**
+On bering, `runner.log` recorded 17 Claude Code access denials and `hq-r1.log` recorded none.
+Both showed the same four deadlines, the last at 17:38:23 UTC. Baton
+[tracks backoff by runner credential](https://github.com/immediately-run/baton/blob/20c46c9ba/src/core/runnerFaults.ts).
+[HQ #537](https://github.com/immediately-run/hq/pull/537) records the switch to Sol
+for every review pass.
+
+## 2026-12-30 — Person queues can close intake for every runner
+
+**When the idle report says `intake`, compare every queue on the board with its limit,
+including the ones only people can serve.** [HQ's faster sync](https://github.com/immediately-run/hq/actions/runs/52847953186)
+posted in under three minutes of sync work. After a [second observation](https://github.com/immediately-run/hq/actions/runs/52848698826)
+confirmed IR-306, the board still showed closed intake. `confirm` had 10 tickets and
+`decide` had 11 against limits of six each. Every automated queue was within bounds.
+[HQ #541](https://github.com/immediately-run/hq/pull/541) used the existing expedite
+lane for the three affected filings and preserved the pending decisions.
+
+## 2026-12-31 — A parked handoff can fill a runner's last slot
+
+**Check the pending operation and its deadline before treating a live claim as evidence
+of execution.** On bering, [HQ claim 5480](https://github.com/immediately-run/hq/pull/546)
+hit its three-hour deadline. The executor refused the handoff and E2B confirmed the
+sandbox was gone. The runner preserved the uncertain operation and
+[counted it against its only slot](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/runner.ts#L635-L644).
+Heartbeats renewed the lease. The two-hour inactivity warning was still 26 minutes
+away at 05:46 UTC. Check whether a timeout was delivered or withdrawn before
+predicting a reap. A null deadline alone cannot tell you which happened.
+
+## 2026-12-31 — A green PR can still occupy a held fix queue
+
+**Compare the trial merge tree with the failed test marker before retrying a fix.**
+On [Baton's board](https://github.com/immediately-run/hq/pull/546) all 18 fixes
+were held. Ten PRs conflicted. Of the eight mergeable heads with passing GitHub
+tests, four still produced the failed tree against `338ed2ca8`. A focused pass
+like [B-721's](https://github.com/immediately-run/baton/pull/1109#issuecomment-8238087638)
+left the full gate red. The other four had changed candidates to test.
+The investigation left the gates and holds in place.
+
+## 2026-12-31 — Check who can take ready work before reopening intake
+
+**Compare the ready tickets' required capabilities with each live runner's grant.**
+The [HQ investigation](https://github.com/immediately-run/hq/pull/546) found ten
+ready implementations while vltava2 was idle. All ten required `human-operator`.
+Neither HQ runner had it. Two held PRs had green tests against an earlier base.
+We left their holds in place and tested [station limits](https://github.com/immediately-run/hq/pull/547)
+separately. Opening intake alone would give those runners no work.
+
+## 2026-12-31 — A Stop can take two steps to show up on the board
+
+**Verify delivery and claim release separately before lifting a temporary hold.**
+The direct Stop for [HQ claim 5480](https://github.com/immediately-run/hq/pull/546)
+received an Access redirect. The authorized `ticket hold --stop-holder` bound
+the release to that claim. Bering logged receipt at 07:25:48 UTC. Baton
+recorded `released:owner-stop` at 07:27:15. The runner retained both cleanup
+records and took R3-1012 (5484) five seconds later. I lifted only the
+temporary hold after verifying its timestamp and the next leg. HQ synced
+at 07:31:48. Bering resumed IR-190 under claim 5485 at 07:32:51.
+
+## 2026-12-31 — A long request for help turns into a retry question
+
+**Keep the text after `need person:` to 128 characters or fewer.** On
+[R3-803](https://github.com/immediately-run/hq/pull/546), the request combined
+the study decisions and participant responses. The validator rejected the
+line and Baton held the ticket for `contract-output` (2808). The shorter
+workflow request on R3-1402 registered as a person need (2806).
+
+## 2026-12-31 — Green sibling CI can leave a home gate queued
+
+**Compare the posted offer with Baton's recorded next leg.** After
+reconciliation [IR-236](https://github.com/immediately-run/hq/pull/546)
+kept `run-tests` at `pr-open` through two suspensions. Its only PR,
+[editor #40](https://github.com/immediately-run/editor/pull/40), had green
+CI on the current merge. Sync offered `review` without marking the stale
+gate exhausted. [Baton #1141](https://github.com/immediately-run/baton/pull/1141)
+adds that signal for non-draft sibling-only changes.
+
+## 2026-12-31 — A running sandbox can be unreachable
+
+**Check the sandbox and the claim separately.** During [IR-190 claim 5485](https://github.com/immediately-run/hq/pull/546),
+the provider listed the sandbox as running for another two hours. Both
+the health request and process listing timed out. The last output followed
+a killed production build in 4 GiB. Even the archive call timed out on
+release. I [recorded the evidence](https://github.com/immediately-run/immediately-run-site-main/pull/997#issuecomment-8248784501)
+for the next fix and verified the stop through Baton's claim history.
+
+## 2026-12-31 — An earlier suspension can keep a merged ticket on review
+
+**Read back to the last station change before lifting a retry hold.**
+[IR-180](https://github.com/immediately-run/hq/pull/318) had a failed
+review and the exact merge commit in its evidence. Claim 4747 had already
+suspended at `fixed` before that failure. Reconciliation could not displace
+the queued review. After retry and [sync](https://github.com/immediately-run/hq/actions/runs/52935488189)
+I held the ticket again before any runner took it. B-691 covers the preview.
+
+## 2026-12-31 — A stalled build can leave the agent recoverable
+
+**Compare process activity and available memory before stopping an entire
+claim.** During [IR-190 on vltava2](https://github.com/immediately-run/hq/pull/546),
+the sandbox answered health checks while the build and agent waited on disk.
+Major page faults kept rising with about 180 MiB available and no swap.
+Stopping just the verified build processes freed over 2 GiB and the same
+agent resumed testing. The production gate still needs a successful build.
+
+## 2026-12-31 — A merged fix can still be absent from the shipped script
+
+**Compare the generated leg at the runner pin with the behavior the source
+tests cover.** [B-740](https://github.com/immediately-run/baton/pull/1128)
+had landed before three HQ fixes updated sibling PRs. All three still
+queued `decide` at `fixed`. The runner's `6b400970` and the sync's
+`0e56db5a` shipped the same script, which checked only the prepared home
+head. The [refresh](https://github.com/immediately-run/baton/pull/1142)
+checks mapped sibling heads too. Existing owner decisions remain open.
+
+## 2026-12-31 — The course check reads the PR description at push time
+
+**Update the resolved course diff before pushing a settings change.**
+I pushed the revised thresholds on [#1143](https://github.com/immediately-run/baton/pull/1143)
+first. [CI](https://github.com/immediately-run/baton/actions/runs/52950616426/job/163939079374)
+read the earlier description from the event. After checking the new
+description against the required block, I pushed an empty commit to
+send a fresh event with the same tree. Rerunning the earlier job would
+have supplied the same stale description.
+
+## 2026-12-31 — A drained runner can still refuse a live upgrade
+
+**Check the supervisor's transfer deadline as well as the runner lease.**
+Both [HQ runners](https://github.com/immediately-run/hq/pull/546) had
+zero claims and over 11,000 seconds left on their runner leases. Both
+refused a paused controller. Bering logged the startup budget check.
+The [supervisor](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/hostSupervisor.mjs#L54-L55)
+also takes the earliest deadline of the executor sessions it still
+tracks. The provider confirmed all four saved sandboxes were gone. I
+restored zero concurrency and verified the original generations. The
+saved records still require independent confirmation under the writer
+lock before a fresh start.
+
+## 2026-12-31 — Implementations in progress can exceed a station watermark
+
+**Count work already headed for the station when estimating the peak.**
+The [Baton trial](https://github.com/immediately-run/baton/pull/1143)
+paused intake with eight tickets at `pr-open`. Bering had already started
+B-708 at 18:28 UTC. When [its draft](https://github.com/immediately-run/baton/pull/1152)
+arrived at 19:07, occupancy reached nine. At 19:11 the board reported
+`station-pressure` for new implementations and `leg-full` for tests.
+The [first draft gate](https://github.com/immediately-run/hq/pull/546)
+had spent 79 minutes testing a base that moved. I kept the full gate
+and measured the oldest ready test separately from station occupancy.
+
+## 2027-01-01 — A merge can land before the leg reports an open PR
+
+**Compare the delivered tree with the recorded gate before considering
+a retry.** GitHub dates [B-732's merge](https://github.com/immediately-run/baton/pull/1122)
+to 22:51:06 UTC. Bering reported the PR open at 22:51:19. I checked the
+parents of [the deployed commit](https://github.com/immediately-run/baton/commit/17147b47df3dee3413a103bfff6af76b09b50ba3)
+and found the tested base and green marker. Its tree matched the record.
+[Sync](https://github.com/immediately-run/baton/actions/runs/53060287342)
+confirmed that commit while the new merge hold remained. The verified
+delivery and the missing course completion need separate reporting.
+
+## 2027-01-01 — A choice to wait can queue a fix immediately
+
+**Check the queue after recording an owner decision that depends on a
+release.** [R3-1417](https://github.com/immediately-run/hq/pull/552)
+received `fix-1` to wait for the shared splitter. The next sync offered
+`fix` because the PR was open. I held the unclaimed ticket and proposed
+an explicit prerequisite for the missing version and import path.
+
+## 2027-01-01 — Sleep can leave the shared test slot occupied
+
+**Check the server's claim end time and both runner heartbeats after
+the host wakes.** Bering slept at 01:05 UTC while [B-748](https://github.com/immediately-run/baton/pull/1156)
+held the only test slot. Baton reaped it at 04:16. Vltava2 started the
+next gate at 04:17. Both services on Bering were still active on wake,
+but their first network requests failed. I verified the old sandboxes
+were gone and the pending ends cleared on heartbeat recovery. A
+[fresh reading](https://github.com/immediately-run/baton/actions/runs/53104728366)
+returned both tickets to the queue. Their existing drafts survived.
+
+## 2027-01-01 — Fresh heartbeats can coexist with a lost local lease
+
+**Check the local loss flag and confirmed run timestamp before trusting
+an idle service after sleep.** Bering HQ claimed IR-361, then disowned
+the claim before a leg started. The server still saw a live runner.
+The [supervisor](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/hostSupervisor.mjs#L35-L37)
+refused to restart with `lease_lost` set. I verified the empty claim
+and cleanup records, backed up the stopped installation and used the
+approved paused CLI's [normal startup recovery](https://github.com/immediately-run/baton/blob/c4033ab01441346ffb15df3802240cc452aaa5c3/src/runner/runner.ts#L1022-L1023).
+It cleared the flag after a fresh heartbeat. The supervisor then started
+on the same pin and identity. The [intervention](https://github.com/immediately-run/hq/pull/546)
+records the checks that preceded recovery.
+
+## 2027-01-01 — Completed merges can keep all three runner slots idle
+
+**Count held work at the destination before increasing a leg limit.**
+At 08:05 UTC Baton still counted [B-679](https://github.com/immediately-run/baton/pull/1104),
+[B-736](https://github.com/immediately-run/baton/pull/1146) and
+[B-737](https://github.com/immediately-run/baton/pull/1150) at `reviewed`.
+GitHub had already merged all three. I checked the green markers, trees,
+parents and ancestry before the three authorized retries. Bering confirmed
+the deliveries without a second push. The station fell from 36 to 33,
+below its resume point of 35. By 08:08:06 Bering was running three
+reviews. [The next sync](https://github.com/immediately-run/baton/actions/runs/53111027153)
+confirmed completion. The [host limit trial](https://github.com/immediately-run/baton/pull/1159)
+addresses a separate wait: tests queued on one host while the other has
+space.
+
+## 2027-01-01 — A quiet fix can have busy test workers
+
+**Check the active subprocess before treating a quiet leg as stalled.**
+At 08:44 UTC [B-698](https://github.com/immediately-run/baton/pull/1148)
+had gone 31 minutes without output. The runner's event cursor was still
+at 2. The sandbox answered a health check, and the agent's `npm test`
+process had running workers and about 1.6 GiB of available memory.
+I left the claim running. The [intervention log](https://github.com/immediately-run/hq/pull/546)
+records the checks.
+
+## 2027-01-01 — HQ store validation missed an overlong person need
+
+**Run the pinned Baton ticket reader before landing an outside need.**
+The [splitter prerequisite](https://github.com/immediately-run/hq/pull/552)
+passed HQ validation and CI. The [sync](https://github.com/immediately-run/hq/actions/runs/53137582474)
+rejected its 150-character text. The reader counts the plain text after
+`person:` and accepts at most 128 characters. I reproduced the rejection,
+shortened the text to 113 characters and checked the full store with the
+same reader. After [the corrected sync](https://github.com/immediately-run/hq/actions/runs/53138082678)
+I verified the unmet need on the live board before lifting the temporary
+hold. R3-1417 stayed blocked on the package, version and public import path.
+
+## 2027-01-01 — The full local gate checks citations that CI can miss
+
+**Run the local static checks on the combined tree after a documentation
+change.** The [deployment](https://github.com/immediately-run/baton/actions/runs/53133309459)
+for [#1160](https://github.com/immediately-run/baton/pull/1160) succeeded.
+On the same base `link-spec-refs.mjs --check` found five citations to
+link. [B-761](https://github.com/immediately-run/baton/pull/1157) reported
+the same failure on its candidate. I ran the repository linker and
+verified that the [five-link correction](https://github.com/immediately-run/baton/pull/1163)
+passed `check:static` both alone and with the pending lessons.
+
+## 2027-01-01 — A rejected claim end can occupy a test slot after the sandbox exits
+
+**Check the saved end and the live claim together.** [B-738](https://github.com/immediately-run/baton/pull/1147)
+recorded a shared failure on the default branch. The marker was valid.
+Its 335-character summary exceeded the 200-character claim detail limit.
+Bering had no local test process, but still held the only test slot.
+With owner approval I backed up the pending result and used the live
+controller handoff to settle the requested release of claim 5588.
+Baton recorded `released:owner-stop`, and Bering started B-770.
+[#1165](https://github.com/immediately-run/baton/pull/1165) keeps short
+valid summaries and points to the marker when the names cannot fit.
