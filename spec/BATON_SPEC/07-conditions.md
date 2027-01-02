@@ -629,6 +629,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   facts survive inconclusive and competing reads and also freeze the target if they contradict
   across observations. Delivery settles only with an admissible handoff through R-BTN-203 in the
   same transaction, using an authorized service writer independent of the reader's authority.
+  If the ordinary handoff is refused, the verified facts are retained without settling delivery.
   Replays do not give another arrival, and a fresh
   dispatch needs a fresh identity and the ordinary checks. The audit records resolver, reader,
   times, outcome and opaque evidence reference, never a raw response.
@@ -636,8 +637,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   Uncertain checks back off exponentially from five seconds, capped at five minutes and twelve
   checks; stopping checks does not stop resolution. At the deadline, or immediately on conflict,
   Baton raises `baton.publication-recovery` at the ordinary Needs-you notification boundary
-  (R-BTN-163, R-BTN-209). A notice, its acknowledgement and deadline expiry do not resolve a
-  write. The owning repository's owner key can read redacted status with
+  (R-BTN-163, R-BTN-209). The core tracks the deadline before the dispatch grant commits,
+  so the periodic alarm can escalate even if the publisher did not arm an earlier wakeup.
+  Startup recovers the deadline from the persisted receipt. A notice, its acknowledgement and deadline
+  expiry do not resolve a write. The owning repository's owner key can read redacted status with
   `baton owner publication-recovery`: age, last observation, next check, responder and deadline,
   identified by an opaque operation reference. No endpoint accepts raw forge responses.
 

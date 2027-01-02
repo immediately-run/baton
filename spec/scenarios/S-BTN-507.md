@@ -14,7 +14,10 @@ With unchanged history or stalled reads of history or receipts, resume checks fr
 times; keep the target blocked through bounded retries and an overdue notice. Rebinding the same
 read attempt to the current revision cannot spend another retry. Contradictory receipts (including
 across incomplete reads and losing revisions) or a wrong parent freeze the target and raise a
-notice immediately. A definitive rejection or a durable cancellation by the sole publisher
+notice immediately. A refused arrival keeps delivery unresolved but retains the proof, so a
+later fenced rejection freezes the target. Interrupt deadline arming after dispatch commits:
+dispatch retry does not grant again, and the same running core raises one overdue notice.
+A definitive rejection or a durable cancellation by the sole publisher
 can release the target only with a fence against late completion. The next attempt needs a new
 identity. The owning repository's key sees only the redacted status.
 

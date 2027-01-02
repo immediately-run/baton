@@ -26,7 +26,7 @@ const fact = { ticket: 'W', leg: 'merged-by-hand', reached: 'merged', ref: 'http
 const recoveryPath = '/v1/repositories/docs/publication-recovery';
 let owner: TestKey;
 
-function api(core: BatonCore, coverage = true, writer = reader.fingerprint) {
+function api(core: BatonCore, coverage = true, writer = reader.fingerprint, arrival = fact) {
   return new PublicationOperations(core.store, () => core.now(), (_store, action, { actor, operation }) => {
     if (operation.arena !== publisher.arena || operation.lineage !== publisher.lineage) return false;
     if (action === 'observe') return [reader, otherReader].some(key => key.fingerprint === actor);
@@ -34,7 +34,8 @@ function api(core: BatonCore, coverage = true, writer = reader.fingerprint) {
     return actor === publisher.actor;
   }, {
     coverage: () => coverage ? { repository: 'docs', responder: owner.fingerprint, deadline: DEADLINE } : null,
-    arrive: op => acceptPublicationArrival(core, op, writer, fact),
+    trackDeadline: deadline => core.trackPublicationDeadline(deadline),
+    arrive: op => acceptPublicationArrival(core, op, writer, arrival),
   });
 }
 
@@ -219,6 +220,42 @@ it('keeps delivery blocked until a policy-admitted arrival writer is available',
   expect(await rows('SELECT result FROM publication_observations')).toEqual([{ result: 'arrival-unavailable' }]);
   expect((await driver(scripted.source, () => NOW, otherReader.fingerprint).replyLost(op.operation_id)).state).toBe('delivered');
   expect(await rows("SELECT COUNT(*) AS n FROM ticket_history WHERE kind = 'fact-arrival'")).toEqual([{ n: 1 }]);
+});
+
+it('retains exact delivery proof after fact validation refuses the handoff', async () => {
+  const scripted = forge();
+  const recovery = driver(scripted.source);
+  const op = await dispatch('first', recovery);
+  expect(() => scripted.push(op.operation_id)).toThrow('reply lost');
+  await withCore(core => api(core).replyLost(publisher, op.operation_id));
+  const reading = await readPublication(op, scripted.source, () => NOW);
+  const pending = await withCore(core => api(core, true, reader.fingerprint, { ...fact, leg: 'invalid leg' })
+    .resolve({ ...publisher, actor: owner.fingerprint }, otherReader.fingerprint, op.operation_id, op.revision, reading));
+  expect(pending).toMatchObject({ state: 'outstanding', checks: 1 });
+  expect(await rows('SELECT result, accepted_ref, exact_history FROM publication_observations')).toEqual([
+    { result: 'arrival-unavailable', accepted_ref: '1'.repeat(64), exact_history: 1 },
+  ]);
+  expect(await rows('SELECT id FROM work_attestation_status WHERE type = ?', ARRIVAL_TYPE)).toEqual([]);
+  const negative = forge();
+  negative.reject(op.operation_id);
+  expect(await resolve(pending, await readPublication(pending, negative.source, () => NOW))).toMatchObject({ state: 'frozen' });
+  await withCore(core => expect(() => api(core).prepare(publisher, 'second', candidate, binding)).toThrow('overlapping'));
+});
+
+it('rediscovers the overdue receipt on the same core when dispatch arming is interrupted', async () => {
+  const scripted = forge();
+  const interrupted = new PublicationRecoveryDriver(fn => withCore(core => fn(api(core), {
+    armPublicationDeadline: async () => { throw new Error('arming interrupted'); },
+  })), publisher, reader.fingerprint, owner.fingerprint, scripted.source, () => NOW);
+  await withCore(core => api(core).prepare(publisher, 'first', candidate, binding));
+  await expect(interrupted.dispatch('first')).rejects.toThrow('arming interrupted');
+  expect(await driver(scripted.source).dispatch('first')).toMatchObject({ granted: false, operation: { state: 'outstanding', deadline: DEADLINE } });
+  expect(await rows('SELECT outcome FROM conditions WHERE type = ?', PUBLICATION_RECOVERY_NOTICE)).toEqual([]);
+  await setClock(DEADLINE);
+  await tick();
+  await tick();
+  expect(await rows('SELECT outcome FROM conditions WHERE type = ?', PUBLICATION_RECOVERY_NOTICE)).toEqual([{ outcome: 'open' }]);
+  expect(await rows('SELECT disposition, escalated FROM publication_operations')).toEqual([{ disposition: null, escalated: 1 }]);
 });
 
 it.each(['history', 'receipts'] as const)('times out a stalled %s read and still retries and escalates', async (stalled) => {

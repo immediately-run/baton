@@ -38,7 +38,9 @@ type Authority = (store: Store, action: Action, context: { actor: string; operat
 export type PublicationRecoveryBinding = {
   // Server-owned, transaction-local. Return coverage only for a currently authorized responder.
   coverage: (store: Store, operation: Operation, now: number) => Coverage | null;
-  // Use an independently admitted service writer. False means no handoff was recorded.
+  // Synchronously register the deadline with the running core before the grant commits.
+  trackDeadline: (deadline: number) => void;
+  // Use an independently admitted service writer. False or invalid-params means the handoff was refused.
   arrive: (operation: Operation, evidenceRef: string) => boolean;
 };
 
@@ -132,10 +134,12 @@ export class PublicationOperations {
       if (actor !== operation.request.actor) throw new BatonError('forbidden', 'publication actor changed');
       this.require('dispatch', actor, operation, now);
       this.requireUnoccupied(row.resource, operation.request.affected);
-      const supplied = this.recovery?.coverage(this.store, operation, now);
-      if (!supplied) throw new BatonError('conflict', 'publication responder coverage is missing');
+      const recovery = this.recovery;
+      const supplied = recovery?.coverage(this.store, operation, now);
+      if (!recovery || !supplied) throw new BatonError('conflict', 'publication responder coverage is missing');
       const { repository, responder, deadline } = checkPublicationCoverage(supplied);
       if (deadline <= now) throw new BatonError('conflict', 'publication response deadline expired');
+      recovery.trackDeadline(deadline);
       // The recovery pager uses the notice ref so its cursor never carries the internal identity.
       this.store.exec(`UPDATE publication_operations SET state = 'outstanding', revision = revision + 1, changed_at = ?,
         recovery_repository = ?, recovery_ref = ?, responder = ?, deadline = ?, dispatched_at = ?, next_check = ?
@@ -197,7 +201,7 @@ export class PublicationOperations {
       let retry = false;
       if (!conflict && !state && currentRead) {
         if (result === 'delivered') {
-          if (this.recovery?.arrive(operation, evidence_ref)) state = 'delivered';
+          if (this.tryArrival(operation, evidence_ref)) state = 'delivered';
           else result = 'arrival-unavailable';
         } else if (result === 'rejected' || result === 'cancelled-before-send') state = 'rejected';
         retry = !state && due;
@@ -222,6 +226,19 @@ export class PublicationOperations {
       }
       return updated;
     });
+  }
+
+  private tryArrival(operation: Operation, evidenceRef: string): boolean {
+    const recovery = this.recovery;
+    if (!recovery) return false;
+    try {
+      // Roll back a refused handoff, not the verified facts. A successful handoff still
+      // commits only with the outer settlement transaction.
+      return this.store.transaction(() => recovery.arrive(operation, evidenceRef));
+    } catch (error) {
+      if (error instanceof BatonError && error.code === 'invalid-params') return false;
+      throw error;
+    }
   }
 
   private key(caller: Caller, id: unknown): Key {

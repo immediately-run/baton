@@ -444,10 +444,14 @@ export class BatonCore {
     if (current == null || at < current) await this.ports.scheduler.set(at);
   }
 
-  /** The internal publisher arms its responder deadline before obtaining a dispatch grant.
-   * Startup reconstructs the alarm from outstanding receipts. */
+  /** Remember the deadline synchronously before dispatch commits. A rollback can only
+   * cause an extra wakeup; a restart recovers the deadline from the durable receipt. */
+  trackPublicationDeadline(at: number) {
+    if (this.publicationDeadline === null || at < this.publicationDeadline) this.publicationDeadline = at;
+  }
+
   async armPublicationDeadline(at: number | null) {
-    if (at !== null && (this.publicationDeadline === null || at < this.publicationDeadline)) this.publicationDeadline = at;
+    if (at !== null) this.trackPublicationDeadline(at);
     await this.armBy(this.publicationDeadline);
   }
 
