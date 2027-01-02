@@ -10,6 +10,11 @@ export interface RequiredChange { repository: string; id: string }
 export interface Artifact { name: string; digest: string }
 export interface Rollout { id: string; generation: number; artifact: Artifact }
 export interface Window { from: number; to: number }
+export interface RolloutObservationTarget {
+  rollout: Rollout;
+  /** Retained start from a deployment receipt or the completion of remediation. */
+  startedAt: number;
+}
 export interface HealthCheck {
   id: string;
   unit: HealthUnit;
@@ -80,7 +85,8 @@ export interface EvidencePolicy {
 /** Resolves bounded pointers under the configured source's reach and authenticates the writer.
  * Returns compact snapshots, not logs. The caller supplies the pinned source, never a ticket URL. */
 export interface EvidenceReader {
-  read(request: { kind: ObservationKind; planDigest: string; source: string }): Promise<readonly EvidenceRead[]>;
+  read(request: { kind: ObservationKind; planDigest: string; source: string;
+    observation?: { rollout: Rollout; window: Window; asOf: number } }): Promise<readonly EvidenceRead[]>;
 }
 
 export interface ConditionalOperation {

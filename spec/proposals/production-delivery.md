@@ -103,11 +103,8 @@ without holding a runner claim.
    Record which artifact reached which environment and when. A successful build
    cannot establish that the artifact served traffic. An observation grants no
    permission to deploy or roll back.
-4. **Verify and monitor.** Check the intended behavior and watch operational limits
-   for the agreed interval. Release the claim while waiting. A failing check calls
-   for the prescribed response; collect fresh evidence after remediation. At the
-   deadline, route missing, stale or insufficient evidence to an explicit decision.
-   Never infer success from silence.
+4. **Verify and monitor.** Use the course kit's [bounded rollout evaluation](../delivery-evidence.md#bounded-rollout-evaluation).
+   Release the claim while waiting and route the result to the prescribed response or decision.
 5. **Finish delivery.** Close the parent on the course's confirmed delivery outcome.
    Report a stopped or reverted rollout distinctly from success. Preserve a link to
    longer-term evaluation without making it a condition of delivery. Work that
