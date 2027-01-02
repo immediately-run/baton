@@ -10,6 +10,17 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.1 The lock and claiming
 
+Publisher operation receipts (R-BTN-377) are separate from claims and do not renew them or
+replace the sender's fence (R-BTN-6).
+
+For R-BTN-380, charge each runner claim from grant until it stops counting under
+R-BTN-4, including setup, chained legs, waits, and the interval awaiting reap.
+Session claims and unadopted legacy claims belong to no runner key. A transfer to
+another key settles both keys and begins outside occupancy for the new holder,
+without transferring balance. Re-keying a session under the same credential does
+not change attribution. Count an open claim on installation or legacy adoption
+from first observation, not from its historical start.
+
 - **R-BTN-4 (the lock).** `status: partly B-352 B-580 B-582` At most one `active` claim per ticket, enforced by a partial unique
   index. A claim holds one ticket through a run of its legs. A new runner's claim must fit both
   ceilings, each counting active claims across every arena (a session claim fits R-BTN-372's
@@ -475,7 +486,10 @@ history row. R-BTN-122 governs a repeated host-side end.
   outcome, the legs run, the end reason and detail, and the transcript pointers. Core reads no
   particular activity kind.
   - The claim response for a ticket with earlier ended claims carries `previous_attempts`,
-    newest first, each `{claim_id, status, end_reason, detail, ended_at, ended_at_sha?, resume, legs}`,
+    newest first, each `{claim_id, status, end_reason, detail, ended_at, ended_at_sha?, resume, legs, arrivals_after?}`,
+    `arrivals_after` listing in order any outside arrivals `{leg, ref?}` between that
+    attempt and the next claim on the recorded path. They do not count as runs by
+    the claimant. Match the exact recorded reference when checking a hand verdict.
     `legs` naming each run's `run_id` (R-BTN-63) and, for a run that finished or gave up with
     one, the `evidence` its advance or end passed. The proposed `BATON_RESUME` data file is not
     built (R-BTN-144). The claim response and leg context also carry `person_answer` when the

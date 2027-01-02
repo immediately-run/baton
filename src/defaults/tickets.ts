@@ -30,6 +30,7 @@ import { holderRefusal, readDoneTickets, readTicketPosition, readTicketStatuses,
 import { COORDINATOR_PROTOCOL, coordinatorHeaders } from './coordinator';
 import { batonCoordinates } from './dibber';
 import { batonTarget, nextMain } from './sequences';
+import { ticketsDependencyCheck } from './tickets-dependency-check';
 
 // B-280: every git call goes through the bounded, prompt-free seam (./git.mjs).
 const git = (root: string, ...a: string[]): string => gitText(root, ...a);
@@ -116,6 +117,7 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   // The lock Baton holds (B-129): a live claim belongs to its holder until it is released or
   // reaped, whatever the frontmatter says — the takeover and the fresh claim alike.
   if (baton != null) {
+    if (baton.external) return no(`${id} is managed outside the factory`);
     const holder = baton.holders.find((h) => h.ticket_id.endsWith(`:${id}`));
     if (holder) return no(holderRefusal(id, holder, baton.serverTime));
     if (baton.branch && 'held_by_other' in baton.branch) {
@@ -516,6 +518,7 @@ export function ticketsHelp(): string[] {
     'baton tickets status --coordinator [<id>…] [-i KEY] [--url URL]    read status for Dibber',
     'baton tickets order --ready -i KEY --runner-state FILE      show this runner’s offers and sort keys',
     'baton tickets filing-order [PARENT]    print an order for dibber new in this checkout',
+    'baton tickets dependency-check FILE [-i KEY] [--url URL] [--offline]    check proposed Markdown dependency edges',
     'baton tickets check [<id>] [--repo DIR] [--quiet]    check the store without posting it',
     '  With <id>, also show filing warnings for that ticket only (never findings).',
     '  With -i KEY or BATON_KEY_FILE, report live files for board-done tickets; --offline skips this read.',
@@ -588,6 +591,7 @@ export async function ticketsMain(argv: string[], io: TicketsIo = {}): Promise<n
     if (at < 0) return ticketsCheckMain(rest, io);
     return claimableArgs(rest.filter((_, i) => i !== at), io);
   }
+  if (command === 'dependency-check') return ticketsDependencyCheck(rest, io);
   if (command === 'status') {
     const ids: string[] = [];
     const at = { ...io };

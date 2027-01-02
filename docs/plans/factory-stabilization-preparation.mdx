@@ -1,0 +1,175 @@
+---
+title: "Factory stabilization: preparation checklist"
+description: "Sequence the budget, Sol and DeepSeek trials, tester placement and safety checks needed before day 1 in Baton and HQ."
+tags: [plans]
+---
+
+# Factory stabilization: preparation checklist
+
+**Decision: HOLD pending evidence.** Complete one copy per proposed run of the
+[stabilization plan](factory-stabilization.mdx). The two-week clock starts at P7.
+Preparation has its own cost limit and deadline. This checklist grants no authority
+to spend, deploy, change credentials or start runners.
+
+Work in order. P3 and the offline portion of P5 can run in parallel after P2.
+P4 chooses a route. P5 ends with a placement decision even if the spare fails.
+P6 checks the combined configuration. See the [adversarial review](../review/factory-stabilization-2026-12-31.mdx)
+for the failure cases behind these checks.
+For every checked item attach a dated result, the responsible person, the revisions
+tested and a link to evidence in the restricted run record. On failure record the
+first failing case, repair owner and next decision time. Repeat dependent checks
+when their inputs change. Keep credentials, prompts and private logs out of the wiki.
+
+## P0. Establish control — owner and operator
+
+- [ ] Name the operator, backup, gateway, course, test and host leads, independent
+  reviewer and emergency responder. Set a preparation deadline and spending cap.
+- [ ] Read the latest rollout handover. Record active claims, pending publications,
+  retained executor stops, current pauses and the person responsible for each.
+  Resolve conflicting work or isolate it before touching an installation.
+- [ ] Record the deployed Worker, CLI, course, OpenCode, executor, gateway and
+  installed model routes per host and arena. Capture the old settings, recovery
+  procedure and who may restore them. Preserve the existing queue trial.
+- [ ] Compare intended and effective authority in each arena. Record the stored
+  policy version, admitted writers for `std:arrival@1` and `std:evidence@1`,
+  installed fact and reconcile legs, and who can publish to each target ref.
+  Separate course, policy and forge checks. Identify which test environments
+  isolate execution, credentials and result reporting. Verify against installed
+  settings; a newer preset can differ from a stored policy
+  ([B-644](../../tickets/B-644.mdx)). Assign discrepancies for decision.
+  For each arrival, partial observation and confirmation, name its reader,
+  transport and handling on refusal. Flag board-only routes for phase 1B.
+  This inventory grants no new authority.
+
+**Before any live preparation trial:** obtain separate authorization, prove a
+persistent admission pause in isolation or use an approved fully drained window,
+verify recovery with pending ends and cleanup, and test the rollback. Change only
+one variable at a time. Log any intervention and retain failed attempts. Stop on
+uncertain publication, missing custody, uncontrolled spending or policy mismatch.
+
+## P1. Set the limits before calling models — owner and gateway lead
+
+- [ ] For each OpenAI limit window record remaining allowance, reset, personal
+  reserve, factory ceiling and measurement method. Include other users of the
+  same account. Allocate a separate maximum for preparation; charge it to the
+  same account totals. Assume zero Claude capacity.
+- [ ] Choose the exact Sol and DeepSeek models, provider, allowed repositories,
+  data handling, approved account use and DeepSeek spending ceiling. Specify
+  pause or an explicitly approved fallback per role. No implicit paid overflow.
+- [ ] Agree which implementations may delegate, how they are selected and how
+  much evidence is required before expansion. Record the decision on FLDH-54's
+  existing allocation, protected variants, review independence and rollback.
+- [ ] Before the first paid call, prove the preparation cap on fake usage. Race
+  two hosts for the last allowance, lose the response, restart and deliver a late
+  charge. Verify a single reservation, no double spending and a pause on stale
+  readings. Use synthetic data until authorized for real ticket content.
+
+## P2. Establish the comparison — operator and reviewer
+
+- [ ] Save both arenas' preceding 72 hours with gaps marked. Capture routing,
+  actual usage, owner time, delivery and retry counts, test failures, queue age,
+  CI delays and lost candidate minutes. Preserve unfinished and rescued work.
+- [ ] Reconstruct the [delivery timeline](factory-stabilization.mdx#delivery-timeline)
+  per attempt. Include factory and Actions suite minutes, repeated tests on
+  unchanged inputs and which writers invalidated work. Mark missing attribution
+  unknown. Retain the same definitions through the final window.
+- [ ] Select comparable Sol-only and delegated cases before seeing results.
+  Include a correction, failed test, sibling change and known review finding.
+  Record sample sizes, decision thresholds and what counts as inconclusive.
+- [ ] List likely work for both arenas, including existing PRs, the ten Baton
+  landings, HQ sibling delivery, infrastructure repairs and the final 72 hours.
+  Budget every phase and identify any overlapping cohorts explicitly.
+
+## P3. Prove the Sol and DeepSeek route — gateway and course leads
+
+- [ ] Check FLDH-54 and its dependencies against deployed evidence. If the
+  gateway or executor cannot serve both roles, assign that repair with its own
+  approved budget and retest before continuing. Demonstrate
+  both models inside one implementation leg on the production-equivalent executor.
+  Verify that changing the implementation route leaves `fix`, `merge`, review,
+  tests and auxiliary calls on their approved routes.
+- [ ] Demonstrate Sol planning and verifying, one DeepSeek child editing at a
+  time, and independent fresh Sol review sessions. Trace actual provider use for
+  every role through the two blind passes, synthesis and a subsequent review.
+- [ ] Remove the child model binding in a disposable fixture. Require refusal
+  before a Sol implementation call. Try an early parent answer while the child
+  still writes. Require settlement to wait for final output and verified cleanup.
+- [ ] Inject child failure, parent cancellation, a late child result, restart,
+  DeepSeek outage and shared Sol exhaustion. Verify cleanup, bounded spend,
+  no automatic substitution, and independent work continuing. Retain the results.
+
+## P4. Decide the implementation share — owner and reviewer
+
+- [ ] Compare the P2 cohorts using the [model and budget checks](factory-stabilization.mdx).
+  Count failed attempts and unresolved work. Verify quota remains for reviews,
+  rework and publication after the proposed implementation intake.
+- [ ] Record the approved route, assignment rule and share, exclusions and stop
+  conditions. A smaller pilot must fit the budget independently. If neither route
+  qualifies, stop here and assign the missing work. If the chosen route requires
+  a live pilot, apply the P0 safeguards first and record actual results before P5's
+  live comparison. Lock the same routing on both sides of that comparison.
+
+## P5. Decide the tester placement — test lead and host operator
+
+- [ ] **Default:** retain bering and vltava2. Record this choice and skip the
+  optional trial, or identify one spare host for comparison. Leave the second
+  spare out. Keep implementation, test and landing concurrency unchanged.
+- [ ] **If comparing:** run the same full base and candidate gates three times
+  each on the current and spare hosts, alone and under matched load. Record
+  resource limits, timeouts, failures, wall time and successful gates per hour.
+  Compare a larger sandbox separately. Apply the plan's admission threshold.
+- [ ] **Before moving a slot:** after P4, apply the P0 safeguards and prove
+  exclusive placement, the normal runner fallback and default soak accounting.
+  Repeat with only implementation ready, then only tests ready, then both. If
+  filtered claims and measured eligibility disagree, keep the original roster.
+- [ ] **If moving a slot:** restrict the spare to `run-tests`, verify actual
+  placement and handoff through a confirmed merge, then
+  compare matched 24-hour windows at fixed routing. Record the decision and
+  restore the original placement if results are inconclusive or worse.
+- [ ] **Optional, even with the original roster:** where comparable runs already
+  exist, pair factory and CI results by exact candidate. Compare runtime, install,
+  recipe, test selection, skips and outcomes. Record gaps for the
+  [verification proposal](../../spec/proposals/verification-and-landing.md).
+  Missing pairs do not delay kickoff. Keep full CI on both sides of any trial.
+
+## P6. Check readiness — operator and independent reviewer
+
+- [ ] Reconcile the chosen roster, service identities, course pins, grants,
+  admission limits and review evidence in both arenas. Verify the default soak
+  report can measure the actual roster. Check inherited stale positions.
+- [ ] Match outstanding work to forge evidence, including merged PRs on unfinished
+  tickets in both arenas. Record **all** blockers: missing sibling or reader,
+  refused writer, automatic or owner hold, suspended leg, pending confirmation
+  or uncertain publication. For each, record evidence, next authorized actor,
+  deadline and affected dependents. Carry unresolved cases into phase 0 and
+  its stale-position check. Apply P0's stop rule to uncertain writes.
+- [ ] Recalculate budget after preparation, including outstanding reservations,
+  and show the proposed workload fits. For each arena allow at least 20 total
+  deliveries per expected previously assisted delivery to meet the 95% gate.
+  Keep the original queue order. Verify source updates, external evidence,
+  promotion control, host recovery and monitoring each have an owner, test and
+  deadline. List missing controls against the day 1 preflight.
+- [ ] Map outstanding work to the three repair slots, in dependency order.
+  Record the first safe action, deadlines, rollback target and earliest possible
+  common 72-hour window after the last relevant upgrade and any repeated trials.
+  The reviewer reconstructs one claim and one usage record
+  from each arena and rejects an intentionally incomplete record.
+
+## P7. Sign the decision — owner, operator and reviewer
+
+- [ ] Require P0–P6 evidence for the selected route and roster. Missing required
+  proof, uncontrolled cost, unresolved custody or no safe rollback means `HOLD`.
+  A rejected optional tester can pass P5 by verifying the original placement.
+  Record skipped steps and reasons. Choose `GO` for engineering day 1 or `HOLD`
+  with a repair owner and next decision date. `GO` leaves all phase-specific
+  entry gates in force. Sign the record below and recheck it before phase 5.
+
+```text
+Run / UTC / evidence directory / approved revisions:
+OpenAI windows, factory limits, owner reserves / DeepSeek limit / fallback:
+Model IDs, roles, share and exclusions / comparison results:
+Roster, leg restrictions, test slots and landing limits / tester decision:
+Missing controls / affected phases / owners and deadlines:
+Rollback authority / decision / earliest start or next review:
+Owner / operator / independent reviewer:
+```

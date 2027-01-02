@@ -17,6 +17,7 @@ import { ID_SEGMENT, isScreenPath, legacyScreenTarget } from './screens';
 import { keyReadable, sessionReadable, sharedOperatorRoute } from './actions';
 import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
+import { DEPENDENCY_CHECK_PATH } from '../shared/dependencyCheckProtocol';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
 import script from '../dashboard/dist/app.js';
@@ -293,7 +294,7 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forward(req, to, { 'X-Baton-Credential': credential });
     });
   }
-  if (pathname.startsWith('/v1/admin/') || pathname.startsWith('/v1/owner/') || pathname.startsWith('/v1/session/')) {
+  if ((req.method === 'POST' && pathname === DEPENDENCY_CHECK_PATH) || pathname.startsWith('/v1/admin/') || pathname.startsWith('/v1/owner/') || pathname.startsWith('/v1/session/')) {
     // R-BTN-57, R-BTN-58: an administrator's or an owner's key signs every request, or — an API
     // key (R-BTN-159) — comes as a bearer; the core checks which, and for which repository.
     // R-BTN-372: a person's session claim, the same way.

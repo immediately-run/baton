@@ -1,0 +1,13 @@
+---
+title: B-761 review round 1
+description: Close review findings on delivery evidence validation and plan pinning.
+---
+
+- Reviewed head: `c0bc884fa1146cab6f2f863a51a91c3e9a1114e6`.
+- Forge review: [PR #1157, round 1](https://github.com/immediately-run/baton/pull/1157#pullrequestreview-6583113943).
+- Verdict: changes; two blockers and two should-fix findings.
+
+1. [Duplicate JSON members](https://github.com/immediately-run/baton/pull/1157#discussion_r5116364888): fixed. Exact-byte reads reject duplicate member names before schema validation, including escape-equivalent names inside nested objects.
+2. [Manifest size](https://github.com/immediately-run/baton/pull/1157#discussion_r5116364894): fixed. Bounded release pointers can carry a complete compact manifest at the maximum combined plan membership and repository name length; the inline output bound is unchanged.
+3. [Adjacent exposure intervals](https://github.com/immediately-run/baton/pull/1157#discussion_r5116364901): fixed. Continuous positive-served exposure can cover a sample across adjacent intervals of the same subject without combining their counts.
+4. [Sparse plan arrays](https://github.com/immediately-run/baton/pull/1157#discussion_r5116364905): fixed. Pinning rejects sparse arrays rather than writing an attempt the validator cannot reopen.

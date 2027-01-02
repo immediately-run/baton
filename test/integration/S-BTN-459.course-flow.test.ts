@@ -1,8 +1,9 @@
 // S-BTN-459 — actual queue selections, lease transactions and reads on both hosts.
 import { beforeEach, describe, expect, it } from 'vitest';
 import file from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
+import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+import { postSession, readSession } from '../lib/needsYouFixture';
 
 const open = placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
 const reviewed = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready']]);
@@ -24,6 +25,50 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-459 local admission and feedback', () => {
+  it('external work keeps its position without occupying the station or blocking intake', async () => {
+    const git = board({ 'pr-open': high });
+    git.add('D', {}, open).add('A');
+    expect((await git.postWithHistory(['D'])).status).toBe(200);
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setAdminKeys(admin);
+    const cookie = await adminSession(admin);
+    const path = '/v1/repositories/docs/tickets/D/overrides';
+    expect(await intake()).toBe('closed');
+    const { reservation_id } = (await postSession(cookie, path, { execution: 'external', confirm: true })).json;
+    expect(await intake()).toBe('open');
+    const summary = await readSession(cookie, '/v1/repositories/docs/courses/roadmap-pr?summary=1');
+    expect(summary.json.stations).toContainEqual(expect.objectContaining({ station: 'pr-open', occupancy: 0, paused: false }));
+    expect((await postSession(cookie, path, { execution: 'factory', reservation_id })).status).toBe(200);
+    expect(await intake()).toBe('closed');
+  });
+
+  it('lets a first-gate fix leave pr-open while reviewed is full', async () => {
+    const git = board({ reviewed: high }, { fix: {
+      from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged', 'reviewed'],
+      pressure_returns: ['reviewed'], max_runs: 30,
+    } });
+    const red = placed('pr-open', [['implement', 'pr-open']], [['fix', 'ready']]);
+    git.add('D', {}, exit).add('A', {}, red).add('R', {}, open);
+    expect((await git.postWithHistory(['D', 'A', 'R'])).status).toBe(200);
+    const w = await register('vm-a');
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:R' })).json).toMatchObject({ rule_code: 'station-pressure' });
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json).toMatchObject({ ticket_id: 'docs:A' });
+  });
+
+  it('keeps final checks runnable when their other departure is full', async () => {
+    const git = board({ 'pr-open': high }, { check: {
+      from: ['pr-open', 'reviewed'], to: ['pr-open', 'reviewed', 'merged'],
+      pressure_returns: ['pr-open', 'reviewed'], max_runs: 3, max_concurrency: 1,
+    } });
+    const final = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['check', 'ready']]);
+    git.add('D', {}, open).add('A', {}, final).add('N');
+    expect((await git.postWithHistory(['D', 'A'])).status).toBe(200);
+    const w = await register('vm-a');
+    expect(await intake()).toBe('closed');
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:N' })).json).toMatchObject({ rule_code: 'station-pressure' });
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json).toMatchObject({ ticket_id: 'docs:A' });
+  });
+
   it('finds the drain past 200 expedited paused filings', async () => {
     const git = board({ 'pr-open': high });
     git.add('D', {}, open);
@@ -164,6 +209,47 @@ describe('S-BTN-459 hard leg concurrency', () => {
     expect((await git.post()).status).toBe(200);
     expect(await rows('SELECT slot_leg FROM claims WHERE id = ?', id)).toEqual([{ slot_leg: 'amend' }]);
     expect(await recommended(b.id)).toEqual([]);
+  });
+
+  it('shares a host limit across sessions while the second host can still take a slot', async () => {
+    const git = board({}, { implement: { ...file.legs.implement, max_concurrency: 2, max_per_host: 1 } });
+    expect((await git.add('A').add('B').add('C').post()).status).toBe(200);
+    const a = await register('vm-a');
+    const second = await register('vm-a', { session_name: 'second' });
+    await grantRunnerConcurrency(a.id, 3);
+    const b = await register('vm-b');
+    const { claim_id } = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json;
+    expect((await advance('vm-a', a.secret, claim_id, { leg: 'implement' })).status).toBe(200);
+    expect(await recommended(second.id)).toEqual([]);
+    expect((await claimItem('vm-a', second.secret, { ticket_id: 'docs:B' })).json).toMatchObject({
+      rule_code: 'leg-full', flow: { scope: 'host', max_concurrency: 1, slots_held: 1 },
+    });
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' })).status).toBe(200);
+    expect((await claimItem('vm-a', second.secret, { ticket_id: 'docs:C' })).json.flow).toMatchObject({ max_concurrency: 2, slots_held: 2 });
+    expect((await advance('vm-a', a.secret, claim_id, { leg: 'review', reached: 'pr-open' })).status).toBe(200);
+    expect(await recommended(second.id)).toEqual(['docs:C']);
+    expect((await claimItem('vm-a', second.secret)).json.ticket_id).toBe('docs:C');
+  });
+
+  it('checks the destination host on a chain and keeps a reaped slot until fenced', async () => {
+    const git = board({}, { review: { ...file.legs.review, max_concurrency: 2, max_per_host: 1 } });
+    git.add('A').add('B', {}, fixed);
+    expect((await git.postWithHistory(['B'])).status).toBe(200);
+    const a = await register('vm-a');
+    const second = await register('vm-a', { session_name: 'second' });
+    await grantRunnerConcurrency(a.id, 3);
+    const id = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json.claim_id;
+    expect((await advance('vm-a', a.secret, id, { leg: 'implement' })).status).toBe(200);
+    const held = (await claimItem('vm-a', second.secret, { ticket_id: 'docs:B' })).json.claim_id;
+    const chain = () => advance('vm-a', a.secret, id, { leg: 'review', reached: 'pr-open' });
+    expect((await chain()).json.flow).toMatchObject({ scope: 'host' });
+    const reap = await ownerCall(`/v1/ui/claims/${held}/reap`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ confirm: true }),
+    });
+    expect(await reap.json()).toMatchObject({ fence_pending: true });
+    expect((await chain()).json.rule_code).toBe('leg-full');
+    await beat('vm-a', second.secret, { session_name: 'second', fenced: [{ claim_id: held, terminated: true }] });
+    expect((await chain()).status).toBe(200);
   });
 
   it('retains the assignment until the reaped runner is fenced', async () => {

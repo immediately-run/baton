@@ -1,0 +1,15 @@
+---
+title: "B-679 review round 2"
+description: "Disposition of the second publisher operation receipt review."
+---
+
+Reviewed head: `8a39d65eb732aef7dd0f69e303ef566e359ec0df`.
+[Forge review](https://github.com/immediately-run/baton/pull/1104#pullrequestreview-6545295176).
+Verdict: changes requested. The review confirmed that all four round-one findings were closed.
+
+1. Blocking: migration 0223 broke import of older owner-state exports. The receipt tables
+   are not exported, so 0223 no longer advances the owner-state export version. S-BTN-50
+   covers the historical export version and imports on both hosts.
+2. Blocking: changing the savepoint name expression added SQL dialect debt. Restored the
+   prior expression, kept the outermost transaction guard, and ensured a failed savepoint
+   creation still restores the nesting depth. The SQL dialect allowlist is unchanged.

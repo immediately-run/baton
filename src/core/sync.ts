@@ -10,7 +10,7 @@ import { dibberSource, settleDibberNotice } from './dibber';
 import type { CourseRefusal } from './courses';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations, type OutsideNeed } from './validate';
-import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
+import { checkCrossBoardCycle, checkCrossRepository, wholeTicketDoneWaits } from './dependencies';
 import { arenaCapabilityTypes } from './executorCaps';
 import { qualify, type Repository } from './registry';
 import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
@@ -19,7 +19,7 @@ import { logEvent } from './db';
 import { DispatchTransportError } from './dispatch';
 import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
-import { isOutsideWork } from './outsideWork';
+import { arrivalRef, isOutsideWork } from './outsideWork';
 import { resolveLeg, type Step } from './graph';
 import { countedRuns } from './runRestarts';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
@@ -95,7 +95,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   // take them — the normative post's live ones (closed by the post is not live), the interim
   // post's items, all live. Judged inside each path's transaction, before anything is written.
   const liveDeps = normative
-    ? (() => { const live = new Set(p.tickets!.map((t) => t.id)); for (const c of p.closed ?? []) live.delete(c.id); return p.tickets!.filter((t) => live.has(t.id)).map((t) => ({ id: t.id, depends_on: t.depends_on })); })()
+    ? (() => { const live = new Set(p.tickets!.map((t) => t.id)); for (const c of p.closed ?? []) live.delete(c.id); return p.tickets!.filter((t) => live.has(t.id)); })()
     : p.state!.items.map((it) => ({ id: it.id, depends_on: it.dependsOn ?? [] }));
   // Keep accepting the legacy field, but only evidence attestations can show an end's pointer.
   if (!normative) checkConfirmations(p.confirmations);
@@ -535,6 +535,10 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     const key = had.key ?? had.path;
     const to = key != null ? byKey.get(key) : undefined;
     if (!had.baton_owned && key != null && to != null && to !== gone) {
+      if (core.sql(`SELECT 1 FROM external_tickets WHERE ticket_id = ? AND (
+        NOT EXISTS (SELECT 1 FROM external_tickets WHERE ticket_id = ?) OR
+        EXISTS (SELECT 1 FROM claims WHERE ticket_id = ? AND (status = 'active' OR (status = 'reaped' AND fence_pending = 1))))`,
+      id, qualify(r, to), id).length) throw new BatonError('conflict', `finish handover and reserve the new id before renumbering ${id}`);
       core.store.exec(
         `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position, hold_since)
          SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position,
@@ -759,7 +763,12 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now' | 'store' 
     SELECT t.local_id AS ticket, s.station, s.path, s.path_len, s.next_leg, s.changed_at
       FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
       WHERE t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`, repo);
-  const parsed = new Map(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) as Step[], run_counts: undefined as Record<string, number> | undefined }]));
+  const parsed = new Map(positions.map(({ ticket, path, ...p }) => {
+    const steps = JSON.parse(path) as Step[];
+    const hand = steps.filter((s) => s.leg === 'reviewed-by-hand');
+    const ref = hand.length && p.station === 'reviewed' ? arrivalRef(core.store, `${repo}:${ticket}`, 'reviewed-by-hand', hand.length) : undefined;
+    return [ticket, { ...p, path: steps, ...(ref ? { hand_review_ref: ref } : {}), run_counts: undefined as Record<string, number> | undefined }];
+  }));
   // S-BTN-389: expose the same restarted count as the advance gate, independent of the
   // truncated evidence journal. Older placements still use the journal for legacy rounds.
   for (const r of core.sql<{ id: string; local_id: string; course_id: string; leg: string }>(`
@@ -912,9 +921,13 @@ function checkPrerequisiteLegs(core: Pick<BatonCore, 'sql'>, repo: string, p: Bo
  *  live or closed there), the target is at least as visible as the posting repository or its
  *  owners consented, and no dependency cycle runs through two boards (dependencies.ts holds
  *  both checks, pure over the store this transaction holds). */
-function checkQualifiedDependencies(core: Pick<BatonCore, 'sql'>, r: string, live: readonly { id: string; depends_on: readonly string[] }[]): void {
+function checkQualifiedDependencies(core: Pick<BatonCore, 'sql'>, r: string, live: readonly Pick<NonNullable<BoardPayload['tickets']>[number], 'id' | 'depends_on' | 'depends_at'>[]): void {
   const sql = <T>(q: string, ...a: unknown[]): T[] => core.sql<T>(q, ...a);
-  checkCrossRepository(sql, r, live);
+  // Markdown waits_for is posted as an unbound done prerequisite. Recheck it even
+  // if the sync already resolved it; custom course predicates retain R-BTN-120's gates.
+  checkCrossRepository(sql, r, live.map((t) => ({ id: t.id, depends_on: [
+    ...t.depends_on, ...wholeTicketDoneWaits(t.depends_at ?? []),
+  ] })));
   checkCrossBoardCycle(sql, r, live);
 }
 

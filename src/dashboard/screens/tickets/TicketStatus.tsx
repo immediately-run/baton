@@ -1,6 +1,7 @@
 import { TICKET_ID } from '../../../core/validate';
 import { Link, pathOf, pathOrNull } from '../../app/router';
 import { shortSha, span } from '../../lib/format';
+import { Definition } from '../../lib/Definition';
 import { ExtLink, safeHref, useLinkContext } from '../../lib/links';
 import type { Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
@@ -27,8 +28,9 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
   const stored = blocks.data?.blocks ?? [];
   const decision = `${pathOf('repository/conditions', { repository })}?${new URLSearchParams({ ticket: t.ticket_id })}`;
   const hold = t.overrides?.hold;
+  const held = !!hold || states.includes('held');
   const other = (blocks.data?.other ?? []).filter(({ kind }) =>
-    !((kind === 'claimed' && claim) || (kind === 'hold' && (hold || states.includes('held')))
+    !((kind === 'claimed' && claim) || (kind === 'hold' && held)
       || (kind === 'fence-pending' && t.fence) || (kind === 'unconfirmed-end' && states.includes('unconfirmed'))
       || (kind === 'backoff' && t.state === 'backing-off') || (kind === 'waiting_on' && t.state === 'suspended')));
   return (
@@ -38,7 +40,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
         ...(states.length > 1 ? [['Also', <Chips names={states.slice(1)} empty="none" />] as const] : []),
         ...(!finished && !t.position && states.includes('suspended') ? [['Station', 'Unplaced'] as const] : []),
         ...(t.position ? [['Station', <Text mono value={t.position.station} />] as const] : []),
-        ['Next leg', finished ? 'None — ticket finished' : next ? <Text mono value={next} /> : 'No leg is queued'],
+        ['Next leg', finished ? 'None — ticket finished' : states.includes('external') ? 'None while managed externally' : next ? <Text mono value={next} /> : 'No leg is queued'],
         ...(t.overrides?.expedite ? [['Priority override', 'Expedited'] as const] : []),
         ...(claim && !finished ? [
           ['Runner', <RunnerLink runner={claim} repository={repository} />],
@@ -47,10 +49,12 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
         ] as const : []),
       ]} />
       {!finished ? <div className="tp-reasons">
+        {t.state !== 'external' && states.includes('external') ? <p>{reasonOf({ ...t, state: 'external' }, repository)}</p> : null}
         {person ? <p><Link to={decision}>Answer the outstanding decision</Link>{next ? <> for <Text mono value={next} /></> : null}</p> : null}
         {why && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? (t.capacity ? 'One reported check · ' : 'Offer delay: ') : null}{why}</p> : null}
         {t.capacity && <Capacity capacity={t.capacity} repository={repository} />}
         {hold && t.state !== 'held' ? <p>{reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'held', detail: hold }, repository)}</p> : null}
+        {held ? <p>Baton will not offer this ticket while it is held.{claim ? ' The hold itself does not stop the current assignment.' : null}</p> : null}
         {states.includes('awaiting-sync') && t.state !== 'awaiting-sync' ? <p>Waiting for a sync after the last claim ended.</p> : null}
         {t.fence ? <p>A reaped claim’s fence is pending on <Text value={t.fence.hostname} />{t.fence.since != null ? <> · <RelTime at={t.fence.since} /></> : null}. Nothing can claim the ticket until the runner reports the fence or an administrator clears it.</p> : null}
         {blocks.error ? <ErrorNote error={blocks.error} what="The blocks read" /> : !blocks.data ? <Loading /> : null}
@@ -70,6 +74,8 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
           if (kind === 'bars') return <p key={i}>Available runners are barred by tag <Text mono value={d?.tag} />.</p>;
           return <details key={i}><summary>Other reported reason: <Text value={kind} /></summary><JsonText value={detail} /></details>;
         })}
+        {held ? <Definition term="Hold" /> : null}
+        {states.includes('backing-off') || other.some(({ kind }) => kind === 'backoff') ? <Definition term="Backoff" /> : null}
         {t.waits_for?.length ? <p>Posted dependencies (must finish before any leg starts): {t.waits_for.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</p> : null}
       </div> : why ? <p>{why}</p> : null}
       <OpenItems t={t} repository={repository} />

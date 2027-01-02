@@ -1,0 +1,11 @@
+---
+title: "PR #1159: host limits and merge verification, round 5"
+description: "Read the rewrite rules that the actual transfer sees."
+---
+
+Independent [Sol review](https://github.com/immediately-run/baton/pull/1159#issuecomment-8277137539)
+of `6f95ad90b6ccf79ba4ce629431ff9d13c2b155d6`. **Verdict: changes requested.**
+
+`GIT_CONFIG` redirects the config query alone. Clear that variable for the
+query so that it sees the same settings as the transfer. The regression
+points it at an empty file while a conflicting rewrite is in force.

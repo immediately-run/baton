@@ -1,5 +1,6 @@
 import { eventHead } from './db';
 import { BatonError } from './http';
+import { purgeOccupancy } from './runnerOccupancy';
 import type { Store } from './ports';
 
 /** R-BTN-47 (S-BTN-431). No audit row for the purge: an admin read must see no arena. */
@@ -16,6 +17,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     const claims = 'SELECT id FROM claims WHERE ticket_id GLOB ?';
     const fence = exec<{ id: number }>(`SELECT id FROM claims WHERE ticket_id GLOB ? AND fence_pending = 1 LIMIT 1`, ticket).toArray()[0];
     if (fence) throw new BatonError('conflict', `${id} cannot be purged while claim ${fence.id} is fence-pending`);
+    purgeOccupancy(store, id, now);
 
     exec('DELETE FROM dependency_consents WHERE repository_id = ? OR dependent_id = ?', id, id);
     exec(`DELETE FROM sync_quota WHERE issuer = ? OR issuer IN (SELECT fingerprint FROM sync_keys WHERE repository_id = ?)`, `ci:${id}`, id);
@@ -86,6 +88,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec('DELETE FROM refresh_queue_observation WHERE ticket_id GLOB ?', ticket);
     exec('DELETE FROM claims WHERE ticket_id GLOB ?', ticket);
     exec('DELETE FROM tickets WHERE repository_id = ?', id);
+    exec('DELETE FROM external_tickets WHERE ticket_id GLOB ?', ticket);
 
     // Courses, grants and board heads take their ON DELETE CASCADE children with them.
     exec('DELETE FROM queue_observation_facts WHERE repository_id = ?', id);

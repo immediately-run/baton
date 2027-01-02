@@ -33,12 +33,15 @@ export function CompletionControls({ claim, repository, ticket, view = TICKET_VI
 /** The ids `Controls` may draw in the ticket's own row: every entry the session holds for the
  *  view, less the ones with a row of their own, less `ticket.unhold` unless the read allows
  *  it, less the claim's while no claim is live. Pure, so a test reads it without React. */
-export function ticketRowIds(viewIds: readonly string[], ticket: Pick<TicketShow, 'allowed' | 'claim'>): string[] {
+export function ticketRowIds(viewIds: readonly string[], ticket: Pick<TicketShow, 'allowed' | 'claim'> & Partial<Pick<TicketShow, 'state' | 'execution' | 'detail'>>): string[] {
   const allowed = Array.isArray(ticket.allowed) ? ticket.allowed : [];
+  const external = ticket.execution === 'external' || ticket.state === 'external';
   return viewIds.filter((id) =>
     !COMPLETION.includes(id) && !FENCE.includes(id) && !FINDING.includes(id)
     && (id !== 'ticket.unhold' || allowed.includes(id))
-    && (ticket.claim != null || !NEEDS_CLAIM.includes(id)));
+    && (id !== 'ticket.external' || (ticket.state !== 'closed' && !external))
+    && (id !== 'ticket.factory' || (external && ticket.state !== 'closed' && !ticket.detail?.handover_pending && !!ticket.detail?.reservation_id))
+    && (ticket.claim?.runner_id != null || !NEEDS_CLAIM.includes(id)));
 }
 
 export function TicketControls({ ticket, repository }: { ticket: TicketShow; repository: string }) {
@@ -48,7 +51,7 @@ export function TicketControls({ ticket, repository }: { ticket: TicketShow; rep
   const claim = ticket.claim;
   const open = Array.isArray(ticket.conditions) ? ticket.conditions : [];
   const target: Record<string, unknown> = {
-    repository, ticket: id, ticket_id: id,
+    repository, ticket: id, ticket_id: id, reservation_id: ticket.detail?.reservation_id,
     ...(claim ? { claim: claim.claim_id, claim_id: claim.claim_id, to_runner_id: claim.runner_id, reason: 'requested' } : {}),
     // Set only when exactly one condition is open: an inline resolve has one thing to resolve.
     ...(open.length === 1 ? { condition: open[0].condition_id, condition_id: open[0].condition_id } : {}),

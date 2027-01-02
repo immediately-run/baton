@@ -26,7 +26,9 @@ set. The gate clears the path first. If every failure message matches the timeou
 at most five files within the scratch tree failed, it runs `npm run <test_script> -- <file>`
 for each file separately in a fresh checkout of the recorded merge candidate. Each rerun has the gate's bound and must fit within the leg's
 remaining time. Only if they all pass does the red turn green, with `Baton-Tests-Host-Flaky`
-and `Baton-Tests-Host` trailers and a `host-flaky` run output. The pre-merge gate requires a clean full run and never reruns.
+and `Baton-Tests-Host` trailers and a `host-flaky` run output. The pre-merge gate requires a clean full run.
+An arena opting into `test_rerun.after_no_push` can queue one new full gate from a no-push fix at
+`reviewed`. The original failure stays on record. A repeat on the same tree blocks.
 
 What you will see of it:
 

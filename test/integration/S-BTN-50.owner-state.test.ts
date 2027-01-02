@@ -44,6 +44,20 @@ const adminPost = (path: string, body: unknown = {}) => keyCall(admin, path, bod
 const withDigest = (backup: Record<string, unknown>) => ({ ...backup, digest: sha256HexSync(canonicalJson(backup)) });
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('S-BTN-234: restores the sequence and reservation before the first source posting', async () => {
+    const path = '/v1/repositories/docs/sequences/ticket-b/next';
+    const request = { execution: 'external', prefix: 'B' };
+    expect((await adminPost(path, request)).json.id).toBe('B-1');
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const backup = (await keyCall(admin, '/v1/admin/export')).json;
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', backup)).status).toBe(200);
+    expect(await rows('SELECT * FROM external_tickets')).toEqual(backup.sections.external_tickets);
+    expect((await adminPost(path, request)).json.id).toBe('B-2');
+  });
+
   it('restores open migrated-grant notices but not completed reviews (S-BTN-450)', async () => {
     const path = '/v1/admin/runner-credential-cutover';
     const action = (action: string, fields = {}) => adminPost(path, { action, confirm: true, ...fields });
@@ -95,7 +109,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
-  it.each([212, 213, 215, 217, 218, 219, 220])('imports owner schema %i without receipts or queue measurements', async (version) => {
+  it.each([212, 213, 215, 217, 218, 219, 220, 221])('imports owner schema %i without receipts or queue measurements', async (version) => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;

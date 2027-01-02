@@ -32,6 +32,7 @@
     "test/integration/S-BTN-227.runner.test.ts",
     "test/integration/S-BTN-242.local-queue.test.ts",
     "test/unit/test-course.test.ts",
+    "test/unit/course-flow-settings.test.ts",
     "test/unit/stats-size.test.ts",
     "test/integration/S-BTN-43.defaults.test.ts",
     "test/unit/defaults-cli.test.ts",

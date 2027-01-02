@@ -81,7 +81,7 @@ export function TicketSummary({ repository, countRead, closed }: { repository: s
   const today = visibleData(closed)?.matched;
   return <Section title="Ticket status">
     <ul className="bd-links bd-totals">
-      {['running', 'ready', 'blocked', 'closed-today'].map((state) => {
+      {['running', 'ready', 'external', 'blocked', 'closed-today'].map((state) => {
         const tab = TICKET_TABS.find((t) => t.id === state)!;
         const read = state === 'closed-today' ? closed : countRead;
         const count = state === 'closed-today' ? integer(today) ? today : null : tabCount(counts, tab.states);
