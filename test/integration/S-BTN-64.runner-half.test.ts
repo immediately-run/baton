@@ -23,7 +23,7 @@ const COURSE = {
   ...roadmapPr,
   capability_roles: { coder: ['inference:codegen-implement'] },
   legs: { ...roadmapPr.legs,
-    implement: { ...roadmapPr.legs.implement, requires: { capabilities: ['coder'] } },
+    implement: { ...roadmapPr.legs.implement, requires: { capabilities: ['coder'] }, max_duration: 900 },
     review: { ...roadmapPr.legs.review, requires: { capabilities: ['inference:review'] } } },
 };
 
@@ -149,6 +149,8 @@ describe('S-BTN-64 (the runner half): the executor\'s needs (R-BTN-107)', () => 
       expect(outcome).toMatchObject({ ticket: 'docs:A', end_reason: 'done', reached: 'reviewed' });
       expect(beats[0].executor).toEqual({ provides: ['inference:codegen-implement', 'inference:review'] });
       expect(briefs.map((b) => [b.leg, b.needs])).toEqual([['implement', ['inference:codegen-implement']], ['review', ['inference:review']]]);
+      expect(briefs[0].deadline_at).toBe(T0 + 900_000);
+      expect(briefs[1]).not.toHaveProperty('deadline_at');
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

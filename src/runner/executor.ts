@@ -88,6 +88,8 @@ export interface Brief {
   /** R-BTN-195 (B-234): the leg never asks for a person — a hint for the executor's brief, as
    *  `reads_only` is: the runner's raise check enforces it, whatever the executor does with it. */
   autonomous?: boolean;
+  /** R-BTN-107: conservative run deadline in epoch milliseconds, absent for untimed legs. */
+  deadline_at?: number;
 }
 
 type EventBase = { at: number; step?: string };
