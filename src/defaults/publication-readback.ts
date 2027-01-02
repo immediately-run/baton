@@ -1,5 +1,6 @@
 // R-BTN-381: the course interprets bounded observations for a single registered push.
-import type { PublicationOperation } from '../core/publicationOperations';
+import type { BatonCore } from '../core/baton';
+import type { PublicationOperation, PublicationOperations } from '../core/publicationOperations';
 import { sha256HexSync } from '../core/policy';
 import { GIT_SHA, SHA256_HEX, type checkPublicationObservation } from '../core/validate';
 
@@ -10,44 +11,94 @@ type Receipt = Identity & { reference: string } & (
   { outcome: 'rejected'; fenced: true } |
   { outcome: 'cancelled-before-send'; fenced: true; publisher: string }
 );
+const READ_TIMEOUT_MS = 10_000;
 
 export type PublicationReadback = {
   // Compare against a pinned tip of the exact ref. No ancestry guess from a missing object or a 404.
-  history(target: Target, commit: string): Promise<{
+  history(target: Target, commit: string, signal: AbortSignal): Promise<{
     tip: string; contains: boolean; commit?: { sha: string; tree: string; parents: readonly string[] };
   } | null>;
   // Only authenticated, authoritative receipts. A negative receipt certifies a durable fence
   // at the effect boundary, not a local intent to cancel or a request that merely timed out.
-  receipts(operation: Identity): Promise<readonly Receipt[]>;
+  receipts(operation: Identity, signal: AbortSignal): Promise<readonly Receipt[]>;
 };
 
-/** Use the publisher's reply-loss report to advance the first check, or read the registered
- * operation on a later poll. Connection loss before that report still leaves the initial check
- * scheduled by dispatch. The authenticated resolver owns races and the persisted retry budget. */
-export async function checkPublication(
-  operation: PublicationOperation,
-  source: PublicationReadback,
-  now: () => number,
-  submit: (revision: number, observation: Awaited<ReturnType<typeof readPublication>>) => Promise<PublicationOperation>,
-): Promise<PublicationOperation> {
-  if (operation.state !== 'outstanding' || operation.next_check === null || operation.next_check > now()) return operation;
-  return submit(operation.revision, await readPublication(operation, source, now));
+type Caller = Parameters<PublicationOperations['due']>[0];
+type WithOperations = <T>(fn: (ops: PublicationOperations, core: Pick<BatonCore, 'armPublicationDeadline'>) => T | Promise<T>) => Promise<T>;
+
+/** Host-side recovery for one registered lineage. The publisher uses this boundary for dispatch
+ * and reply loss. When the host starts a reader, it runs this loop against durable due state;
+ * no forge I/O runs in the operation or alarm transactions. */
+export class PublicationRecoveryDriver {
+  constructor(private withOperations: WithOperations, private publisher: Caller, private reader: string,
+    private resolver: string, private source: PublicationReadback, private now: () => number,
+    private timeoutMs = READ_TIMEOUT_MS) {}
+
+  dispatch(id: string) {
+    return this.withOperations(async (ops, core) => {
+      const grant = ops.dispatch(this.publisher, id);
+      if (grant.granted) await core.armPublicationDeadline(grant.operation.deadline);
+      return grant;
+    });
+  }
+
+  async replyLost(id: string) {
+    const operation = await this.withOperations(ops => ops.replyLost(this.publisher, id));
+    return this.check(operation);
+  }
+
+  async poll() {
+    const operation = await this.withOperations(ops => ops.due({ ...this.publisher, actor: this.reader }));
+    return operation && this.check(operation);
+  }
+
+  async run(signal: AbortSignal) {
+    while (!signal.aborted) {
+      await this.poll();
+      if (!signal.aborted) await new Promise<void>(resolve => {
+        const timer = setTimeout(finish, 1_000);
+        signal.addEventListener('abort', finish, { once: true });
+        function finish() {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', finish);
+          resolve();
+        }
+      });
+    }
+  }
+
+  private async check(operation: PublicationOperation) {
+    if (operation.state !== 'outstanding' || operation.next_check === null || operation.next_check > this.now()) return operation;
+    const reading = await readPublication(operation, this.source, this.now, this.timeoutMs);
+    return this.withOperations(ops => ops.resolve({ ...this.publisher, actor: this.resolver }, this.reader,
+      operation.operation_id, operation.revision, reading));
+  }
 }
 
-async function available<T>(read: () => Promise<T>): Promise<T | null> {
-  try { return await read(); } catch { return null; }
+async function available<T>(read: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T | null> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<null>(resolve => {
+    timer = setTimeout(() => { resolve(null); controller.abort(); }, timeoutMs);
+  });
+  try { return await Promise.race([read(controller.signal), expired]); }
+  catch { return null; }
+  finally { clearTimeout(timer); }
 }
 
 /** The merge publication course binds an ordered pair of parents: expected base, approved head. */
-export async function readPublication(operation: PublicationOperation, source: PublicationReadback, now: () => number) {
+export async function readPublication(operation: PublicationOperation, source: PublicationReadback, now: () => number,
+  timeoutMs = READ_TIMEOUT_MS) {
   const { arena, lineage, operation_id, request } = operation;
   const { digest, commit, base, head, tree, forge, host, repository, ref } = request.candidate;
   const identity = { arena, lineage, operation_id, digest, generation: request.generation };
   // Do not date an old read at the end of a slow request.
   const observed_at = now();
+  const attempt_id = crypto.randomUUID();
+  const budget = Math.min(timeoutMs, READ_TIMEOUT_MS);
   const [history, receipts] = await Promise.all([
-    available(() => source.history({ forge, host, repository, ref }, commit)),
-    available(() => source.receipts(identity)),
+    available(signal => source.history({ forge, host, repository, ref }, commit, signal), budget),
+    available(signal => source.receipts(identity, signal), budget),
   ]);
   const scoped = (receipts ?? []).filter(r => r.arena === arena && r.lineage === lineage && r.operation_id === operation_id
     && r.digest === digest && r.generation === request.generation && SHA256_HEX.test(r.reference));
@@ -67,5 +118,6 @@ export async function readPublication(operation: PublicationOperation, source: P
 
   // Keep opaque evidence references (not HTTP bodies, receipt payloads or hidden work).
   const evidence_ref = sha256HexSync(JSON.stringify([result, history?.tip ?? null, accepted?.reference, negative?.reference]));
-  return { arena, lineage, operation_id, digest, observed_at, result, evidence_ref };
+  return { arena, lineage, operation_id, digest, observed_at, result, evidence_ref, attempt_id,
+    accepted_ref: accepted?.reference ?? null, fenced_ref: negative?.reference ?? null, exact_history: exact };
 }

@@ -7,7 +7,7 @@ import { PUBLICATION_RECOVERY_NOTICE, publicationNoticeRef } from '../../src/cor
 import { PublicationOperations, publicationDigest, type PublicationOperation } from '../../src/core/publicationOperations';
 import { COOPERATIVE } from '../../src/core/policy';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
-import { checkPublication, readPublication, type PublicationReadback } from '../../src/defaults/publication-readback';
+import { PublicationRecoveryDriver, readPublication, type PublicationReadback } from '../../src/defaults/publication-readback';
 import { course, cutover, Git, keyCall, rows, setAdminKeys, setClock, SSH_KEYS, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
@@ -26,16 +26,15 @@ const fact = { ticket: 'W', leg: 'merged-by-hand', reached: 'merged', ref: 'http
 const recoveryPath = '/v1/repositories/docs/publication-recovery';
 let owner: TestKey;
 
-function api(core: BatonCore, coverage = true) {
+function api(core: BatonCore, coverage = true, writer = reader.fingerprint) {
   return new PublicationOperations(core.store, () => core.now(), (_store, action, { actor, operation }) => {
     if (operation.arena !== publisher.arena || operation.lineage !== publisher.lineage) return false;
-    if (action === 'observe') return [reader, otherReader].some(key => key.fingerprint === actor &&
-      core.policies.current('docs')?.policy.attestations?.[ARRIVAL_TYPE]?.includes(`service:${actor}`));
+    if (action === 'observe') return [reader, otherReader].some(key => key.fingerprint === actor);
     if (action === 'resolve') return actor === owner.fingerprint;
     return actor === publisher.actor;
   }, {
     coverage: () => coverage ? { repository: 'docs', responder: owner.fingerprint, deadline: DEADLINE } : null,
-    arrive: (op, writer) => acceptPublicationArrival(core, op, writer, fact),
+    arrive: op => acceptPublicationArrival(core, op, writer, fact),
   });
 }
 
@@ -81,7 +80,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
-  const writers = [reader, otherReader].map(key => `service:${key.fingerprint}`);
+  const writers = [`service:${reader.fingerprint}`];
   expect(await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1,
     policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, [ARRIVAL_TYPE]: writers } },
   }, 'PUT')).toMatchObject({ status: 200 });
@@ -91,15 +90,16 @@ beforeEach(async () => {
   await cutover();
 });
 
-async function dispatch(id = 'first') {
-  return withCore(async core => {
-    const ops = api(core);
-    ops.prepare(publisher, id, candidate, binding);
-    await core.armPublicationDeadline(DEADLINE);
-    const result = ops.dispatch(publisher, id);
-    expect(result.granted).toBe(true);
-    return result.operation;
-  });
+function driver(source: PublicationReadback, now = () => NOW, observer = reader.fingerprint, timeoutMs?: number) {
+  return new PublicationRecoveryDriver(fn => withCore(core => fn(api(core), core)),
+    publisher, observer, owner.fingerprint, source, now, timeoutMs);
+}
+
+async function dispatch(id = 'first', recovery = driver(forge().source)) {
+  await withCore(core => api(core).prepare(publisher, id, candidate, binding));
+  const result = await recovery.dispatch(id);
+  expect(result.granted).toBe(true);
+  return result.operation;
 }
 
 const resolve = (op: PublicationOperation, evidence: unknown, writer = reader.fingerprint, actor = owner.fingerprint) =>
@@ -107,19 +107,17 @@ const resolve = (op: PublicationOperation, evidence: unknown, writer = reader.fi
 
 it('settles a lost reply after the tip advances and offers one ordinary arrival across readers, replays and restart', async () => {
   const scripted = forge();
-  const first = await dispatch();
+  const readOnly = driver(scripted.source, () => NOW, otherReader.fingerprint);
+  const first = await dispatch('first', readOnly);
   expect(() => scripted.push(first.operation_id)).toThrow('reply lost');
   scripted.advance();
-  const due = await withCore(core => api(core).replyLost(publisher, first.operation_id));
-  expect(due.next_check).toBe(NOW);
   expect(await keyCall(owner, '/v1/owner/docs/overrides/W', { hold: true })).toMatchObject({ status: 200 });
-  const [a, b] = await Promise.all([1, 2].map(() => readPublication(first, scripted.source, () => NOW)));
-  const results = await Promise.all([
-    checkPublication(due, scripted.source, () => NOW, (_revision, reading) => resolve(due, reading)),
-    resolve(first, b, otherReader.fingerprint),
-  ]);
-  expect(a).toEqual(b);
+  const b = await readPublication(first, scripted.source, () => NOW);
+  // The reader without service-arrival permission settles first; the authorized reader replays.
+  const winner = await readOnly.replyLost(first.operation_id);
+  const results = [winner, await resolve(first, b)];
   expect(results.map(r => [r.state, r.revision])).toEqual([['delivered', 3], ['delivered', 3]]);
+  expect(await rows('SELECT reader FROM publication_observations')).toEqual([{ reader: otherReader.fingerprint }]);
   expect(await rows("SELECT station FROM ticket_stations WHERE ticket_id = 'docs:W'")).toEqual([{ station: 'filed' }]);
   expect(await keyCall(owner, '/v1/owner/docs/overrides/W', { hold: false })).toMatchObject({ status: 200 });
   await withCore(core => core.store.transaction(() => core.outsideWork.pending('docs')));
@@ -150,10 +148,9 @@ it('backs off unavailable history and in-flight sends, escalates without releasi
   for (let checks = 1; checks <= 12; checks++) {
     at = op.next_check!;
     await setClock(at);
-    const reading = await readPublication(op, scripted.source, () => at);
-    const updated = await resolve(op, reading);
+    // Recreate the reader for each poll: the pending operation and its retry budget are durable.
+    const updated = (await driver(scripted.source, () => at).poll())!;
     expect(updated).toMatchObject({ state: 'outstanding', checks, next_check: checks === 12 ? null : at + Math.min(5_000 * 2 ** (checks - 1), 300_000) });
-    await expect(resolve(op, reading)).rejects.toThrow('revision changed');
     op = updated;
     await tick();
   }
@@ -164,6 +161,88 @@ it('backs off unavailable history and in-flight sends, escalates without releasi
     age_ms: at - NOW, last_observation: { at, result: 'history-unavailable' } }] } });
   expect(JSON.stringify(view.json)).not.toMatch(/ticket-lineage|refs\/heads|publisher|configuration|candidate|unavailable forge response/);
   expect((await keyCall(reader, recoveryPath, undefined, 'GET')).status).toBe(403);
+});
+
+it('does not spend a retry when the same attempt is rebound to a fresh revision', async () => {
+  const scripted = forge();
+  const op = await dispatch();
+  await setClock(op.next_check!);
+  const reading = await readPublication(op, scripted.source, () => op.next_check!);
+  const updated = await resolve(op, reading);
+  expect(updated.checks).toBe(1);
+  await setClock(updated.next_check!);
+  expect(await resolve(updated, reading, otherReader.fingerprint)).toEqual(updated);
+  expect((await driver(scripted.source, () => updated.next_check!).poll())?.checks).toBe(2);
+});
+
+it('starts the reader afresh and picks up a due operation without a reply-loss report', async () => {
+  const scripted = forge();
+  const op = await dispatch('first', driver(scripted.source));
+  expect(() => scripted.push(op.operation_id)).toThrow('reply lost');
+  scripted.advance();
+  await setClock(op.next_check!);
+  const stop = new AbortController();
+  const source: PublicationReadback = { ...scripted.source, history: (...args) => {
+    stop.abort(); // Let startup finish its first check, then stop the reader.
+    return scripted.source.history(...args);
+  } };
+  await driver(source, () => op.next_check!).run(stop.signal);
+  expect(await rows('SELECT disposition, reply_lost FROM publication_operations')).toEqual([{ disposition: 'delivered', reply_lost: 0 }]);
+  expect(await rows("SELECT COUNT(*) AS n FROM ticket_history WHERE kind = 'fact-arrival'")).toEqual([{ n: 1 }]);
+});
+
+it.each([false, true])('freezes on later receipt contradiction (negative read wins: %s)', async (negativeFirst) => {
+  const op = await dispatch();
+  const accepted = forge();
+  expect(() => accepted.push(op.operation_id)).toThrow('reply lost');
+  accepted.unavailable();
+  const negative = forge();
+  negative.reject(op.operation_id);
+  const a = await readPublication(op, accepted.source, () => NOW);
+  const b = await readPublication(op, negative.source, () => NOW);
+  expect(a).toMatchObject({ result: 'history-unavailable', accepted_ref: '1'.repeat(64) });
+  const first = await resolve(op, negativeFirst ? b : a);
+  expect(first.state).toBe(negativeFirst ? 'rejected' : 'outstanding');
+  // A new resolver instance only has durable facts, and the competing read carries a stale revision.
+  expect(await resolve(op, negativeFirst ? a : b, otherReader.fingerprint)).toMatchObject({ state: 'frozen', escalated: 1 });
+  await withCore(core => expect(() => api(core).prepare(publisher, 'second', candidate, binding)).toThrow('overlapping'));
+});
+
+it('keeps delivery blocked until a policy-admitted arrival writer is available', async () => {
+  const scripted = forge();
+  const op = await dispatch();
+  expect(() => scripted.push(op.operation_id)).toThrow('reply lost');
+  const reading = await readPublication(op, scripted.source, () => NOW);
+  const pending = await withCore(core => api(core, true, otherReader.fingerprint)
+    .resolve({ ...publisher, actor: owner.fingerprint }, otherReader.fingerprint, op.operation_id, op.revision, reading));
+  expect(pending.state).toBe('outstanding');
+  expect(await rows('SELECT result FROM publication_observations')).toEqual([{ result: 'arrival-unavailable' }]);
+  expect((await driver(scripted.source, () => NOW, otherReader.fingerprint).replyLost(op.operation_id)).state).toBe('delivered');
+  expect(await rows("SELECT COUNT(*) AS n FROM ticket_history WHERE kind = 'fact-arrival'")).toEqual([{ n: 1 }]);
+});
+
+it.each(['history', 'receipts'] as const)('times out a stalled %s read and still retries and escalates', async (stalled) => {
+  const scripted = forge();
+  const signals: AbortSignal[] = [];
+  const never = (signal: AbortSignal) => {
+    signals.push(signal);
+    return new Promise<never>(() => {});
+  };
+  const source: PublicationReadback = { ...scripted.source };
+  if (stalled === 'history') source.history = (_target, _commit, signal) => never(signal);
+  else source.receipts = (_identity, signal) => never(signal);
+  const op = await dispatch('first', driver(source));
+  let at = NOW;
+  const first = await driver(source, () => at, reader.fingerprint, 20).replyLost(op.operation_id);
+  expect(first).toMatchObject({ state: 'outstanding', checks: 1, next_check: NOW + 5_000 });
+  at = first.next_check!;
+  await setClock(at);
+  expect(await driver(source, () => at, reader.fingerprint, 20).poll()).toMatchObject({ state: 'outstanding', checks: 2 });
+  expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
+  await setClock(DEADLINE);
+  await tick();
+  expect(await rows('SELECT outcome FROM conditions WHERE type = ?', PUBLICATION_RECOVERY_NOTICE)).toEqual([{ outcome: 'open' }]);
+  await withCore(core => expect(() => api(core).prepare(publisher, 'second', candidate, binding)).toThrow('overlapping'));
 });
 
 it('pages redacted recovery status when dispatch times tie', async () => {

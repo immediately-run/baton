@@ -613,18 +613,23 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 - **R-BTN-381 (publication readback and escalation).** `status: built` Dispatch requires an
   authorized responder and a future deadline. The publisher can report reply loss once to make
   the initial check due immediately; otherwise the first check is due within five seconds.
-  The course reads one registered operation using R-BTN-96 and submits its scoped observation
-  as a currently admitted reader. An arena-authorized resolver checks the expected revision,
-  scope and observation time in the settlement transaction. An observation can be at most one
-  minute old, cannot predate dispatch or a newer recorded observation, and cannot be future dated.
-  Core does no forge reads.
+  The course starts a check on reply loss and resumes from persisted due times on startup and
+  subsequent polls. It bounds each source read to ten seconds and submits its scoped observation
+  as a currently admitted reader (R-BTN-96). An arena-authorized resolver checks the expected
+  revision, scope and observation time in the settlement transaction. An observation can be at
+  most one minute old, cannot predate dispatch and cannot be future dated. A read older than the
+  current revision or a newer observation can only add safety facts or freeze, not settle or
+  spend a retry. Each read attempt is counted at most once. Core does no forge reads.
 
   Only exact delivery or definitive non-delivery releases the publication receipt's guard.
   Non-delivery requires an authoritative rejection or a durable cancellation before send by
   the sole publisher, with a fence against late completion in either case. Unavailable history,
   a missing receipt, a timeout and an in-flight send do not prove non-delivery. A conflicting
-  observation freezes the target and affected work for review. Delivery hands off one arrival
-  through R-BTN-203 in the same transaction. Replays do not give another arrival, and a fresh
+  observation freezes the target and affected work for review. Scoped positive and fenced-negative
+  facts survive inconclusive and competing reads and also freeze the target if they contradict
+  across observations. Delivery settles only with an admissible handoff through R-BTN-203 in the
+  same transaction, using an authorized service writer independent of the reader's authority.
+  Replays do not give another arrival, and a fresh
   dispatch needs a fresh identity and the ordinary checks. The audit records resolver, reader,
   times, outcome and opaque evidence reference, never a raw response.
 

@@ -1,0 +1,13 @@
+---
+title: "B-682 review round 1: publication readback"
+description: "Disposition of four blockers and a replay finding in publication recovery."
+---
+
+[Review](https://github.com/immediately-run/baton/pull/1162#pullrequestreview-6590022024)
+of `e1a912fdf2d7fb117e2ec8974a00a3622a685d80`. **Verdict: changes requested.**
+
+- [Contradictory receipts](https://github.com/immediately-run/baton/pull/1162#discussion_r5122374468): retain scoped safety facts even when history is unavailable or another read wins the revision race; freeze on contradiction.
+- [Recovery driver](https://github.com/immediately-run/baton/pull/1162#discussion_r5122374471): start readback on reply loss, resume polling durable due state, and arm the response deadline as part of the course-side dispatch boundary.
+- [Stalled reads](https://github.com/immediately-run/baton/pull/1162#discussion_r5122374474): bound both history and receipt reads, with no negative inference from timeout alone.
+- [Arrival authority](https://github.com/immediately-run/baton/pull/1162#discussion_r5122374475): hand off through a separate policy-admitted service writer; keep delivery unresolved if the handoff cannot be recorded.
+- [Replayed observations](https://github.com/immediately-run/baton/pull/1162#discussion_r5122374476): deduplicate read attempts independently of the expected revision before spending retry budget.

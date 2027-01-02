@@ -783,8 +783,15 @@ export const PUBLICATION_RESULTS = ['delivered', 'rejected', 'cancelled-before-s
   'history-unavailable', 'receipt-unavailable', 'in-flight'] as const;
 
 export function checkPublicationObservation(value: unknown) {
-  const o = publicationObject(value, 'observation', ['arena', 'lineage', 'operation_id', 'digest', 'observed_at', 'result', 'evidence_ref']);
+  const o = publicationObject(value, 'observation', ['arena', 'lineage', 'operation_id', 'digest', 'observed_at', 'result',
+    'evidence_ref', 'attempt_id', 'accepted_ref', 'fenced_ref', 'exact_history']);
   const result = PUBLICATION_RESULTS.find(r => r === o.result) ?? bad('observation.result', 'unknown result');
+  const accepted_ref = o.accepted_ref === null ? null : matches(SHA256_HEX, 'observation.accepted_ref')(o.accepted_ref);
+  const fenced_ref = o.fenced_ref === null ? null : matches(SHA256_HEX, 'observation.fenced_ref')(o.fenced_ref);
+  const exact_history = typeof o.exact_history === 'boolean' ? o.exact_history : bad('observation.exact_history', 'must be boolean');
+  if ((result === 'delivered' && !(accepted_ref && exact_history)) ||
+      ((result === 'rejected' || result === 'cancelled-before-send') && !fenced_ref))
+    return bad('observation.result', 'missing proof of the outcome');
   return {
     arena: matches(PUBLICATION_ID, 'observation.arena')(o.arena),
     lineage: matches(PUBLICATION_ID, 'observation.lineage')(o.lineage),
@@ -792,6 +799,8 @@ export function checkPublicationObservation(value: unknown) {
     digest: matches(SHA256_HEX, 'observation.digest')(o.digest),
     observed_at: publicationInteger(o.observed_at, 'observation.observed_at'), result,
     evidence_ref: matches(SHA256_HEX, 'observation.evidence_ref')(o.evidence_ref),
+    attempt_id: matches(PUBLICATION_ID, 'observation.attempt_id')(o.attempt_id),
+    accepted_ref, fenced_ref, exact_history,
   };
 }
 

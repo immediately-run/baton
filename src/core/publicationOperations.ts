@@ -38,8 +38,8 @@ type Authority = (store: Store, action: Action, context: { actor: string; operat
 export type PublicationRecoveryBinding = {
   // Server-owned, transaction-local. Return coverage only for a currently authorized responder.
   coverage: (store: Store, operation: Operation, now: number) => Coverage | null;
-  // Transactional handoff to ordinary arrival processing; no network or other external effects.
-  arrive: (operation: Operation, reader: string, evidenceRef: string) => void;
+  // Use an independently admitted service writer. False means no handoff was recorded.
+  arrive: (operation: Operation, evidenceRef: string) => boolean;
 };
 
 function identity(key: Key) {
@@ -107,6 +107,22 @@ export class PublicationOperations {
     });
   }
 
+  /** One outstanding operation can occupy this lineage. No cross-lineage scans or forge reads. */
+  due(caller: Caller): Operation | null {
+    const scope = checkPublicationScope(caller);
+    const actor = checkPublicationActor(caller.actor);
+    return this.store.transaction(() => {
+      const now = this.now();
+      const row = this.store.exec<Row & { operation_id: string }>(`SELECT * FROM publication_operations
+        WHERE arena = ? AND lineage = ? AND state = 'outstanding' AND disposition IS NULL AND next_check <= ?
+        ORDER BY next_check, operation_id LIMIT 1`, scope.arena, scope.lineage, now).toArray()[0];
+      if (!row) return null;
+      const operation = view({ ...scope, operation_id: row.operation_id }, row);
+      this.require('observe', actor, operation, now);
+      return operation;
+    });
+  }
+
   dispatch(caller: Caller, id: unknown): { granted: boolean; operation: Operation } {
     return this.access(caller, id, (operation, row, actor, now) => {
       if (row.state !== 'prepared' || now >= operation.request.expires_at) {
@@ -160,32 +176,46 @@ export class PublicationOperations {
       if (identity(observation).some((part, i) => part !== identity(operation)[i]) || observation.digest !== operation.request.candidate.digest)
         throw new BatonError('conflict', 'publication evidence has a different scope');
       if (row.state !== 'outstanding') throw new BatonError('conflict', 'publication was not dispatched');
-      const result = observation.result;
-      const disposition = result === 'delivered' ? 'delivered' : result === 'rejected' || result === 'cancelled-before-send' ? 'rejected' : null;
-      if (row.disposition === 'frozen' || (row.disposition && (disposition === row.disposition || (!disposition && result !== 'conflicting-evidence')))) return operation;
-      if (expected !== row.revision) throw new BatonError('conflict', 'publication revision changed');
-      const last = this.store.exec<{ observed_at: number }>(`SELECT observed_at FROM publication_observations WHERE ${KEY}
-        ORDER BY revision DESC LIMIT 1`, ...identity(operation)).toArray()[0];
-      if (observation.observed_at < Math.max(row.dispatched_at ?? row.changed_at, now - FRESH_MS, last?.observed_at ?? 0) || observation.observed_at > now)
+      if (expected < 2 || expected > row.revision) throw new BatonError('conflict', 'publication revision changed');
+      if (row.disposition === 'frozen' || this.store.exec(`SELECT 1 FROM publication_observations
+        WHERE ${KEY} AND attempt_id = ?`, ...identity(operation), observation.attempt_id).toArray().length) return operation;
+      const { observed_at, accepted_ref, fenced_ref, exact_history, evidence_ref, attempt_id } = observation;
+      if (observed_at < Math.max(row.dispatched_at ?? row.changed_at, now - FRESH_MS) || observed_at > now)
         throw new BatonError('conflict', 'publication evidence is not fresh');
-
-      const conflict = result === 'conflicting-evidence' || !!(row.disposition && disposition);
-      if (!conflict && !disposition && (row.next_check === null || now < row.next_check)) return operation;
-      const state = conflict ? 'frozen' : disposition;
-      const checks = row.checks + (state === null ? 1 : 0);
-      const next = state === null && checks < MAX_CHECKS ? now + Math.min(FIRST_CHECK_MS * 2 ** (checks - 1), MAX_CHECK_MS) : null;
-      const evidenceRef = observation.evidence_ref;
+      const prior = this.store.exec<{ accepted: number | null; fenced: number | null; exact: number | null; latest: number | null }>(`
+        SELECT MAX(accepted_ref IS NOT NULL) AS accepted, MAX(fenced_ref IS NOT NULL) AS fenced,
+          MAX(exact_history) AS exact, MAX(observed_at) AS latest FROM publication_observations WHERE ${KEY}`,
+      ...identity(operation)).one();
+      const conflict = observation.result === 'conflicting-evidence' ||
+        !!((accepted_ref || exact_history || prior.accepted || prior.exact) && (fenced_ref || prior.fenced));
+      const addsFact = !!((accepted_ref && !prior.accepted) || (fenced_ref && !prior.fenced) || (exact_history && !prior.exact));
+      // A losing read can add safety facts or freeze, but cannot settle or spend retry budget.
+      const currentRead = expected === row.revision && observed_at >= (prior.latest ?? 0);
+      const due = row.next_check !== null && observed_at >= row.next_check;
+      let state: Disposition | null = conflict ? 'frozen' : row.disposition;
+      let result: string = observation.result;
+      let retry = false;
+      if (!conflict && !state && currentRead) {
+        if (result === 'delivered') {
+          if (this.recovery?.arrive(operation, evidence_ref)) state = 'delivered';
+          else result = 'arrival-unavailable';
+        } else if (result === 'rejected' || result === 'cancelled-before-send') state = 'rejected';
+        retry = !state && due;
+      }
+      if (!conflict && state === row.disposition && !addsFact && !retry) return operation;
+      if (conflict) result = 'conflicting-evidence';
+      const checks = row.checks + Number(retry);
+      const next = state || (retry && checks >= MAX_CHECKS) ? null : retry
+        ? now + Math.min(FIRST_CHECK_MS * 2 ** (checks - 1), MAX_CHECK_MS) : row.next_check;
       this.store.exec(`INSERT INTO publication_observations (arena, lineage, operation_id, revision, actor, reader,
-        observed_at, recorded_at, result, evidence_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ...identity(operation), expected + 1, actor, observer, observation.observed_at, now, result, evidenceRef);
+        observed_at, recorded_at, result, evidence_ref, attempt_id, accepted_ref, fenced_ref, exact_history)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ...identity(operation), row.revision + 1, actor, observer, observed_at, now, result, evidence_ref,
+      attempt_id, accepted_ref, fenced_ref, Number(exact_history));
       this.store.exec(`UPDATE publication_operations SET disposition = ?, checks = ?, next_check = ?, revision = revision + 1,
         changed_at = ?, escalated = CASE WHEN ? THEN 1 ELSE escalated END WHERE ${KEY} AND revision = ?`,
-      state, checks, next, now, Number(conflict), ...identity(operation), expected);
+      state, checks, next, now, Number(conflict), ...identity(operation), row.revision);
       const updated = this.current(operation);
-      if (state === 'delivered') {
-        if (!this.recovery) throw new BatonError('conflict', 'publication arrival binding is missing');
-        this.recovery.arrive(updated, observer, evidenceRef);
-      }
       if (updated.recovery_repository !== null) {
         if (conflict) publicationNotice(this.store, now, updated, 'conflicting-evidence');
         else if (state) closeCoreNotice(this.store, now, updated.recovery_repository, PUBLICATION_RECOVERY_NOTICE, publicationNoticeRef(updated));
