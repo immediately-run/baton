@@ -10,5 +10,8 @@ An unknown vocabulary label remains inert text and never becomes a command examp
 The CLI rejects hostile lookup text without printing terminal control characters.
 The tenant screens likewise keep hostile instance names, service labels, probe labels and
 settings values as text, including inside disclosures.
+In first-use setup guidance, an unfamiliar source label remains text and an unsafe forge URL
+does not create an instructions link. The navigation shell interprets only its known Running
+fragment for delayed focus.
 
 **Rules:** R-BTN-112, R-BTN-127

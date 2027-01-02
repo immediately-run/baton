@@ -2,7 +2,7 @@
 title: "Proposal: a dashboard and CLI with one public vocabulary"
 description: "Show what happened, what happens next and who can act. Specify command spellings, evidence, counts, navigation and accessible controls."
 ---
-**Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-727](../../tickets/B-727.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx).
+**Status:** proposed; tickets: [B-719](../../tickets/B-719.mdx), [B-720](../../tickets/B-720.mdx), [B-721](../../tickets/B-721.mdx), [B-722](../../tickets/B-722.mdx), [B-723](../../tickets/B-723.mdx), [B-724](../../tickets/B-724.mdx), [B-725](../../tickets/B-725.mdx), [B-728](../../tickets/B-728.mdx), [B-729](../../tickets/B-729.mdx), [B-730](../../tickets/B-730.mdx), [B-731](../../tickets/B-731.mdx), [B-732](../../tickets/B-732.mdx).
 
 The [dashboard information architecture](../../docs/context/ux.mdx) describes where each
 task belongs and how to explain a decision. The [walkthrough](../../docs/review/dashboard-first-use-2026-12-27.mdx) found that someone
@@ -151,22 +151,9 @@ and [§11.4](../BATON_SPEC/11-people.md#sec-11-4).
 
 ## 4. Finding and understanding work
 
-**Shell and start.** Retain [the screen registry](../../src/core/screens.ts), authorized
-deep links and the [UX tasks](../../docs/context/ux.mdx). Keep Overview, Inbox, Tickets,
-Workflows and Runners prominent. Group Queue health and Sync under Monitoring, with
-context links from queue and freshness. Separate repository Settings from system
-Administration. Include reachable “How Baton works” help with the public vocabulary,
-a ticket example and exact CLI forms. Keep the scope picker, global ticket jump and
-local title filter distinct. Label counts in consistent order. Make hidden navigation
-discoverable, reveal the active destination and preserve direct-entry refusal behavior.
-On a new page start at its heading; honor anchors after asynchronous load, restore browser
-history position, and avoid moving focus or scroll on polling and same-page filtering.
-
-When a repository has no tickets, show what is known about the last sync, workflow,
-eligible runners, ticket source and first recorded execution. Provide a next step and
-responsible role for each gap. Link to available source instructions. No assumption of a
-local ticket writer, or proof of setup from an online runner alone. Distinguish loading,
-error, no access, no matches, idle with history and a genuinely empty repository.
+**Shell and start.** Navigation and empty repository guidance were promoted to
+[§11.4](../BATON_SPEC/11-people.md#sec-11-4) by B-727. The Courses label follows the
+active CLI until the vocabulary migration in §1.
 
 **Overview and Tickets.** Lead with decisions and shared delays, then running work and
 what can start. Keep ordinary dependency waits distinct from incidents. Explain Blocked's

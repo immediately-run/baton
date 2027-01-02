@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { SCREENS, isScreenPath } from '../../src/core/screens';
 import { SCREEN_COMPONENTS } from '../../src/dashboard/app/App';
-import { NAV_LABEL, REPOSITORY_NAV, REPOSITORY_SETTINGS, TENANT_NAV, navIdOf } from '../../src/dashboard/app/nav';
+import { MONITORING, NAV_LABEL, REPOSITORY_NAV, REPOSITORY_SETTINGS, TENANT_NAV, navIdOf } from '../../src/dashboard/app/nav';
 import { ReadGate, REPOSITORY_REFUSED } from '../../src/dashboard/app/Refusal';
 import { matchScreen, navigate, pathOf, pathOrNull } from '../../src/dashboard/app/router';
 import { useRead } from '../../src/dashboard/lib/reads';
@@ -66,7 +66,7 @@ describe('the router (B-221 item 1)', () => {
   });
 
   it('holds the sidebar’s table to screens.ts: every list-level screen has one entry, every entry a screen', () => {
-    const listed = [...REPOSITORY_NAV.ids, ...REPOSITORY_SETTINGS.ids, ...TENANT_NAV.ids, 'root'];
+    const listed = [...REPOSITORY_NAV.ids, ...MONITORING.ids, ...REPOSITORY_SETTINGS.ids, ...TENANT_NAV.ids, 'root'];
     expect([...listed].sort()).toEqual([...new Set(SCREENS.map((s) => navIdOf(s.id)))].sort());
     for (const id of listed) expect(NAV_LABEL[id]).toBeTruthy();
     expect([...TENANT_NAV.ids].sort()).toEqual(SCREENS.filter((s) => s.role === 'administrator').map((s) => s.id).sort());

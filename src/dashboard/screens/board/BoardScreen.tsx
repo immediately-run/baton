@@ -1,6 +1,6 @@
 // BoardScreen.tsx — S-BTN-463: shared offer advice, attention and the arena's live work.
 import { Controls } from '../../app/controls/Controls';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { RUNNING_SECTION, titleOf } from '../../app/nav';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
@@ -13,6 +13,7 @@ import type { NeedsYou } from '../conditions/types';
 import type { ScreenProps } from '../contract';
 import { Chips, Expedite, LeaseBar, OfferRunnerPicker, Rank, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages } from '../tickets/parts';
 import { queueHealthPath } from '../queueHealth/filters';
+import { RepositorySetup, repositoryWork } from '../root/RepositorySetup';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import { SoakPanel } from './SoakReport';
 import { AttentionSummary, BoardReadError, OfferIssues, TicketSummary, visibleData } from './BoardOverview';
@@ -88,7 +89,7 @@ function HostFlaky({ report, repository }: { report: NonNullable<BoardAnswer['ho
   </Section>;
 }
 
-export function BoardScreen({ params }: ScreenProps) {
+export function BoardScreen({ params, repository }: ScreenProps) {
   const repo = params.repository;
   const base = `/v1/repositories/${encodeURIComponent(repo)}`;
   const [selection, select] = useState({ repo, runner: '' });
@@ -100,6 +101,7 @@ export function BoardScreen({ params }: ScreenProps) {
   const closed = useRead<TicketsAnswer>(`${base}/tickets?state=closed-today`);
   // Each response has arena-wide counts, regardless of its row filter.
   const counts = [running.first, ready, closed].find((read) => !read.error && read.data) ?? running.first;
+  const work = !counts.error && counts.data?.counts ? repositoryWork(repository) : null;
   const readyData = visibleData(ready);
   const readyRows = Array.isArray(readyData?.tickets) ? readyData.tickets : [];
   const currentConditions = !needs.error && Array.isArray(needs.data?.conditions) ? needs.data.conditions : [];
@@ -110,42 +112,24 @@ export function BoardScreen({ params }: ScreenProps) {
   const queueQuery = new URLSearchParams({ state: 'ready', ...(runner ? { offer_runner: runner } : {}) });
   const queueHealth = pathOrNull('repository/queue-health', { repository: repo });
   const readyPending = (ready.data === undefined && !ready.error) || needs.loading;
-  const wasReadyPending = useRef(readyPending);
+  const settleRunning = useRef(readyPending);
   useLayoutEffect(() => {
     // Shared issues are above the anchor. Their first response can push Running out of view.
-    if (wasReadyPending.current && !readyPending && window.location.hash === `#${RUNNING_SECTION}`) {
+    if (settleRunning.current && !readyPending && window.location.hash === `#${RUNNING_SECTION}`) {
       const heading = document.getElementById(RUNNING_SECTION);
       if (heading && document.activeElement === heading) heading.scrollIntoView?.();
     }
-    wasReadyPending.current = readyPending;
+    if (!readyPending) settleRunning.current = false;
   }, [readyPending]);
-  useEffect(() => {
-    let frame = 0;
-    const followRunning = () => {
-      window.cancelAnimationFrame(frame);
-      if (window.location.hash !== `#${RUNNING_SECTION}`) return;
-      // The shell or the board may not have been mounted when the browser first saw the hash.
-      frame = window.requestAnimationFrame(() => {
-        const heading = document.getElementById(RUNNING_SECTION);
-        heading?.focus({ preventScroll: true });
-        heading?.scrollIntoView?.();
-      });
-    };
-    followRunning();
-    window.addEventListener('popstate', followRunning);
-    window.addEventListener('hashchange', followRunning);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener('popstate', followRunning);
-      window.removeEventListener('hashchange', followRunning);
-    };
-  }, []);
   return (
     <>
       <PageHeader title={titleOf('repository/board')} sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
       <OfferIssues repository={repo} conditions={currentConditions} ready={ready.error ? [] : readyRows} />
       <TicketSummary repository={repo} countRead={counts} closed={closed} />
       <AttentionSummary repository={repo} read={needs} />
+      {repository && work && <Section title={work === 'empty' ? 'No tickets on the board yet' : 'Quiet now, with recorded work'}>
+        <RepositorySetup row={repository} />
+      </Section>}
       <Section title="Active claims" anchor={RUNNING_SECTION}>
         {visibleData(running.first) ? <BoardReadError read={running.first} label="Running claims" /> : null}
         <ReadGate read={running.first} entity="running claims">

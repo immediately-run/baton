@@ -255,7 +255,7 @@ describe('the Tickets table (B-209 item 2)', () => {
   it('says so when the repository has no ticket, and draws the one refusal for a repository not the caller’s', async () => {
     serve({ [LIST]: { tickets: [], counts: { total: 0 }, matched: 0 } });
     const empty = renderApp('/repositories/docs/tickets');
-    expect(await screen.findByText('This repository has no ticket on its board.')).toBeDefined();
+    expect(await screen.findByText('No tickets were returned. Setup status is unavailable.')).toBeDefined();
     empty.unmount();
     resetShell();
     serve({ [LIST]: () => ({ status: 403, body: { ok: false, code: 'forbidden', message: 'no' } }) });

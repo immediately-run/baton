@@ -841,6 +841,30 @@ with `node scripts/public-vocabulary.mjs`. S-BTN-97 checks the parser and help.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
+  **Navigation and first use (S-BTN-464, S-BTN-508).** Keep Overview (Board screen),
+  Inbox (Conditions screen), Tickets, Courses and Runners in reach.
+  Courses describes workflows; use the [active CLI vocabulary](#sec-11-3). Group Queue health
+  and Sync under Monitoring, with contextual links from the ready queue and freshness. Separate
+  repository settings from system administration; each group is a keyboard- and touch-operable
+  disclosure and reveals its active page. Use a single scroll area for the sidebar, including
+  the phone drawer. Label counts, with running before ready. Keep the scope picker, jump to a
+  single ticket ID and local ID/title filter distinct. Provide “How Baton works” with a ticket
+  example, shared definitions and executable command forms.
+
+  A new route starts at the top and focuses its heading when present. Honor the known Running
+  fragment when the heading loads, without interpreting arbitrary fragments as selectors.
+  Back and Forward restore the position of the visited history entry; same-page filters and
+  polling do not reset position or focus. Keep scoped deep links and refusals, and do not read
+  hidden destinations to build the menu or help.
+
+  On repository cards and the unfiltered Overview and Tickets views, use the
+  [repository list's setup observations](14-api.md#sec-14) for an empty board or a quiet board
+  with retained work. Say when the accepted sync, course configuration, source or a retained
+  claim is missing or unknown, who can check each gap and where to go next. Link to available
+  source instructions through the normal link rule (§12.3). An online session with a grant
+  is not proof of eligibility for a leg, and a recorded claim is not proof of success. Keep
+  no access, unavailable data, no matches and known empty work distinct. Guidance adds no authority.
+
   The tenant screens remain read-only, with their terminal commands in keyboard-operable
   disclosures and their effective values and consequences visible without opening them
   (S-BTN-469). Keep these scopes distinct:

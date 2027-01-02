@@ -103,15 +103,18 @@ pre {
 
 .side {
   flex: 0 0 240px;
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
   width: 240px;
+  max-height: 100dvh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   background: var(--sunk);
   border-right: 1px solid var(--line);
 }
 
 .side-in {
-  position: sticky;
-  top: 0;
-  height: 100vh;
   padding: 18px 14px 14px;
   display: flex;
   flex-direction: column;
@@ -154,11 +157,8 @@ pre {
   overflow-wrap: anywhere;
 }
 
-/* The entries scroll; the brand above and the freshness line and footer below stay in view. */
+/* One scroll area for the entire sidebar, including expanded navigation. */
 .nav {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -199,6 +199,11 @@ pre {
   padding: 6px 10px;
   border-radius: var(--radius-s);
   color: var(--fg);
+}
+
+.nav-item:has(.nav-count) {
+  flex-wrap: wrap;
+  gap: 2px 6px;
 }
 
 .nav-item:hover {
@@ -338,10 +343,23 @@ pre {
   white-space: nowrap;
 }
 
-.nav-settings > summary {
+.nav-disclosure > summary {
   cursor: pointer;
   padding: 8px;
   font-weight: 600;
+}
+
+.nav-disclosure > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.nav-disclosure {
+  overflow-wrap: anywhere;
+}
+
+.setup-guide li + li {
+  margin-block-start: 0.6em;
 }
 
 .jump {
@@ -952,22 +970,26 @@ select.input {
 
 @media (max-width: 760px) {
   .topbar {
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 8px;
     position: sticky;
     top: 0;
     z-index: 5;
   }
 
-  .topbar-where {
-    display: none;
+  .topbar .jump {
+    grid-column: 1 / -1;
+    margin-inline: 0;
   }
 
-  #running {
-    scroll-margin-top: 60px;
+  .main :is(h1, #running) {
+    scroll-margin-top: 108px;
   }
 
   .side-in {
-    height: 100%;
+    min-height: 100%;
   }
 
   .side {

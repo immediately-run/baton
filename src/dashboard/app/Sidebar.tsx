@@ -8,7 +8,8 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { span, utcClock } from '../lib/format';
 import { useFreshness, useNow } from '../lib/reads';
 import type { RepoList, RepoRow, SessionRole } from '../lib/types';
-import { NAV_LABEL, REPOSITORY_NAV, REPOSITORY_SETTINGS, TENANT_NAV, navIdOf, type NavGroup } from './nav';
+import { MONITORING, NAV_LABEL, REPOSITORY_NAV, REPOSITORY_SETTINGS, TENANT_NAV, navIdOf, type NavGroup } from './nav';
+import { BatonHelp } from './BatonHelp';
 import { Link, navigate, pathOrNull, type Route } from './router';
 import { ThemeToggle } from './theme';
 
@@ -23,14 +24,16 @@ export function navCount(id: string, row: RepoRow): { text: string; label: strin
   const needs = num(row.needs_you);
   const disc = num(row.discrepancies_7d);
   switch (id) {
-    case 'repository/tickets':
-      return ready === null && running === null ? null : { text: `${ready ?? '—'} · ${running ?? '—'}`, label: `${ready ?? 'unknown'} ready, ${running ?? 'unknown'} running` };
+    case 'repository/tickets': {
+      const text = `${running ?? '—'} running · ${ready ?? '—'} ready`;
+      return ready === null && running === null ? null : { text, label: text };
+    }
     case 'repository/runners':
       return alive === null ? null : { text: `${alive} online`, label: `${alive} online with a grant on this repository` };
     case 'repository/conditions':
       return needs === null ? null : { text: ` · ${needs} open`, label: `${needs} open`, warn: needs > 0 };
     case 'repository/sync':
-      return disc === null ? null : { text: String(disc), label: `${disc} discrepancies in 7 days`, warn: disc > 0 };
+      return disc === null ? null : { text: `${disc} in 7d`, label: `${disc} discrepancies in 7 days`, warn: disc > 0 };
     default:
       return null;
   }
@@ -63,7 +66,7 @@ function Brand() {
 function Group({ group, params, current, count }: { group: NavGroup; params: Record<string, string>; current: string | null; count?: (id: string) => ReactNode }) {
   const items = group.ids.map((id) => ({ id, to: pathOrNull(id, params) })).filter((i): i is { id: string; to: string } => i.to !== null);
   if (items.length === 0) return null;
-  const list = (
+  return (
     <ul className="nav-list">
       {items.map(({ id, to }) => (
         <li key={id}>
@@ -74,13 +77,6 @@ function Group({ group, params, current, count }: { group: NavGroup; params: Rec
         </li>
       ))}
     </ul>
-  );
-  if (!group.label) return list;
-  return (
-    <div className="nav-group">
-      <h3 className="nav-group-h">{group.label}</h3>
-      {list}
-    </div>
   );
 }
 
@@ -121,15 +117,28 @@ export function FreshnessLine({ sync }: { sync?: string | null }) {
   );
 }
 
-export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: string; open: boolean; route: Route | null; repos: RepoList | null; row: RepoRow | null; role: SessionRole | null; onLogout: () => void }) {
+export function Sidebar({ id, open, route, repos, row, role, onClose, onLogout }: { id: string; open: boolean; route: Route | null; repos: RepoList | null; row: RepoRow | null; role: SessionRole | null; onClose: () => void; onLogout: () => void }) {
   const current = route ? navIdOf(route.screen.id) : null;
   const picker = useRef<HTMLSelectElement>(null);
-  useEffect(() => { if (open) picker.current?.focus(); }, [open]);
+  const aside = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const active = aside.current?.querySelector('[aria-current="page"]');
+    const bounds = aside.current?.getBoundingClientRect();
+    const target = active?.getBoundingClientRect();
+    if (bounds && target && aside.current && aside.current.clientHeight) {
+      if (target.bottom > bounds.bottom) aside.current.scrollTop += target.bottom - bounds.bottom + 8;
+      else if (target.top < bounds.top) aside.current.scrollTop -= bounds.top - target.top + 8;
+    }
+    if (open) {
+      if (active instanceof HTMLElement) active.focus({ preventScroll: true });
+      else picker.current?.focus();
+    }
+  }, [open, current, row?.id, role]);
   const picked = route?.params.repository ?? '';
   const list = repos?.repositories ?? [];
   const params: Record<string, string> = row ? { repository: row.id } : {};
   const admin = role === 'administrator';
-  const settingsActive = current !== null && ((row && REPOSITORY_SETTINGS.ids.includes(current)) || (admin && TENANT_NAV.ids.includes(current)));
+  const groups = [...(row ? [MONITORING, REPOSITORY_SETTINGS] : []), ...(admin ? [TENANT_NAV] : [])];
   const count = (id: string) => {
     const c = row && navCount(id, row);
     return c ? <span className={`nav-count${c.warn ? ' tone-warn' : ''}`} title={c.label} aria-label={c.label}>{c.text}</span> : null;
@@ -144,9 +153,12 @@ export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: s
     navigate(same ?? pathOrNull('repository/board', { repository }) ?? '/');
   };
   return (
-    <aside id={id} className={`side${open ? ' open' : ''}`}>
-      <div className="side-in">
+    <aside ref={aside} id={id} className={`side${open ? ' open' : ''}`}>
+      <div className="side-in" onClick={(event) => {
+        if (open && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.target instanceof Element && event.target.closest('a[aria-current="page"]')?.getAttribute('href') === location.pathname + location.search + location.hash) onClose();
+      }}>
         <Brand />
+        {open && <button className="btn drawer-btn" type="button" onClick={onClose}>Close menu</button>}
         <nav aria-label="Screens" className="nav">
           <label className="picker">
             <span className="picker-label">Repository</span>
@@ -159,13 +171,14 @@ export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: s
             <li><Link to="/" className="nav-item" current={current === 'root'}><span className="nav-label">{NAV_LABEL.root}</span><span className="nav-count">{list.length}</span></Link></li>
           </ul>
           {row ? <Group group={REPOSITORY_NAV} params={params} current={current} count={count} /> : null}
-          {row || admin ? (
-            <details className="nav-settings" key={settingsActive ? current : 'settings'} open={Boolean(settingsActive)}>
-              <summary>Settings</summary>
-              {row ? <Group group={REPOSITORY_SETTINGS} params={params} current={current} count={count} /> : null}
-              {admin ? <Group group={TENANT_NAV} params={{}} current={current} /> : null}
-            </details>
-          ) : null}
+          {groups.map((group) => {
+            const active = current !== null && group.ids.includes(current);
+            return <details className="nav-disclosure" key={`${group.label}:${active}`} open={active}>
+              <summary>{group.label}</summary>
+              <Group group={group} params={params} current={current} count={count} />
+            </details>;
+          })}
+          <BatonHelp />
         </nav>
         <FreshnessLine sync={row && pathOrNull('repository/sync', params)} />
         <div className="side-foot">

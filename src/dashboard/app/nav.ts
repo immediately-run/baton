@@ -38,15 +38,17 @@ export const REPOSITORY_NAV: NavGroup = {
 };
 
 export const REPOSITORY_SETTINGS: NavGroup = {
-  label: 'Repository',
-  ids: ['repository/access', 'repository/policy', 'repository/rules', 'repository/attestations', 'repository/queue-health', 'repository/sync'],
+  label: 'Repository settings',
+  ids: ['repository/access', 'repository/policy', 'repository/rules', 'repository/attestations'],
 };
+
+export const MONITORING: NavGroup = { label: 'Monitoring', ids: ['repository/queue-health', 'repository/sync'] };
 
 export const RUNNING_SECTION = 'running';
 
 /** The tenant screens — an administrator's session only (§11.4). */
 export const TENANT_NAV: NavGroup = {
-  label: 'Tenant',
+  label: 'System administration',
   ids: ['tenant/repositories', 'tenant/instances', 'tenant/resources', 'tenant/capacities', 'tenant/settings', 'tenant/state', 'tenant/sessions'],
 };
 
