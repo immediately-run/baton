@@ -6,6 +6,7 @@ import { attestationPins } from './fido';
 import { MIGRATIONS } from '../migrations';
 import { settleStationWaits } from './stationWaits';
 import { escalatePublications, nextPublicationDeadline } from './publicationNotices';
+import { changesOccupancy, OCCUPANCY_SOURCES, settleOccupancyChanges } from './runnerOccupancy';
 import { versionedStore, type VersionedStore } from './stateVersion';
 import { BatonError, isV1, servedClientVersions, servedDibberVersions, withClientVersions } from './http';
 import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
@@ -647,7 +648,7 @@ export class BatonCore {
 
   /** Apply the numbered migrations not yet applied, each in its own transaction. */
   migrate(): void {
-    this.store.beforeCommit([], () => undefined);
+    this.store.beforeCommit();
     this.store.exec('CREATE TABLE IF NOT EXISTS _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
     const done = new Set(this.sql<{ id: number }>('SELECT id FROM _baton_migrations').map((r) => r.id));
     for (const m of MIGRATIONS) {
@@ -661,11 +662,14 @@ export class BatonCore {
     }
     // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
     // on, when its tables exist.
-    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure', 'course_intake', 'leg_queue_members', 'ticket_next_legs', 'courses'], () => {
-      this.waits.settle();
-      this.queues.settle();
-      settleStationWaits(this.store, this.now());
-    });
+    this.store.beforeCommit({
+      tables: [...Waits.SOURCES, 'station_pressure', 'course_intake', 'leg_queue_members', 'ticket_next_legs', 'courses'],
+      settle: () => {
+        this.waits.settle();
+        this.queues.settle();
+        settleStationWaits(this.store, this.now());
+      },
+    }, { tables: OCCUPANCY_SOURCES, changes: changesOccupancy, settle: () => settleOccupancyChanges(this.store, this.now()) });
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();
   }

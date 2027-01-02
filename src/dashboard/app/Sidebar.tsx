@@ -15,7 +15,7 @@ import { ThemeToggle } from './theme';
 const num = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
 /** A sidebar entry's count, from the `repo.list` row alone: Tickets — ready and running;
- *  Runners — online sessions with a grant; Conditions — what needs a person; Sync — a week's discrepancies. */
+ *  Runners — online sessions with a grant; Inbox — every open entry; Sync — a week's discrepancies. */
 export function navCount(id: string, row: RepoRow): { text: string; label: string; warn?: boolean } | null {
   const ready = num(row.ready);
   const running = num(row.running);
@@ -28,7 +28,7 @@ export function navCount(id: string, row: RepoRow): { text: string; label: strin
     case 'repository/runners':
       return alive === null ? null : { text: `${alive} online`, label: `${alive} online with a grant on this repository` };
     case 'repository/conditions':
-      return needs === null ? null : { text: String(needs), label: `${needs} open`, warn: needs > 0 };
+      return needs === null ? null : { text: ` · ${needs} open`, label: `${needs} open`, warn: needs > 0 };
     case 'repository/sync':
       return disc === null ? null : { text: String(disc), label: `${disc} discrepancies in 7 days`, warn: disc > 0 };
     default:

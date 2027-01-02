@@ -51,8 +51,9 @@ Not built, each a design its rule below still states:
     resolved against that arena's board under §3.1's visibility and consent rule. Baton
     evaluates entries from the stations and paths it stores. `baton course test` checks that each
     named station exists in the selectable course.
-  - **The ticket source decides which dependencies are open** and posts only those; Baton keeps
-    no second dependency store. The default markdown source translates `depends_on: [<id>]` to
+  - **The ticket source posts its dependency predicates.** It may omit satisfied dependencies
+    subject to the sync acceptance checks in §4.4. Baton keeps no second dependency store.
+    The default markdown source translates `depends_on: [<id>]` to
     `{ticket: <id>, done: true, leg: <start_leg>}` and `waits_for: [<id>]` to
     `{ticket: <id>, done: true}`. Either list posts qualified ids as written, resolved by the
     sync's dependencies read (§4.4). A new `waits_for` on an accepted post gates the next leg,

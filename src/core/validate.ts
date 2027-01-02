@@ -1368,6 +1368,52 @@ export function checkDependenciesRead(v: unknown): string[] {
   return r.ids as string[];
 }
 
+export const DEPENDENCY_PROPOSAL_MAX = 500;
+export interface DependencyProposal {
+  arenas: {
+    repository: string;
+    sha: string;
+    base: string | null;
+    tickets: { id: string; depends_on: string[]; waits_for: string[] }[];
+  }[];
+}
+
+/** B-704: proposed Markdown dependency declarations, not board rows or an acceptance token. */
+export function checkDependencyProposal(value: unknown): DependencyProposal {
+  const fields = (v: unknown, keys: string[], field: string): Record<string, unknown> => {
+    if (!isObj(v) || Object.keys(v).some((k) => !keys.includes(k))) bad(field, `expected only ${keys.join(', ')}`);
+    return v as Record<string, unknown>;
+  };
+  const { arenas } = fields(value, ['arenas'], 'proposal');
+  if (!Array.isArray(arenas) || !arenas.length || arenas.length > 32) return bad('arenas', 'expected 1 to 32 arena proposals');
+  const repos = new Set<string>();
+  let tickets = 0;
+  let refs = 0;
+  const list = (v: unknown, field: string): string[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || (refs += v.length) > 2000 || v.length > DEPENDENCY_PROPOSAL_MAX ||
+      !v.every((id) => typeof id === 'string' && DEPENDENCY_ID.test(id))) bad(field, 'expected valid dependency ids within the proposal limits');
+    return v as string[];
+  };
+  return { arenas: arenas.map((row) => {
+    const a = fields(row, ['repository', 'sha', 'base', 'tickets'], 'arena');
+    const repository = matches(REPOSITORY_ID, 'repository')(a.repository);
+    const sha = matches(GIT_SHA, 'sha')(a.sha);
+    const base = a.base === null ? null : matches(GIT_SHA, 'base')(a.base);
+    if (repos.has(repository)) bad('repository', 'duplicate proposal arena');
+    repos.add(repository);
+    if (!Array.isArray(a.tickets) || (tickets += a.tickets.length) > DEPENDENCY_PROPOSAL_MAX) return bad('tickets', `at most ${DEPENDENCY_PROPOSAL_MAX} proposed tickets in total`);
+    const ids = new Set<string>();
+    return { repository, sha, base, tickets: a.tickets.map((row) => {
+      const t = fields(row, ['id', 'depends_on', 'waits_for'], 'ticket');
+      const id = matches(LOCAL_ID, 'id')(t.id);
+      if (ids.has(id)) bad('id', 'duplicate proposed ticket');
+      ids.add(id);
+      return { id, depends_on: list(t.depends_on, 'depends_on'), waits_for: list(t.waits_for, 'waits_for') };
+    }) };
+  }) };
+}
+
 /** B-190: `run_inputs` as the advance carries it (§13.5 `leg_run_inputs`): pointers and digests
  *  only, validated before SQL (R-BTN-33). */
 export function checkRunInputs(v: unknown): RunInputs {

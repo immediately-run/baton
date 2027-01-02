@@ -231,8 +231,38 @@ Enterprise hosts.
   applies after the merge. A ticket is offered only for its queued leg (R-BTN-83), named in
   `legs`, a list of one.
 
-- **R-BTN-380 (sharing a runner key's time across arenas).** `status: specified B-741 B-742 B-743 B-744 B-745`
-  Not built: [weighted selection across cooperating runners](../proposals/arena-fairness.md).
+- **R-BTN-380 (sharing a runner key's time across arenas).** `status: partly B-742 B-743 B-744 B-745`
+  Account by runner key, across its runners and arenas. The claim is the unit of
+  occupancy (§9.1). Selection does not depend on accounting until
+  [coordinated dispatch](../proposals/arena-fairness.md) is built.
+  - A coordinated grant records bounded server observations made before consuming
+    capacity: passing runner–ticket pairs, runner capacities and arena limits.
+    Keep the sample with the active claim. An outside grant has only its actual
+    assignment. Idle time earns nothing, and a past offer never supplies an
+    alternative to a later claim.
+  - Pin outside work to its actual assignment and deduct its usage first. Project
+    the other occupied places onto the recorded alternatives by flow: a place
+    reaches only runners observed for it; a runner reaches tickets witnessed for
+    it across the active samples. Give a distinct ticket capacity one; use a
+    runner's highest sampled capacity or actual count if higher. Bound an arena
+    by the largest of its current count and remaining sampled limits. A revoked
+    binding no longer supplies alternatives. The actual assignment always fits.
+  - Maximize places for positive weights, progressively equalizing total target
+    places divided by weight and freezing arenas at binding limits. Divide any
+    unavoidable zero-weight residue with unit weights. Mixed samples or input
+    approximations are estimates. Round target rates to millionths of a place by
+    largest remainder, then arena id; the rounded rates still sum to occupancy.
+  - Integrate `(target - actual) × elapsed` as balance, separately from historical
+    actual and target. Compare current offers, active witnesses and continuing
+    participants. Gaps and incomplete comparisons do not retire a participant.
+    Retire one when no active sample includes it and its last binding is removed
+    or a complete comparison finds no work. On membership change subtract the
+    weighted mean of continuing normalized balances, with a separate unit-weight
+    group for zero weights; entrants start at zero. Don't clip service differences.
+  - Reset comparison balances on a real participant weight change, when enabling
+    coordination, or after a day with neither active claims nor participating
+    sessions. A same-value write or restart does not reset them. Disabling
+    coordination stops sampled entitlement, not occupancy accounting.
 
 ### 3.2 Who may post a board
 
