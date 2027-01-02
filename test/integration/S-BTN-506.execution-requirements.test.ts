@@ -78,6 +78,26 @@ describe('S-BTN-506: execution requirements', () => {
     expect(resolveExecutionRequirements({ arena })).toMatchObject({ ok: false, layer: 'arena', reason });
   });
 
+  it('validates raw limits before deduplicating instrument ids and preferences', () => {
+    const writer = 'a'.repeat(128);
+    const instruments = Array<string>(32).fill(writer);
+    const preferences = Array<string>(4).fill('reuse_checkout');
+    const arena = { ...layer('isolation', 'instrument', instruments), preferences };
+    expect(resolve({ arena })).toEqual({ version: 1, preferences: ['reuse_checkout'], requirements: {
+      isolation: { source: 'instrument', instruments: [writer] },
+    } });
+    for (const invalid of [
+      layer('isolation', 'instrument', [...instruments, writer]),
+      layer('isolation', 'instrument', [`${writer}a`]),
+      layer('isolation', 'instrument', ['bad writer']),
+      { ...arena, preferences: [...preferences, 'reuse_checkout'] },
+    ]) {
+      expect(resolveExecutionRequirements({ arena: invalid })).toMatchObject({ ok: false, layer: 'arena', reason: 'invalid-layer' });
+      expect(resolveExecutionRequirements({ arena: { ...invalid, version: 2 } }))
+        .toMatchObject({ ok: false, layer: 'arena', reason: 'unsupported-version' });
+    }
+  });
+
   it('does not infer model from keys, context from family, or isolation from restart', () => {
     const evidence = [finding('credential_separation', baton), finding('model_family', instrument, false)];
     expect(executionResult(resolve({ course: layer('credential_separation', 'baton') }), check('credential_separation', evidence)).ok).toBe(true);
@@ -112,7 +132,7 @@ describe('S-BTN-506: execution requirements', () => {
       .toMatchObject({ reason: 'requirement-not-met' });
   });
 
-  it('carries obligations, not preferences, into retries and delegated results; uses current proof', () => {
+  it('carries obligations, not preferences, through nested calls; uses current proof', () => {
     expect(resolveExecutionRequirements({ bound: [{ version: 2 }] })).toMatchObject({
       ok: false, layer: 'bound', index: 0, reason: 'unsupported-version',
     });
@@ -134,6 +154,69 @@ describe('S-BTN-506: execution requirements', () => {
       .toMatchObject({ reason: 'missing-proof', dimension: 'model_family' });
     expect(executionResult(current, { ...attempt, version: undefined })).toMatchObject({ reason: 'unsupported-path' });
     expect(executionResult(current, { ...attempt, policy_version: 'work/policy-2' })).toMatchObject({ reason: 'missing-proof' });
+  });
+
+  it('binds a direct test result at admission and keeps its minimum on retry after policy weakens', () => {
+    const original = resolve({ arena: layer('isolation', 'instrument') });
+    const supported = { version: 1, support: { isolation: [instrument] } };
+    expect(executionAdmission(original, supported)).toEqual({ ok: true });
+    const bound = [original]; // The orchestration record for the result owed by both attempts.
+    const weakened = { version: 1 };
+    const retryPlan = resolve({ arena: weakened, bound });
+    expect(retryPlan.requirements).toEqual({ isolation: { source: 'instrument' } });
+    expect(executionAdmission(retryPlan, { version: 1 }))
+      .toEqual({ ok: false, reason: 'proof-unavailable', dimension: 'isolation' });
+    expect(executionAdmission(retryPlan, supported)).toEqual({ ok: true });
+
+    const first = { ...author, leg: 'run-tests', run: 'r_tests' };
+    const second = { ...first, run: 'r_tests_retry', attempt: 2 };
+    const attempt = { ...check('isolation'), subject: second, policy_version: 'work/policy-2' };
+    expect(executionResult(resolve({ arena: weakened, bound }), { ...attempt, subject: first }))
+      .toMatchObject({ ok: false, reason: 'missing-proof', dimension: 'isolation' });
+    const resultPlan = resolve({ arena: weakened, bound: [retryPlan] });
+    const oldRun = { ...finding('isolation', instrument), policy_version: attempt.policy_version, subject: first };
+    const currentRun = { ...oldRun, subject: second };
+    expect(executionResult(resultPlan, attempt)).toMatchObject({ ok: false, reason: 'missing-proof', dimension: 'isolation' });
+    expect(executionResult(resultPlan, { ...attempt, findings: [oldRun] }))
+      .toMatchObject({ ok: false, reason: 'missing-proof', dimension: 'isolation' });
+    expect(executionResult(resultPlan, { ...attempt, findings: [currentRun] }).ok).toBe(true);
+  });
+
+  it('on advance, rechecks a consumed child without imposing its minimum on the next leg', () => {
+    const child = { ...reviewer, ticket: 'T-2', course: 'review-pr' };
+    const bound = [resolve({ course: layer('model_family', 'declaration') })];
+    const priorFinding = { ...finding('model_family', declaration), subject: child };
+    const reported = { ...check('model_family', [priorFinding]), subject: child };
+    expect(executionResult(bound[0], reported).ok).toBe(true);
+    const attempts = new Map([['child-review', { bound, reported }]]);
+    const currentArena = layer('model_family', 'instrument', [instrument.writer]);
+    const currentPolicy = 'work/policy-2';
+
+    // Fixture orchestration: course edges name consumed results. The arena restriction
+    // is scoped to the child review, not to the next leg's own execution.
+    const advance = (edge: { consumes: string[] }, arena: unknown) => {
+      for (const id of edge.consumes) {
+        const record = attempts.get(id);
+        if (!record) throw new Error(`Missing result: ${id}`);
+        const plan = resolve({ arena, bound: record.bound });
+        const result = executionResult(plan, { ...record.reported, policy_version: currentPolicy });
+        if (!result.ok) return result;
+      }
+      return executionAdmission(resolve({}), {});
+    };
+    const consumesChild = { consumes: ['child-review'] };
+    const unrelated = { consumes: [] };
+    expect(advance(unrelated, currentArena)).toEqual({ ok: true });
+    expect(advance(consumesChild, undefined)).toMatchObject({ ok: false, reason: 'missing-proof', dimension: 'model_family' });
+
+    const declarationNow = { ...priorFinding, policy_version: currentPolicy };
+    attempts.set('child-review', { bound, reported: { ...reported, findings: [declarationNow] } });
+    expect(advance(consumesChild, undefined)).toEqual({ ok: true });
+    expect(advance(consumesChild, currentArena)).toMatchObject({ ok: false, reason: 'missing-proof', dimension: 'model_family' });
+
+    const newFinding = { ...priorFinding, ...instrument, policy_version: currentPolicy };
+    attempts.set('child-review', { bound, reported: { ...reported, findings: [newFinding] } });
+    expect(advance(consumesChild, currentArena)).toEqual({ ok: true });
   });
 
   it('orders and discloses preference misses without refusing eligible fallback', () => {

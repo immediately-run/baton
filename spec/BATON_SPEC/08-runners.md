@@ -455,9 +455,13 @@ and [recovery across runner upgrades](../proposals/runner-upgrades.md).
   Each resolver input is scoped to one target leg or one delegated result, after selection by
   the caller from the applicable course and arena policy. A block has `version: 1`, optional
   `requirements` (a map of the dimensions below), and optional ordered `preferences`. Each
-  dimension names its minimum `source`; `instrument` can restrict it to a nonempty `instruments`
-  list of writer ids. These lists restrict admission, never authorize a writer. Unknown versions
-  are `unsupported-version`; malformed blocks or unrecognized fields are `invalid-layer`.
+  dimension names its minimum `source`; only `instrument` may include an `instruments` list
+  of 1–32 writer ids, each 1–128 characters drawn from `a-z`, `A-Z`, `0-9`, `.`, `_`, `:`,
+  `/`, and `-`. These lists restrict admission, never authorize a writer. A block may list at
+  most four preference entries. Limits apply before deduplication. Validate the course, then the
+  arena, then each bound block in order, before intersecting them. For each block, an integer
+  version other than 1 is `unsupported-version` before any v1 field validation; malformed
+  blocks, missing or non-integer versions, and unrecognized fields are `invalid-layer`.
 
   | Dimension | Required property and comparisons | Minimum source choices | Enforcement |
   |---|---|---|---|
@@ -498,15 +502,22 @@ and [recovery across runner upgrades](../proposals/runner-upgrades.md).
   findings. A declaration counts only for a dimension and minimum accepting it. No proof
   here changes §12.8's assumptions or makes a shared runner/leg environment a security boundary.
 
-  Resolve anew at transitions. A retry or replacement of a run for the same result keeps its
-  bound minimum and contributing history, but does not inherit findings about another run.
-  An `advance` selects the next leg's own constraints, keeping obligations on any result it
-  consumes or still owes. Each level of a call binds the effective minimum to the applicable
-  delegated result, intersects it with the child's own minimum and restrictions, and rechecks
-  it at consumption under the current requirements. A settled child is not necessarily an
-  acceptable result. Policy or course changes add current restrictions to the already bound
-  minimum; removing a restriction does not erase the bound obligation. Old evidence can count
-  only if re-admitted for the exact subjects under the current policy; a lost, revoked or
+  Resolve anew at transitions. On successful admission of a direct leg, trusted orchestration
+  records the effective minimum against the result the leg owes, before execution starts. It
+  supplies that server-owned minimum as a bound layer at result acceptance and on any retry or
+  replacement for the same result. Each successful retry admission records the newly intersected
+  minimum for that result and keeps its contributing history, but does not inherit findings about
+  another run. If a bound minimum is expected but its record is missing, refuse rather than
+  treating it as empty.
+  An `advance` resolves the next leg's own constraints. For each result it consumes, separately
+  recheck that result against its bound minimum and the current constraints for that result;
+  carry the bound minimum for any result it still owes. Do not copy a bound minimum from an
+  unrelated result onto the next leg. Each level of a call binds the effective minimum to the
+  applicable delegated result and intersects it with the child's own minimum and restrictions.
+  A settled child is not necessarily an acceptable result. Policy or course changes add current
+  restrictions to the already bound minimum; removing a restriction does not erase the bound
+  obligation. Old evidence can count only if re-admitted for the exact subjects under the
+  current policy; a lost, revoked or
   missing proof source cannot pass by virtue of a previous decision. No transition or call
   transfers a role, grant, credential, trust boundary or authority.
 
