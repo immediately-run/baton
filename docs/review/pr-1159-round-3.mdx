@@ -1,0 +1,13 @@
+---
+title: "PR #1159: host limits and merge verification, round 3"
+description: "Pass the checked destination to each Git transfer."
+---
+
+Independent [Sol review](https://github.com/immediately-run/baton/pull/1159#issuecomment-8277037048)
+of `343f4bacf427789037a444a1a662172cac1ad4d8`. **Verdict: changes requested.**
+
+The destination could change between checking `origin` and resolving it
+again in the next Git process. Pass the original resolved destination
+to the final head fetch, leased push and ancestry fetch. Preserve spaces
+in paths and refuse embedded HTTP credentials before constructing argv.
+Tests check the actual push and ancestry arguments and a changed path.

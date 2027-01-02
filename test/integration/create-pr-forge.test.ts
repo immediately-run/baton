@@ -1846,14 +1846,14 @@ describe.each(['home graph', 'source-built graph'] as const)('S-BTN-385 (%s): a 
     forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
   }
 
-  function breakMain(checks: (string | null)[] = ['failure']) {
+  function breakMain(checks: (string | null)[] = ['failure'], failureName = 'broken') {
     const base = pushFiles('main', {
       'package.json': '{"scripts":{"test":"node test.cjs"}}',
       'broken': 'default\n',
       'test.cjs': `const fs = require('node:fs');
 const filter = JSON.parse(process.env.BATON_GATE_FILES || '[]');
 if (filter.length && JSON.stringify(filter) !== '["test.cjs"]') throw Error('wrong file filter');
-const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name, fingerprint: 'a'.repeat(64) }));
+const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name: name === 'broken' ? ${JSON.stringify(failureName)} : name, fingerprint: 'a'.repeat(64) }));
 if (failures.length) {
   fs.writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(failures));
   console.log(failures.map((f) => f.name).join(', '));
@@ -1863,6 +1863,19 @@ if (failures.length) {
     defaultChecks(base, ...checks);
     return base;
   }
+
+  it.each(['citation; '.repeat(27), 'invalid <tag>'])('settles a shared red even when the name cannot fit in end detail: %s', async (name) => {
+    await setupDefaultCi();
+    await review('approve');
+    const base = breakMain(['failure'], name);
+    const result = await run('run-tests');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect(await end()).toMatchObject({ end_detail: `Waiting on default CI at ${base}: see the red test marker` });
+    const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(marker).toContain(`Reproduced at default ${base}: test.cjs: ${name.trim()}`);
+    expect(marker).toContain('Baton-Default-Red: yes');
+    expect(forge!.merge.attempts).toBe(0);
+  });
 
   // B-427: merge runs no preflight; the gate before merge is `run-tests` at `reviewed`.
   it.each(['run-tests', 'pre-merge run-tests'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
@@ -2373,6 +2386,7 @@ exec "$TEST_REAL_GIT" "$@"
     const commands = readFileSync(pushes, 'utf8').trim().split('\n');
     expect(commands).toHaveLength(attempts);
     expect(commands[0].split(' ')).toContain(`--force-with-lease=refs/heads/main:${main}`);
+    expect(commands[0].split(' ').at(-2)).toBe(remote);
     expect(new Set(commands).size).toBe(1);
     expect(forge!.merge.attempts).toBe(0);
     if (end === 'done') {
@@ -2414,6 +2428,19 @@ exec "$TEST_REAL_GIT" "$@"
     expect(forge!.pr.state).toBe('open');
     expect(forge!.pr.head.sha).toBe(head);
     expect(gitText(remote, 'rev-parse', 'main')).toBe(advanced);
+  });
+
+  it('S-BTN-439: refuses an agent change to origin even with identical branches', async () => {
+    await approveAndGate();
+    const other = join(dir, 'other.git');
+    gitText(home, 'clone', '--bare', remote, other);
+    const main = gitText(remote, 'rev-parse', 'main');
+    vi.stubEnv('TEST_REPLACE_ORIGIN', other);
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(log.join('\n')).toContain('home fetch or push target changed');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+    expect(gitText(other, 'rev-parse', 'main')).toBe(main);
   });
 
   it('S-BTN-439: leaves a green candidate open if the merge agent does not clear it', async () => {
