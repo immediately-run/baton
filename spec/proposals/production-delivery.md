@@ -5,7 +5,7 @@ description: "Call create-pr, follow the resulting revision into production and 
 
 # A course for production delivery
 
-**Status:** scheduled — [B-762](../../tickets/B-762.mdx), [B-763](../../tickets/B-763.mdx), [B-764](../../tickets/B-764.mdx), [B-765](../../tickets/B-765.mdx), [B-766](../../tickets/B-766.mdx), [B-767](../../tickets/B-767.mdx), [B-768](../../tickets/B-768.mdx), [B-769](../../tickets/B-769.mdx)
+**Status:** scheduled — [B-763](../../tickets/B-763.mdx), [B-764](../../tickets/B-764.mdx), [B-765](../../tickets/B-765.mdx), [B-766](../../tickets/B-766.mdx), [B-767](../../tickets/B-767.mdx), [B-768](../../tickets/B-768.mdx), [B-769](../../tickets/B-769.mdx)
 
 The [product direction](../../docs/context/product.mdx#where-a-course-ends) is settled:
 keep `create-pr` focused and compose it into a larger course for production work.
@@ -95,10 +95,8 @@ without holding a runner claim.
 
 1. **Agree on the evidence.** Pin the [delivery evidence plan](../delivery-evidence.md).
    Identify any outcome that needs a longer evaluation.
-2. **Call `create-pr`.** Wait for the required children. A closed or withdrawn child
-   alone cannot authorize deployment. Check the actual outcome and resolve the
-   intended revision from authoritative forge or release evidence. If a change was
-   already delivered, verify that evidence before deciding which steps remain.
+2. **Call `create-pr`.** Wait for the required children, then use the implemented
+   [candidate resolver](../delivery-evidence.md#resolving-the-release-candidate).
 3. **Deploy or observe deployment.** Use the team's authorized deployment process.
    Record which artifact reached which environment and when. A successful build
    cannot establish that the artifact served traffic. An observation grants no

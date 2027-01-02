@@ -1,12 +1,12 @@
 import { canonicalJson } from '../../core/policy';
 import { GIT_POINTER, HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, POINTER_DIGEST, POINTER_MAX_LENGTH, S3_POINTER } from '../../shared/contractPointerShapes.mjs';
 import { validate } from '../../shared/schema.mjs';
-import { observationKinds, type DeliveryPlan, type EvidencePolicy, type EvidenceRead, type ExposureObservation,
-  type Observation, type ObservationKind, type Rollout } from './contract';
+import { observationKinds, type ChildRevisionSnapshot, type CurrentExposure, type DeliveryPlan, type EvidencePolicy, type EvidenceRead,
+  type ExposureObservation, type Observation, type ObservationKind, type Rollout } from './contract';
 import { changeKey, deliveryDigest, pinDeliveryPlan, revisionKey, unique, type PinnedDeliveryPlan } from './plan';
 import { deliverySchema, validHealthValue } from './schemas';
 
-interface ObservationContext {
+export interface ObservationContext {
   pin: PinnedDeliveryPlan;
   policy: EvidencePolicy;
   now: number;
@@ -25,6 +25,7 @@ const invalid = (reason: string): never => { throw new Error(`delivery evidence:
 // Bodies are out-of-line; a compact release can list 32 revisions with 160-character repository names.
 const RELEASE_MAX_BYTES = 8 * 1024;
 const OBSERVATION_MAX_BYTES = 4 * 1024;
+const CHILD_REVISIONS_MAX_BYTES = 24 * 1024;
 function parseJson(text: string): unknown {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return invalid('invalid JSON'); }
@@ -47,25 +48,46 @@ function decodeBody(body: Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body); } catch { return invalid('invalid UTF-8'); }
 }
 
-function readObservation(read: EvidenceRead, kind: ObservationKind, plan: DeliveryPlan, context: ObservationContext): AcceptedObservation {
+export function isStale(observation: Pick<Observation, 'kind' | 'observedAt'>, plan: DeliveryPlan, now: number): boolean {
+  return now - observation.observedAt > plan.inputs[observation.kind].maxAgeMs;
+}
+
+function readEnvelope<T extends Pick<Observation, 'kind' | 'observedAt' | 'planDigest'>>(
+  read: EvidenceRead, kind: T['kind'], schema: string, plan: DeliveryPlan, context: ObservationContext,
+  maxBytes = kind === 'release' ? RELEASE_MAX_BYTES : OBSERVATION_MAX_BYTES,
+): T {
   const { source, writer, pointer: { uri, digest }, body } = read;
   const admitted = context.policy.inputs[kind];
   if (source !== plan.inputs[kind].source || source !== admitted.source || !admitted.writers.includes(writer)
       || plan.inputs[kind].maxAgeMs > admitted.maxAgeMs) invalid('source or writer not admitted');
   if (uri.length > POINTER_MAX_LENGTH || !POINTER_DIGEST.test(digest) ||
       !(GIT_POINTER.test(uri) || S3_POINTER.test(uri) || (uri.length <= HTTPS_POINTER_MAX_LENGTH && HTTPS_POINTER.test(uri)))) invalid('invalid pointer');
-  if (body.byteLength > (kind === 'release' ? RELEASE_MAX_BYTES : OBSERVATION_MAX_BYTES)) invalid('observation body exceeds limit');
+  if (body.byteLength > maxBytes) invalid('observation body exceeds limit');
   const text = decodeBody(body);
   if (deliveryDigest(text) !== digest) invalid('integrity mismatch');
   const raw = parseJson(text);
-  const faults = validate(raw, `delivery:${kind}@1`, deliverySchema);
+  const faults = validate(raw, schema, deliverySchema);
   if (faults.length) invalid(`invalid ${kind} observation at ${faults[0].path || '/'}`);
-  const observation = raw as Observation;
-  const { now } = context;
-  const fresh = (at: number) => at >= plan.startedAt && at <= now && now - at <= plan.inputs[kind].maxAgeMs;
+  const observation = raw as T;
   if (observation.planDigest !== context.pin.digest) invalid('observation belongs to another attempt');
-  if (!fresh(observation.observedAt)) invalid('observation is stale or outside the attempt clock');
+  if (observation.observedAt < plan.startedAt || observation.observedAt > context.now) invalid('observation is outside the attempt clock');
+  return observation;
+}
 
+export function readChildRevisions(read: EvidenceRead, plan: DeliveryPlan, context: ObservationContext): ChildRevisionSnapshot {
+  return readEnvelope<ChildRevisionSnapshot>(read, 'forge', 'delivery:child-revisions@1', plan, context, CHILD_REVISIONS_MAX_BYTES);
+}
+
+export function readCurrentExposure(read: EvidenceRead, plan: DeliveryPlan, context: ObservationContext): CurrentExposure {
+  const observation = readEnvelope<CurrentExposure>(read, 'exposure', 'delivery:current-exposure@1', plan, context);
+  if (observation.environment !== plan.environment || !unique(observation.serving)
+      || observation.serving.some((cohort) => !plan.audience.includes(cohort))) invalid('exposure belongs to another target or audience');
+  return observation;
+}
+
+function readObservation(read: EvidenceRead, kind: ObservationKind, plan: DeliveryPlan, context: ObservationContext): AcceptedObservation {
+  const observation = readEnvelope<Observation>(read, kind, `delivery:${kind}@1`, plan, context);
+  const { writer, pointer: { uri, digest } } = read;
   if (observation.kind === 'forge') {
     if (!plan.requiredChanges.some(({ id, repository }) => id === observation.requirement && repository === observation.change.repository)) {
       invalid('unrequested forge change');
@@ -73,6 +95,8 @@ function readObservation(read: EvidenceRead, kind: ObservationKind, plan: Delive
   } else if (observation.kind === 'release') {
     if (!unique(observation.revisions.map(revisionKey))) invalid('ambiguous release membership');
   } else {
+    const { now } = context;
+    const fresh = (at: number) => at >= plan.startedAt && at <= now && now - at <= plan.inputs[kind].maxAgeMs;
     if (!context.rollout || !sameRollout(context.rollout, observation.rollout) || observation.environment !== plan.environment
         || !plan.audience.includes(observation.cohort)) invalid('sample belongs to another rollout or audience');
     const { from, to } = observation.window;
@@ -138,11 +162,26 @@ function checkConflicts(records: AcceptedObservation[]): void {
   }
 }
 
-/** An empty, partial or terminal set can be sound evidence. Acceptance is not delivery success. */
-export function validateDeliveryObservations(reads: ObservationReads, context: ObservationContext): AcceptedObservation[] {
+export function readPinnedDeliveryPlan(context: Pick<ObservationContext, 'pin' | 'policy'>): DeliveryPlan {
   const raw = parseJson(context.pin.canonical);
   if (pinDeliveryPlan(raw, context.policy, context.pin.digest).canonical !== context.pin.canonical) invalid('noncanonical plan pin');
-  const plan = raw as DeliveryPlan;
+  return raw as DeliveryPlan;
+}
+
+/** An empty, partial or terminal set can be sound evidence. Acceptance is not delivery success. */
+export function validateDeliveryObservations(reads: ObservationReads, context: ObservationContext): AcceptedObservation[] {
+  const plan = readPinnedDeliveryPlan(context);
+  const accepted = readObservations(reads, context, plan);
+  if (accepted.some(({ observation }) => isStale(observation, plan, context.now))) invalid('observation is stale');
+  return accepted;
+}
+
+/** Check the entire release batch for contradictions before classifying its freshness. */
+export function readReleaseObservations(release: readonly EvidenceRead[], plan: DeliveryPlan, context: ObservationContext) {
+  return readObservations({ release }, context, plan);
+}
+
+function readObservations(reads: ObservationReads, context: ObservationContext, plan: DeliveryPlan): AcceptedObservation[] {
   if (!Number.isSafeInteger(context.now) || context.now < plan.startedAt || context.now > plan.deadline) invalid('outside the attempt clock');
   if (context.rollout && validate(context.rollout, 'delivery:rollout@1', deliverySchema).length) invalid('invalid rollout subject');
   const seen = new Map<string, AcceptedObservation>();

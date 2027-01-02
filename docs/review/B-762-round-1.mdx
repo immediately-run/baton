@@ -1,0 +1,22 @@
+---
+title: "B-762 review round 1"
+description: "Release candidate findings and their disposition."
+---
+
+Reviewed head: `cb3e4a6fc5075cad4c923ba8a19d57c4a9579e15`.
+[Forge review](https://github.com/immediately-run/baton/pull/1172#pullrequestreview-6590646843).
+Verdict: changes requested (four blockers).
+
+- [Complete child scope](https://github.com/immediately-run/baton/pull/1172#discussion_r5122916852): fixed.
+  Compare the pin against the authoritative child repository scope and require a complete,
+  admitted revision snapshot from each repository. Test an omitted repository and a second PR
+  for the same change missing from the release manifest.
+- [Outstanding read deadline](https://github.com/immediately-run/baton/pull/1172#discussion_r5122916854): fixed.
+  Apply one absolute deadline across all reads and signal cancellation. Test stalled forge,
+  release and exposure adapters that never reply.
+- [Refreshable staleness](https://github.com/immediately-run/baton/pull/1172#discussion_r5122916857): fixed.
+  Separate old but valid observations from contradictory evidence and return a wait before the
+  deadline. Test stale forge and release observations before and at the deadline.
+- [Confirmed work disposition](https://github.com/immediately-run/baton/pull/1172#discussion_r5122916860): fixed.
+  Read current exposure for the exact artifact and target, distinguish already serving from
+  unestablished, and keep verification required for both.
