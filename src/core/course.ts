@@ -44,18 +44,21 @@ const VOCABULARY = new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(
 export const COURSE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const ID = COURSE_ID;
 /** An input's or output's name: no `.`, which `from: "<leg>.<output>"` separates on. */
-const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+export const CONTRACT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const NAME = CONTRACT_NAME;
 /** A `short_waits` label is a `waiting_on` label, compared as a string (R-BTN-69, §6). */
 const WAIT_LABEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 // The validator's work bound (spec-silent, recorded on R3-1231): the graph pass touches at
 // most COURSE_LEGS_MAX × COURSE_STATIONS_MAX² edge pairs and keeps at most
 // COURSE_STATIONS_MAX² of them, so a registry post cannot spend a Durable Object's 128 MB or
-// its CPU on a hostile file. COURSE_LIST_MAX bounds every other list a file holds.
+// its CPU on a hostile file. COURSE_LIST_MAX bounds general-purpose declaration lists.
 const COURSE_STATIONS_MAX = 100;
 const COURSE_LEGS_MAX = 200;
 /** A type's `values` pattern (R-BTN-121): printable ASCII, bounded — the full engine check is
  * B-10's acceptance of a leg's names; this one only bounds what is stored and printed. */
 const COURSE_LIST_MAX = 64;
+/** Shared by station entries and the descriptors that supply a start entry (R-BTN-111). */
+export const STATION_ENTRY_MAX = 64;
 
 /** The most violations a result holds: enough to fix a file from, small enough for a Needs
  *  you entry (spec-silent, recorded on R3-1231). The list is kept to this while it fills, so a
@@ -248,7 +251,7 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     }
     // R-BTN-109: what any leg arriving here must have produced, by output name and schema id.
     if ('entry' in s) {
-      if (!Array.isArray(s.entry) || s.entry.length > COURSE_LIST_MAX) add('entry', `${at}.entry`, `entry is a list of at most ${COURSE_LIST_MAX} requirements`);
+      if (!Array.isArray(s.entry) || s.entry.length > STATION_ENTRY_MAX) add('entry', `${at}.entry`, `entry is a list of at most ${STATION_ENTRY_MAX} requirements`);
       else {
         const names = new Set<string>();
         for (const [i, r] of (s.entry as unknown[]).entries()) {

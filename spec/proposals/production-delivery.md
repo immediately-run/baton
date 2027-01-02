@@ -138,9 +138,9 @@ check fresh deployment evidence before acting.
 
 ## Before implementation
 
-- Define the declaration and validation for the publication policy in
-  [§4.5](baton-born-tickets.md#sec-4-5), the input reference format and the
-  authorized reader for a versioned tracker brief.
+- Wire the [call preflight contract](../BATON_SPEC/05-courses.md#sec-5-5-call-preflight)
+  into [§4.5](baton-born-tickets.md#sec-4-5) and supply an authorized reader for a
+  versioned tracker brief.
 - Specify how to reconcile a cancelled parent with a child that has already
   merged. Cancellation alone gives no authority to revert the change.
 - Assemble and package the course around the implemented

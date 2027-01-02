@@ -4,7 +4,7 @@ description: "Tickets created from starts, triggers, issue occurrences and cours
 ---
 # Proposal — Baton-created tickets: definitions in git, jobs in Baton, payloads in a content store
 
-**Status:** scheduled — [B-508](../../tickets/B-508.mdx), [B-509](../../tickets/B-509.mdx), [B-510](../../tickets/B-510.mdx), [B-511](../../tickets/B-511.mdx), [B-751](../../tickets/B-751.mdx), [B-752](../../tickets/B-752.mdx), [B-753](../../tickets/B-753.mdx), [B-754](../../tickets/B-754.mdx), [B-755](../../tickets/B-755.mdx), [B-756](../../tickets/B-756.mdx), [B-757](../../tickets/B-757.mdx), [B-758](../../tickets/B-758.mdx), [B-759](../../tickets/B-759.mdx), [B-760](../../tickets/B-760.mdx)
+**Status:** scheduled — [B-508](../../tickets/B-508.mdx), [B-509](../../tickets/B-509.mdx), [B-510](../../tickets/B-510.mdx), [B-511](../../tickets/B-511.mdx), [B-752](../../tickets/B-752.mdx), [B-753](../../tickets/B-753.mdx), [B-754](../../tickets/B-754.mdx), [B-755](../../tickets/B-755.mdx), [B-756](../../tickets/B-756.mdx), [B-757](../../tickets/B-757.mdx), [B-758](../../tickets/B-758.mdx), [B-759](../../tickets/B-759.mdx), [B-760](../../tickets/B-760.mdx)
 
 The original decisions are in §12. The [course-call extension](#sec-4-5)
 has its own implementation sequence in §13.
@@ -269,23 +269,17 @@ course while a child runs `create-pr`. The child has a Baton id, its own claims,
 branch, PR and history. The caller waits without a claim, then verifies what
 landed before deployment. The parent stays open through production checks.
 
-**Choose one creation path before starting work.** The arena's policy and the
-calling course must agree on whether to publish a child. Pin that choice to the
-invocation. A caller cannot turn off a required publication or approval.
-An internal ticket can make a further call under the same rules. Evaluate the
-publication constraints on every call, preserving any prohibition on publishing
-the request's descendants. The absence of a tracker record for the caller does
-not change the called course's signature.
+**Choose one creation path before starting work.** Use the [call preflight
+contract](../BATON_SPEC/05-courses.md#sec-5-5-call-preflight) (R-BTN-111). Pin the
+checked choice to the invocation. This still needs to be wired into dispatch
+and admission.
 
 | Path | Who creates the child | What a later sync does |
 |---|---|---|
 | Source first, e.g. an editable Dibber child | The spawning leg files it through the ticket source as in the [call design](conditions.md#sec-3). | Imports the child and reads later edits under the usual source rules. |
 | Baton only, e.g. a Linear project that forbids subissues | Baton creates the child when it accepts the spawning leg's end. No tracker write, even on failure. | Omission of the child is expected. The parent still syncs normally. |
 
-Reject an incompatible combination before creating anything. For example, an
-internal call cannot satisfy a requirement to publish on failure or a policy
-that requires a human to merge a ticket file. A source outage never switches
-the path. If publication is later authorized separately, bind the record to the
+If publication is later authorized separately, bind the record to the
 existing child before applying §4.2. A matching title or an unverified id in a
 tracker issue cannot establish that binding.
 
@@ -308,11 +302,12 @@ new run. Retain the binding through the parent's lifetime and any permitted
 replay period. If it can no longer be proved, refuse replay.
 
 **What the child may do.** A call carries the actual initiating actor and driver.
-Admission applies [the approval rules](ticket-ownership.md#approval-under-protected)
-to the child independently. Bind its typed input references and digests, including
-the version of the parent brief, to the approved fields. A runner resolves that
-input through an authorized reader, checks the digest and supplies the usual local
-ticket text. Keep the body outside Baton (R-BTN-33). A later edit to the Linear
+Admission applies [the approval and file-merge rules](ticket-ownership.md#approval-under-protected)
+to the child independently. For a source-first child, the call input digest is
+not approval of the posted source version or proof of a required file merge.
+For an internal child, a runner resolves the R-BTN-111 input through an authorized
+reader, checks its digest and supplies the usual local ticket text. Keep the body
+outside Baton (R-BTN-33). A later edit to the Linear
 issue cannot silently change the approved work. Missing or changed inputs stop
 the leg until reconciled and approved as required. No child inherits a claim,
 credential or permission to deploy from its parent.
