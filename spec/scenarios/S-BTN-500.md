@@ -16,7 +16,6 @@ window requires new traffic and checks, but does not extend the deadline. Reject
 writers, wrong units, future times, other populations, and evidence bound to a different
 attempt or changed threshold. At the deadline, require an explicit decision for stale,
 incomplete, unavailable or contradictory evidence. After the deadline, never infer success.
-
 Pass with exactly 64 healthy cohort/check buckets; refuse a plan requiring 65. Wake within
 the window and detect a breach at the suggested time. Before and at the deadline, retain
 the checked pointer to a terminal rollout or a confirmed check failure when an unrelated
