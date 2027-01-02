@@ -93,3 +93,34 @@ choice and current action authority under [§12.8](BATON_SPEC/12-security.md#sec
 No exception choice declares delivery verified.
 
 See [S-BTN-497](scenarios/S-BTN-497.md) for executable shared-release and refusal examples.
+
+## Resolving the release candidate
+
+The [course helper](../src/defaults/delivery/candidate.ts) takes the approved plan pin and
+a host-authenticated projection of Baton's recorded invocation and child. Standard `create-pr`
+ends at `merged` or `confirmed` with neither end declaring any output in its signature. An end
+permits this lookup, not a deployment. An absent or pending child waits; a withdrawal or refusal
+needs a decision, regardless of available release evidence.
+
+One pass queries the admitted forge reader once per pinned change, using the invocation, recorded
+child, repository and change ID. The reader returns `delivery:child-revision@1` through the same
+forge source and envelope checks. It independently verifies the association with that invocation
+and the exact integrated revision's membership in the intended repository's target. For a merged
+PR (including a manual merge), it reports the repository, PR number, independently bound head
+and actual merged head; the heads must agree. The integrated revision need not be that head
+(for example, on a squash merge). For confirmed existing work it may report an independently
+associated target revision without a PR. Title matches, stale invocations, ticket statuses and
+unattested runner reports are not associations. A missing proof is not an empty change set.
+
+The release reader returns a consistent, bounded batch using the same scope and plan pin.
+Readers must complete or fail by the supplied deadline; the helper does not poll and rechecks
+its clock and freshness after reads. One manifest must contain every resolved revision and
+every additional pinned revision. Missing membership waits within the attempt; conflicting
+evidence or multiple qualifying artifact identities require a decision. A selection carries
+the exact artifact name and digest, not a label, revision alias or choice of latest build.
+
+Retain the selected candidate before proceeding. Use its artifact to join a deployment receipt
+and validate fresh exposure, functional and health evidence for that exact rollout. Existing
+production exposure may make a new deploy unnecessary, but neither a person confirming the
+change nor the candidate itself can satisfy verification. No read grants effect authority.
+See [S-BTN-498](scenarios/S-BTN-498.md).

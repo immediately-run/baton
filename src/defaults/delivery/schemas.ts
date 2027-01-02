@@ -15,10 +15,8 @@ const positive = integer(1);
 const MAX_BASIS_POINTS = 10_000;
 const unit = enumeration(healthUnits);
 const repository = { type: 'string', maxLength: 160, pattern: '^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$' };
-const revision = object({
-  repository,
-  revision: { type: 'string', maxLength: 40, pattern: '^[0-9a-f]{40}$' },
-});
+const oid = { type: 'string', maxLength: 40, pattern: '^[0-9a-f]{40}$' };
+const revision = object({ repository, revision: oid });
 const artifact = object({ name: token, digest });
 const rollout = object({ id: token, generation: positive, artifact });
 const input = object({ source: token, maxAgeMs: positive });
@@ -37,11 +35,14 @@ const envelope = (kind: ObservationKind) => ({ version, kind: { const: kind }, i
 const sample = (kind: 'exposure' | 'functional' | 'health') => ({
   ...envelope(kind), environment: token, cohort: token, rollout, window: object({ from: time, to: time }),
 });
+const forge = { ...envelope('forge'), requirement: token, change: revision };
 
 export const deliverySchemas = {
   'delivery:plan@1': plan,
   'delivery:rollout@1': rollout,
-  'delivery:forge@1': object({ ...envelope('forge'), requirement: token, change: revision }),
+  'delivery:forge@1': object(forge),
+  'delivery:child-revision@1': object({ ...forge, invocation: token, child: token,
+    pullRequest: { ...object({ repository, number: positive, boundHead: oid, mergedHead: oid }), type: ['object', 'null'] } }),
   'delivery:release@1': object({ ...envelope('release'), artifact, revisions: array(revision, 32) }),
   'delivery:exposure@1': object({ ...sample('exposure'), eligibleRequests: time, servedRequests: time,
     state: enumeration(['active', 'stopped', 'superseded']), replacement: { ...rollout, type: ['object', 'null'] } }),
