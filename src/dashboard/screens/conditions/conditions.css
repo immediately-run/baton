@@ -164,14 +164,72 @@
 .inbox-high { color: var(--warn); }
 
 .inbox-group > summary,
+.inbox-batch summary,
 .inbox-detail > summary {
   cursor: pointer;
 }
 
+.inbox-batch summary,
 .inbox-detail > summary {
   width: fit-content;
   max-width: 100%;
   color: var(--link);
+  min-height: 24px;
+}
+
+.inbox-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+
+.inbox-totals a,
+.decision-context a,
+.needs-act a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.decision-context {
+  overflow-wrap: anywhere;
+}
+
+.decision-context p {
+  margin: 4px 0;
+}
+
+.resolution-options li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.resolution-options li > div:first-child {
+  flex: 1 1 240px;
+}
+
+.resolution-options .btn,
+.needs-options .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 32px;
+}
+
+.resolution-options .controls,
+.resolution-options .control,
+.needs-options .controls,
+.needs-options .control,
+.inbox-filters label,
+.inbox-filters .input {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .inbox-detail > summary:focus-visible,
@@ -295,6 +353,22 @@
 }
 
 @media (max-width: 640px) {
+  .resolution-options li {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .resolution-options li > div:first-child {
+    flex: none;
+  }
+  .filters.inbox-filters label {
+    flex: 1 1 120px;
+  }
+  .filters.inbox-filters label:has(select),
+  .filters.inbox-filters label:has(input[type="search"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
   .needs-row {
     padding: 12px;
   }

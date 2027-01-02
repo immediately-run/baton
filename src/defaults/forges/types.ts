@@ -62,7 +62,7 @@ export interface ForgeClient {
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
   ready(pr: OpenPrRef): Promise<void>;
   headChecks(oid: string): Promise<(string | null)[]>;
-  verifyRepository(entry: CodeRepoEntry): Promise<void>;
+  verifyRepository(entry: { repo_id: string; owner_id?: string }): Promise<void>;
   listPrs(head?: string): Promise<OpenPrRef[]>;
   listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
   readPr(number: number): Promise<OpenPrRef>;

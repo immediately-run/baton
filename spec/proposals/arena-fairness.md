@@ -3,7 +3,7 @@ title: "Proposal: share a runner key's time across arenas"
 description: "How a host makes one choice per free slot, how Baton balances hours, and how an operator can check the result."
 ---
 
-**Status:** proposed — [B-741](../../tickets/B-741.mdx), [B-742](../../tickets/B-742.mdx), [B-743](../../tickets/B-743.mdx), [B-744](../../tickets/B-744.mdx), [B-745](../../tickets/B-745.mdx).
+**Status:** proposed — [B-742](../../tickets/B-742.mdx), [B-743](../../tickets/B-743.mdx), [B-744](../../tickets/B-744.mdx), [B-745](../../tickets/B-745.mdx).
 
 ## What goes wrong
 
@@ -25,23 +25,11 @@ the long-run share of occupied time must approach the weight fraction. Two
 hours on one slot count as much as an hour on each of two. There is no promise
 of equal ticket counts, instantaneous parity or a deadline while a claim runs.
 
-## R-BTN-380: accounting
+## R-BTN-380: accounting and dispatch observations
 
-Use the [claim](../BATON_SPEC/09-claims.md#sec-9-1) as the unit of occupancy.
-Charge each active runner claim once, from commit until it stops counting under
-R-BTN-4, including setup, chained legs, waits, failures and time awaiting reap.
-Use Baton's clock and half-open intervals. Session claims belong to no runner
-key. Include named, preferred and older clients' claims on the key in occupancy;
-show them separately as work outside automatic selection.
-
-### Measuring an opportunity
-
-Each coordinated grant snapshots the alternatives **before** it consumes
-capacity. Keep them with that claim until it ends, even if a later request
-can no longer see them. A session busy because of the previous choice has
-not stopped wanting work. An outside claim has only its actual arena as an
-alternative. These are measurements of opportunities at dispatch, never
-promises about future eligibility.
+Accounting is defined in [R-BTN-380](../BATON_SPEC/03-repositories-and-forges.md#sec-3-1).
+The dispatcher supplies pre-grant observations; it does not supply weights,
+occupancy, elapsed time or scores.
 
 For each arena, measure parallel demand as its occupied count plus the number
 of additional **distinct** tickets it could start in the observed openings.
@@ -52,79 +40,6 @@ matched pairs in default order against their remaining counts and rematch unused
 places once. Never count the same ticket twice. Keep the larger feasible witness
 if this approximation would discard an actual winning pair. Record truncation
 or approximation. No admission relies on this estimate.
-
-For each occupied place retain the actual assignment and the passing
-runner–ticket pairs for that opening, together with the measured limits.
-Project the occupied places fractionally onto their recorded alternatives.
-Use a flow from places through runner capacity, distinct tickets and arenas.
-Use only observed edges: a place can reach a runner observed for that place;
-a runner can reach tickets witnessed for it across the occupied samples.
-Give each ticket capacity one. Bound each runner by its highest concurrent
-capacity in those samples or its actual count if higher. Pin outside work to
-the actual assignment and deduct its usage first. Thus if only X can serve
-B or C and X has one place, their **combined** target cannot exceed one.
-Combining observations over time can overstate simultaneous availability;
-mark mixed snapshots and overlapping seat or leg constraints as estimates.
-Use opaque internal ticket references only for these current samples.
-Cap an arena at the largest of its current occupancy and its remaining
-observed limits. Exclude revoked bindings from alternatives. The actual
-assignment always fits. Among feasible assignments, maximize total places
-for positive weights, then progressively equalize **total places divided by
-weight**, freezing arenas at binding constraints and redistributing the rest
-(weighted max-min fairness). Divide any unavoidable zero-weight residue the
-same way with unit weights. These per-arena totals are the targets. A bounded
-flow calculation over places and arenas suffices; no enumeration of schedules.
-Idle time earns nothing. A borrowed place with only one alternative accrues
-the same target and usage. Absent or incompatible sessions cannot claim
-entitlement merely by appearing on a board.
-
-For each arena keep **balance** in slot milliseconds, initially zero:
-
-```
-balance += (target places - occupied places) * elapsed milliseconds
-```
-
-Settle before changing any input. Use a persisted high-water timestamp per key:
-measure through the greater of that timestamp and server time. A backward clock
-step contributes zero until caught up. Project unfinished time without writing
-on reads. Carry exact fractions or deterministic fixed-point remainders;
-allocate indivisible units by largest remainder then arena id so the targets
-sum to the covered occupancy. Rollback, replay and restart preserve that sum.
-
-### Keeping scores comparable
-
-Keep the historical integral separate from the scheduling balance. At a
-grant include current offers, active alternatives and continuing participants.
-Keep a score across empty refills, staggered ends, cleanup, busy members,
-timeouts and incomplete samples. These gaps alone add no entitlement.
-Retire a participant when no active sample includes it and either its last
-binding is removed or a complete comparison finds no work for it. A complete
-comparison requires all its configured members present, healthy and with
-room to compete, no temporarily missing lock or seat, and no truncated search.
-The absence of an offer on a sibling's refill is insufficient.
-
-On membership change, subtract the same weighted mean from every continuing
-normalized score (`balance / weight`); start entrants at zero. Treat zero
-weights as a separate group with unit weights. Project this change for advice
-without writing. Preserve relative scores of continuing peers. Never clip a
-measured service difference: on one place, 100 hours for A can require 100
-successive one-hour claims for B. Repetition must still yield half each.
-For an estimated opportunity report the uncertainty and limit its effect
-to the lifetime of the sampled claim; never extrapolate a past offer into
-a later claim. Retain the resulting balance under the same comparison rules.
-
-Start a fresh comparison after a day with no claims **and** no participating
-sessions, at a real weight change for a
-participant, or when enabling coordination. Same-value writes and process
-restarts preserve scores. On migration or adoption count existing claims from
-first observation as outside work. Mark pre-installation and mode-off periods
-unmeasured. Use the same hooks for shadow adoption, automatic completion,
-release and reap. On a change of holder key settle both keys first and transfer
-occupancy as outside work without moving balances. Re-keying the same credential
-preserves attribution. Retirement removes offers immediately. Purge clears the
-arena's samples, rollups and scores and removes it from alternatives, starting
-a new coverage interval for affected keys. Never reuse data on re-registration.
-Derived state stays out of owner exports (R-BTN-88); import starts a fresh epoch.
 
 ## Choosing the next claim
 
@@ -345,8 +260,8 @@ action, secrets, private paths or ticket bodies in the read.
 
 ## Delivery
 
-Move each implemented slice into its owning section and the corresponding
-[scenario](scenarios.md#sharing-a-runner-key) into its own file. Amend §3.1
+Accounting is covered by [S-BTN-481](../scenarios/S-BTN-481.md). Move each remaining slice into its owning section
+and its [scenario](scenarios.md#sharing-a-runner-key) into its own file. Amend §3.1
 for the additional ordering, §8 for dispatch and CLI bindings, §9 for claims,
 §13 and §14 for storage and wire contracts, and §11 for the operator views.
 Keep ordinary recommendation and account-seat decisions in force. Test on
