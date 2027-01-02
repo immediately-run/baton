@@ -6,7 +6,7 @@
 // source) — and nothing else; each screen reads its own entity. Every value from a read reaches
 // the page as a text child (§12.3). The shell holds no key: the session cookie is the only
 // credential, and `unauthenticated` on any read draws the sign-in in place, the URL kept.
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { legacyScreenTarget } from '../../core/screens';
 import { ApiError, apiSend, asApiError } from '../lib/api';
 import { LinkProvider, type LinkContext } from '../lib/links';
@@ -24,8 +24,9 @@ import { Sidebar } from './Sidebar';
 import { SignIn, tokenOf } from './SignIn';
 import { Strip } from './Strip';
 import { TicketJump } from './TicketJump';
-import { RUNNING_SECTION, titleOf } from './nav';
+import { titleOf } from './nav';
 import { matchScreen, navigate, usePath, type Route } from './router';
+import { usePagePosition } from './usePagePosition';
 
 /** The built screens by id — `screens/index.ts`'s exports. */
 export const SCREEN_COMPONENTS = BUILT as unknown as Record<string, ScreenComponent | undefined>;
@@ -52,7 +53,7 @@ function ScreenOutlet({ route, path, state }: { route: Route | null; path: strin
   if (condition) return <ConditionRedirect key={condition} id={condition} />;
   if (!route) return <NoPage path={path} />;
   // R-BTN-155: an owner's session sees no administrator screen (the server refuses it anyway).
-  if (route.screen.role === 'administrator' && role === 'owner') return <NoPage path={path} />;
+  if (route.screen.role === 'administrator' && role !== 'administrator') return <NoPage path={path} />;
   const wanted = route.params.repository;
   const row = wanted === undefined ? null : repos.repositories.find((r) => r.id === wanted) ?? null;
   if (wanted !== undefined && !row) return <RepositoryRefusal id={wanted} />;
@@ -83,12 +84,20 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
   const [drawer, setDrawer] = useState(false);
   const main = useRef<HTMLElement>(null);
   const menu = useRef<HTMLButtonElement>(null);
-  const first = useRef(true);
+  const returnToMenu = useRef(false);
+  const closeDrawer = () => { returnToMenu.current = true; setDrawer(false); };
+  useLayoutEffect(() => {
+    if (!drawer && returnToMenu.current) {
+      returnToMenu.current = false;
+      menu.current?.focus();
+    }
+  }, [drawer]);
+  usePagePosition(main);
   const route = path === '/login' ? null : matchScreen(path);
   const legacyTarget = legacyScreenTarget(path);
 
   useEffect(() => {
-    if (legacyTarget) navigate(legacyTarget + window.location.search, { replace: true });
+    if (legacyTarget) navigate(legacyTarget + window.location.search + window.location.hash, { replace: true });
   }, [legacyTarget]);
 
   // `/login` with a session standing: there is nothing to sign in to — the root.
@@ -96,19 +105,25 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
     if (path === '/login' && repos) navigate('/', { replace: true });
   }, [path, repos]);
 
-  // A new screen: the drawer closes, the page names it, and focus lands on the main column.
+  // A new screen closes the drawer; the position hook places the reader after it renders.
   useEffect(() => {
     setDrawer(false);
     document.title = route ? `${titleOf(route.screen.id)} — Baton` : 'Baton';
-    if (first.current) first.current = false;
-    else if (!(route?.screen.id === 'repository/board' && window.location.hash === `#${RUNNING_SECTION}`)) main.current?.focus();
   }, [path]); // the route is `path`'s
+
+  useEffect(() => {
+    const desktop = window.matchMedia?.('(min-width: 761px)');
+    const resize = () => { if (desktop?.matches) setDrawer(false); };
+    desktop?.addEventListener('change', resize);
+    return () => desktop?.removeEventListener('change', resize);
+  }, []);
 
   const row = route?.params.repository && repos ? repos.repositories.find((r) => r.id === route.params.repository) ?? null : null;
   let body: ReactNode;
   if (path === '/login') body = <Loading what="the session" />;
   else if (legacyTarget) body = <Loading />;
   else if (!state) body = reposRead.error ? <ErrorNote error={reposRead.error} what="Baton did not answer the repositories read" /> : <Loading />;
+  else if (!Array.isArray((reposRead.data as { repositories?: unknown } | null)?.repositories)) body = <ErrorNote error={{ code: 'unavailable', message: 'Baton did not return a repository list.' }} />;
   else body = <ScreenOutlet route={route} path={path} state={state} />;
 
   return (
@@ -116,11 +131,11 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
       <LinkProvider value={links}>
         <ClockProvider now={now}>
           <div className="shell" onKeyDown={(e) => {
-            if (e.key === 'Escape' && drawer) { setDrawer(false); menu.current?.focus(); }
+            if (e.key === 'Escape' && drawer) closeDrawer();
           }}>
-            <Sidebar id="side" open={drawer} route={route} repos={repos} row={row} role={state?.role ?? null} onLogout={onLogout} />
-            {drawer ? <div className="side-backdrop" onClick={() => setDrawer(false)} /> : null}
-            <div className="col">
+            <Sidebar id="side" open={drawer} route={route} repos={repos} row={row} role={state?.role ?? null} onClose={closeDrawer} onLogout={onLogout} />
+            {drawer ? <div className="side-backdrop" aria-hidden="true" onClick={closeDrawer} /> : null}
+            <div className="col" inert={drawer || undefined}>
               <div className="topbar">
                 <button ref={menu} type="button" className="btn drawer-btn" aria-expanded={drawer} aria-controls="side" onClick={() => setDrawer((d) => !d)}>Menu</button>
                 <span className="topbar-where">

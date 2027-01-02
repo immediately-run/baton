@@ -39,7 +39,7 @@ describe('the root screen (B-208 item 1)', () => {
     expect(cards[0].querySelector('.repo-counts')?.textContent).toBe('running now 1 · ready 9 · Inbox · 4 open');
     expect(ops.getByRole('link', { name: 'Inbox · 4 open' }).getAttribute('href')).toBe('/repositories/ops/conditions');
     expect(cards[0].textContent).toContain('cabec94c');
-    expect(cards[0].textContent).toContain('2 alive of 5');
+    expect(cards[0].textContent).toContain('2 online of 5');
     expect(cards[0].textContent).toContain('course-a, course-b');
     // The forge link is built from web_base (R-BTN-92), its host shown.
     const forge = ops.getByRole('link', { name: /example-org\/ops/ });
@@ -75,7 +75,7 @@ describe('the root screen (B-208 item 1)', () => {
     resetShell();
     serve(repoList([repoRow('docs'), repoRow('ops')], 'owner', { seed_owners: ['ops'] }));
     renderApp('/');
-    expect(await screen.findByText('The repositories your key owns.')).toBeDefined();
+    expect(await screen.findByText(/The repositories your key owns/)).toBeDefined();
     expect(window.location.pathname).toBe('/');
     expect(screen.queryByText(/Owned only by the seeded owner keys/)).toBeNull();
   });
@@ -89,8 +89,8 @@ describe('the root screen (B-208 item 1)', () => {
     resetShell();
     serve(repoList([], 'owner'));
     renderApp('/');
-    expect(await screen.findByText(/Your key owns no repository/)).toBeDefined();
-    expect(screen.getByText(/^baton owner owners/)).toBeDefined();
+    expect(await screen.findByText(/No repositories are available to this session/)).toBeDefined();
+    expect(screen.getByText(/Ask a repository owner for access/)).toBeDefined();
   });
 });
 

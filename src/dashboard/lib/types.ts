@@ -19,6 +19,7 @@ export interface RepoRow {
   head?: { sha: string; received_at?: number | string | null; observation?: unknown } | null;
   mode?: string;
   running?: number;
+  setup?: { tickets?: number; closed?: number; source_kind?: string | null; recorded_claim?: boolean };
   ready?: number;
   needs_you?: number;
   runners_alive?: number;

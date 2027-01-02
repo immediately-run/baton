@@ -26,6 +26,8 @@ export type RepositoryRow = {
   mode: 'shadow' | 'cut-over';
   /** Live claims: `claims` rows with `status = 'active'` on the repository's tickets. */
   running: number;
+  /** Setup observations, not a readiness check. Claims are limited to retained records. */
+  setup: { tickets: number; closed: number; source_kind: string | null; recorded_claim: boolean };
   /** Ready tickets: those the Tickets list calls `ready` (`ticketState`) — a queued leg posted
    *  ready and nothing above it in the precedence (no claim, hold, block or back-off), so the
    *  strip's number is the length of the list it links to. */
@@ -69,8 +71,8 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
   const now = cx.now();
   const mine = new Set(readableRepositories(cx, principal));
   const repos = cx.core.registry.all().filter((r) => mine.has(r.id));
-  const heads = new Map(cx.sql<{ repository_id: string; sha: string | null; observation: number; received_at: number | null }>(
-    `SELECT h.repository_id, h.sha, h.observation, s.received_at FROM board_head h
+  const heads = new Map(cx.sql<{ repository_id: string; sha: string | null; observation: number; received_at: number | null; source_kind: string | null }>(
+    `SELECT h.repository_id, h.sha, h.observation, s.received_at, h.source_kind FROM board_head h
      LEFT JOIN board_snapshots s ON s.repository_id = h.repository_id AND s.sha = h.sha`).map((h) => [h.repository_id, h]));
   const courses = new Map<string, { id: string; version: number }[]>();
   for (const c of cx.core.courses.all()) courses.set(c.repository_id, [...(courses.get(c.repository_id) ?? []), { id: c.id, version: c.version }]);
@@ -97,13 +99,17 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
   return {
     repositories: repos.map((r) => {
       const h = heads.get(r.id);
+      const counts = countStates(ticketRows(cx, r.id));
+      // The half-open range covers only this repository's qualified ticket IDs and uses claims_by_ticket.
+      const recordedClaim = cx.sql(`SELECT 1 FROM claims WHERE ticket_id >= ? AND ticket_id < ? LIMIT 1`, `${r.id}:`, `${r.id};`).length > 0;
       return {
         id: r.id, github: r.github, forge: r.forge, web_base: r.web_base, default_branch: r.default_branch, weight: r.weight,
         courses: courses.get(r.id) ?? [],
         head: h?.sha ? { sha: h.sha, received_at: h.received_at, observation: h.observation } : null,
         mode: r.cutover_at != null ? 'cut-over' as const : 'shadow' as const,
         running: running.get(r.id) ?? 0,
-        ready: countStates(ticketRows(cx, r.id)).ready,
+        ready: counts.ready,
+        setup: { tickets: counts.total, closed: counts.closed, source_kind: h?.source_kind ?? null, recorded_claim: recordedClaim },
         needs_you: (openConditions.get(r.id) ?? 0) + (personQuestions.get(r.id) ?? 0) + (postedDecisions.get(r.id) ?? 0),
         runners_alive: alive.get(r.id) ?? 0,
         runners_total: total.get(r.id) ?? 0,

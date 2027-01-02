@@ -14,6 +14,7 @@ import { Text } from '../../lib/Text';
 import type { RepoRow } from '../../lib/types';
 import { Badge, Band, Card, Cards, CliLine, Empty, PageHeader, RelTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
+import { RepositorySetup, repositoryWork } from './RepositorySetup';
 
 const needs = (r: RepoRow) => (typeof r.needs_you === 'number' ? r.needs_you : 0);
 
@@ -28,6 +29,7 @@ function RepositoryCard({ row }: { row: RepoRow }) {
   const forge = forgeHref(row.web_base);
   const path = row.github ?? row.id;
   const courses = (row.courses ?? []).map((c) => c.id).filter((id) => typeof id === 'string');
+  const work = repositoryWork(row);
   return (
     <Card
       className="repo-card"
@@ -45,10 +47,11 @@ function RepositoryCard({ row }: { row: RepoRow }) {
         <Link to={to.inbox} className={needs(row) > 0 ? 'strip-needs' : undefined}><InboxCount row={row} /></Link>
       </p>
       <dl className="kv repo-kv">
-        <div className="kv-row"><dt>head</dt><dd>{row.head ? <><Text mono value={shortSha(row.head.sha)} />{row.head.received_at != null ? <> · <RelTime at={row.head.received_at} /></> : null}</> : <span className="mut">no board received yet</span>}</dd></div>
-        <div className="kv-row"><dt>runners</dt><dd><CountText n={row.runners_alive} /> alive of <CountText n={row.runners_total} /></dd></div>
+        <div className="kv-row"><dt>Accepted sync</dt><dd>{row.head ? <><Text mono value={shortSha(row.head.sha)} />{row.head.received_at != null ? <> · <RelTime at={row.head.received_at} /></> : null}</> : <span className="mut">{row.head === null ? 'No snapshot accepted yet' : 'Not available'}</span>}</dd></div>
+        <div className="kv-row"><dt>Runners</dt><dd><CountText n={row.runners_alive} /> online of <CountText n={row.runners_total} /> sessions counted with a grant</dd></div>
         <div className="kv-row"><dt>courses</dt><dd>{courses.length ? courses.map((id, i) => <span key={id}>{i ? ', ' : ''}<Text mono value={id} /></span>) : <span className="mut">none</span>}</dd></div>
       </dl>
+      {work && <><p>{work === 'empty' ? 'No tickets on the board yet.' : 'Quiet now, with recorded work.'}</p><RepositorySetup row={row} /></>}
     </Card>
   );
 }
@@ -64,7 +67,7 @@ export function RootScreen({ repos, role }: ScreenProps) {
   const seeded = (repos.seed_owners ?? []).filter((id) => typeof id === 'string');
   return (
     <>
-      <PageHeader title="Repositories" sub={role === 'owner' ? 'The repositories your key owns.' : 'Every repository registered on this Baton.'} />
+      <PageHeader title="Repositories" sub={role === 'owner' ? 'Owner session · The repositories your key owns.' : role === 'administrator' ? 'Administrator session · Every live repository registered on this Baton.' : 'Repositories available to this session.'} />
       {role === 'administrator' && seeded.length > 0 ? (
         <Band tone="warn">
           <p>
@@ -75,10 +78,10 @@ export function RootScreen({ repos, role }: ScreenProps) {
         </Band>
       ) : null}
       {rows.length === 0 ? (
-        role === 'owner' ? (
-          <Empty>Your key owns no repository. An owner of one adds your key: <CliLine>baton owner owners &lt;repository&gt; --add &lt;public key&gt;</CliLine></Empty>
-        ) : (
+        role === 'administrator' ? (
           <Empty>No repository is registered. Register one: <CliLine>baton admin repo add &lt;forge path&gt; --owner-key &lt;public key&gt;</CliLine></Empty>
+        ) : (
+          <Empty>No repositories are available to this session. Ask a repository owner for access.</Empty>
         )
       ) : (
         <Cards>{rows.map((row) => <RepositoryCard key={row.id} row={row} />)}</Cards>

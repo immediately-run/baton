@@ -58,14 +58,19 @@ export function pathOrNull(screenId: string, params: Record<string, string> = {}
 /** Go to `to` (a path on this origin, with an optional query and fragment). */
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
   if (!to.startsWith('/') || to.startsWith('//')) return; // this origin only: no open redirect
-  if (opts.replace) window.history.replaceState(null, '', to);
+  window.dispatchEvent(new Event('baton:before-navigate'));
+  if (opts.replace) window.history.replaceState(window.history.state, '', to);
   else if (to !== window.location.pathname + window.location.search + window.location.hash) window.history.pushState(null, '', to);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+  window.dispatchEvent(new Event('baton:navigate'));
 }
 
 const subscribe = (listener: () => void) => {
   window.addEventListener('popstate', listener);
-  return () => window.removeEventListener('popstate', listener);
+  window.addEventListener('baton:navigate', listener);
+  return () => {
+    window.removeEventListener('popstate', listener);
+    window.removeEventListener('baton:navigate', listener);
+  };
 };
 
 /** The page's current pathname, following back, forward and `navigate`. */

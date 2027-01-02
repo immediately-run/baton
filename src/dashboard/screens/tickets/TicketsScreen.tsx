@@ -8,10 +8,11 @@
 // resolved inline. At phone width each row is a card, state first.
 import { useEffect, useRef, useState } from 'react';
 import { ReadGate } from '../../app/Refusal';
-import { navigate, useSearch } from '../../app/router';
+import { Link, navigate, pathOrNull, useSearch } from '../../app/router';
 import { span } from '../../lib/format';
 import { Text } from '../../lib/Text';
-import { Band, Empty, FilterInput, PageHeader, Tabs, useClock, type Tab } from '../../lib/ui';
+import { Band, Empty, ErrorNote, FilterInput, PageHeader, Tabs, useClock, type Tab } from '../../lib/ui';
+import { RepositorySetup, repositoryWork } from '../root/RepositorySetup';
 import type { ScreenProps } from '../contract';
 import { Chips, Expedite, OfferRunnerPicker, Rank, RunnerLink, StateMark, TicketLink, offerViewLabel, reasonOf, reasonTone, useTicketPages } from './parts';
 import { CompletionControls } from './TicketControls';
@@ -112,7 +113,7 @@ function Row({ row, repository, runner }: { row: TicketRow; repository: string; 
   );
 }
 
-export function TicketsScreen({ params }: ScreenProps) {
+export function TicketsScreen({ params, repository }: ScreenProps) {
   const repo = params.repository;
   const query = useQuery();
   const runner = query.offer_runner;
@@ -125,6 +126,7 @@ export function TicketsScreen({ params }: ScreenProps) {
   if (runner) qs.set('offer_runner', runner);
   const repositoryBase = `/v1/repositories/${encodeURIComponent(repo)}`;
   const base = `${repositoryBase}/tickets${qs.toString() ? `?${qs.toString()}` : ''}`;
+  const all = pathOrNull('repository/tickets', params);
   const pages = useTicketPages(base);
   const offerLabel = offerViewLabel(pages.first.data?.offer_view);
   // The tabs' counts are the whole repository's, whatever the filter: the last answer's stand
@@ -149,10 +151,16 @@ export function TicketsScreen({ params }: ScreenProps) {
       <ReadGate<TicketsAnswer> read={pages.first} entity="ticket list">
         {(first) => {
           const total = n(first.matched) ?? pages.rows.length;
+          const filtered = Boolean(query.state || query.q || runner);
+          const valid = Array.isArray(first.tickets) && (first.matched == null || n(first.matched) !== null);
+          const work = !pages.first.error && valid ? repositoryWork(repository) : null;
+          if (!valid) return <Empty>Ticket data is unavailable. Try again after the next refresh.</Empty>;
           return (
             <>
+              {pages.first.error && <ErrorNote error={pages.first.error} what="Ticket list could not be refreshed" />}
               {pages.rows.length === 0 ? (
-                <Empty>{query.state || query.q ? 'No ticket matches this view.' : 'This repository has no ticket on its board.'}</Empty>
+                pages.first.error ? null : filtered ? <Empty>No ticket matches this view. {all && <Link to={all}>Clear filters</Link>}</Empty>
+                  : work === null ? <Empty>No tickets were returned. Setup status is unavailable.</Empty> : null
               ) : (
                 <div className="table-wrap tk-wrap">
                   <table className="table tk-table" aria-label="Tickets">
@@ -170,6 +178,10 @@ export function TicketsScreen({ params }: ScreenProps) {
                   </table>
                 </div>
               )}
+              {!filtered && repository && work && <>
+                <Empty>{work === 'empty' ? 'No tickets on the board yet.' : 'Quiet now, with recorded work.'}</Empty>
+                <RepositorySetup row={repository} />
+              </>}
               <p className="tk-foot mut">
                 <span>{`Showing ${pages.rows.length} of ${total}`}</span>
                 {pages.more ? <> · <button type="button" className="btn" onClick={pages.loadMore} disabled={pages.loading}>Load more</button></> : null}
