@@ -769,6 +769,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   block or unblocking; a condition opened or closed; a person leg's question posted, answered or
   expired (R-BTN-116); inputs given and outputs reported (an `inputs` row names its
   `leg_run_inputs` rows); `spawned`; `discrepancy`.
+  - A sync-posted decision (R-BTN-163) records `decision-opened` when opened, and
+    `decision-answered` only when Baton records its answer in `decision_answers`. A closure
+    without an answer records `decision-withdrawn`. These rows carry the decision id only.
   - Rows hold names, ids, versions, pointers and digests only (R-BTN-33); `detail_json` at most
     2 KB.
   - It is the ticket's course history (R-BTN-39): the position Baton holds is its latest

@@ -190,13 +190,11 @@ export class BatonCore {
     this.instance = new InstanceSettings({ store, now: () => this.now(), config: ports.config });
     // B-126 (R-BTN-194): ticket provenance, read from the push deliveries the webhooks record.
     this.provenance = new Provenance({ store }, ports.config.BATON_PROVENANCE_IDENTITIES);
-    const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered', at?: number) => {
-      for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } }, at);
-    };
     this.blocks = new Blocks({ store, notifications, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
+      graph: (repo, course) => this.stations.graph(repo, course),
       decisions: {
-        opened: (ticket, ids, at) => { this.notices.opened(ticket, ids); decisionRows(ticket, ids, 'decision-opened', at); },
-        closed: (ticket, ids) => { this.notices.closed(ticket, ids); decisionRows(ticket, ids, 'decision-answered'); },
+        opened: (ticket, ids) => this.notices.opened(ticket, ids),
+        closed: (ticket, ids) => this.notices.closed(ticket, ids),
       },
       attestationBlocks: (id, repo, course) => {
         const graph = this.stations.graph(repo, course);

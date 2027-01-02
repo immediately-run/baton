@@ -178,6 +178,14 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - every open decision a ticket's sync posted (§13's `ticket_decisions`), with its question
       and what each option does. The ticket's page draws the same decision.
 
+    A snapshot that omits an unanswered decision leaves it and its options open while its
+    leg is still Baton's queued leg and waits on `owner` (R-BTN-39). Leg associations follow
+    course renames (R-BTN-64), and any retained link must pass the current link rule (R-BTN-92).
+    The omitted decision closes when that leg or wait changes, the ticket closes, or the
+    snapshot posts a replacement for that leg. Its notices close with it (R-BTN-80), and its history records
+    the closure (R-BTN-81). A recorded answer closes the decision, and no later post of the
+    same id reopens it.
+
     An administrator's session answers a posted decision only with an option that grants runs or
     holds the ticket, acts its role already has, and the record names the administrator. Every
     other option, one that waives a review for example, is the owner's word: it takes an owner

@@ -36,6 +36,7 @@ const EVENTS: Record<string, string> = {
   'leg-abandoned': 'Leg ended without finishing', 'position-confirmed': 'Position confirmed',
   'git-moved': 'Position changed on sync', 're-routed': 'Route changed', blocked: 'Blocked',
   unblocked: 'Block cleared', 'decision-opened': 'Decision opened', 'decision-answered': 'Decision answered',
+  'decision-withdrawn': 'Decision withdrawn',
   inputs: 'Inputs recorded', outputs: 'Outputs recorded', discrepancy: 'Discrepancy recorded',
   spawned: 'Child ticket created', 'fact-arrival': 'Outside arrival recorded',
   'arrival-unapplied': 'Outside arrival not applied', 'question-posted': 'Question posted',

@@ -1,0 +1,14 @@
+---
+title: "B-708: posted owner decisions, round 1"
+description: "Disposition of the two blocking findings about retained decisions."
+---
+
+[Review verdict](https://github.com/immediately-run/baton/pull/1152#issuecomment-8269274321)
+on `0fcb4bdf2fc49527a3cfa2cdc037109eff1e9033`: **changes requested**.
+
+- [Leg aliases and renames](https://github.com/immediately-run/baton/pull/1152#discussion_r5113812858):
+  fixed. Compare canonical leg names for retention and replacement, and move the stored
+  association with the queued leg across a course change.
+- [Retained URL scope](https://github.com/immediately-run/baton/pull/1152#discussion_r5113812861):
+  fixed. Apply the same current link bases to retained and incoming decisions. Regression
+  coverage checks both Needs you and courier notices, then answers the retained decision.

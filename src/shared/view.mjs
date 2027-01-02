@@ -366,6 +366,7 @@ function eventLine(kind, row) {
     case 'unblocked': return `unblocked${Array.isArray(d.cleared) ? ` (${d.cleared.length} cleared)` : ''}`;
     case 'decision-opened': return `decision ${typeof d.decision === 'string' ? d.decision : '?'} opened`;
     case 'decision-answered': return `decision ${typeof d.decision === 'string' ? d.decision : '?'} answered`;
+    case 'decision-withdrawn': return `decision ${typeof d.decision === 'string' ? d.decision : '?'} withdrawn`;
     case 'inputs': return 'inputs recorded';
     case 'outputs': return 'outputs recorded';
     case 'discrepancy': return `discrepancy (${typeof d.sub === 'string' ? d.sub : 'unknown'})`;
