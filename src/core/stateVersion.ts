@@ -93,7 +93,7 @@ export function versionedStore(inner: Store): VersionedStore {
     // The owner's dispatch queue and idle timer are accounting writes, not scheduling changes.
     if (table === 'station_waits' || table === 'station_wait_changes' || table === 'queue_hours' || table === 'runner_idle' || table === 'unblocked_dispatch' || table === 'soak_capacity' || table === 'soak_claim_order'
       || table === 'soak_positions' || table === 'soak_position_observations'
-      || table === 'queue_refusals' || table === 'queue_claim_observations' || table?.startsWith('occupancy_')) return;
+      || table === 'queue_refusals' || table === 'queue_claim_observations' || table?.startsWith('occupancy_') || table?.startsWith('coordinated_dispatch')) return;
     const activity = table != null && activityTables.has(table);
     activityDirty ||= activity;
     boardDirty ||= !activity;

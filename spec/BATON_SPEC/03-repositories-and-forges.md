@@ -231,10 +231,9 @@ Enterprise hosts.
   applies after the merge. A ticket is offered only for its queued leg (R-BTN-83), named in
   `legs`, a list of one.
 
-- **R-BTN-380 (sharing a runner key's time across arenas).** `status: partly B-742 B-743 B-744 B-745`
+- **R-BTN-380 (sharing a runner key's time across arenas).** `status: partly B-743 B-744 B-745`
   Account by runner key, across its runners and arenas. The claim is the unit of
-  occupancy (§9.1). Selection does not depend on accounting until
-  [coordinated dispatch](../proposals/arena-fairness.md) is built.
+  occupancy (§9.1). Only coordinated dispatch uses this accounting to select a claim.
   - A coordinated grant records bounded server observations made before consuming
     capacity: passing runner–ticket pairs, runner capacities and arena limits.
     Keep the sample with the active claim. An outside grant has only its actual
@@ -263,6 +262,25 @@ Enterprise hosts.
     coordination, or after a day with neither active claims nor participating
     sessions. A same-value write or restart does not reset them. Disabling
     coordination stops sampled entitlement, not occupancy accounting.
+  - For each opening, compare the ordinary passing offers in every supplied and authorized
+    runner scope (§9.1). Do not use board-ready counts. Until the ceiling lives on the key,
+    inconsistent effective grant ceilings stop coordinated starts, not upkeep or ordinary claims.
+  - Prefer the best urgency class (R-BTN-61's effective expedite and bounds, then eligible join
+    priority where implemented). Coordination itself supplies no join identity. Among those
+    peers, prefer positive weights to zero. Prefer largest balance divided by weight, then
+    smallest `(occupied + 1) / weight`, then least recently granted, then arena id. Use unit
+    weights in an all-zero choice and compare ratios without rounding. A duplicate session or
+    course does not add weight.
+  - Within the chosen arena use the remaining R-BTN-61 order. For the same offer prefer the
+    runner leaving the largest matching of remaining openings to distinct offers, then the
+    runner serving fewer other eligible arenas, then runner id. Decide again for every place.
+  - Estimate each arena's demand as its occupied count plus a maximum matching of additional
+    distinct tickets to runner openings under host and key room. Use at most 32 passing tickets
+    per runner and arena. Greedily apply shared seat and leg limits in default order, then rematch
+    unused places once. Keep the larger feasible witness when fixing the winning pair to compare
+    witnesses. Mark truncation or a constrained approximation. No admission relies on the
+    estimate. Keep the active witnesses when another session refills; two alternatives available
+    only through one runner's place cannot earn two places between them.
 
 ### 3.2 Who may post a board
 

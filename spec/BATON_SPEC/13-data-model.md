@@ -317,6 +317,8 @@ interval on affected keys. Owner exports do not include this derived state
 | `occupancy_keys` | `key` | `at`, `since`, `enabled`, `absent_at`, `empty_at`, `estimated`, `rates` JSON | Committed projection and coverage epoch (R-BTN-380) |
 | `occupancy_scores` | `(key, arena)` | `weight`, `balance` (decimal fixed-point string) | Continuing comparison, not historical usage (R-BTN-380) |
 | `occupancy_samples` | `claim` | `sample` JSON | Bounded alternatives retained only while the claim is active (R-BTN-380) |
+| `coordinated_dispatch` | `key` | generation, advice seal key, last open request digest, next round, enabled flag, receipt, host report | One fenced controller and recoverable terminal result per machine key (R-BTN-380) |
+| `coordinated_dispatch_grants` | `(key, arena)` | last coordinated claim number | Stable tie-break for arena selection (R-BTN-380) |
 | `occupancy_hours` | `(key, hour, arena)` | `actual`, `target` (fixed-point), `outside`, `estimated`, `unmeasured` | UTC rollups, independent of the comparison score (R-BTN-380) |
 | `occupancy_changes` | `key` | — | Keys to settle before the current transaction commits (R-BTN-380) |
 | `occupancy_exclusions` | `(key, arena)` | — | Alternatives invalidated in the current transaction (R-BTN-380) |

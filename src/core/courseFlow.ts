@@ -125,6 +125,22 @@ export class CourseFlow {
     return held;
   }
 
+  remainingSlots(item: { repository: string; course: string }, leg: string, cache?: FlowSnapshot, hostname?: string): [string, number][] {
+    const { repository: repo, course } = item;
+    const g = this.graph(repo, course);
+    const def = g?.legs.get(leg);
+    if (!g || def?.maxConcurrency == null) return [];
+    const key = `${repo}\0${course}`;
+    const remaining = (poolKey: string, limit: number, host?: string): [string, number] => {
+      const pool = cache?.held.get(poolKey) ?? this.assignments(repo, course, g, host);
+      cache?.held.set(poolKey, pool);
+      return [`leg\0${poolKey}\0${leg}`, limit - (pool.get(leg)?.length ?? 0)];
+    };
+    const slots = [remaining(key, def.maxConcurrency)];
+    if (def.maxPerHost != null && hostname != null) slots.push(remaining(`${key}\0${hostname}`, def.maxPerHost, hostname));
+    return slots;
+  }
+
   check(item: { repository: string; course: string; id: string }, leg: string, except?: number, from?: string,
     cache?: FlowSnapshot, hostname?: string): FlowRefusal | undefined {
     const { repository: repo, course, id } = item;

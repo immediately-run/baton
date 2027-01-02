@@ -4,6 +4,8 @@ import { WorkAttestations } from './attestations';
 import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 import { recordOpportunity } from './runnerOccupancy';
 import type { Opportunity } from './occupancyFlow';
+import type { DispatchOffer } from './dispatchChoice';
+import type { DispatchBinding } from './dispatchWire';
 // claims.ts — the fenced lease (BATON_SPEC §6.1–6.7, §7.2 rules 1–10, §11 claim, end, holder and
 // reap rows; R3-1212), with attempts, retries, holds and resume records (§6.10–6.11; R3-1217): claiming by the matching rules, ending in §6.5's vocabulary, the alarm's
 // reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and ending a claim the
@@ -258,6 +260,7 @@ interface ClaimPrefix {
   full?: boolean;
   needsFullPrefix?: boolean;
 }
+type DispatchOffers = { member: DispatchBinding; room: number; capacity: number; offers: DispatchOffer[]; truncated: boolean; available: boolean }[];
 
 /** Within a group, a full expedite lane merges the two runs in ordinary order. */
 function ordinaryOrder(a: Candidate, b: Candidate): number {
@@ -405,6 +408,7 @@ export class Claims {
   private readonly idleEvidence = new WeakMap<IdleDetail, Diagnosis[]>();
   private readonly idleDiagnoses = new WeakMap<BatonError, number>();
   private readonly preferredRefusals = new WeakMap<BatonError, PreferredRefusal[]>();
+  private dispatchEmpty: { scope: string; version: number; at: number; until: number; reads: DispatchOffers } | null = null;
   /** B-237's test seam: true reads as before it — every candidate gated, nothing cached, no
    *  memo, the refusal's second candidate query — so a test can compare the answers. */
   reference = false;
@@ -1174,12 +1178,14 @@ export class Claims {
    * `limit`; the answer is the one gating every candidate gives. `page0` is the first reading,
    * every group's, rule 9's included, for a refusal's `stale-skills` check.
    */
-  private recommend(w: RunnerFacts, limit: number, out?: ClaimPrefix, all = false, only?: readonly string[], repository?: string, projected = false): Recommendation[] {
+  private recommend(w: RunnerFacts, limit: number, out?: ClaimPrefix, all = false, only?: readonly string[], repository?: string, projected = false, observe?: (row: Candidate, place: number, urgency: number, item: ItemFacts) => void): Recommendation[] {
     const groups = new Map<string, { rows: (Candidate & { item?: ItemFacts })[]; done: boolean; passed: [number, number]; cut: boolean }>();
     // B-127 (fail closed, unpenalised): no ticket of a repository whose required control has no
     // signed version is recommended — see unsignedControlBlocked.
     const unsignedBlocked = this.unsignedControlBlocked();
     const full = out?.full ?? (this.expediteActive() >= EXPEDITE_BOUND);
+    // Preserve the ordinary claim's page stop before demoting overflow.
+    const target = full && observe ? 50 : limit;
     if (out) out.full = full;
     const lazy = !this.reference;
     const facts = projected ? new Map(this.queueFacts(w).map((q) => [q.ticket_id, q])) : null;
@@ -1196,7 +1202,7 @@ export class Claims {
     for (let page = 0; ; page++) {
       const wanted = page === 0 ? null : [...groups].filter(([k, g]) => !g.done && (all
         ? !lazy || g.passed[0] < limit
-        : !g.cut && g.rows.length < limit && (page * batch < 200 || controlled.has(k)))).map(([k]) => k);
+        : !g.cut && g.rows.length < target && (page * batch < 200 || controlled.has(k)))).map(([k]) => k);
       if (wanted && !wanted.length) break;
       let read: Candidate[];
       if (page === 0 && lazy) {
@@ -1248,13 +1254,13 @@ export class Claims {
         groups.set(key, g);
         if (sortedPages && (pagePassed.get(key) ?? 0) >= limit) continue;
         const run = full && !c.ordinary && c.expedite ? 1 : 0;
-        if (lazy && !(full && out && limit === 50) && g.passed[run] >= limit) {
+        if (lazy && !(full && out && target === 50) && g.passed[run] >= target) {
           g.cut = true;
           continue;
         }
         if (!c.r9) continue;
         const fact = facts?.get(c.id);
-        const item = fact ? undefined : this.passingOffer(w, c.id, !out);
+        const item = fact ? undefined : this.passingOffer(w, c.id, !out || !!observe);
         if (fact ? !passes(fact) : !item) continue;
         g.rows.push(item ? { ...c, item } : c);
         g.passed[run]++;
@@ -1286,6 +1292,7 @@ export class Claims {
     return merged.slice(0, projected ? 1 : limit).map((r, i) => {
       const item = r.item ?? this.passingOffer(w, r.id, false);
       if (!item?.station?.next_leg) return null;
+      observe?.(r, r.place, r.lane ? r.expedite : 0, item);
       return {
         ticket_id: r.id,
         station: item.station.station,
@@ -1300,6 +1307,44 @@ export class Claims {
         ...(item.brief ? { brief: item.brief } : {}),
       };
     }).filter((r) => r !== null);
+  }
+
+  /** Reuse one synchronous read cache, but never share cursor state or filtered results. */
+  dispatchOffers(members: readonly DispatchBinding[], readOnly: boolean): DispatchOffers {
+    const now = this.c.now(), scope = JSON.stringify(members);
+    const version = readOnly && !this.reference ? schedulingVersion(this.c.store) : 0;
+    const empty = this.dispatchEmpty;
+    if (version && empty?.scope === scope && empty.version === version && now >= empty.at && now < empty.until) return empty.reads;
+    const reads = this.cached(() => {
+      const facts = new Map<number, RunnerFacts>();
+      return members.map(m => {
+        const w = this.memo(facts, m.runner, () => this.runner(m.runner));
+        const room = Math.max(0, this.claimRoom(w, m.arena));
+        const offers: DispatchOffer[] = [];
+        let available = room > 0 && this.frozenAt() == null && (m.before == null || m.before > now);
+        if (available) {
+          try { this.refuseRunnerBackoff(w.credential_id); }
+          catch (error) { if (!(error instanceof BatonError)) throw error; available = false; }
+        }
+        if (available) this.recommend(w, 33, { scan: { filters: new Map(), pages: new Map() } }, false, m.legs, m.arena, false,
+          (row, place, urgency, item) => {
+            const leg = item.station!.next_leg!;
+            const limits: [string, number][] = Object.entries(this.seatFacts(item, leg, null))
+              .map(([cap, { capacity, held }]) => [`seat\0${cap}`, capacity - held]);
+            for (const [key, count] of this.c.flow.remainingSlots(item, leg, this.cache?.flow, w.hostname)) limits.push([key, count]);
+            offers.push({ runner: m.runner, arena: m.arena, ticket: item.id, course: item.course, leg,
+              urgency, place, toEnd: row.to_end, ready: row.ready_since ?? 0, limits });
+          });
+        return { member: m, room: available ? room : 0, capacity: w.held + room,
+          offers: offers.slice(0, 32), truncated: offers.length > 32, available };
+      });
+    });
+    if (version && reads.every(r => r.available && !r.offers.length)) {
+      const timed = this.rows<{ until: number | null }>(`SELECT min(until) AS until FROM ticket_blocks WHERE until > ?`, now)[0]?.until;
+      this.dispatchEmpty = { scope, version, at: now, reads, until: Math.min(now + IDLE_MEMO_MS, timed ?? Infinity,
+        this.nextEligibleChange(now) ?? Infinity, ...members.map(m => m.before ?? Infinity)) };
+    }
+    return reads;
   }
 
   private passingOffer(w: RunnerFacts, id: string, checkFloor: boolean): ItemFacts | null {
@@ -2033,8 +2078,10 @@ export class Claims {
 
   /** `POST /v1/runner/claim` (§6.2): idempotent by `request_id`; the lock is the index. The claim
    *  is at the ticket's posted station, running nothing, its path recorded (R-BTN-63). */
-  claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => Opportunity | void) {
+  claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => Opportunity | void,
+    dispatch?: { leg: string }) {
     const b = checkClaim(body);
+    if (b.request_id.startsWith('dispatch:') !== !!dispatch) throw new BatonError('invalid-params', 'invalid claim request namespace');
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
     // there — is not-found before the cutover gate, which reads the live repositories alone.
     if (b.ticket_id) this.refuseUnregisteredTicket(b.ticket_id);
@@ -2059,17 +2106,21 @@ export class Claims {
     const idle = b.ticket_id || b.prefer || b.legs ? null : this.idleHit(runnerId);
     if (idle?.refusal) throw idle.refusal;
     const version = schedulingVersion(this.c.store);
-    const { item, advice, refused } = this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs);
+    const { item, advice, refused }: ClaimChoice = dispatch
+      ? this.decideNamed(w, b.ticket_id!, dispatch.leg)
+      : this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs);
+    if (dispatch && Array.isArray(advice?.overridden)) advice.overridden = advice.overridden.filter(o => o.advice !== 'expedite-bound');
     const opportunity = beforeClaim?.(item.id, refused ? this.preferredEvidence(runnerId, refused)
       : b.ticket_id ? [] : this.successfulClaimEvidence(w, item.id, now, b.legs));
     const rationale = b.rationale === null ? undefined : JSON.parse(b.rationale) as unknown;
-    const savedAdvice = rationale === undefined ? advice : { ...advice, rationale };
+    const savedAdvice = dispatch ? { ...advice, method: 'coordinated', winner: runnerId }
+      : rationale === undefined ? advice : { ...advice, rationale };
     const st = item.station!;
     // Historical order cannot be recovered after the queue or runner's grants change. Record
     // the pre-claim merged prefix, retaining only the positions of other repositories' offers.
     const isNew = st.path.length === 0;
     const explicit = !!(b.ticket_id || b.prefer || b.legs);
-    const ordered = isNew && explicit ? this.cached(() => this.recommend(w, Infinity, undefined, true)) : [];
+    const ordered = isNew && explicit && !dispatch ? this.cached(() => this.recommend(w, Infinity, undefined, true)) : [];
     const position = !explicit ? 1 : ordered.findIndex((r) => r.ticket_id === item.id) + 1;
     let id: number;
     try {
@@ -2100,7 +2151,7 @@ export class Claims {
     if (st.next_leg && this.stations.graph(item.repository, item.course)?.legs.get(st.next_leg)?.reconciles) this.c.outsideWork?.capture(item.id, id);
     this.event('claimed', `runner:${runnerId}`, { request_id: b.request_id, station: st.station, leg: st.next_leg }, item.id, id);
     observeLegacyRunner(this.c.store, w.credential_id, [item.repository], this.holdingsIn(w, item.repository), now);
-    if (isNew) this.exec('INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (?, ?, ?, ?)',
+    if (isNew && !dispatch) this.exec('INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (?, ?, ?, ?)',
       id, position || null, JSON.stringify(ordered.slice(0, position ? position - 1 : undefined)
         .map((r) => repositoryOf(r.ticket_id) === item.repository ? r.ticket_id : null)),
       Number(!!advice?.overridden));

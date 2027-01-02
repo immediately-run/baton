@@ -3,7 +3,7 @@ title: "Proposal: share a runner key's time across arenas"
 description: "How a host makes one choice per free slot, how Baton balances hours, and how an operator can check the result."
 ---
 
-**Status:** proposed — [B-742](../../tickets/B-742.mdx), [B-743](../../tickets/B-743.mdx), [B-744](../../tickets/B-744.mdx), [B-745](../../tickets/B-745.mdx).
+**Status:** proposed — [B-743](../../tickets/B-743.mdx), [B-744](../../tickets/B-744.mdx), [B-745](../../tickets/B-745.mdx).
 
 ## What goes wrong
 
@@ -25,68 +25,9 @@ the long-run share of occupied time must approach the weight fraction. Two
 hours on one slot count as much as an hour on each of two. There is no promise
 of equal ticket counts, instantaneous parity or a deadline while a claim runs.
 
-## R-BTN-380: accounting and dispatch observations
-
-Accounting is defined in [R-BTN-380](../BATON_SPEC/03-repositories-and-forges.md#sec-3-1).
-The dispatcher supplies pre-grant observations; it does not supply weights,
-occupancy, elapsed time or scores.
-
-For each arena, measure parallel demand as its occupied count plus the number
-of additional **distinct** tickets it could start in the observed openings.
-Match passing runner–ticket pairs to free places, respecting declared concurrency,
-key and host room. Find a maximum matching for those constraints. Where
-simultaneous work also needs seats, machine locks or leg limits, greedily admit
-matched pairs in default order against their remaining counts and rematch unused
-places once. Never count the same ticket twice. Keep the larger feasible witness
-if this approximation would discard an actual winning pair. Record truncation
-or approximation. No admission relies on this estimate.
-
-## Choosing the next claim
-
-Use the actual [matching rules](../BATON_SPEC/06-prerequisites-blocks-advice.md)
-on each available runner with its own grants, declarations and leg restrictions.
-Find its passing offers per arena. Respect every existing gate, selection
-want, intake rule, recovery exception, watermark, candidate bound and override.
-Exclude unavailable runners and claims that would exceed either ceiling. Do
-not infer demand from board-ready counts. Several sessions or courses for one
-arena give it **one** weight. Until B-580 moves the ceiling to the key, enable
-coordination only for keys whose effective grant ceilings all agree. Check
-again at commit. A mismatch stops coordinated starts with a configuration
-diagnostic, leaving lease upkeep and the ordinary ceiling checks intact.
-
-1. Retain the best urgency class across the offers (effective expedite,
-   including inheritance and its bound, then join priority as in R-BTN-61).
-   Higher urgency can delay ordinary work. Charge it like any other work.
-   Apply join and selection semantics only where implemented. A join that
-   supplies capability needs explicit request identity and a capable runner;
-   never infer one for an unnamed claim.
-2. Among peers prefer positive weights to zero. Pick the arena with the largest
-   balance divided by weight; for an all-zero choice substitute one for each.
-   At equal scores prefer the smallest `(occupied + 1) / weight`, then the
-   arena least recently granted, then arena id. Compare ratios without rounding.
-3. Use the remaining R-BTN-61 order inside that arena. Among runners for
-   the same offer, preserve the largest matching of remaining free places
-   to distinct offers, then prefer the runner serving fewer other eligible
-   arenas, then runner id. Decide again after each grant, including
-   when filling several places in one clock tick. Never preempt a claim.
-
-Example: with four places, equal weights and both able to take four, the first
-four grants at one instant split two each. With one place, after A uses 60
-minutes, balances are −30 and +30 minutes. B may take six successive ten-minute
-claims before the next tie. If B can take only one place on a four-place key,
-use the other three for A. When B has no runnable work A may use all four.
-No ticket waits solely to make a chart look balanced.
-
-For example, X can serve A or B and Y only A. If A wins, give A to Y
-when both runners can take that offer and both places are free. X can now
-serve B. If X takes A while Y is busy, the alternative B survives with that
-claim. Filling Y later cannot delete it. With simultaneous one-hour rounds
-and weights 2:1, the targets are 4/3 for A and 2/3 for B while both can
-compete; B should receive two of X's first three hours.
-
-With weights 3:1, let Y refill first each hour while X spends one second
-cleaning up. X should give B about half its time. Forgetting B each time
-Y refills would let A win every comparison on X.
+Server accounting and choice are defined in [R-BTN-380](../BATON_SPEC/03-repositories-and-forges.md#sec-3-1),
+with [coordinated claims](../BATON_SPEC/09-claims.md#sec-9-1) and the
+[controller API](../BATON_SPEC/14-api.md#coordinated-runner-dispatch).
 
 ## One decision across sessions
 
@@ -119,55 +60,16 @@ runner where that work needs weighted sharing.
 
 ### Wire and recovery
 
-Use distinct versioned actions under `/v1/runner/dispatch/`, with signed POSTs
-and strict schemas. Negotiate the protocol explicitly (R-BTN-197); never send
-an extension an older `/claim` could ignore. Authorize control and advice to
-that machine key only. Keep one durable generation and monotonically increasing
-round number per key, one outstanding round and one exclusive host controller.
-
-1. `open` uses compare-and-swap on the last generation, with a unique
-   operation id. A takeover atomically closes any unresolved old round and
-   fences its later writes. Replays cannot advance the generation again.
-   The host holds the exclusive lock across recovery and dispatch.
-2. `advise` reads one snapshot without reserving or writing. Supply the
-   generation, next round, host room and at most 32 distinct current runner
-   ids with incarnation, arena scope, optional leg filters and applicable
-   deadlines. Reject a larger roster at enrolment; never silently truncate.
-   These can only narrow declarations. Verify key, origin, current grants and
-   incarnation; reject foreign ids without disclosing them. Return the winning
-   runner, binding, ticket, queued leg, position version and any join id, or
-   no offer, with per-member `eligible`, `empty` or `unknown` observations.
-   Protect the reply and scope as private control data.
-3. Before handoff persist intent with a unique request id, generation, round,
-   immutable roster and filters, winner and incarnation, binding revision
-   and short start deadline (at most 30 seconds from advice). The selected
-   runner checks its local binding, drain and placement before submitting
-   `commit` with its own runner authentication and the complete intent.
-   Validate current generation, round, identity, deadline and exact scope.
-   Recompute the decision, including timed gates, in the ordinary claim
-   transaction. A mismatch closes the round as stale without a claim.
-   Otherwise commit the charge, evidence, claim and terminal outcome together.
-   Only a single-member request may select directly in `commit` without
-   prior advice, under the same checks and intent protocol.
-4. `status` only reads. `close` atomically seals a specified unresolved round
-   against any later request, or returns its committed reference if it won
-   the race. A drain or binding change closes the round before taking effect.
-   A member timeout, lost response or controller restart requires `status`
-   and, if undecided, `close` or fenced takeover before refilling. Do not
-   resubmit a possibly unsent claim to discover its outcome. Reconcile a
-   committed claim through its holder's current lease and existing recovery
-   rules. Never redispatch from a receipt. A lost holder occupies only its
-   actual place until end or reap; healthy siblings may use other room.
-5. Bind terminal outcomes to the canonical request and runner incarnation.
-   Exact replays return the original result reference or closure; altered
-   duplicates fail. Retain the latest unacknowledged result across takeover;
-   require durable local acknowledgement before advancing. The controller
-   can acknowledge after durably recording the reference and outstanding
-   cleanup, without waiting for an absent holder. Older rounds
-   stay fenced by high-water marks even after receipt pruning. Never reuse
-   a generation across removal, restore or disable/re-enable. On loss of
-   connectivity stop new coordinated starts until reconciled. Back off
-   after three stale retries and wake on change or within 30 seconds.
+Use the [controller API](../BATON_SPEC/14-api.md#coordinated-runner-dispatch).
+Before handoff persist intent with a unique request id, generation, round, immutable
+roster and filters, winner and incarnation, binding revision and short start deadline.
+The selected runner checks its local binding, drain and placement before submitting.
+A drain or binding change closes the round before taking effect. Recover ambiguity
+through status and, if undecided, close or fenced takeover, not by resubmitting to
+discover what happened. Acknowledge only after durably recording the result and
+outstanding cleanup. A lost holder occupies only its actual place until end or reap.
+On loss of connectivity stop new coordinated starts until reconciled. Back off after
+three stale retries and wake on change or within 30 seconds.
 
 The controller closes a no-offer round with its original scope. Baton rechecks
 before recording exclusions; a changed answer causes a fresh round. Notify
@@ -182,26 +84,9 @@ may never call ordinary `/claim`, including after downgrade or when the old
 request appears unsent. Local orders and other participating overrides still
 acquire host placement through the dispatcher and count against its budget.
 
-Ordinary APIs retain their existing contract, including named work, local
-orders, preference lists and advice overrides (R-BTN-45). A deployment with
-independent claimers on the same key can lose fairness; report incomplete
-participation. Never translate stale advice into a ticket failure or a gate.
-Distinguish coordinated decisions from ordinary merged positions in R-BTN-368:
-record the method and winner, exclude them from ordinary inversions and
-never invent an ordinary rank or advice override. Preserve genuine overrides.
-The host must explicitly enable coordinated dispatch. Require compatible server
-and clients before enabling it. An unsupported peer cannot silently revert to
-independent polling. Drain before changing dispatch mode.
-
-Keep work bounded by the roster, active claims and existing indexed offer
-prefixes. Batch runner-independent data only; share no filtered answer
-between different scopes. Retain the pressure and recovery paths past the
-ordinary prefix. Bound the parallel-demand estimate to the first 32 passing
-tickets per runner and arena; report a lower bound if cut. Choosing a first
-offer still requires the ordinary matcher. No history scans, periodic
-per-ticket writes or new idle heartbeat
-queries. Use R-BTN-196 for invalidation, including current restrictions and
-timed changes; never cache a winner across calls. Keep R-BTN-87's budgets.
+Independent claimers on the same key can lose fairness; report incomplete participation.
+Require compatible server and clients before enabling coordination. An unsupported
+peer cannot silently revert to independent polling. Drain before changing dispatch mode.
 
 ## One CLI runner serving several arenas
 
@@ -230,13 +115,8 @@ Never weaken whole-runner authentication or extend a lost lease.
 
 ## What an operator sees
 
-The dispatcher sends `observe` under the same signed control protocol for
-mode changes, excluded or missing members, health and filter reports and
-rounds without a grant. Accept one bounded summary per key and round, coalesce
-unchanged idle reports, and deduplicate by generation and sequence. Record
-server facts (considered scopes, committed decisions, gate results and
-closures) separately from host statements. Late or lost summaries mean
-unknown coverage. Observation alone cannot affect advice or renew a lease.
+Use the separate server decision and host observation records (R-BTN-380).
+Late or lost summaries mean unknown coverage.
 
 Provide a bounded administration read and a Runners view with a time window
 (default 24 hours, up to seven days). For each key show participation, ceilings,
@@ -260,7 +140,7 @@ action, secrets, private paths or ticket bodies in the read.
 
 ## Delivery
 
-Accounting is covered by [S-BTN-481](../scenarios/S-BTN-481.md). Move each remaining slice into its owning section
+Accounting and choice are covered by [S-BTN-481](../scenarios/S-BTN-481.md) and [S-BTN-482](../scenarios/S-BTN-482.md). Move each remaining slice into its owning section
 and its [scenario](scenarios.md#sharing-a-runner-key) into its own file. Amend §3.1
 for the additional ordering, §8 for dispatch and CLI bindings, §9 for claims,
 §13 and §14 for storage and wire contracts, and §11 for the operator views.
